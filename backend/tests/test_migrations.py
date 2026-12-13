@@ -38,5 +38,12 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
 
     command.upgrade(alembic_config, "head")
     tables = set(inspect(engine).get_table_names())
-    assert {"users", "refresh_tokens", "email_tokens", "audit_log"} <= tables
+    assert {
+        "users",
+        "refresh_tokens",
+        "email_tokens",
+        "audit_log",
+        "recovery_codes",
+        "external_identities",
+    } <= tables
     assert _schema_differences(engine) == []

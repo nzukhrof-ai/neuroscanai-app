@@ -94,6 +94,7 @@ Four commits:
 | Commit 4: reset, HTTPS, docs | Done: `32e6f9b`, pushed; 219 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
 | Pull request | Merged by the owner: PR #6, merge commit `4db6a0a` on `main`. The Gitleaks job failed on the pull request (403 "Resource not accessible by integration": no permission to list the PR's commits); fixed as the first commit of M2 |
 | Check on `main` after the merge | 219 tests pass locally, ruff and mypy clean (2026-12-13) |
+| Local HTTPS on the owner's machine | Works: `.env` and `certs/` fixed by the owner; https://localhost:8443/health returns `{"status":"ok"}` through Caddy, certificate trusted, TLS 1.1 refused (2026-12-13). CI green on `main` (checked by the owner) |
 
 What commit 1 delivered:
 - Tables `users`, `refresh_tokens`, `email_tokens`, `audit_log` (migration `0001`), applied to the
@@ -192,6 +193,29 @@ Known limits, recorded for later:
   127.0.0.1:8000 directly with a made-up X-Forwarded-For (D34). Revisit for any deployment.
 - HSTS is not sent in development; add it in the production configuration (D35, M8).
 
+## M2 — two-factor authentication and Sign in with Google (in progress)
+
+Goal in simple words: people can turn on 6-digit codes from an authenticator app (with 10 backup
+codes), admins must; and people can sign in with Google. Branch `m2-2fa-google`, pull request at the end.
+
+Agreed answers (owner, 2026-12-13):
+1. New accounts through Google are allowed, with a "finish sign-up" step for consent and role.
+2. Linking Google to an existing password account asks for that account's password once, plus an
+   email notice.
+3. Wrong 2FA codes count toward the existing lockout (D26).
+4. MASTER_KEY generation is in the README, with a note to back it up outside the repository.
+
+| Step | State |
+|---|---|
+| Commit 1: CI, gitleaks `pull-requests: read` | Done: `e797806`; CI green (checked by the owner) |
+| Commit 2: database and field encryption | Done (this commit) |
+| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Next |
+| Commit 4: Sign in with Google | Planned |
+
+What commit 2 delivered (D37 to D39): `MASTER_KEY` setting and AES-256-GCM field encryption,
+migration `0002` (TOTP columns, `recovery_codes`, `external_identities`, optional `password_hash`,
+admin-needs-2FA check), password sign-in for accounts without a password handled like a wrong password.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -210,16 +234,8 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 ## Waiting on the owner
 
-- The new `SESSION_SECRET`, `TRUSTED_PROXIES` and `NEXT_PUBLIC_API_URL` lines are in `d:\project\.env`
-  (the folder above the repository), which the app never reads; the repository's own
-  `d:\project\neuroscanai-app\.env` does not have them, so the API still refuses to start. That outer file
-  also starts with a byte-order mark (UTF-8 "with BOM"), which would hide the first key. Fix: move the
-  three lines into `neuroscanai-app\.env` (save as "UTF-8", not "UTF-8 with BOM"), replacing the existing
-  `NEXT_PUBLIC_API_URL` line there, then delete `d:\project\.env`.
-- Create the local HTTPS certificate (README, step 2): no `certs/` folder exists in the repository and
-  mkcert is not on the PATH. `winget install FiloSottile.mkcert`, open a new terminal, `mkcert -install`,
-  then the `mkcert -cert-file ...` line from the repository root. Then `docker compose up -d` starts Caddy
-  and https://localhost:8443/health can be checked.
+- Add `MASTER_KEY` to `.env` (README step 1) and back it up outside the repository; the API does not
+  start without it from M2 commit 2 on.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

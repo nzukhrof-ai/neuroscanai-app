@@ -33,6 +33,12 @@ Choices and their reasons are logged in `docs/decisions.md`.
 copy .env.example .env            # macOS/Linux: cp .env.example .env
 #    SESSION_SECRET must be random; generate one with:
 #    python -c "import secrets; print(secrets.token_urlsafe(48))"
+#    MASTER_KEY encrypts sensitive database fields (and uploaded files from M3). Add it with
+#    (Windows PowerShell, from the repo root):
+#    Add-Content .env ("MASTER_KEY=" + (py -3.11 -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")) -Encoding utf8
+#    Back it up OUTSIDE the repository, for example in a password manager. Without it, everything
+#    it encrypted is unreadable (every user would have to set up the authenticator app again).
+#    Never commit it, never paste it into a chat or an issue.
 
 #    Add lines to .env with an editor or Add-Content, not with ">>": in Windows PowerShell 5.1
 #    ">>" writes UTF-16, and the settings reader cannot see such a line.

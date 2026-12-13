@@ -347,3 +347,17 @@ def test_login_is_rate_limited_per_email(api: TestClient, monkeypatch: pytest.Mo
     assert login(api, "A@example.com", WRONG)[0] == 401  # same address, other spelling
     assert login(api, "a@example.com", WRONG)[0] == 429
     assert login(api, "b@example.com", WRONG)[0] == 401
+
+
+def test_account_without_password_gets_the_wrong_password_reply(
+    api: TestClient, db: Session
+) -> None:
+    # Accounts created through Sign in with Google have no password (M2).
+    user = add_user(db)
+    user.password_hash = None
+    db.commit()
+    assert login(api, "clinician@example.com", PASSWORD) == login(
+        api, "nobody@example.com", PASSWORD
+    )
+    db.refresh(user)
+    assert user.failed_login_count == 1

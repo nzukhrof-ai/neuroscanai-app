@@ -245,3 +245,29 @@ DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` (auth replies m
 COOP same-origin, CORP same-site, and a CSP that allows nothing (`default-src 'none'`), since the API
 only returns JSON. The development `/docs` page loads scripts from a CDN, so it gets no CSP; it does not
 exist in production. The page CSP with nonces belongs to the frontend (M4).
+
+## M2 commit 2 — database and field encryption (2026-12-13)
+
+**D37. Gitleaks job gets `pull-requests: read`.**
+On pull requests the gitleaks action lists the PR's commits through the GitHub API; with only
+`contents: read` it failed with 403 "Resource not accessible by integration" (PR #6). Job-level
+permissions replace the workflow-level ones, so `contents: read` is repeated there.
+
+**D38. Field encryption with MASTER_KEY.**
+TOTP secrets are encrypted in the database with AES-256-GCM (SECURITY.md section 9, `cryptography`).
+`MASTER_KEY` (32 random bytes, base64, in `.env`) is never used directly: HKDF-SHA256 derives a key
+per purpose ("field-encryption v1" now, file keys in M3). Each value is version byte, 12-byte random
+nonce, ciphertext and tag, and is bound to its place ("users.totp_secret:<user id>") as GCM associated
+data, so a value copied to another row fails like a tampered one. The app refuses to start without a
+valid key or with the example value. The version byte leaves room for the key rotation script (M3).
+Losing the key loses what it encrypted: the owner backs it up outside the repository.
+
+**D39. Schema for 2FA and Google (migration 0002).**
+On `users`: encrypted TOTP secret, `totp_enabled_at` (a secret without it is an unconfirmed setup)
+and `totp_last_step` (replay protection). `recovery_codes`: SHA-256 of each code, single use. Codes
+have 80 random bits, so a fast hash is enough: they cannot be guessed from a list, and 2^80 tries is
+out of reach. `external_identities`: provider and the provider's fixed account id ("sub"); one
+Google account per user and one user per Google account (unique constraints). `password_hash` is now
+optional for Google-only accounts; signing in with a password to such an account does the dummy Argon2
+check and counts as a wrong password, so it looks like any other failure. Check constraints: an
+enabled app needs a secret, and an admin must have the app on (the database refuses otherwise).

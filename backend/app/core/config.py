@@ -11,6 +11,8 @@ from typing import Literal
 from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.crypto import decode_master_key
+
 IPNetwork = IPv4Network | IPv6Network
 
 # backend/app/core/config.py -> repo root is three folders up.
@@ -38,12 +40,23 @@ class Settings(BaseSettings):
     trusted_proxies: str = ""
     # Signs session tokens (JWT) and CSRF tokens. Random, at least 32 characters, never committed.
     session_secret: SecretStr = Field(min_length=32)
+    # Encrypts sensitive database fields (TOTP secrets) and, from M3, the keys of stored files.
+    # 32 random bytes as URL-safe base64. Losing it makes that data unreadable: back it up.
+    master_key: SecretStr
 
     @field_validator("session_secret")
     @classmethod
     def _refuse_example_secret(cls, value: SecretStr) -> SecretStr:
         if "change-me" in value.get_secret_value():
             raise ValueError("SESSION_SECRET still has the example value; generate a random one")
+        return value
+
+    @field_validator("master_key")
+    @classmethod
+    def _check_master_key(cls, value: SecretStr) -> SecretStr:
+        if "change-me" in value.get_secret_value():
+            raise ValueError("MASTER_KEY still has the example value; generate a random one")
+        decode_master_key(value.get_secret_value())  # refuse to start with a malformed key
         return value
 
     @field_validator("trusted_proxies")
@@ -60,6 +73,10 @@ class Settings(BaseSettings):
     @property
     def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
         return _parse_networks(self.trusted_proxies)
+
+    @property
+    def master_key_bytes(self) -> bytes:
+        return decode_master_key(self.master_key.get_secret_value())
 
 
 def _parse_networks(value: str) -> tuple[IPNetwork, ...]:

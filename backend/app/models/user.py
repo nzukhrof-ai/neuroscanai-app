@@ -4,7 +4,17 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, Enum, Index, String, Uuid, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Enum,
+    Index,
+    LargeBinary,
+    String,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.core.emails import normalize_email
@@ -24,7 +34,8 @@ class User(Base):
     # Random UUID, never 1, 2, 3 (SECURITY.md section 5).
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320))
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # None for accounts created through Sign in with Google; a password reset can add one.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(
         Enum(
             UserRole,
@@ -40,6 +51,12 @@ class User(Base):
     failed_login_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     locked_until: Mapped[datetime | None]
     consented_at: Mapped[datetime]
+    # Authenticator app (TOTP). The secret is encrypted (app.core.crypto, context
+    # "users.totp_secret:<id>"). A secret without totp_enabled_at is a setup not yet confirmed.
+    totp_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    totp_enabled_at: Mapped[datetime | None]
+    # The 30-second time step of the last accepted code; that code and older ones are refused.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     password_changed_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -51,6 +68,11 @@ class User(Base):
         CheckConstraint("email = lower(email)", name="email_lowercase"),
         Index("uq_users_email_lower", func.lower(email), unique=True),
         CheckConstraint("failed_login_count >= 0", name="failed_login_count_non_negative"),
+        CheckConstraint(
+            "totp_enabled_at IS NULL OR totp_secret_enc IS NOT NULL", name="totp_enabled_has_secret"
+        ),
+        # Admins must have the authenticator app on (SECURITY.md section 2), enforced here too.
+        CheckConstraint("role <> 'admin' OR totp_enabled_at IS NOT NULL", name="admin_has_totp"),
     )
 
     @validates("email")
@@ -60,3 +82,7 @@ class User(Base):
     @property
     def is_email_verified(self) -> bool:
         return self.email_verified_at is not None
+
+    @property
+    def has_totp(self) -> bool:
+        return self.totp_enabled_at is not None

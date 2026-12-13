@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.emails import normalize_email
 from app.core.mailer import OutgoingEmail
-from app.core.passwords import dummy_verify, hash_password, verify_password
+from app.core.passwords import PasswordCheck, dummy_verify, hash_password, verify_password
 from app.core.rate_limit import (
     Limit,
     RateLimiter,
@@ -338,7 +338,12 @@ def attempt_login(
         db.commit()
         return LoginResult(LoginOutcome.LOCKED, retry_after=gate.locked_for_seconds)
 
-    check = verify_password(user.password_hash, password)
+    if user.password_hash is None:
+        # Google-only account: no password can match. Same work and reply as a wrong password.
+        dummy_verify(password)
+        check = PasswordCheck(ok=False, needs_rehash=False)
+    else:
+        check = verify_password(user.password_hash, password)
     if not check.ok:
         user.failed_login_count += 1
         emails: list[OutgoingEmail] = []

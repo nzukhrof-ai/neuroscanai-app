@@ -29,6 +29,7 @@ def test_register_creates_unverified_account_and_sends_link(
     assert user.is_email_verified is False
     assert user.role is UserRole.CLINICIAN
     assert user.consented_at is not None
+    assert user.password_hash is not None
     assert user.password_hash.startswith("$argon2id$")
     assert PASSWORD not in user.password_hash
 
