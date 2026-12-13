@@ -29,33 +29,57 @@ Choices and their reasons are logged in `docs/decisions.md`.
 ## First-time setup
 
 ```
-# 1. Settings: copy the template, then change every "change-me" password in .env
+# 1. Settings: copy the template, then change every "change-me" value in .env
 copy .env.example .env            # macOS/Linux: cp .env.example .env
+#    SESSION_SECRET must be random; generate one with:
+#    python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-# 2. Start Postgres, Redis and Mailpit
+#    Add lines to .env with an editor or Add-Content, not with ">>": in Windows PowerShell 5.1
+#    ">>" writes UTF-16, and the settings reader cannot see such a line.
+
+# 2. Local HTTPS certificate (once per computer). mkcert makes a local certificate authority,
+#    adds it to this computer's trusted list, and signs a certificate for localhost with it.
+winget install FiloSottile.mkcert
+mkcert -install                   # asks once to trust the new local authority
+mkdir certs
+mkcert -cert-file certs/localhost.pem -key-file certs/localhost-key.pem localhost 127.0.0.1 ::1
+#    certs/ is never committed (.gitignore and gitleaks). Never share rootCA-key.pem from
+#    "mkcert -CAROOT": with it anyone could make certificates this computer trusts.
+
+# 3. Start Postgres, Redis, Mailpit and Caddy (HTTPS)
 docker compose up -d
-docker compose ps                 # all three should say "healthy"
+docker compose ps                 # postgres, redis and mailpit say "healthy"; caddy "running"
 
-# 3. Backend
+# 4. Backend
 cd backend
 uv sync
-uv run uvicorn app.main:create_app --factory --reload
-# open http://localhost:8000/health  ->  {"status":"ok"}
+uv run alembic upgrade head       # create or update the database tables
+uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-server-header
+# open https://localhost:8443/health  ->  {"status":"ok"}   (through Caddy, HTTPS)
+# API docs (development only): https://localhost:8443/docs
+# The API listens on 127.0.0.1:8000 only; browsers use https://localhost:8443.
 
-# 4. Frontend (second terminal)
+# 5. Frontend (second terminal)
 cd frontend
 npm ci
 npx next telemetry disable
 npm run dev
 # open http://localhost:3000
 
-# 5. Pre-commit checks (once, from the repo root)
+# 6. Pre-commit checks (once, from the repo root)
 backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pre-commit install
 ```
 
 Test emails arrive in Mailpit: http://localhost:8025
 
+The API endpoints are described in `docs/api.md`.
+
 ## Running the checks
+
+Backend tests need the Docker services running. They use a separate database
+(`neuroscan_test`, created automatically and rebuilt on every run); your development data is never touched.
+In Redis, each test writes only under its own random key prefix and deletes exactly those keys afterwards.
+The full backend run takes about a minute, mostly real Argon2 password hashing.
 
 ```
 cd backend

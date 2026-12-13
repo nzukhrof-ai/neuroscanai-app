@@ -62,3 +62,186 @@ on PostgreSQL 16. Those four PRs are closed with a pointer to this entry; the mi
 Consequence: if a fix for a known vulnerability only ships in a new major version, Dependabot will not propose it
 here. pip-audit and npm audit in CI still fail the build for known vulnerabilities, so it will show up there, and
 the upgrade is then planned by hand. Majors are reviewed at the start of each milestone.
+
+## M1 commit 1 — database (2026-12-13)
+
+**D13. Hash-chained audit log, created in M1.**
+Each entry stores SHA-256 over a canonical JSON of its fields plus the previous entry's hash; the first entry
+chains onto 32 zero bytes. A database trigger refuses UPDATE, DELETE and TRUNCATE on `audit_log`, and writers
+take a Postgres advisory lock so two requests never chain onto the same entry. Details may only hold flat
+values, and keys that look like secrets (password, token, key, secret, cookie, ...) are refused.
+Known limit: removing the newest entries leaves a shorter chain that still verifies; anchoring the latest
+hash outside the database is planned with the admin page (M7). `actor_user_id` has no foreign key, so
+deleting a user never changes audit rows.
+
+**D14. Emails stored lowercase, enforced by the database.**
+The model trims and lowercases emails; the database adds a unique index on `lower(email)` and a check
+constraint that the stored value is lowercase, so raw SQL cannot bypass the rule either.
+
+**D15. All timestamps are timezone-aware UTC.**
+Every datetime column is `timestamp with time zone`, the connection's session time zone is UTC, and code uses
+`app.core.time.utcnow()`. Tests check that values read back with a zero UTC offset.
+
+**D16. Local services are addressed as 127.0.0.1, not localhost.**
+On Windows, `localhost` resolves to IPv6 `::1` first; Docker publishes the ports on IPv4 `127.0.0.1` only
+(D6), so each connection waited about 60 seconds before falling back (measured: 60.10 s vs 0.06 s).
+`.env.example` uses 127.0.0.1 for the database, Redis and SMTP. FRONTEND_ORIGIN stays `localhost`
+because that is the address the browser uses.
+
+**D17. Tests run against a real PostgreSQL, in a separate `_test` database.**
+SQLite would hide PostgreSQL behaviour the app relies on (JSONB, triggers, advisory locks, expression indexes).
+The test database is rebuilt from the real migrations on every run, each test is rolled back, and the
+suite refuses any database whose name does not end in `_test`.
+
+## M1 commit 2 — accounts (2026-12-13)
+
+**D18. Argon2id with m = 64 MiB, t = 2, p = 1.**
+Above the OWASP minimum (m = 19 MiB, t = 2, p = 1). Measured on the owner's laptop: about 220 ms per check
+(19 MiB/t=2: 69 ms; 64 MiB/t=3: 383 ms). Salt 16 bytes, hash 32 bytes. At most 4 hashes run at once
+(256 MiB), so a burst of sign-ins cannot exhaust memory. Passwords are Unicode-normalised (NFKC) first.
+A hash with older, weaker parameters is replaced at the next successful sign-in.
+
+**D19. "Common password" means a zxcvbn score below 3.**
+SECURITY.md asks to reject the most common passwords. zxcvbn (Dropbox's estimator, with its own lists of
+common passwords, names and keyboard patterns) is stricter than a plain list and also catches variations
+("Password123!") and passwords built from the email or the product name. No symbols or capitals are forced.
+Length 12 to 128. zxcvbn refuses input over 72 characters, so only the first 72 are scored. The same
+library can drive the strength meter in the frontend (M4).
+
+**D20. Rate limit numbers.**
+Fixed windows in Redis. Per IP: register 10/hour, resend link 10/hour, confirm email 30/15 min, sign in
+50/15 min. Per email (stored as SHA-256, never the address): sign in 20/15 min, and account emails
+3/hour applied silently (the reply does not change; extra emails are just not sent), so the forms cannot
+flood someone's inbox. If Redis is unreachable, these endpoints answer 503 instead of running unlimited.
+
+**D21. Lockout without revealing which emails exist.** (What happens after a lock ends was changed by D26.)
+Accounts: failures counted in `users.failed_login_count`; from the 6th attempt each one waits 1, 2, 4, 8,
+16, then 30 s before the password is checked (the wait comes first, so a right password is not answered
+faster); at 10 the account locks for 15 minutes and the owner gets one email. Only a successful sign-in
+(or, from commit 4, a password reset) clears the counter, so after the lock each further wrong password
+locks again: one guess per 15 minutes. Emails without an account get the same treatment, counted in
+Redis for 24 hours, plus a dummy Argon2 check, so status, text, wait and timing are the same
+(tested by running 12 attempts against both and comparing). Known limit: the Redis count for an unknown
+email is forgotten after 24 hours without failures, while an account's count is not.
+The wait is non-blocking (async), so it does not tie up a worker thread.
+
+**D22. Client IP from X-Forwarded-For only behind a trusted proxy.**
+`TRUSTED_PROXIES` lists the proxies (empty by default: trust none). Behind one, the rightmost address
+that is not a trusted proxy is the client; anything further left was written by the client.
+Uvicorn runs with `--no-proxy-headers`, because by default it trusts 127.0.0.1 and would rewrite the
+address before the app sees it.
+
+**D23. Email links carry the token after "#".**
+`/verify-email#token=...`: browsers never send the fragment to a server, so the token stays out of
+server logs and Referer headers. The frontend page (M4) reads it and posts it. Tokens are 256-bit random,
+stored as SHA-256, single use; a new confirm link cancels older unused ones. Confirm links last 24 hours.
+
+**D24. Emails are sent after the response, also on error replies.**
+Sending time then never shows in the response time. FastAPI drops background tasks when a route raises,
+which silently lost the "account locked" email (found by a test); sign-in errors are therefore returned
+as responses, not raised. SMTP has a 10 s timeout and no TLS, which is fine for Mailpit; a real mail
+server needs STARTTLS, to be added before deployment.
+
+**D25. Order of work within M1 adjusted.**
+Sign-in in commit 2 checks the password only; session cookies arrive in commit 3. The Redis service in CI
+was planned for commit 4 but is added now, because the commit 2 tests need it.
+
+## M1 commit 3 — sessions (2026-12-13)
+
+**D26. Escalating lockout (owner's request; replaces the "one guess per 15 minutes" rule of D21).**
+The first lock still comes after 10 failed sign-ins and lasts 15 minutes. After a lock ends, 3 more wrong
+passwords lock the account again: 30 minutes the second time, 60 minutes the third time and every time
+after that. So locks happen at 10, 13, 16, 19, ... failures. A successful sign-in or a password reset
+clears the count and any lock. Worked out from `failed_login_count` alone, so no new column is needed.
+The same schedule applies to emails without an account (Redis), and a test compares both across a re-lock.
+The owner is emailed at every lock (before: only the first): locks are at least 15 minutes apart, and a
+continuing attack is worth knowing about (confirmed by the owner). Attempts while locked are refused without a password check and
+do not count. Each lock is in the audit log with its length in minutes.
+
+**D27. Session design.**
+Access token: JWT, HS256 only (the algorithm is pinned; "none", HS384, HS512 and the rest are refused),
+15 minutes, with issuer, audience, type, subject, session id and expiry all required. Refresh token: 256-bit
+random, stored as SHA-256, 7 days from its issue, single use: every refresh marks it used and issues a new
+one in the same session ("family"). A used token presented again means a copy exists, so the whole family is
+revoked and the reuse is audited; other sessions of the same user are not touched. There is no grace window,
+so the frontend (M4) must never run two refreshes at once. Every request that needs a signed-in user also
+checks in the database that the session is still active, so logout takes effect immediately instead of
+after up to 15 minutes; the cost is one indexed query per request. Logout works with the refresh cookie or,
+failing that, the access cookie. Routine refreshes are not audited (one entry per user every 15 minutes
+would bury the events that matter); logins, logouts and reuse are. (Sessions now also end after at most
+30 days, see D31.)
+
+**D28. Cookies.**
+`__Host-ns_access` (path /) and `__Secure-ns_refresh` (path /auth, the only place it is needed) are
+HttpOnly, Secure and SameSite=Strict. The `__Host-` prefix makes the browser refuse the cookie unless it is
+Secure, has path / and no domain, so no subdomain can set or overwrite it. Tokens never appear in a response
+body. Browsers treat http://localhost as secure, so the Secure cookies work in development; tests use https.
+
+**D29. CSRF: signed double-submit on every POST, PUT, PATCH and DELETE.**
+`GET /auth/csrf` gives a token "random.HMAC(random)", also set as the readable cookie `__Host-ns_csrf`;
+the page sends it back in `X-CSRF-Token`. Header and cookie must match and the signature must be ours, so
+a planted cookie fails too. This includes register and login (login CSRF). The token is not tied to the
+session and is not changed at login: with the signature and the `__Host-` prefix, changing it would add
+nothing, and it would leave an open page holding a stale token. The check runs inside the CORS middleware,
+so a refusal still carries CORS headers and the page can show the message.
+
+**D30. SESSION_SECRET.**
+One secret from `.env` (at least 32 characters; the app refuses to start with the `.env.example` value).
+Separate keys for access tokens and CSRF tokens are derived from it with HMAC and different labels.
+Changing it invalidates access and CSRF tokens; refresh tokens are random database values and keep working.
+Tests read only the database and Redis addresses from `.env`, so they do not need the real secret.
+
+## After M1 commit 3 — owner's follow-ups (2026-12-13)
+
+**D31. Sessions end 30 days after login, however active (owner's request).**
+Before, a session that refreshed at least once a week could last forever. Now each new refresh token expires
+at whichever comes first: 7 days after it is issued, or 30 days after the login that started the session
+(the session's first token). A refresh past the 30 days is refused, and the "is this session active" check
+also requires an unexpired token, so the access token stops at the limit instead of up to 15 minutes later.
+The refresh cookie's lifetime follows its token. No new column: the start is the family's earliest
+`created_at`. A new login starts a new 30 days.
+
+**D32. Single-flight refresh is a frontend requirement (M4).**
+Because reuse detection has no grace window (D27), two refreshes sent at the same moment would look like
+theft and sign the user out. The M4 frontend must run at most one refresh at a time and let other requests
+wait for its result. Listed under M4 requirements in `docs/progress.md`.
+
+## M1 commit 4 — password reset, HTTPS, docs (2026-12-13)
+
+**D33. Password reset.**
+Request: same 202 reply for every email; a reset email only for existing accounts, at most 3 per hour per
+address (silently) and 10 requests per hour per IP. Works while locked (agreed answer 3 of the M1 plan).
+Link: 256-bit token after "#" (D23), stored as SHA-256, single use, 30 minutes, a newer link cancels older
+ones. Completing it, in one transaction: new Argon2id hash, `password_changed_at`, failed count and lock
+cleared (D26), every session revoked, email marked confirmed if it was not (only the owner of the address
+could open the link), audit entry, and a "your password was changed" email to the owner. The new password
+must pass the same rules as at registration, checked against the account's email; a refused password
+does not use up the link.
+
+**D34. Caddy in Docker in front of the API on the host.**
+Caddy 2.11.9 runs in docker-compose and forwards to the API through `host.docker.internal:8000`; the API
+keeps listening on 127.0.0.1 only, so it is never reachable from the network. Measured on the owner's
+laptop with a throwaway echo app: Docker Desktop delivers Caddy's connections to the API from 127.0.0.1,
+so `TRUSTED_PROXIES=127.0.0.1`; Caddy drops any X-Forwarded-For the browser sends and writes its own.
+TLS 1.2 and 1.3 only (TLS 1.1 refused, tested with curl). HTTP/3 is off because its UDP port is not
+published. The `Server` and `Via` headers are removed, and uvicorn runs with `--no-server-header`, so no
+response names the software (checked end to end through Caddy).
+Development-only limits: Docker's port forwarding hides the browser's address, so every visitor appears
+as the Docker gateway (172.17.0.1) and per-IP limits are shared on one laptop; and a program on the same
+computer could call 127.0.0.1:8000 directly with its own X-Forwarded-For. Both are acceptable on a
+development laptop and must be revisited for any deployment.
+mkcert is installed by the owner (system-wide software that also changes the computer's trusted
+certificates; CLAUDE.md asks for that to be the owner's step). The certificate lives in `certs/`, which
+`.gitignore` and gitleaks keep out of git.
+
+**D35. No HSTS on localhost.**
+HSTS applies to a host name on every port. Sent from https://localhost:8443 it would make the browser
+force HTTPS on http://localhost:3000 (the Next.js dev server) too, and it is hard to undo in a browser.
+It goes into the production configuration instead (M8 hardening).
+
+**D36. Security headers on API responses.**
+Set by the app (so tests cover them) on every response, refusals included: nosniff, `X-Frame-Options:
+DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` (auth replies must never be cached),
+COOP same-origin, CORP same-site, and a CSP that allows nothing (`default-src 'none'`), since the API
+only returns JSON. The development `/docs` page loads scripts from a CDN, so it gets no CSP; it does not
+exist in production. The page CSP with nonces belongs to the frontend (M4).

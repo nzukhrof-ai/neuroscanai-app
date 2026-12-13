@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "allow": [
+      "Edit(/**)",
+
+      "Bash(uv run *)", "Bash(uv add *)", "Bash(uv sync*)",
+      "Bash(npm ci*)", "Bash(npm install*)", "Bash(npm run *)", "Bash(npx next *)",
+      "Bash(pytest*)", "Bash(ruff *)", "Bash(mypy *)", "Bash(pre-commit *)",
+      "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git add *)",
+      "Bash(git commit *)", "Bash(git push*)", "Bash(git pull*)",
+      "Bash(git checkout *)", "Bash(git branch*)",
+      "Bash(docker compose ps*)", "Bash(docker compose up*)", "Bash(docker compose logs*)",
+      "Bash(gh pr *)", "Bash(gh run *)",
+
+      "PowerShell(uv run *)", "PowerShell(uv add *)", "PowerShell(uv sync*)",
+      "PowerShell(npm ci*)", "PowerShell(npm install*)", "PowerShell(npm run *)", "PowerShell(npx next *)",
+      "PowerShell(pytest*)", "PowerShell(ruff *)", "PowerShell(mypy *)", "PowerShell(pre-commit *)",
+      "PowerShell(git status*)", "PowerShell(git diff*)", "PowerShell(git log*)", "PowerShell(git add *)",
+      "PowerShell(git commit *)", "PowerShell(git push*)", "PowerShell(git pull*)",
+      "PowerShell(git checkout *)", "PowerShell(git branch*)",
+      "PowerShell(docker compose ps*)", "PowerShell(docker compose up*)", "PowerShell(docker compose logs*)",
+      "PowerShell(gh pr *)", "PowerShell(gh run *)"
+    ],
+    "ask": [
+      "Bash(gh pr merge*)", "PowerShell(gh pr merge*)",
+      "Bash(docker compose exec *)", "PowerShell(docker compose exec *)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)", "Bash(rm -fr *)", "Bash(rm -r *)",
+      "PowerShell(Remove-Item * -Recurse*)", "PowerShell(Remove-Item -Recurse*)",
+      "PowerShell(rm * -Recurse*)", "PowerShell(rm -Recurse*)",
+
+      "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
+      "Bash(git push --force-with-lease*)", "Bash(git push * --force-with-lease*)",
+      "PowerShell(git push --force*)", "PowerShell(git push -f*)", "PowerShell(git push * --force*)", "PowerShell(git push * -f*)",
+      "PowerShell(git push --force-with-lease*)", "PowerShell(git push * --force-with-lease*)",
+
+      "Bash(git reset --hard*)", "PowerShell(git reset --hard*)",
+      "Bash(git rebase main*)", "Bash(git rebase origin/main*)", "Bash(git rebase * main*)", "Bash(git rebase * origin/main*)",
+      "PowerShell(git rebase main*)", "PowerShell(git rebase origin/main*)", "PowerShell(git rebase * main*)", "PowerShell(git rebase * origin/main*)",
+
+      "Bash(git checkout -- *)", "Bash(git checkout .)", "Bash(git branch -D *)",
+      "PowerShell(git checkout -- *)", "PowerShell(git checkout .)", "PowerShell(git branch -D *)",
+
+      "Bash(docker compose down -v*)", "Bash(docker compose down *-v*)", "Bash(docker compose down --volumes*)", "Bash(docker compose down *--volumes*)",
+      "PowerShell(docker compose down -v*)", "PowerShell(docker compose down *-v*)", "PowerShell(docker compose down --volumes*)", "PowerShell(docker compose down *--volumes*)",
+      "Bash(docker volume rm*)", "Bash(docker volume prune*)",
+      "PowerShell(docker volume rm*)", "PowerShell(docker volume prune*)",
+
+      "Read(/.env)", "Read(/**/.env)",
+      "Read(/.env.local)", "Read(/**/.env.local)",
+      "Read(/.env.*.local)", "Read(/**/.env.*.local)",
+      "Read(/.env.production)", "Read(/**/.env.production)",
+      "Read(/**/*.pem)", "Read(/**/*.key)",
+
+      "Bash(cat .env)", "Bash(cat */.env)", "Bash(cat .env.local*)", "Bash(cat */.env.local*)",
+      "Bash(cat *.env.*.local*)", "Bash(cat .env.production*)", "Bash(cat */.env.production*)",
+      "Bash(cat *.pem*)", "Bash(cat *.key*)",
+
+      "PowerShell(Get-Content .env)", "PowerShell(Get-Content */.env)", "PowerShell(Get-Content *\\.env)",
+      "PowerShell(Get-Content .env.local*)", "PowerShell(Get-Content *.env.local*)",
+      "PowerShell(Get-Content *.env.*.local*)", "PowerShell(Get-Content *.env.production*)",
+      "PowerShell(Get-Content *.pem*)", "PowerShell(Get-Content *.key*)",
+      "PowerShell(cat .env)", "PowerShell(cat */.env)", "PowerShell(cat *\\.env)",
+      "PowerShell(cat .env.local*)", "PowerShell(cat *.env.local*)",
+      "PowerShell(cat *.env.*.local*)", "PowerShell(cat *.env.production*)",
+      "PowerShell(cat *.pem*)", "PowerShell(cat *.key*)",
+      "PowerShell(type .env)", "PowerShell(type */.env)", "PowerShell(type *\\.env)",
+      "PowerShell(type .env.local*)", "PowerShell(type *.env.local*)",
+      "PowerShell(type *.env.*.local*)", "PowerShell(type *.env.production*)",
+      "PowerShell(type *.pem*)", "PowerShell(type *.key*)"
+    ]
+  }
+}

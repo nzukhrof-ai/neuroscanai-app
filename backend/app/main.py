@@ -1,13 +1,39 @@
 """NeuroScanAI API entry point.
 
-Run locally:  uv run uvicorn app.main:create_app --factory --reload
-(The app is built on start-up, not on import, so importing this module never needs a .env.)
+Run locally:
+  uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-server-header
+(The app is built on start-up, not on import, so importing this module never needs a .env.
+--no-proxy-headers: the app decides itself which proxy to believe; see app/core/client_ip.py.
+--no-server-header: no "server: uvicorn" header telling attackers what runs here.)
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
+from app.api.csrf import add_csrf_protection
+from app.api.security_headers import add_security_headers
+from app.core import passwords
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import RateLimitedError, RedisUnavailableError
+
+
+async def _rate_limited(_request: Request, exc: Exception) -> JSONResponse:
+    retry_after = exc.retry_after if isinstance(exc, RateLimitedError) else 60
+    return JSONResponse(
+        status_code=429,
+        content={"detail": f"Too many requests. Try again in {retry_after} seconds."},
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+async def _redis_unavailable(_request: Request, _exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The service is temporarily unavailable. Try again in a minute."},
+        headers={"Retry-After": "60"},
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -22,6 +48,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None if is_prod else "/openapi.json",
     )
+    app.state.settings = settings
+
+    # Added before CORS so CORS wraps it: a refused request still gets CORS headers and the
+    # page can read the error.
+    add_csrf_protection(app, secret=settings.session_secret.get_secret_value())
+    # Outside the CSRF check, so its refusals get the headers too.
+    add_security_headers(app)
 
     # CORS: only the frontend origin, never "*" (SECURITY.md section 7).
     app.add_middleware(
@@ -32,8 +65,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token"],
     )
 
+    app.add_exception_handler(RateLimitedError, _rate_limited)
+    app.add_exception_handler(RedisUnavailableError, _redis_unavailable)
+    app.include_router(auth_router)
+
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    passwords.warm_up()
     return app

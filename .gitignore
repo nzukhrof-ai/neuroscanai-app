@@ -2,9 +2,19 @@
 .env
 .env.*
 !.env.example
+
+# Certificates and keys: never commit (gitleaks also rejects them, see .gitleaks.toml).
+# mkcert writes rootCA.pem / rootCA-key.pem to its own folder outside the repo;
+# the localhost certificate and key used by Caddy live in certs/ and are machine-specific.
+certs/
+rootCA-key.pem
+rootCA.pem
+*-key.pem
 *.pem
 *.key
 *.crt
+*.p12
+*.pfx
 
 # Python
 __pycache__/
