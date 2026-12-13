@@ -270,9 +270,9 @@ Agreed answers (owner, 2026-12-13; D50 to D55):
 |---|---|
 | Commit 1: permissions, tables, file storage | Done: `a19c02b`; CI green (checked by the owner) |
 | Commit 2: upload endpoint | Done: `f1abd1b`; CI green (checked by the owner) |
-| Commit 3: worker and safe parsing | Done (this commit) |
-| Commit 4: mock inference, facts card, docs | Next |
-| Pull request | After commit 4 |
+| Commit 3: worker and safe parsing | Done: `4f0309b`; CI green, 526 passed on Linux including the memory-limit test (checked by the owner) |
+| Commit 4: mock inference, facts card, docs | Done (this commit). 609 tests pass locally, 1 skipped (the Linux-only memory-limit test); ruff, mypy, bandit clean; Semgrep with the CI rule sets: no findings. CI result not yet checked |
+| Pull request | Next; the owner opens it |
 
 What commit 1 delivered (D50 to D57):
 - `app/core/permissions.py`: the only place role rules live; a test fails on role checks elsewhere.
@@ -309,6 +309,24 @@ What commit 3 delivered (D62 to D67):
   output is searched for every one of them. The memory-limit test runs only on Linux (CI) and is
   reported as skipped on Windows. Live check: the worker starts against the development database and
   Redis and sweeps without errors.
+
+What commit 4 delivered (D68 to D73):
+- `app/inference/`: the facts card contract (`contract.py`, strict models and every CLAUDE.md
+  rule), the `Analyzer` interface (`analyzer.py`), the deterministic mock `mock-1` (`mock.py`) and
+  the list of analyzers (`registry.py`, where Phase 3 plugs in the real models).
+- The analyzer runs in the sandboxed child after cleaning; the worker checks its finding, builds
+  the facts card and stores the clean image, the encrypted mask and the card in one transaction.
+  Not a brain MRI: rejected with `not_brain_mri`, only the card kept. A finding that breaks the
+  contract: failed with the new code `analysis_failed`, nothing kept.
+- New setting `UNCERTAIN_THRESHOLD` (default 0.70, in `.env.example`), passed to the worker.
+- `GET /scans/{id}` returns the whole card in the documented key order (typed for the frontend).
+- `docs/api.md`: the card, its values and the mask format. `ml/README.md` points to the code.
+- 84 new tests: card rules (valid and broken cards), threshold edges, the setting, mock
+  determinism and coverage over 200 volumes (all labels, sides, both sides of the threshold, card
+  agrees with the mask), real child end to end, every worker outcome, and the API.
+
+Open points for the owner (D70): hemisphere `cannot_verify` for every 2D image, also a single
+DICOM slice (CLAUDE.md names JPG/PNG only); and whether `regions` should be allowed on 2D images.
 
 ## Requirements for later milestones
 
@@ -360,6 +378,12 @@ Not scheduled yet; picked up once M0 to M8 work.
   one transaction; the files themselves do not change.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
+- **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
+  (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
+  compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).
+  Needs decoder packages for pydicom (for example pylibjpeg with its libjpeg and openjpeg plugins),
+  which decode in the sandboxed child like everything else; check them with pip-audit, and add
+  synthetic compressed test files of each kind.
 
 ## Waiting on the owner
 

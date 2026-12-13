@@ -14,9 +14,10 @@ class ErrorCode(StrEnum):
     WORKER_FAILED = "worker_failed"
     EXPIRED = "expired"  # waited in quarantine longer than allowed (worker not running)
     INTERRUPTED = "interrupted"  # the worker stopped while processing it
+    ANALYSIS_FAILED = "analysis_failed"  # the analyzer failed or broke the facts card contract
     # rejected
     NOT_MRI = "not_mri"
-    NOT_BRAIN_MRI = "not_brain_mri"  # set by the analysis (M3 commit 4)
+    NOT_BRAIN_MRI = "not_brain_mri"  # the analyzer's safety gate
     NO_IMAGE_DATA = "no_image_data"
     MULTIPLE_SERIES = "multiple_series"
     IRREGULAR_SLICES = "irregular_slices"
@@ -42,6 +43,7 @@ _FAILURES = frozenset(
         ErrorCode.WORKER_FAILED,
         ErrorCode.EXPIRED,
         ErrorCode.INTERRUPTED,
+        ErrorCode.ANALYSIS_FAILED,
     }
 )
 

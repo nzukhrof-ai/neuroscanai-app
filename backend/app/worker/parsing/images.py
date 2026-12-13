@@ -7,8 +7,10 @@ first frame. The output is always PNG (lossless), also for a JPEG upload.
 """
 
 import io
+from dataclasses import dataclass
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.worker import limits
@@ -29,7 +31,13 @@ def _to_grey(image: Image.Image) -> Image.Image:
     return image.convert("L")
 
 
-def clean_image(data: bytes, *, expected_format: str) -> bytes:
+@dataclass(frozen=True)
+class CleanImage:
+    png: bytes
+    pixels: npt.NDArray[np.uint8]  # (rows, columns), the same values as the PNG
+
+
+def clean_image(data: bytes, *, expected_format: str) -> CleanImage:
     """`expected_format` is "PNG" or "JPEG", as the magic bytes said; Pillow must agree."""
     if expected_format not in _FORMATS:
         raise ValueError(expected_format)
@@ -59,4 +67,6 @@ def clean_image(data: bytes, *, expected_format: str) -> bytes:
     clean = Image.frombytes("L", size, pixels)  # nothing but the pixels
     out = io.BytesIO()
     clean.save(out, format="PNG")
-    return out.getvalue()
+    width, height = size
+    grid = np.frombuffer(pixels, dtype=np.uint8).reshape(height, width)
+    return CleanImage(png=out.getvalue(), pixels=grid)

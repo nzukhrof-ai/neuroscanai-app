@@ -12,6 +12,7 @@ from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.crypto import decode_master_key
+from app.inference.contract import DEFAULT_UNCERTAIN_THRESHOLD
 
 IPNetwork = IPv4Network | IPv6Network
 
@@ -51,6 +52,9 @@ class Settings(BaseSettings):
     # Where encrypted scan, mask and quarantine files are kept (git-ignored). Files are named by
     # random id only; without MASTER_KEY and the database they cannot be read.
     storage_dir: Path = REPO_ROOT / "storage"
+    # A confidence below this marks the result "Uncertain — specialist review recommended"
+    # (CLAUDE.md). Applied when a scan is analysed; earlier results keep the flag they got.
+    uncertain_threshold: float = Field(default=DEFAULT_UNCERTAIN_THRESHOLD, gt=0.0, lt=1.0)
 
     @field_validator("session_secret")
     @classmethod

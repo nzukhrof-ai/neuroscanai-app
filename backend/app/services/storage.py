@@ -55,12 +55,19 @@ class FileStore:
 
     @contextmanager
     def create(
-        self, db: Session, *, owner_id: uuid.UUID, scan_id: uuid.UUID, kind: FileKind
+        self,
+        db: Session,
+        *,
+        owner_id: uuid.UUID,
+        scan_id: uuid.UUID,
+        kind: FileKind,
+        file_id: uuid.UUID | None = None,
     ) -> Iterator[FileWriter]:
         """Write a new encrypted file. On leaving the block without an error the file is
         complete, renamed into place, and its row (with the wrapped key) is added to `db`.
-        On an error the partial file is deleted and nothing is added."""
-        file_id = uuid.uuid4()
+        On an error the partial file is deleted and nothing is added. `file_id` lets the caller
+        name the file in advance (a new random id from uuid4); by default one is made here."""
+        file_id = file_id or uuid.uuid4()
         data_key = new_data_key()
         final = self.path_for(file_id)
         partial = final.with_suffix(PARTIAL_SUFFIX)

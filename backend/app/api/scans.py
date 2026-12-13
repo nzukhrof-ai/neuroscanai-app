@@ -37,6 +37,7 @@ from app.schemas.scans import (
     ScanUploadedOut,
     error_message,
     is_uncertain,
+    stored_card,
 )
 from app.services import scans as scan_service
 from app.services import uploads
@@ -166,7 +167,7 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         scan = scan_service.get_own_scan(db, current.user, scan_id, Action.VIEW_SCAN)
     except scan_service.ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
-    facts = scan_service.latest_facts(db, scan)
+    facts = stored_card(scan_service.latest_facts(db, scan))
     return ScanOut(
         id=scan.id,
         status=scan.status,

@@ -493,3 +493,65 @@ row, and unfinished `.part` files.
 **D67. mypy and nibabel.**
 nibabel types only part of its API. `untyped_calls_exclude = ["nibabel"]` lets strict mypy accept
 calls into it, instead of a `type: ignore` on each call.
+
+## M3 commit 4 — mock inference and the facts card (2026-12-14)
+
+**D68. The analyzer runs inside the sandboxed child, after cleaning.**
+The pixels come from an untrusted upload, so they are analysed where they were parsed: in the
+child process with the time and memory limits and no secrets (D62). The child is now started as
+`app.worker.child <format> <analyzer>`; the analyzer name comes from a fixed list and the child
+refuses any other. It sends back the clean image, a small strict "finding" and, with a tumor, the
+mask. The parent never decodes an image or a mask; it only checks the finding and stores bytes.
+The same answer comes out in and out of the sandbox (tested). For the real models (Phase 3) the
+time and memory limits will need to be measured again, since a neural network is far heavier
+than the mock.
+
+**D69. The facts card in code: strict, closed, and built in one place.**
+`app/inference/contract.py`. A `Finding` (what an analyzer says) and a `FactsCard` (what is stored
+and returned) are both strict pydantic models: no type coercion ("true" is not a boolean), unknown
+fields refused, every card key always present. Labels, hemispheres and regions are fixed lists
+(12 regions), so no free text can reach the report-writing LLM later (SECURITY.md section 13).
+`build_facts_card` is the only producer and applies the rules that do not depend on the model;
+the card also checks the same rules itself, so an inconsistent card cannot be made by any route.
+A finding that breaks the contract (a tumor without a mask, a mask without a tumor, a 3D tumor
+without a volume, a different model's answer) fails the scan with the new failure code
+`analysis_failed` and nothing is kept. The card is checked again when it is read back:
+PostgreSQL's `jsonb` does not keep key order, so `GET /scans/{id}` returns it through the model,
+in the order of CLAUDE.md and with a typed schema for the frontend.
+
+**D70. How the CLAUDE.md rules are read (owner to confirm the first two).**
+- 2D: `hemisphere` is `cannot_verify` for every 2D image, also a single DICOM slice. CLAUDE.md
+  names JPG/PNG only; a single slice does have an orientation, but one slice is a weak basis for
+  a side, and one rule is simpler to check. `regions` stay allowed on 2D images (CLAUDE.md does
+  not forbid them), though a lobe on an unoriented image is just as hard to verify.
+- `uncertain` applies to `no_tumor` too: a low-confidence "no tumor" is as much in need of review.
+- Not a brain MRI: status `rejected`, code `not_brain_mri`; the clean image is not kept (like
+  every rejection), the card is (it holds nothing identifying, and shows which model refused).
+- `uncertain` is decided when the scan is analysed and stored in the card. Changing
+  `UNCERTAIN_THRESHOLD` (new setting, between 0 and 1, default 0.70) does not relabel earlier
+  results.
+
+**D71. The mock analyzer `mock-1`.**
+Deterministic: every choice comes from a SHA-256 of the pixels (sampled on a grid above a million
+values, so a 500 MB volume is not copied to hash it). Safety gate: an image without any contrast
+(every pixel the same) is "not a brain MRI". Label: one of the four, evenly; confidence 0.55 to
+0.98, so about a third fall below 0.70. Mask: an ellipsoid (12 % of each side) in the left or
+right half, in the middle for pituitary. Hemisphere and volume are measured from that mask
+(centre of mass along the left-right axis, 5 % band for midline; voxel count times voxel volume),
+so the card always agrees with the segmentation, as the report check (CGVM, Phase 3) will need
+from the real models. Regions: one lobe, or the sellar region for pituitary. Its answers mean
+nothing medically.
+
+**D72. Masks.**
+NIfTI-1, uint8 with values 0 and 1, never empty, written from scratch like the clean image, on
+exactly its grid: same shape and affine (RAS+) for volumes; for PNG/JPEG the axes are (row,
+column, 1) of the stored PNG with an identity affine. Encrypted with its own data key (D52), kind
+`mask`. The card's `mask_file` is `masks/<stored file id>.nii.gz`: a reference to the
+`stored_files` row, never a path (files on disk have random names). The id is chosen before
+anything is stored (`FileStore.create(file_id=...)`), so the whole card is checked first and
+image, mask, card and the end of the scan are committed in one transaction.
+
+**D73. Inference code lives in `backend/app/inference`, not in `ml/`.**
+`ml/README.md` planned the mock wrappers in `ml/`. The worker has to import the analyzer, and the
+backend is its own uv project; importing from a folder outside it would need path tricks or a
+second package. `ml/` keeps training notes and export steps for Phase 3; weights stay out of git.

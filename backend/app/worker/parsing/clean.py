@@ -3,6 +3,9 @@
 PNG/JPEG -> a new greyscale PNG. DICOM, DICOM zip, NIfTI, NIfTI gz -> a new NIfTI-1 .nii.gz in RAS+
 orientation. Raises ParseError with a fixed code; any other exception means the file could not be
 read and is treated as unreadable by the caller.
+
+Also hands back the clean pixels for the analyzer (app/inference), and the grid (affine) a mask
+must be written on so it lines up with the stored image.
 """
 
 import warnings
@@ -10,13 +13,15 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 import numpy as np
+import numpy.typing as npt
 
+from app.inference.analyzer import AnalysisInput
 from app.models import InputType, UploadFormat
 from app.worker.parsing.archives import dicom_files_from_zip, gunzip_limited
 from app.worker.parsing.dicom import volume_from_dicom
 from app.worker.parsing.images import clean_image
 from app.worker.parsing.nifti import read_nifti
-from app.worker.parsing.volume import Volume, to_clean_nifti_gz
+from app.worker.parsing.volume import Volume, canonical, nifti_gz
 
 
 class ImageFormat(StrEnum):
@@ -37,6 +42,10 @@ class Cleaned:
     burned_in_text: bool
     image_format: ImageFormat
     image: bytes
+    analysis_input: AnalysisInput
+    # Voxel -> millimetres for masks. A PNG/JPEG has no physical grid: identity, and the mask's
+    # axes are (row, column, 1) of the stored PNG.
+    affine: npt.NDArray[np.float64]
 
 
 def _volume(upload_format: UploadFormat, data: bytes) -> Volume:
@@ -59,11 +68,25 @@ def clean_upload(upload_format: UploadFormat, data: bytes) -> Cleaned:
             # answer in the M3 plan review).
             expected = "PNG" if upload_format is UploadFormat.PNG else "JPEG"
             image = clean_image(data, expected_format=expected)
-            return Cleaned(InputType.IMAGE_2D, True, ImageFormat.PNG, image)
+            pixels = image.pixels.astype(np.float32)[:, :, np.newaxis]
+            return Cleaned(
+                input_type=InputType.IMAGE_2D,
+                burned_in_text=True,
+                image_format=ImageFormat.PNG,
+                image=image.png,
+                analysis_input=AnalysisInput(InputType.IMAGE_2D, pixels, None),
+                affine=np.eye(4),
+            )
         volume = _volume(upload_format, data)
+        input_type = InputType.IMAGE_2D if volume.is_2d else InputType.VOLUME_3D
+        voxels, affine = canonical(volume)
         return Cleaned(
-            input_type=InputType.IMAGE_2D if volume.is_2d else InputType.VOLUME_3D,
+            input_type=input_type,
             burned_in_text=volume.burned_in_text,
             image_format=ImageFormat.NIFTI_GZ,
-            image=to_clean_nifti_gz(volume),
+            image=nifti_gz(voxels, affine),
+            analysis_input=AnalysisInput(
+                input_type, voxels, float(abs(np.linalg.det(affine[:3, :3])))
+            ),
+            affine=affine,
         )

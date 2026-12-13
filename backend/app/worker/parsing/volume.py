@@ -54,12 +54,23 @@ def check_affine(affine: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     return affine
 
 
-def to_clean_nifti_gz(volume: Volume) -> bytes:
+def canonical(volume: Volume) -> tuple[FloatArray, npt.NDArray[np.float64]]:
+    """The voxels (float32, no NaN or infinity) and affine in the closest RAS+ orientation: the
+    first axis then runs from the patient's left to right. Stored and analysed in this form."""
     data = np.nan_to_num(np.asarray(volume.data, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
-    image = nib.Nifti1Image(data, check_affine(volume.affine))  # fresh header, no extensions
-    canonical = nib.as_closest_canonical(image)
-    clean = nib.Nifti1Image(np.asarray(canonical.dataobj, dtype=np.float32), canonical.affine)
-    clean.header.set_xyzt_units(xyz="mm")
-    clean.set_qform(canonical.affine, code=1)
-    clean.set_sform(canonical.affine, code=1)
-    return gzip.compress(clean.to_bytes(), compresslevel=6, mtime=0)
+    image = nib.Nifti1Image(data, check_affine(volume.affine))
+    turned = nib.as_closest_canonical(image)
+    return np.asarray(turned.dataobj, dtype=np.float32), np.asarray(turned.affine, np.float64)
+
+
+def nifti_gz(data: npt.NDArray[np.generic], affine: npt.NDArray[np.float64]) -> bytes:
+    """A brand-new NIfTI-1 .nii.gz: fresh header, no text, no extensions. Also used for masks."""
+    image = nib.Nifti1Image(data, affine)
+    image.header.set_xyzt_units(xyz="mm")
+    image.set_qform(affine, code=1)
+    image.set_sform(affine, code=1)
+    return gzip.compress(image.to_bytes(), compresslevel=6, mtime=0)
+
+
+def to_clean_nifti_gz(volume: Volume) -> bytes:
+    return nifti_gz(*canonical(volume))

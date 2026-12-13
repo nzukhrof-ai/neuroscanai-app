@@ -221,7 +221,7 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
   "input_type": "3d_volume | 2d_image | null",
   "burned_in_text_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",
-  "facts": { "...the facts card (CLAUDE.md), once done..." },
+  "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
   "created_at": "...", "finished_at": "... or null"
@@ -229,6 +229,36 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 ```
 Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
 they are not null. Polling is not written to the audit log.
+
+`facts` is set when the status is `done`, and also when it is `rejected` because the scan is not a
+brain MRI. Every key is always present (D69):
+```json
+{
+  "input_type": "3d_volume",
+  "is_brain_mri": true,
+  "tumor_present": true,
+  "tumor_type": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+  "hemisphere": "left",
+  "regions": ["frontal lobe"],
+  "volume_ml": 24.1,
+  "mask_file": "masks/<uuid>.nii.gz"
+}
+```
+| Case | Values |
+|---|---|
+| Labels | `glioma`, `meningioma`, `pituitary`, `no_tumor` |
+| Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
+| Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
+| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
+| 2D image | `hemisphere` is `cannot_verify` and `volume_ml` is null when there is a tumor |
+| No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
+| Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
+
+`mask_file` names the segmentation mask; it is not a URL or a path, and the endpoint that serves it
+comes in M5. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
+for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
+column, 1) of the stored PNG (D72). Results now come from the mock analyzer `mock-1` (D71): they
+show the format, not a diagnosis.
 
 ## Owner command line (no endpoint)
 

@@ -240,6 +240,12 @@ def test_nifti_is_turned_to_ras() -> None:
     assert np.all(np.diag(image.affine)[:3] > 0)
     expected = np.arange(6 * 7 * 5, dtype=np.float32).reshape(6, 7, 5)[::-1]
     assert np.array_equal(np.asarray(image.dataobj), expected)
+    # The analyzer sees exactly the stored voxels (RAS+, so "left" means the same everywhere),
+    # with the voxel size from the affine (1 x 1 x 2 mm), and masks share the stored grid.
+    assert np.array_equal(cleaned.analysis_input.pixels, expected)
+    assert cleaned.analysis_input.input_type is InputType.VOLUME_3D
+    assert cleaned.analysis_input.voxel_volume_mm3 == pytest.approx(2.0)
+    assert np.allclose(cleaned.affine, image.affine)
 
 
 def test_nifti_gz_and_2d_and_4d_with_one_time_point() -> None:
@@ -325,7 +331,11 @@ def test_png_metadata_is_dropped_and_pixels_kept() -> None:
     assert cleaned.burned_in_text is True  # always for PNG/JPEG
     image = _png_out(cleaned)
     assert image.size == (16, 12)
-    assert set(np.asarray(image).ravel().tolist()) == {128}
+    assert np.array_equal(np.asarray(image), synthetic.png_pixels((16, 12)))
+    # The analyzer gets the same pixels, as (rows, columns, 1) with no physical size.
+    assert cleaned.analysis_input.pixels.shape == (12, 16, 1)
+    assert np.array_equal(cleaned.analysis_input.pixels[:, :, 0], synthetic.png_pixels((16, 12)))
+    assert cleaned.analysis_input.voxel_volume_mm3 is None
 
 
 def test_jpeg_becomes_a_clean_png_with_exif_orientation_applied() -> None:

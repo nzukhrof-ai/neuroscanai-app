@@ -63,7 +63,7 @@ def main() -> None:
             continue
         with sessions() as db:
             try:
-                process_scan(db, store, scan_id)
+                process_scan(db, store, scan_id, uncertain_threshold=settings.uncertain_threshold)
             except Exception:
                 # Never crash the loop on one scan; the sweep marks it interrupted later.
                 logger.exception("scan %s: unexpected error", scan_id)

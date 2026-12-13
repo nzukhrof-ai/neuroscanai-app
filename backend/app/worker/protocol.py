@@ -1,25 +1,27 @@
 """What the parsing child sends back on stdout: a small JSON report plus named files.
 
     4 bytes: header length (big-endian) | header (JSON) | the files' bytes, one after another
-    header = {"report": {...}, "files": [["image", <length>], ...]}
+    header = {"report": {...}, "files": [["image", <length>], ["mask", <length>]]}
 
 The parent treats the child's output as untrusted: the header size is capped, the report is checked
-by a strict model (unknown fields refused), only expected file names are accepted, and the lengths
-must add up exactly. JSON only; nothing is unpickled.
+by a strict model (unknown fields refused; the analyzer's finding is validated in pydantic's strict
+JSON mode, so "true" is not a boolean and "0.9" is not a number), only expected file names are
+accepted, and the lengths must add up exactly. JSON only; nothing is unpickled.
 """
 
 import json
 import struct
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.inference.contract import Finding
 from app.models import InputType
 from app.worker.errors import ErrorCode
 from app.worker.parsing.clean import ImageFormat
 
 MAX_HEADER_BYTES = 64 * 1024
-FILE_NAMES = frozenset({"image"})
+FILE_NAMES = frozenset({"image", "mask"})
 
 
 class ProtocolError(Exception):
@@ -34,6 +36,8 @@ class ChildReport(BaseModel):
     input_type: InputType | None = None
     burned_in_text: bool = False
     image_format: ImageFormat | None = None
+    model_name: str | None = Field(default=None, max_length=64)
+    finding: Finding | None = None
 
 
 def encode(report: ChildReport, files: dict[str, bytes]) -> bytes:
@@ -55,7 +59,9 @@ def decode(blob: bytes) -> tuple[ChildReport, dict[str, bytes]]:
         raise ProtocolError("bad header length")
     try:
         header: Any = json.loads(blob[4 : 4 + header_length])
-        report = ChildReport.model_validate(header["report"])
+        # Validated from JSON text, not from the parsed dict: in strict mode pydantic accepts
+        # enum values as strings only in JSON mode.
+        report = ChildReport.model_validate_json(json.dumps(header["report"]))
         listing = header["files"]
     except (ValueError, KeyError, TypeError, ValidationError) as exc:
         raise ProtocolError("bad header") from exc

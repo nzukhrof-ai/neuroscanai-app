@@ -1,11 +1,13 @@
 """Response bodies for /scans. Texts follow DESIGN.md: plain, short, say what to do."""
 
+import json
 import uuid
 from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
 
+from app.inference.contract import FactsCard
 from app.models import InputType, ScanStatus, UploadFormat
 from app.worker.errors import ErrorCode
 
@@ -27,6 +29,7 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.WORKER_FAILED: "The scan could not be processed. Upload it again.",
     ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
     ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
+    ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
     ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
     ErrorCode.NOT_BRAIN_MRI: "This does not look like a brain MRI. Upload a brain MRI scan.",
     ErrorCode.NO_IMAGE_DATA: "The file holds no images. Upload the image files of the series.",
@@ -71,7 +74,7 @@ class ScanOut(BaseModel):
     input_type: InputType | None
     burned_in_text_warning: str | None
     error: str | None
-    facts: dict[str, Any] | None
+    facts: FactsCard | None
     uncertain: str | None
     disclaimer: str = DISCLAIMER
     created_at: datetime
@@ -84,8 +87,11 @@ def error_message(code: str | None) -> str | None:
     return ERROR_MESSAGES.get(code, GENERIC_ERROR)
 
 
-def is_uncertain(facts: dict[str, Any] | None) -> bool:
-    if not facts:
-        return False
-    tumor_type = facts.get("tumor_type")
-    return isinstance(tumor_type, dict) and tumor_type.get("uncertain") is True
+def stored_card(facts: dict[str, Any] | None) -> FactsCard | None:
+    """A facts card as read back from the database (JSONB), checked again against the contract.
+    Validated from JSON text: strict mode accepts enum values as strings only in JSON mode."""
+    return None if facts is None else FactsCard.model_validate_json(json.dumps(facts))
+
+
+def is_uncertain(card: FactsCard | None) -> bool:
+    return card is not None and card.tumor_type is not None and card.tumor_type.uncertain

@@ -181,8 +181,26 @@ def gz(data: bytes) -> bytes:
     return gzip.compress(data, mtime=0)
 
 
-def png(size: tuple[int, int] = (16, 12), *, mode: str = "L", metadata: bool = True) -> bytes:
-    image = Image.new(mode, size, color=128 if mode in ("L", "I;16") else (120, 60, 30))
+def png_pixels(size: tuple[int, int] = (16, 12)) -> npt.NDArray[np.uint8]:
+    """The greyscale pattern of png(): a gradient, so the mock's "no contrast" gate passes."""
+    width, height = size
+    rows, columns = np.mgrid[0:height, 0:width]
+    pattern: npt.NDArray[np.uint8] = ((rows * 13 + columns * 7) % 256).astype(np.uint8)
+    return pattern
+
+
+def png(
+    size: tuple[int, int] = (16, 12),
+    *,
+    mode: str = "L",
+    metadata: bool = True,
+    blank: bool = False,
+) -> bytes:
+    """Mode "L" is png_pixels() unless `blank` (every pixel 128); other modes are one colour."""
+    if mode == "L" and not blank:
+        image = Image.fromarray(png_pixels(size), mode="L")
+    else:
+        image = Image.new(mode, size, color=128 if mode in ("L", "I;16") else (120, 60, 30))
     out = io.BytesIO()
     if metadata:
         info = PngInfo()

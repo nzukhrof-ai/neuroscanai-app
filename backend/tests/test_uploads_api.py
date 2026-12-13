@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.cookies import CSRF_HEADER
 from app.core.rate_limit import Limit, RateLimiter, RedisContext
 from app.core.time import utcnow
+from app.inference.contract import FactsCard, Hemisphere
 from app.models import (
     Analysis,
     FileKind,
@@ -25,10 +26,18 @@ from app.models import (
     UploadFormat,
     User,
 )
-from app.schemas.scans import BURNED_IN_NOTICE, DISCLAIMER, ERROR_MESSAGES, UNCERTAIN_NOTICE
+from app.schemas.scans import (
+    BURNED_IN_NOTICE,
+    DISCLAIMER,
+    ERROR_MESSAGES,
+    UNCERTAIN_NOTICE,
+    is_uncertain,
+)
 from app.services import job_queue, uploads
 from app.services.storage import FileStore
 from app.services.uploads import Refusal, UploadRefusedError
+from app.worker.process import process_scan
+from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.helpers import PASSWORD, add_user, audit_events
 
@@ -413,7 +422,16 @@ def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session
 
     done = _add_scan(db, user, ScanStatus.DONE)
     done.burned_in_text_warning = True
-    facts = {"is_brain_mri": True, "tumor_type": {"label": "glioma", "uncertain": True}}
+    facts = {
+        "input_type": "2d_image",
+        "is_brain_mri": True,
+        "tumor_present": False,
+        "tumor_type": {"label": "no_tumor", "confidence": 0.61, "uncertain": True},
+        "hemisphere": None,
+        "regions": [],
+        "volume_ml": None,
+        "mask_file": None,
+    }
     db.add(Analysis(scan_id=done.id, facts=facts, model_name="mock-1"))
     db.commit()
     body = client.get(f"/scans/{done.id}").json()
@@ -421,6 +439,32 @@ def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session
     assert body["uncertain"] == UNCERTAIN_NOTICE
     assert body["burned_in_text_warning"] == BURNED_IN_NOTICE
     assert body["disclaimer"] == DISCLAIMER
+
+
+def test_status_returns_the_whole_facts_card_from_the_worker(
+    client: TestClient, db: Session, storage: Path
+) -> None:
+    """Upload, run the real worker step (real child, real mock), read the result."""
+    sign_in(client, db)
+    scan_id = client.post("/scans", content=synthetic.png(), headers=OCTET).json()["scan_id"]
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id))
+
+    body = client.get(f"/scans/{scan_id}").json()
+    assert body["status"] == "done"
+    assert body["input_type"] == "2d_image"
+    card = FactsCard.model_validate_json(json.dumps(body["facts"]))
+    assert list(body["facts"]) == list(FactsCard.model_fields)
+    assert card.hemisphere in (None, Hemisphere.CANNOT_VERIFY)  # 2D: never a side
+    assert body["uncertain"] == (UNCERTAIN_NOTICE if is_uncertain(card) else None)
+    assert body["disclaimer"] == DISCLAIMER
+
+    blank = client.post("/scans", content=synthetic.png(blank=True), headers=OCTET).json()
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(blank["scan_id"]))
+    body = client.get(f"/scans/{blank['scan_id']}").json()
+    assert body["status"] == "rejected"
+    assert body["error"] == ERROR_MESSAGES["not_brain_mri"]
+    assert body["facts"]["is_brain_mri"] is False
+    assert body["uncertain"] is None
 
 
 def test_audit_details_hold_no_file_content_or_names(client: TestClient, db: Session) -> None:

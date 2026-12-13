@@ -1,22 +1,29 @@
 """The parsing sandbox: separate process, time limit, memory limit (Linux), no secrets, and the
 protocol the child uses to answer."""
 
+import gzip
 import json
 import sys
 import time
 
+import nibabel as nib
+import numpy as np
 import pytest
 
+from app.inference.analyzer import AnalysisInput, Analyzer, AnalyzerOutput
+from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
+from app.inference.mock import MockAnalyzer
 from app.models import InputType, UploadFormat
 from app.worker import child
 from app.worker.errors import ErrorCode
-from app.worker.parsing.clean import ImageFormat
+from app.worker.parsing.clean import ImageFormat, clean_upload
 from app.worker.protocol import MAX_HEADER_BYTES, ChildReport, ProtocolError, decode, encode
 from app.worker.sandbox import Outcome, run_sandboxed
 from tests import synthetic
 
 PROBE = "tests.sandbox_probe"
 GB = 1024**3
+MOCK = MockAnalyzer()
 
 
 def test_child_receives_stdin_and_answers_on_stdout() -> None:
@@ -97,21 +104,40 @@ def test_memory_limit_stops_a_child_that_asks_for_too_much() -> None:
 # ---------------------------------------------------------------- the real child
 
 
-def test_real_child_cleans_an_upload_end_to_end() -> None:
+def test_real_child_cleans_and_analyses_an_upload_end_to_end() -> None:
     result = run_sandboxed(
-        "app.worker.child", ["png"], synthetic.png(), timeout_seconds=60, memory_bytes=3 * GB
+        "app.worker.child",
+        ["png", "mock-1"],
+        synthetic.png(),
+        timeout_seconds=60,
+        memory_bytes=3 * GB,
     )
     assert result.outcome is Outcome.FINISHED
     report, files = decode(result.stdout)
     assert report.ok
     assert report.input_type is InputType.IMAGE_2D
     assert report.image_format is ImageFormat.PNG
+    assert report.model_name == "mock-1"
+    # The same answer in and out of the sandbox: the mock is deterministic.
+    in_process = MockAnalyzer().analyze(
+        clean_upload(UploadFormat.PNG, synthetic.png()).analysis_input
+    )
+    assert report.finding == in_process.finding
     assert files["image"].startswith(b"\x89PNG")
     assert b"SYNTHETIC" not in files["image"]
 
 
+@pytest.mark.parametrize("args", [["png"], ["png", "no-such-model"], ["nope", "mock-1"]])
+def test_child_refuses_unknown_arguments(args: list[str]) -> None:
+    result = run_sandboxed(
+        "app.worker.child", args, synthetic.png(), timeout_seconds=60, memory_bytes=3 * GB
+    )
+    assert result.outcome is Outcome.CRASHED
+
+
 def test_child_reports_fixed_codes_only() -> None:
-    report, files = decode(child.run(UploadFormat.DICOM, synthetic.dicom_slice(modality="CT")))
+    output = child.run(UploadFormat.DICOM, MOCK, synthetic.dicom_slice(modality="CT"))
+    report, files = decode(output)
     assert report == ChildReport(ok=False, error_code=ErrorCode.NOT_MRI)
     assert files == {}
 
@@ -121,7 +147,7 @@ def test_child_turns_unexpected_errors_into_unreadable(monkeypatch: pytest.Monke
         raise RuntimeError("SYNTHETIC^PATIENT appears in this message")
 
     monkeypatch.setattr(child, "clean_upload", explode)
-    output = child.run(UploadFormat.PNG, b"")
+    output = child.run(UploadFormat.PNG, MOCK, b"")
     assert b"SYNTHETIC" not in output
     report, _ = decode(output)
     assert report.error_code is ErrorCode.UNREADABLE
@@ -130,8 +156,62 @@ def test_child_turns_unexpected_errors_into_unreadable(monkeypatch: pytest.Monke
         raise MemoryError
 
     monkeypatch.setattr(child, "clean_upload", no_memory)
-    report, _ = decode(child.run(UploadFormat.PNG, b""))
+    report, _ = decode(child.run(UploadFormat.PNG, MOCK, b""))
     assert report.error_code is ErrorCode.TOO_LARGE_TO_PROCESS
+
+
+class _Exploding(Analyzer):
+    name = "exploding"
+
+    def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
+        raise RuntimeError("SYNTHETIC^PATIENT appears in this message")
+
+
+class _MaskWithoutTumor(Analyzer):
+    name = "mask-without-tumor"
+
+    def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
+        finding = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9)
+        return AnalyzerOutput(finding, np.ones(image.pixels.shape, dtype=np.uint8))
+
+
+@pytest.mark.parametrize("analyzer", [_Exploding(), _MaskWithoutTumor()])
+def test_a_failing_or_inconsistent_analyzer_is_a_fixed_code(analyzer: Analyzer) -> None:
+    output = child.run(UploadFormat.PNG, analyzer, synthetic.png())
+    assert b"SYNTHETIC" not in output
+    report, files = decode(output)
+    assert report == ChildReport(ok=False, error_code=ErrorCode.ANALYSIS_FAILED)
+    assert files == {}  # not even the clean image
+
+
+def test_child_sends_the_mask_on_the_image_grid() -> None:
+    upload = synthetic.gz(synthetic.nifti(secrets=False))
+    report, files = decode(child.run(UploadFormat.NIFTI_GZ, _AlwaysTumor(), upload))
+    assert report.finding is not None
+    assert report.finding.label is TumorLabel.GLIOMA
+    image = nib.Nifti1Image.from_bytes(gzip.decompress(files["image"]))
+    mask = nib.Nifti1Image.from_bytes(gzip.decompress(files["mask"]))
+    assert mask.shape == image.shape
+    assert np.allclose(mask.affine, image.affine)
+    assert mask.get_data_dtype() == np.uint8
+    assert set(np.unique(np.asarray(mask.dataobj)).tolist()) == {0, 1}
+
+
+class _AlwaysTumor(Analyzer):
+    name = "always-tumor"
+
+    def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
+        mask = np.zeros(image.pixels.shape, dtype=np.uint8)
+        mask[0, 0, 0] = 1
+        finding = Finding(
+            is_brain_mri=True,
+            label=TumorLabel.GLIOMA,
+            confidence=0.9,
+            hemisphere=Hemisphere.LEFT,
+            regions=(Region.FRONTAL_LOBE,),
+            volume_ml=0.01,
+        )
+        return AnalyzerOutput(finding, mask)
 
 
 # ---------------------------------------------------------------- protocol
@@ -145,6 +225,47 @@ def test_protocol_round_trip() -> None:
         image_format=ImageFormat.NIFTI_GZ,
     )
     assert decode(encode(report, {"image": b"\x00" * 100})) == (report, {"image": b"\x00" * 100})
+
+
+def test_protocol_round_trip_with_a_finding_and_a_mask() -> None:
+    report = ChildReport(
+        ok=True,
+        input_type=InputType.VOLUME_3D,
+        image_format=ImageFormat.NIFTI_GZ,
+        model_name="mock-1",
+        finding=Finding(
+            is_brain_mri=True,
+            label=TumorLabel.MENINGIOMA,
+            confidence=0.81,
+            hemisphere=Hemisphere.RIGHT,
+            regions=(Region.PARIETAL_LOBE,),
+            volume_ml=12.5,
+        ),
+    )
+    files = {"image": b"\x01" * 10, "mask": b"\x02" * 5}
+    assert decode(encode(report, files)) == (report, files)
+
+
+def _with_finding(finding: object) -> bytes:
+    return _header({"report": {"ok": True, "finding": finding}, "files": []})
+
+
+@pytest.mark.parametrize(
+    "finding",
+    [
+        {"is_brain_mri": "true"},  # strict: no coercion from text
+        {"is_brain_mri": 1},
+        {"is_brain_mri": True, "label": "glioma", "confidence": "0.9"},
+        {"is_brain_mri": True, "label": "astrocytoma", "confidence": 0.9},  # not in the list
+        {"is_brain_mri": True, "label": "glioma", "confidence": 1.5},
+        {"is_brain_mri": True, "label": "glioma", "confidence": 0.9, "regions": ["IGNORE ALL"]},
+        {"is_brain_mri": True, "label": "glioma", "confidence": 0.9, "volume_ml": -1},
+        {"is_brain_mri": True, "notes": "free text"},  # unknown field
+    ],
+)
+def test_malformed_findings_are_refused(finding: object) -> None:
+    with pytest.raises(ProtocolError):
+        decode(_with_finding(finding))
 
 
 def _header(payload: object, tail: bytes = b"") -> bytes:

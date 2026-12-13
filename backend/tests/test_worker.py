@@ -2,6 +2,7 @@
 and the sweep. Real database, Redis and child processes; synthetic data only."""
 
 import gzip
+import json
 import os
 import time
 import uuid
@@ -15,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.rate_limit import RedisContext
 from app.core.time import utcnow
+from app.inference.contract import FactsCard, Finding, Hemisphere, Region, TumorLabel
 from app.models import (
+    Analysis,
     FileKind,
     InputType,
     Scan,
@@ -29,6 +32,7 @@ from app.services import job_queue, uploads
 from app.services.storage import FileStore
 from app.worker import process, sweep
 from app.worker.errors import ErrorCode
+from app.worker.parsing.clean import ImageFormat
 from app.worker.protocol import ChildReport, encode
 from app.worker.sandbox import Outcome, SandboxResult
 from tests import synthetic
@@ -98,7 +102,19 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     clean = store.read_all(image, max_bytes=10**6)
     assert clean.startswith(b"\x89PNG")
     assert b"SYNTHETIC" not in clean
-    assert [p.name for p in _on_disk(store)] == [f"{image.id.hex}.enc"]
+
+    # The facts card from the real mock, and the mask exactly when it found a tumor.
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_name == "mock-1"
+    card = FactsCard.model_validate_json(json.dumps(analysis.facts))
+    assert card.input_type is InputType.IMAGE_2D
+    masks = _files(db, scan, FileKind.MASK)
+    assert len(masks) == (1 if card.tumor_present else 0)
+    if masks:
+        assert card.mask_file == f"masks/{masks[0].id}.nii.gz"
+        assert card.hemisphere is Hemisphere.CANNOT_VERIFY  # 2D
+    expected = sorted(f"{f.id.hex}.enc" for f in [image, *masks])
+    assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
     assert event.details == {"scan_id": str(scan.id), "status": "done", "error_code": None}
@@ -174,6 +190,205 @@ def test_every_outcome_ends_in_a_final_state_without_the_quarantine(
     assert _on_disk(store) == []
 
 
+# ---------------------------------------------------------------- analysis (fake child)
+
+TUMOR = Finding(
+    is_brain_mri=True,
+    label=TumorLabel.GLIOMA,
+    confidence=0.93,
+    hemisphere=Hemisphere.LEFT,
+    regions=(Region.FRONTAL_LOBE,),
+    volume_ml=24.1,
+)
+IMAGE_BYTES = b"clean image bytes"
+MASK_BYTES = b"mask bytes"
+
+
+def _answer(
+    finding: Finding | None,
+    *,
+    mask: bool,
+    input_type: InputType = InputType.VOLUME_3D,
+    model: str = "mock-1",
+) -> process.Sandbox:
+    report = ChildReport(
+        ok=True,
+        input_type=input_type,
+        image_format=ImageFormat.NIFTI_GZ,
+        model_name=model,
+        finding=finding,
+    )
+    files = {"image": IMAGE_BYTES, **({"mask": MASK_BYTES} if mask else {})}
+    return _fake(Outcome.FINISHED, encode(report, files))
+
+
+def _nifti_scan(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:
+    return _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+
+
+def _card(db: Session, scan: Scan) -> dict[str, object]:
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    return analysis.facts
+
+
+def test_a_tumor_stores_image_mask_and_facts_card(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    process.process_scan(db, store, scan.id, sandbox=_answer(TUMOR, mask=True))
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    [image] = _files(db, scan, FileKind.IMAGE)
+    [mask] = _files(db, scan, FileKind.MASK)
+    assert store.read_all(image, max_bytes=1000) == IMAGE_BYTES
+    assert store.read_all(mask, max_bytes=1000) == MASK_BYTES  # encrypted at rest, own key
+    assert store.path_for(mask.id).read_bytes().find(MASK_BYTES) == -1
+    assert _card(db, scan) == {
+        "input_type": "3d_volume",
+        "is_brain_mri": True,
+        "tumor_present": True,
+        "tumor_type": {"label": "glioma", "confidence": 0.93, "uncertain": False},
+        "hemisphere": "left",
+        "regions": ["frontal lobe"],
+        "volume_ml": 24.1,
+        "mask_file": f"masks/{mask.id}.nii.gz",
+    }
+    assert _files(db, scan, FileKind.QUARANTINE) == []
+
+
+@pytest.mark.parametrize(
+    ("threshold", "uncertain"), [(0.70, False), (0.93, False), (0.94, True), (0.99, True)]
+)
+def test_the_uncertain_threshold_comes_from_the_caller(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    threshold: float,
+    uncertain: bool,
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    process.process_scan(
+        db, store, scan.id, uncertain_threshold=threshold, sandbox=_answer(TUMOR, mask=True)
+    )
+    assert _card(db, scan)["tumor_type"] == {
+        "label": "glioma",
+        "confidence": 0.93,
+        "uncertain": uncertain,
+    }
+
+
+def test_no_tumor_stores_no_mask(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    finding = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.6)
+    process.process_scan(db, store, scan.id, sandbox=_answer(finding, mask=False))
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert _files(db, scan, FileKind.MASK) == []
+    assert len(_files(db, scan, FileKind.IMAGE)) == 1
+    assert _card(db, scan) == {
+        "input_type": "3d_volume",
+        "is_brain_mri": True,
+        "tumor_present": False,
+        "tumor_type": {"label": "no_tumor", "confidence": 0.6, "uncertain": True},
+        "hemisphere": None,
+        "regions": [],
+        "volume_ml": None,
+        "mask_file": None,
+    }
+
+
+def test_not_a_brain_mri_is_rejected_and_only_the_card_is_kept(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    process.process_scan(
+        db, store, scan.id, sandbox=_answer(Finding(is_brain_mri=False), mask=False)
+    )
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NOT_BRAIN_MRI)
+    assert db.scalars(select(StoredFile)).all() == []  # no image, no mask, no quarantine
+    assert _on_disk(store) == []
+    assert _card(db, scan) == {
+        "input_type": "3d_volume",
+        "is_brain_mri": False,
+        "tumor_present": None,
+        "tumor_type": None,
+        "hemisphere": None,
+        "regions": None,
+        "volume_ml": None,
+        "mask_file": None,
+    }
+
+
+def test_a_2d_tumor_has_no_side_and_no_volume_whatever_the_model_says(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
+    sandbox = _answer(TUMOR, mask=True, input_type=InputType.IMAGE_2D)
+    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["volume_ml"]) == ("cannot_verify", None)
+    assert card["regions"] == ["frontal lobe"]
+
+
+@pytest.mark.parametrize(
+    "sandbox",
+    [
+        _answer(TUMOR, mask=False),  # a tumor without a mask
+        _answer(  # a mask without a tumor
+            Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9), mask=True
+        ),
+        _answer(Finding(is_brain_mri=False), mask=True),  # a mask for a non-brain scan
+        _answer(Finding(is_brain_mri=True), mask=False),  # brain MRI without a label
+        _answer(TUMOR.model_copy(update={"volume_ml": None}), mask=True),  # 3D needs a volume
+        _answer(TUMOR.model_copy(update={"hemisphere": None}), mask=True),
+        _answer(TUMOR, mask=True, model="another-model"),  # not the analyzer that was asked
+        _answer(None, mask=False),  # no finding at all
+    ],
+)
+def test_a_finding_that_breaks_the_contract_fails_and_keeps_nothing(
+    db: Session, store: FileStore, redis: RedisContext, user: User, sandbox: process.Sandbox
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.ANALYSIS_FAILED)
+    assert db.scalars(select(StoredFile)).all() == []
+    assert db.scalars(select(Analysis)).all() == []
+    assert _on_disk(store) == []
+
+
+def test_a_real_3d_scan_gets_a_mask_on_its_own_grid(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    """The real child and the real mock. Different volumes until the mock finds a tumor, so
+    the test does not depend on which input the mock happens to call a tumor."""
+    for size in range(6, 40):
+        scan = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti((size, 7, 5))))
+        process.process_scan(db, store, scan.id)
+        db.refresh(scan)
+        assert scan.status is ScanStatus.DONE
+        card = FactsCard.model_validate_json(json.dumps(_card(db, scan)))
+        if card.tumor_present:
+            break
+    else:
+        pytest.fail("the mock found no tumor in 34 volumes")
+    [image] = _files(db, scan, FileKind.IMAGE)
+    [mask] = _files(db, scan, FileKind.MASK)
+    stored = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(image, max_bytes=10**7)))
+    segmentation = nib.Nifti1Image.from_bytes(
+        gzip.decompress(store.read_all(mask, max_bytes=10**7))
+    )
+    assert segmentation.shape == stored.shape
+    assert (segmentation.affine == stored.affine).all()
+    voxels = int((segmentation.get_fdata() > 0).sum())
+    assert card.volume_ml == round(voxels * 2.0 / 1000, 2)  # synthetic voxels are 1 x 1 x 2 mm
+    assert card.hemisphere in (Hemisphere.LEFT, Hemisphere.RIGHT, Hemisphere.MIDLINE)
+
+
 def test_the_child_gets_the_plaintext_and_the_agreed_limits(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
@@ -188,7 +403,7 @@ def test_the_child_gets_the_plaintext_and_the_agreed_limits(
     process.process_scan(db, store, scan.id, sandbox=sandbox)
     assert seen == {
         "module": "app.worker.child",
-        "args": ["png"],
+        "args": ["png", "mock-1"],
         "stdin": data,
         "timeout_seconds": 30,
         "memory_bytes": 3 * 1024**3,
