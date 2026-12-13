@@ -1,0 +1,366 @@
+"""Reading and cleaning uploads (app/worker/parsing), in-process. Synthetic data only.
+
+The de-identification tests search the cleaned output's bytes for every synthetic identifying
+value (tests/synthetic.py IDENTIFYING): none may survive.
+"""
+
+import gzip
+import io
+import zipfile
+
+import nibabel as nib
+import numpy as np
+import pytest
+from PIL import Image
+
+from app.models import InputType, UploadFormat
+from app.worker import limits
+from app.worker.errors import ErrorCode, ParseError
+from app.worker.parsing.archives import dicom_files_from_zip, gunzip_limited
+from app.worker.parsing.clean import Cleaned, ImageFormat, clean_upload, image_format_for
+from tests import synthetic
+from tests.synthetic import IDENTIFYING
+
+
+def _no_identifying_bytes(blob: bytes) -> None:
+    found = [value for value in IDENTIFYING if value in blob]
+    assert found == [], f"identifying values survived cleaning: {found}"
+
+
+def _load(cleaned: Cleaned) -> nib.Nifti1Image:
+    assert cleaned.image_format is ImageFormat.NIFTI_GZ
+    raw = gzip.decompress(cleaned.image)
+    _no_identifying_bytes(raw)
+    image = nib.Nifti1Image.from_bytes(raw)
+    header = image.header
+    for field in ("descrip", "aux_file", "intent_name", "db_name"):
+        assert bytes(header[field]).strip(b"\x00 ") == b"", field
+    assert list(header.extensions) == []
+    return image
+
+
+def _refused(upload_format: UploadFormat, data: bytes) -> ErrorCode:
+    with pytest.raises(ParseError) as info:
+        clean_upload(upload_format, data)
+    return info.value.code
+
+
+# ---------------------------------------------------------------- DICOM
+
+
+def test_dicom_series_becomes_one_clean_volume_in_the_right_order() -> None:
+    files = synthetic.dicom_series(5)
+    files = [files[i] for i in (3, 0, 4, 1, 2)]  # file order must not matter
+    archive = synthetic.zip_of([(f"series/IM{i:04d}.dcm", f) for i, f in enumerate(files)])
+    cleaned = clean_upload(UploadFormat.DICOM_ZIP, archive)
+    assert cleaned.input_type is InputType.VOLUME_3D
+    assert cleaned.burned_in_text is False
+
+    image = _load(cleaned)
+    data = np.asarray(image.dataobj)
+    assert data.shape == (5, 6, 5)  # columns, rows, slices
+    assert np.allclose(image.header.get_zooms(), (1.1, 0.9, 2.0))
+    assert np.all(np.diag(image.affine)[:3] > 0)  # RAS+: left-right and front-back as everywhere
+    # Slices from foot to head: values 100, 110, ... (the marker 999 aside).
+    background = data[2, 2, :]
+    assert list(background) == [100, 110, 120, 130, 140]
+    # Geometry: the marker (row 0, column 0) is at DICOM LPS (-10, -20, z) = RAS (10, 20, z).
+    for k in range(5):
+        i, j = np.argwhere(data[:, :, k] == 999)[0]
+        world = image.affine @ np.array([i, j, k, 1.0])
+        assert np.allclose(world[:3], (10.0, 20.0, 2.0 * k)), (k, world)
+
+
+def test_single_dicom_file_is_a_2d_image_without_identifying_data() -> None:
+    cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice())
+    assert cleaned.input_type is InputType.IMAGE_2D
+    image = _load(cleaned)
+    assert image.shape == (5, 6, 1)
+
+
+def test_dicom_without_geometry_is_still_read_as_2d() -> None:
+    cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice(geometry=False))
+    assert cleaned.input_type is InputType.IMAGE_2D
+    _load(cleaned)
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"burned_in": "YES"}, True),
+        ({"burned_in": "NO"}, False),
+        ({"sop_class": synthetic.SECONDARY_CAPTURE}, True),
+        ({"image_type": ("DERIVED", "SECONDARY", "SCREEN SAVE")}, True),
+        ({}, False),
+    ],
+)
+def test_burned_in_text_warning(changes: dict[str, object], expected: bool) -> None:
+    cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice(**changes))  # type: ignore[arg-type]
+    assert cleaned.burned_in_text is expected
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (synthetic.dicom_slice(modality="CT"), ErrorCode.NOT_MRI),
+        (synthetic.dicom_slice(frames=3), ErrorCode.MULTIFRAME_DICOM),
+        (synthetic.dicom_slice(compressed=True), ErrorCode.COMPRESSED_DICOM),
+        (synthetic.dicom_slice(photometric="RGB"), ErrorCode.NOT_GRAYSCALE),
+        (synthetic.dicom_slice(with_pixels=False), ErrorCode.NO_IMAGE_DATA),
+        (synthetic.dicom_slice()[:-10], ErrorCode.UNREADABLE),  # pixel data cut short
+        # pydicom reads lazily: garbage after the marker is "a file without an image".
+        (bytes(128) + b"DICM" + b"\xff" * 50, ErrorCode.NO_IMAGE_DATA),
+    ],
+)
+def test_dicom_refusals(data: bytes, expected: ErrorCode) -> None:
+    assert _refused(UploadFormat.DICOM, data) is expected
+
+
+def test_a_series_must_be_one_series_with_regular_slices() -> None:
+    other_series = synthetic.dicom_slice(index=9, series_uid="1.2.826.0.1.3680043.8.498.556")
+    mixed = [*synthetic.dicom_series(3), other_series]
+    gaps = [synthetic.dicom_slice(index=i, z=z) for i, z in enumerate([0.0, 2.0, 4.0, 9.0])]
+    twice = [synthetic.dicom_slice(index=i, z=0.0) for i in range(3)]
+    shapes = [synthetic.dicom_slice(index=0), synthetic.dicom_slice(index=1, rows=7)]
+    for files, expected in [
+        (mixed, ErrorCode.MULTIPLE_SERIES),
+        (gaps, ErrorCode.IRREGULAR_SLICES),
+        (twice, ErrorCode.IRREGULAR_SLICES),
+        (shapes, ErrorCode.IRREGULAR_SLICES),
+    ]:
+        archive = synthetic.zip_of([(f"{i}.dcm", f) for i, f in enumerate(files)])
+        assert _refused(UploadFormat.DICOM_ZIP, archive) is expected
+
+
+def test_series_over_the_voxel_limit_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(limits, "MAX_VOLUME_VOXELS", 70)  # one slice is 30 voxels
+    archive = synthetic.zip_of([(f"{i}.dcm", f) for i, f in enumerate(synthetic.dicom_series(4))])
+    assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.VOLUME_TOO_LARGE
+
+
+# ---------------------------------------------------------------- zip
+
+
+def test_other_files_in_the_zip_are_ignored() -> None:
+    entries = [(f"IM{i}.dcm", f) for i, f in enumerate(synthetic.dicom_series(3))]
+    entries += [
+        ("README.txt", b"exported by a viewer"),
+        ("__MACOSX/._IM0.dcm", b"\x00\x05\x16\x07 resource fork"),
+        ("folder/", b""),
+    ]
+    assert len(dicom_files_from_zip(synthetic.zip_of(entries))) == 3
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../escape.dcm",
+        "a/../../escape.dcm",
+        "/etc/escape.dcm",
+        "\\windows\\escape.dcm",
+        "C:/escape.dcm",
+        "a\\..\\..\\escape.dcm",
+    ],
+)
+def test_path_tricks_are_refused(name: str) -> None:
+    archive = synthetic.zip_of([("ok.dcm", synthetic.dicom_slice()), (name, b"x")])
+    assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_UNSAFE
+
+
+def test_links_password_entries_and_nested_archives_are_refused() -> None:
+    dicom = synthetic.dicom_slice()
+    link = synthetic.zip_of([("ok.dcm", dicom), ("link.dcm", b"/etc/passwd")], link="link.dcm")
+    locked = synthetic.zip_of([("ok.dcm", dicom)], encrypted_flag="ok.dcm")
+    nested = synthetic.zip_of([("ok.dcm", dicom), ("inner.zip", synthetic.zip_of([("a", b"b")]))])
+    nested_gz = synthetic.zip_of([("ok.dcm", dicom), ("inner.gz", synthetic.gz(b"hello"))])
+    for archive in (link, locked, nested, nested_gz):
+        assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_UNSAFE
+
+
+def test_zip_bomb_is_refused_by_ratio() -> None:
+    bomb = synthetic.zip_of([("bomb.dcm", bytes(20 * 1024 * 1024))])  # ~1000:1
+    assert _refused(UploadFormat.DICOM_ZIP, bomb) is ErrorCode.ARCHIVE_UNSAFE
+
+
+def test_zip_limits_on_count_and_total_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [(f"IM{i}.dcm", f) for i, f in enumerate(synthetic.dicom_series(4))]
+    monkeypatch.setattr(limits, "MAX_ZIP_ENTRIES", 3)
+    assert (
+        _refused(UploadFormat.DICOM_ZIP, synthetic.zip_of(entries)) is ErrorCode.ARCHIVE_TOO_LARGE
+    )
+    monkeypatch.setattr(limits, "MAX_ZIP_ENTRIES", 2000)
+    monkeypatch.setattr(limits, "MAX_UNPACKED_BYTES", 1000)
+    assert (
+        _refused(UploadFormat.DICOM_ZIP, synthetic.zip_of(entries)) is ErrorCode.ARCHIVE_TOO_LARGE
+    )
+
+
+def test_entry_bigger_than_its_header_says_is_refused() -> None:
+    """A zip whose header under-states an entry's size (stored entries can be patched)."""
+    content = synthetic.dicom_slice()
+    archive = bytearray(synthetic.zip_of([("a.dcm", content)], compression=zipfile.ZIP_STORED))
+    declared = len(content).to_bytes(4, "little")
+    smaller = (len(content) - 100).to_bytes(4, "little")
+    archive = archive.replace(declared, smaller)  # local and central headers
+    assert _refused(UploadFormat.DICOM_ZIP, bytes(archive)) in (
+        ErrorCode.ARCHIVE_UNSAFE,
+        ErrorCode.UNREADABLE,
+    )
+
+
+@pytest.mark.parametrize("data", [b"PK\x03\x04 not really a zip", b"PK\x03\x04" + bytes(100)])
+def test_damaged_zip_is_unreadable(data: bytes) -> None:
+    assert _refused(UploadFormat.DICOM_ZIP, data) is ErrorCode.UNREADABLE
+
+
+def test_zip_without_dicom_images() -> None:
+    archive = synthetic.zip_of([("notes.txt", b"nothing here")])
+    assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.NO_IMAGE_DATA
+
+
+# ---------------------------------------------------------------- NIfTI
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_nifti_text_fields_and_extensions_are_dropped(version: int) -> None:
+    upload = synthetic.nifti(version=version)
+    assert b"SYNTHETIC" in upload  # the test file really carries them
+    cleaned = clean_upload(UploadFormat.NIFTI, upload)
+    assert cleaned.input_type is InputType.VOLUME_3D
+    image = _load(cleaned)
+    expected = np.arange(6 * 7 * 5, dtype=np.float32).reshape(6, 7, 5)
+    assert np.array_equal(np.asarray(image.dataobj), expected)
+    assert np.allclose(image.header.get_zooms(), (1.0, 1.0, 2.0))
+
+
+def test_nifti_is_turned_to_ras() -> None:
+    flipped = np.diag([-1.0, 1.0, 2.0, 1.0])  # LAS: first axis runs right-to-left
+    cleaned = clean_upload(UploadFormat.NIFTI, synthetic.nifti(affine=flipped, secrets=False))
+    image = _load(cleaned)
+    assert np.all(np.diag(image.affine)[:3] > 0)
+    expected = np.arange(6 * 7 * 5, dtype=np.float32).reshape(6, 7, 5)[::-1]
+    assert np.array_equal(np.asarray(image.dataobj), expected)
+
+
+def test_nifti_gz_and_2d_and_4d_with_one_time_point() -> None:
+    assert clean_upload(UploadFormat.NIFTI_GZ, synthetic.gz(synthetic.nifti())).input_type is (
+        InputType.VOLUME_3D
+    )
+    assert clean_upload(UploadFormat.NIFTI, synthetic.nifti((6, 7))).input_type is (
+        InputType.IMAGE_2D
+    )
+    assert clean_upload(UploadFormat.NIFTI, synthetic.nifti((6, 7, 1))).input_type is (
+        InputType.IMAGE_2D
+    )
+    assert clean_upload(UploadFormat.NIFTI, synthetic.nifti((6, 7, 5, 1))).input_type is (
+        InputType.VOLUME_3D
+    )
+
+
+def test_nifti_shape_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _refused(UploadFormat.NIFTI, synthetic.nifti((6, 7, 5, 3))) is (
+        ErrorCode.UNSUPPORTED_SHAPE
+    )
+    monkeypatch.setattr(limits, "MAX_VOLUME_VOXELS", 100)
+    assert _refused(UploadFormat.NIFTI, synthetic.nifti()) is ErrorCode.VOLUME_TOO_LARGE
+
+
+def test_nifti_header_claiming_a_huge_volume_is_refused_before_reading() -> None:
+    upload = bytearray(synthetic.nifti(secrets=False))
+    # dim[1..3] are int16 at byte 42: claim 1000 x 1000 x 1000.
+    upload[42:48] = np.array([1000, 1000, 1000], dtype="<i2").tobytes()
+    assert _refused(UploadFormat.NIFTI, bytes(upload)) is ErrorCode.VOLUME_TOO_LARGE
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        synthetic.nifti()[:400],  # voxels cut off
+        b"\x5c\x01\x00\x00" + bytes(100),  # NIfTI size, nothing else
+    ],
+)
+def test_damaged_nifti_is_unreadable(data: bytes) -> None:
+    assert _refused(UploadFormat.NIFTI, data) is ErrorCode.UNREADABLE
+
+
+def test_gzip_limits() -> None:
+    assert _refused(UploadFormat.NIFTI_GZ, synthetic.gz(bytes(20 * 1024 * 1024))) is (
+        ErrorCode.ARCHIVE_UNSAFE  # about 1000:1
+    )
+    good = synthetic.gz(synthetic.nifti())
+    assert _refused(UploadFormat.NIFTI_GZ, good[:-12]) is ErrorCode.UNREADABLE  # cut off
+    assert _refused(UploadFormat.NIFTI_GZ, good + good) is ErrorCode.UNREADABLE  # two members
+    assert _refused(UploadFormat.NIFTI_GZ, synthetic.gz(b"not a nifti" * 20)) is (
+        ErrorCode.UNREADABLE
+    )
+
+
+def test_gzip_total_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(limits, "MAX_UNPACKED_BYTES", 1000)
+    data = synthetic.gz(np.random.default_rng(1).bytes(3000))  # incompressible: ratio ~1
+    with pytest.raises(ParseError) as info:
+        gunzip_limited(data)
+    assert info.value.code is ErrorCode.ARCHIVE_TOO_LARGE
+
+
+# ---------------------------------------------------------------- PNG and JPEG
+
+
+def _png_out(cleaned: Cleaned) -> Image.Image:
+    assert cleaned.image_format is ImageFormat.PNG
+    _no_identifying_bytes(cleaned.image)
+    image = Image.open(io.BytesIO(cleaned.image))
+    assert image.format == "PNG"
+    assert image.mode == "L"
+    assert image.info == {} or set(image.info) <= {"dpi"}  # no text, exif or icc
+    assert not image.getexif()
+    return image
+
+
+def test_png_metadata_is_dropped_and_pixels_kept() -> None:
+    upload = synthetic.png()
+    assert b"SYNTHETIC" in upload
+    cleaned = clean_upload(UploadFormat.PNG, upload)
+    assert cleaned.input_type is InputType.IMAGE_2D
+    assert cleaned.burned_in_text is True  # always for PNG/JPEG
+    image = _png_out(cleaned)
+    assert image.size == (16, 12)
+    assert set(np.asarray(image).ravel().tolist()) == {128}
+
+
+def test_jpeg_becomes_a_clean_png_with_exif_orientation_applied() -> None:
+    upload = synthetic.jpeg(size=(16, 12), orientation=6)  # "rotate 90 degrees"
+    assert b"SYNTHETIC" in upload
+    image = _png_out(clean_upload(UploadFormat.JPEG, upload))
+    assert image.size == (12, 16)
+
+
+@pytest.mark.parametrize("mode", ["I;16", "RGB", "RGBA", "P"])
+def test_other_png_modes_become_greyscale(mode: str) -> None:
+    image = _png_out(clean_upload(UploadFormat.PNG, synthetic.png(mode=mode, metadata=False)))
+    assert image.size == (16, 12)
+
+
+@pytest.mark.parametrize(("width", "height"), [(20000, 10), (10, 9000), (7000, 7000)])
+def test_image_size_is_checked_before_decoding(width: int, height: int) -> None:
+    upload = synthetic.png_header_claiming(width, height)
+    assert _refused(UploadFormat.PNG, upload) is ErrorCode.IMAGE_TOO_LARGE
+
+
+def test_damaged_images_are_unreadable() -> None:
+    assert _refused(UploadFormat.PNG, synthetic.png()[:60]) is ErrorCode.UNREADABLE
+    assert _refused(UploadFormat.JPEG, synthetic.jpeg()[:100]) is ErrorCode.UNREADABLE
+    # Magic bytes said PNG, but it is a JPEG: the format must match what was detected.
+    assert _refused(UploadFormat.PNG, synthetic.jpeg()) is ErrorCode.UNREADABLE
+
+
+def test_stored_image_format_follows_the_upload_format() -> None:
+    assert image_format_for(UploadFormat.PNG) is ImageFormat.PNG
+    assert image_format_for(UploadFormat.JPEG) is ImageFormat.PNG
+    for fmt in (
+        UploadFormat.DICOM,
+        UploadFormat.DICOM_ZIP,
+        UploadFormat.NIFTI,
+        UploadFormat.NIFTI_GZ,
+    ):
+        assert image_format_for(fmt) is ImageFormat.NIFTI_GZ

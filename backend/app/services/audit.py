@@ -59,6 +59,7 @@ class AuditEvent(StrEnum):
     TWO_FACTOR_RESET = "admin.2fa_reset"
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
+    SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
 
 
 class AuditDetailsError(ValueError):

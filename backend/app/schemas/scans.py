@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.models import InputType, ScanStatus, UploadFormat
+from app.worker.errors import ErrorCode
 
 # CLAUDE.md: on every result and report.
 DISCLAIMER = "Decision support only. Not a diagnosis. Review by a qualified specialist is required."
@@ -16,10 +17,44 @@ BURNED_IN_NOTICE = (
     "Check the image before sharing it."
 )
 
-# Fixed error codes set by the worker (M3 commit 3) and what the user is told. Nothing from the
-# file itself is ever shown.
+# Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
+# from the file itself is ever shown. A test checks every code has a text.
 ERROR_MESSAGES: dict[str, str] = {
-    "not_brain_mri": "This does not look like a brain MRI. Upload a brain MRI scan.",
+    ErrorCode.UNREADABLE: (
+        "The file could not be read. It may be damaged. Export it again and upload."
+    ),
+    ErrorCode.TIMEOUT: "Reading the file took too long. Try again, or upload a smaller series.",
+    ErrorCode.WORKER_FAILED: "The scan could not be processed. Upload it again.",
+    ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
+    ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
+    ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
+    ErrorCode.NOT_BRAIN_MRI: "This does not look like a brain MRI. Upload a brain MRI scan.",
+    ErrorCode.NO_IMAGE_DATA: "The file holds no images. Upload the image files of the series.",
+    ErrorCode.MULTIPLE_SERIES: "The zip holds more than one series. Upload one series at a time.",
+    ErrorCode.IRREGULAR_SLICES: (
+        "The slices of this series are missing, duplicated or unevenly spaced. "
+        "Upload the complete series."
+    ),
+    ErrorCode.MULTIFRAME_DICOM: (
+        "Multi-frame DICOM files are not supported yet. Export the series as single-frame files."
+    ),
+    ErrorCode.COMPRESSED_DICOM: (
+        "Compressed DICOM files are not supported yet. Export the series uncompressed."
+    ),
+    ErrorCode.NOT_GRAYSCALE: "Colour DICOM images are not supported. Upload a greyscale MRI.",
+    ErrorCode.UNSUPPORTED_SHAPE: "Only 2D images and 3D volumes are supported.",
+    ErrorCode.IMAGE_TOO_LARGE: (
+        "The image is larger than 8192 pixels on a side. Upload a smaller one."
+    ),
+    ErrorCode.VOLUME_TOO_LARGE: "The volume is too large to process. Upload a smaller series.",
+    ErrorCode.TOO_LARGE_TO_PROCESS: "The scan is too large to process. Upload a smaller series.",
+    ErrorCode.ARCHIVE_UNSAFE: (
+        "The zip was refused: it uses unsafe paths, links, passwords, nested archives or extreme "
+        "compression. Make a plain zip of the series and upload it."
+    ),
+    ErrorCode.ARCHIVE_TOO_LARGE: (
+        "The archive unpacks to more than 1 GB or 2,000 files. Upload a smaller series."
+    ),
 }
 GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
 

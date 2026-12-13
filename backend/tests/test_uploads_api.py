@@ -405,7 +405,10 @@ def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session
     body = client.get(f"/scans/{rejected.id}").json()
     assert body["error"] == ERROR_MESSAGES["not_brain_mri"]
 
-    failed = _add_scan(db, user, ScanStatus.FAILED)  # code "unreadable": generic message
+    failed = _add_scan(db, user, ScanStatus.FAILED)  # code "unreadable"
+    assert client.get(f"/scans/{failed.id}").json()["error"] == ERROR_MESSAGES["unreadable"]
+    failed.error_code = "code_from_a_newer_version"
+    db.commit()
     assert "could not be processed" in client.get(f"/scans/{failed.id}").json()["error"]
 
     done = _add_scan(db, user, ScanStatus.DONE)

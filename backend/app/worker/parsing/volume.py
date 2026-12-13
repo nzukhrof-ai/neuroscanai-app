@@ -1,0 +1,65 @@
+"""A cleaned volume and how it is written: a brand-new NIfTI-1 file with nothing but voxels and
+geometry (D51).
+
+The header is built from scratch, never copied from the upload, so text fields (descrip, aux_file,
+intent_name, db_name) are empty and there are no header extensions (which can hold a whole DICOM
+header). The volume is turned to the closest RAS+ orientation first, so "left" and "right" mean the
+same thing in every stored scan (needed for the hemisphere in the facts card).
+"""
+
+import gzip
+from dataclasses import dataclass
+
+import nibabel as nib
+import numpy as np
+import numpy.typing as npt
+
+from app.worker import limits
+from app.worker.errors import ErrorCode, ParseError
+
+FloatArray = npt.NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class Volume:
+    data: FloatArray  # 3D; a 2D image is a volume with one slice
+    affine: npt.NDArray[np.float64]  # voxel -> RAS millimetres
+    burned_in_text: bool = False
+
+    @property
+    def is_2d(self) -> bool:
+        return 1 in self.data.shape
+
+
+def check_shape(shape: tuple[int, ...]) -> tuple[int, int, int]:
+    """A 3D shape within the limits, from a 2D, 3D, or 4D-with-one-time-point shape."""
+    dims = [int(d) for d in shape]
+    if len(dims) == 4 and dims[3] == 1:
+        dims = dims[:3]
+    if len(dims) == 2:
+        dims = [*dims, 1]
+    if len(dims) != 3 or min(dims) < 1:
+        raise ParseError(ErrorCode.UNSUPPORTED_SHAPE)
+    if max(dims) > limits.MAX_VOLUME_SIDE or dims[0] * dims[1] * dims[2] > limits.MAX_VOLUME_VOXELS:
+        raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
+    return dims[0], dims[1], dims[2]
+
+
+def check_affine(affine: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    affine = np.asarray(affine, dtype=np.float64)
+    if affine.shape != (4, 4) or not np.all(np.isfinite(affine)):
+        raise ParseError(ErrorCode.UNREADABLE)
+    if abs(np.linalg.det(affine[:3, :3])) < 1e-9:
+        raise ParseError(ErrorCode.UNREADABLE)
+    return affine
+
+
+def to_clean_nifti_gz(volume: Volume) -> bytes:
+    data = np.nan_to_num(np.asarray(volume.data, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    image = nib.Nifti1Image(data, check_affine(volume.affine))  # fresh header, no extensions
+    canonical = nib.as_closest_canonical(image)
+    clean = nib.Nifti1Image(np.asarray(canonical.dataobj, dtype=np.float32), canonical.affine)
+    clean.header.set_xyzt_units(xyz="mm")
+    clean.set_qform(canonical.affine, code=1)
+    clean.set_sform(canonical.affine, code=1)
+    return gzip.compress(clean.to_bytes(), compresslevel=6, mtime=0)

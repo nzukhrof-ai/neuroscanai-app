@@ -65,6 +65,11 @@ uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-se
 # API docs (development only): https://localhost:8443/docs
 # The API listens on 127.0.0.1:8000 only; browsers use https://localhost:8443.
 
+# 4b. Analysis worker (another terminal, from backend/): processes uploaded scans
+uv run python -m app.worker
+# Without it, uploads stay "queued"; a queued upload is deleted after 1 hour (expired).
+# Stop with Ctrl+C. Several workers may run at once.
+
 # 5. Frontend (second terminal)
 cd frontend
 npm ci

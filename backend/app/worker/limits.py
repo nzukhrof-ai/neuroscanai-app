@@ -1,0 +1,25 @@
+"""Limits for reading uploads (SECURITY.md section 8; agreed in the M3 plan review).
+
+Module constants, so tests can lower them.
+"""
+
+MB = 1024 * 1024
+GB = 1024 * MB
+
+# Zip of a DICOM series.
+MAX_ZIP_ENTRIES = 2000
+MAX_UNPACKED_BYTES = 1 * GB  # also the limit for a gzip (.nii.gz)
+MAX_COMPRESSION_RATIO = 100  # per zip entry, and for a gzip as a whole
+
+# 2D images (PNG, JPEG): checked from the header before any pixel is decoded.
+MAX_IMAGE_SIDE = 8192
+MAX_IMAGE_PIXELS = 40_000_000
+
+# Volumes (NIfTI, DICOM series): checked before the voxel data is read.
+MAX_VOLUME_SIDE = 1024
+MAX_VOLUME_VOXELS = 160_000_000
+
+# The child process that reads the file.
+TIMEOUT_2D_SECONDS = 30
+TIMEOUT_3D_SECONDS = 180
+MEMORY_LIMIT_BYTES = 3 * GB  # RLIMIT_AS, Linux only (D54)

@@ -446,3 +446,50 @@ and the worker's sweep (commit 3) queues scans that have waited too long.
 A little above the API's 500 MiB, so the API's own message ("File is larger than 500 MB") is what the
 user sees. Written in MiB because Caddy reads "MB" as 1,000,000 bytes, which would be below the API's
 limit. Other paths are unchanged.
+
+## M3 commit 3 — worker and safe parsing (2026-12-14)
+
+**D62. The parsing child gets bytes in, bytes out, and nothing else.**
+The worker decrypts the quarantine file into memory and writes it to the stdin of a new Python
+process (`python -E -s -m app.worker.child <format>`, fixed argument list, no shell). The child
+answers on stdout with a small JSON report and the clean file (`app/worker/protocol.py`); the
+parent checks that answer as untrusted input (capped header, strict model, exact lengths, JSON
+only, nothing unpickled). The child has no database connection, no keys, and an environment with
+only what Python needs to start: MASTER_KEY, SESSION_SECRET, DATABASE_URL, REDIS_URL and every
+other secret stay with the parent (tested). Its stderr is discarded, since it could echo parts of
+the file. Time limit 30 s for PNG/JPEG and 180 s otherwise; on Linux also RLIMIT_AS 3 GB and no
+core dumps (a core dump would write the plaintext scan to disk). The plaintext never touches disk.
+
+**D63. What a parser accepts.**
+DICOM: single-frame, uncompressed, greyscale MR only; one file (2D) or one series (3D). Multi-frame
+(enhanced) and compressed DICOM are refused with a clear message for now (they need extra decoder
+libraries and more geometry code). Modality other than MR is rejected as "not an MRI". A zip must
+hold one series; other files in it (README, `__MACOSX`, DICOMDIR without images) are skipped.
+Slices are ordered by their position along the slice normal, never by file name or order, and must
+be evenly spaced (10 % tolerance) with the same size, orientation and pixel spacing. Pixels get
+RescaleSlope/Intercept; MONOCHROME1 is turned round. NIfTI: single-file NIfTI-1 or NIfTI-2; 2D, 3D,
+or 4D with one time point. The shape is checked from the header before any voxel is read.
+PNG/JPEG: the size is checked from the header before decoding; Pillow may only use the decoder the
+magic bytes chose. Every volume is stored as float32 NIfTI-1 in the closest RAS+ orientation.
+
+**D64. Stored image formats.**
+PNG and JPEG uploads are stored as a new greyscale PNG; everything else as `.nii.gz`. The format
+follows from `scans.upload_format` alone, so no column was added.
+
+**D65. Rejected or failed: fixed codes with user texts.**
+`app/worker/errors.py` lists every code; "rejected" codes need a different upload, "failed" codes
+mean processing went wrong. Every code has a user-facing text (tested), and an unknown code shows a
+general text. The audit entry `scan.finished` records status and code, never anything from the file.
+
+**D66. Jobs and housekeeping.**
+The worker takes one job at a time (Redis `BRPOP`) and claims the scan in the database (queued ->
+processing in one UPDATE), so a duplicate job does nothing and several workers can run. The result is
+written only if the scan is still "processing" (row locked). Every minute a sweep marks scans that
+have been "processing" for more than 10 minutes as interrupted, scans queued for more than 1 hour as
+expired (deleting their quarantine file, D50), queues again scans queued for more than 2 minutes whose
+job is missing from Redis (D60), and deletes encrypted files older than 1 hour that have no database
+row, and unfinished `.part` files.
+
+**D67. mypy and nibabel.**
+nibabel types only part of its API. `untyped_calls_exclude = ["nibabel"]` lets strict mypy accept
+calls into it, instead of a `type: ignore` on each call.

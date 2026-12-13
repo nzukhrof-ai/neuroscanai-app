@@ -1,0 +1,140 @@
+"""Housekeeping, run by the worker at start-up and then every minute.
+
+1. A scan "processing" for more than STALE_AFTER: the worker stopped while working on it. It is
+   marked failed (interrupted) and its quarantine file deleted.
+2. A scan still queued after QUARANTINE_MAX_AGE: the raw upload may not wait longer (D50). It is
+   marked failed (expired) and its quarantine file deleted.
+3. A scan queued for more than RESEND_AFTER and not in the Redis queue: its job was lost (Redis
+   restart, or the push failed after the upload, D60). It is queued again.
+4. Files on disk older than ORPHAN_MIN_AGE that have no database row (a crash or rollback after the
+   file was written) or were never finished (".part"): deleted. They cannot be read anyway, since
+   their key is gone or was never stored.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from redis.exceptions import RedisError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.rate_limit import RedisContext
+from app.core.time import utcnow
+from app.models import Scan, ScanStatus, StoredFile
+from app.services import job_queue
+from app.services.storage import ENCRYPTED_SUFFIX, PARTIAL_SUFFIX, FileStore
+from app.worker.errors import ErrorCode
+from app.worker.process import finish
+
+logger = logging.getLogger(__name__)
+
+RESEND_AFTER = timedelta(minutes=2)
+STALE_AFTER = timedelta(minutes=10)  # well above the 3-minute limit for one child process
+QUARANTINE_MAX_AGE = timedelta(hours=1)
+ORPHAN_MIN_AGE = timedelta(hours=1)
+
+
+@dataclass
+class SweepReport:
+    interrupted: int = 0
+    expired: int = 0
+    requeued: int = 0
+    orphans_removed: int = 0
+
+
+def _give_up(
+    db: Session,
+    store: FileStore,
+    scan_ids: list[uuid.UUID],
+    status: ScanStatus,
+    error: ErrorCode,
+) -> int:
+    count = 0
+    for scan_id in scan_ids:
+        scan = db.scalar(select(Scan).where(Scan.id == scan_id).with_for_update(skip_locked=True))
+        if scan is None or scan.status is not status:
+            db.rollback()
+            continue
+        finish(db, store, scan, ScanStatus.FAILED, error)
+        count += 1
+    return count
+
+
+def _requeue(db: Session, redis: RedisContext, now: datetime) -> int:
+    waiting = list(
+        db.scalars(
+            select(Scan.id).where(
+                Scan.status == ScanStatus.QUEUED, Scan.created_at < now - RESEND_AFTER
+            )
+        )
+    )
+    count = 0
+    key = job_queue.queue_key(redis)
+    try:
+        for scan_id in waiting:
+            if redis.client.lpos(key, job_queue.encode_job(scan_id)) is None:
+                redis.client.lpush(key, job_queue.encode_job(scan_id))
+                count += 1
+    except RedisError:
+        logger.warning("sweep could not reach Redis; lost jobs are queued at the next sweep")
+    return count
+
+
+def _remove_orphans(db: Session, store: FileStore, now: datetime) -> int:
+    if not store.root.exists():
+        return 0
+    cutoff = (now - ORPHAN_MIN_AGE).timestamp()
+    candidates: dict[uuid.UUID, list[Path]] = {}
+    removed = 0
+    for path in store.root.glob("*/*"):
+        if not path.is_file() or path.stat().st_mtime >= cutoff:
+            continue
+        if path.suffix == PARTIAL_SUFFIX:
+            path.unlink(missing_ok=True)
+            removed += 1
+        elif path.suffix == ENCRYPTED_SUFFIX:
+            try:
+                candidates.setdefault(uuid.UUID(path.stem), []).append(path)
+            except ValueError:
+                continue  # not one of ours; left alone
+    if candidates:
+        known = set(db.scalars(select(StoredFile.id).where(StoredFile.id.in_(candidates))))
+        for file_id, paths in candidates.items():
+            if file_id not in known:
+                for path in paths:
+                    path.unlink(missing_ok=True)
+                    removed += 1
+    db.rollback()
+    return removed
+
+
+def sweep(
+    db: Session, store: FileStore, redis: RedisContext, *, now: datetime | None = None
+) -> SweepReport:
+    now = now or utcnow()
+    report = SweepReport()
+    stale = list(
+        db.scalars(
+            select(Scan.id).where(
+                Scan.status == ScanStatus.PROCESSING, Scan.updated_at < now - STALE_AFTER
+            )
+        )
+    )
+    report.interrupted = _give_up(db, store, stale, ScanStatus.PROCESSING, ErrorCode.INTERRUPTED)
+    expired = list(
+        db.scalars(
+            select(Scan.id).where(
+                Scan.status == ScanStatus.QUEUED, Scan.created_at < now - QUARANTINE_MAX_AGE
+            )
+        )
+    )
+    report.expired = _give_up(db, store, expired, ScanStatus.QUEUED, ErrorCode.EXPIRED)
+    report.requeued = _requeue(db, redis, now)
+    report.orphans_removed = _remove_orphans(db, store, now)
+    db.rollback()
+    if report.interrupted or report.expired or report.requeued or report.orphans_removed:
+        logger.info("sweep: %s", report)
+    return report

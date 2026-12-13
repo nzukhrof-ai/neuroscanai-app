@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## M0 — repository setup (done, on main)
 
@@ -269,9 +269,9 @@ Agreed answers (owner, 2026-12-13; D50 to D55):
 | Step | State |
 |---|---|
 | Commit 1: permissions, tables, file storage | Done: `a19c02b`; CI green (checked by the owner) |
-| Commit 2: upload endpoint | Done (this commit) |
-| Commit 3: worker and safe parsing | Next |
-| Commit 4: mock inference, facts card, docs | Planned |
+| Commit 2: upload endpoint | Done: `f1abd1b`; CI green (checked by the owner) |
+| Commit 3: worker and safe parsing | Done (this commit) |
+| Commit 4: mock inference, facts card, docs | Next |
 | Pull request | After commit 4 |
 
 What commit 1 delivered (D50 to D57):
@@ -293,6 +293,23 @@ What commit 2 delivered (D58 to D61):
   401 on GET without sign-in.
 - `docs/api.md`: the two endpoints.
 
+What commit 3 delivered (D62 to D67):
+- `python -m app.worker`: takes jobs from Redis, claims each scan once, decrypts the quarantine file
+  in memory, runs the sandboxed child, stores the clean image encrypted, deletes the quarantine file
+  and its key, and records `scan.finished`. A sweep every minute handles interrupted, expired and
+  lost jobs and orphan files. README: how to run it.
+- Child process (`app/worker/child.py`): bytes in, bytes out; no database, keys or secrets; time limit,
+  and on Linux a 3 GB memory limit and no core dumps.
+- Parsing (`app/worker/parsing/`): zip and gzip limits (count, size, ratio, paths, links, passwords,
+  nested archives); DICOM allowlist into a RAS+ NIfTI volume; NIfTI rebuilt with empty text fields and
+  no extensions; PNG/JPEG re-encoded from pixels; burned-in text warning.
+- New packages: pydicom 3.0.2, nibabel 5.5.0, numpy 2.4.6, Pillow 13.0.0 (pip-audit: no known
+  vulnerabilities). Semgrep with the CI rule sets: no findings.
+- Tests with synthetic DICOM, NIfTI, PNG and JPEG files carrying fake identifying values; the stored
+  output is searched for every one of them. The memory-limit test runs only on Linux (CI) and is
+  reported as skipped on Windows. Live check: the worker starts against the development database and
+  Redis and sweeps without errors.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -308,6 +325,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
+
+### M5 — upload page and results viewer
+
+- **One file per upload** (D58): `POST /scans` takes exactly one file. A DICOM series of many files must
+  be zipped in the browser before upload (for example with a streaming zip library, so a 500 MB series
+  is never held in memory twice), or the user may pick a zip they made themselves. Both paths need a
+  test. The file name is not sent.
 
 ### M3 onwards — one place for permissions (D49)
 
