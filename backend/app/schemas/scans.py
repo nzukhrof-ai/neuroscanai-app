@@ -1,0 +1,97 @@
+"""Response bodies for /scans. Texts follow DESIGN.md: plain, short, say what to do."""
+
+import json
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.inference.contract import FactsCard
+from app.models import InputType, ScanStatus, UploadFormat
+from app.worker.errors import ErrorCode
+
+# CLAUDE.md: on every result and report.
+DISCLAIMER = "Decision support only. Not a diagnosis. Review by a qualified specialist is required."
+UNCERTAIN_NOTICE = "Uncertain — specialist review recommended"
+BURNED_IN_NOTICE = (
+    "Images of this type often have names or dates burned into the pixels. "
+    "Check the image before sharing it."
+)
+
+# Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
+# from the file itself is ever shown. A test checks every code has a text.
+ERROR_MESSAGES: dict[str, str] = {
+    ErrorCode.UNREADABLE: (
+        "The file could not be read. It may be damaged. Export it again and upload."
+    ),
+    ErrorCode.TIMEOUT: "Reading the file took too long. Try again, or upload a smaller series.",
+    ErrorCode.WORKER_FAILED: "The scan could not be processed. Upload it again.",
+    ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
+    ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
+    ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
+    ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
+    ErrorCode.NOT_BRAIN_MRI: "This does not look like a brain MRI. Upload a brain MRI scan.",
+    ErrorCode.NO_IMAGE_DATA: "The file holds no images. Upload the image files of the series.",
+    ErrorCode.MULTIPLE_SERIES: "The zip holds more than one series. Upload one series at a time.",
+    ErrorCode.IRREGULAR_SLICES: (
+        "The slices of this series are missing, duplicated or unevenly spaced. "
+        "Upload the complete series."
+    ),
+    ErrorCode.MULTIFRAME_DICOM: (
+        "Multi-frame DICOM files are not supported yet. Export the series as single-frame files."
+    ),
+    ErrorCode.COMPRESSED_DICOM: (
+        "Compressed DICOM files are not supported yet. Export the series uncompressed."
+    ),
+    ErrorCode.NOT_GRAYSCALE: "Colour DICOM images are not supported. Upload a greyscale MRI.",
+    ErrorCode.UNSUPPORTED_SHAPE: "Only 2D images and 3D volumes are supported.",
+    ErrorCode.IMAGE_TOO_LARGE: (
+        "The image is larger than 8192 pixels on a side. Upload a smaller one."
+    ),
+    ErrorCode.VOLUME_TOO_LARGE: "The volume is too large to process. Upload a smaller series.",
+    ErrorCode.TOO_LARGE_TO_PROCESS: "The scan is too large to process. Upload a smaller series.",
+    ErrorCode.ARCHIVE_UNSAFE: (
+        "The zip was refused: it uses unsafe paths, links, passwords, nested archives or extreme "
+        "compression. Make a plain zip of the series and upload it."
+    ),
+    ErrorCode.ARCHIVE_TOO_LARGE: (
+        "The archive unpacks to more than 1 GB or 2,000 files. Upload a smaller series."
+    ),
+}
+GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
+
+
+class ScanUploadedOut(BaseModel):
+    scan_id: uuid.UUID
+    status: ScanStatus
+
+
+class ScanOut(BaseModel):
+    id: uuid.UUID
+    status: ScanStatus
+    upload_format: UploadFormat
+    input_type: InputType | None
+    burned_in_text_warning: str | None
+    error: str | None
+    facts: FactsCard | None
+    uncertain: str | None
+    disclaimer: str = DISCLAIMER
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def error_message(code: str | None) -> str | None:
+    if code is None:
+        return None
+    return ERROR_MESSAGES.get(code, GENERIC_ERROR)
+
+
+def stored_card(facts: dict[str, Any] | None) -> FactsCard | None:
+    """A facts card as read back from the database (JSONB), checked again against the contract.
+    Validated from JSON text: strict mode accepts enum values as strings only in JSON mode."""
+    return None if facts is None else FactsCard.model_validate_json(json.dumps(facts))
+
+
+def is_uncertain(card: FactsCard | None) -> bool:
+    return card is not None and card.tumor_type is not None and card.tumor_type.uncertain

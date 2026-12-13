@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
 import anyio
@@ -22,6 +23,7 @@ from app.core.tokens import read_access_token
 from app.db.session import get_db
 from app.models import User
 from app.services.sessions import session_active
+from app.services.storage import FileStore
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -57,6 +59,18 @@ def get_cipher(settings: SettingsDep) -> FieldCipher:
 
 
 CipherDep = Annotated[FieldCipher, Depends(get_cipher)]
+
+
+@lru_cache
+def _file_store(root: Path, master_key: bytes) -> FileStore:
+    return FileStore(root, master_key)
+
+
+def get_file_store(settings: SettingsDep) -> FileStore:
+    return _file_store(settings.storage_dir, settings.master_key_bytes)
+
+
+FileStoreDep = Annotated[FileStore, Depends(get_file_store)]
 
 
 def get_google(request: Request) -> GoogleClient | None:

@@ -44,10 +44,13 @@ def derive_key(master_key: bytes, label: bytes) -> bytes:
 
 
 class FieldCipher:
-    def __init__(self, master_key: bytes) -> None:
+    """`label` picks the derived key: one label per purpose (fields here, file keys in
+    app.core.file_crypto), so a value made for one purpose never decrypts as another."""
+
+    def __init__(self, master_key: bytes, *, label: bytes = _FIELD_KEY_LABEL) -> None:
         if len(master_key) != MASTER_KEY_BYTES:
             raise ValueError("master key must be 32 bytes")
-        self._aead = AESGCM(derive_key(master_key, _FIELD_KEY_LABEL))
+        self._aead = AESGCM(derive_key(master_key, label))
 
     def encrypt(self, plaintext: bytes, *, context: str) -> bytes:
         nonce = os.urandom(NONCE_BYTES)  # random per value; never reused with this key

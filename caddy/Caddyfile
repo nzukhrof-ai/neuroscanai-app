@@ -27,6 +27,13 @@ https://localhost:8443 {
 		-Via
 	}
 
+	# Scan uploads: 500 MiB is the API's limit for 3D files (SECURITY.md section 8); a little more
+	# here so the API, not the proxy, gives the clear "File is larger than 500 MB" message.
+	# MiB, not MB: Caddy reads "MB" as 1,000,000 bytes, which is below the API's limit.
+	request_body /scans {
+		max_size 510MiB
+	}
+
 	reverse_proxy host.docker.internal:8000 {
 		header_down -Server
 		header_down -Via

@@ -12,6 +12,7 @@ from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.crypto import decode_master_key
+from app.inference.contract import DEFAULT_UNCERTAIN_THRESHOLD
 
 IPNetwork = IPv4Network | IPv6Network
 
@@ -48,6 +49,12 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr = SecretStr("")
     # Must match the redirect URI registered in Google Cloud Console exactly.
     google_redirect_uri: AnyHttpUrl = AnyHttpUrl("https://localhost:8443/auth/google/callback")
+    # Where encrypted scan, mask and quarantine files are kept (git-ignored). Files are named by
+    # random id only; without MASTER_KEY and the database they cannot be read.
+    storage_dir: Path = REPO_ROOT / "storage"
+    # A confidence below this marks the result "Uncertain — specialist review recommended"
+    # (CLAUDE.md). Applied when a scan is analysed; earlier results keep the flag they got.
+    uncertain_threshold: float = Field(default=DEFAULT_UNCERTAIN_THRESHOLD, gt=0.0, lt=1.0)
 
     @field_validator("session_secret")
     @classmethod
@@ -63,6 +70,16 @@ class Settings(BaseSettings):
             raise ValueError("MASTER_KEY still has the example value; generate a random one")
         decode_master_key(value.get_secret_value())  # refuse to start with a malformed key
         return value
+
+    @field_validator("storage_dir", mode="before")
+    @classmethod
+    def _storage_dir_from_repo_root(cls, value: object) -> object:
+        """Empty means the default. A relative path is taken from the repository root, so the
+        API and the worker use the same folder whatever directory they are started in."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return REPO_ROOT / "storage"
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
 
     @field_validator("trusted_proxies")
     @classmethod

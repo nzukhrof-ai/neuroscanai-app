@@ -1,0 +1,52 @@
+"""Who may do what with scans and their files: the only place these role rules live (D49).
+
+Endpoints and services ask `require(user, action)` and never compare roles themselves, so the
+planned account tiers (docs/progress.md, "Later improvements") change only this module and its
+tests. A test fails if code outside the account modules looks at a user's role.
+
+Two separate checks protect user data:
+1. This module: may this kind of account do this at all? (403 if not)
+2. The database query: is it this user's own scan or file? Every query filters by owner, and
+   another user's data is reported as not found (404), so ids cannot be probed
+   (SECURITY.md section 5). Nothing here grants access to another user's data, admins included.
+"""
+
+from enum import StrEnum
+
+from app.models import User, UserRole
+
+
+class Action(StrEnum):
+    UPLOAD_SCAN = "upload_scan"
+    VIEW_SCAN = "view_scan"  # status and facts card of one's own scan
+    DOWNLOAD_SCAN_FILE = "download_scan_file"  # cleaned image and mask (M5)
+    DELETE_SCAN = "delete_scan"  # (M7)
+
+
+_ALL_ROLES = frozenset(UserRole)
+
+# Today every role may do everything with its own scans. Tiers will narrow this table.
+_RULES: dict[Action, frozenset[UserRole]] = {
+    Action.UPLOAD_SCAN: _ALL_ROLES,
+    Action.VIEW_SCAN: _ALL_ROLES,
+    Action.DOWNLOAD_SCAN_FILE: _ALL_ROLES,
+    Action.DELETE_SCAN: _ALL_ROLES,
+}
+
+NOT_ALLOWED = "Your account cannot do this."
+
+
+class PermissionDeniedError(Exception):
+    def __init__(self, action: Action) -> None:
+        super().__init__(NOT_ALLOWED)
+        self.action = action
+
+
+def is_allowed(user: User, action: Action) -> bool:
+    # An action missing from the table is refused for everyone (fail closed).
+    return user.is_email_verified and user.role in _RULES.get(action, frozenset())
+
+
+def require(user: User, action: Action) -> None:
+    if not is_allowed(user, action):
+        raise PermissionDeniedError(action)

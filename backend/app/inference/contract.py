@@ -1,0 +1,205 @@
+"""The facts card: the one result every analysis produces (CLAUDE.md), mock and real models alike.
+
+Two models:
+- Finding: what an analyzer reports. It crosses the process boundary from the sandboxed child, so
+  it is strict (no type coercion, unknown fields refused, closed lists of values).
+- FactsCard: what is stored and returned. Built only by `build_facts_card`, which applies the rules
+  that do not depend on the model: the "uncertain" threshold, 2D images (hemisphere cannot be
+  verified, no volume), "no tumor" and "not a brain MRI". The card checks the same rules itself,
+  so an inconsistent card cannot be made by any route.
+
+Everything the report-writing LLM will later see (SECURITY.md section 13) comes from here, so no
+free text is allowed: labels, hemispheres and regions are fixed lists.
+"""
+
+import uuid
+from enum import StrEnum
+from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.models import InputType
+
+# CLAUDE.md: confidence below this marks the result "uncertain". The live value is the
+# UNCERTAIN_THRESHOLD setting; this is its default.
+DEFAULT_UNCERTAIN_THRESHOLD = 0.70
+
+MAX_REGIONS = 8
+MAX_VOLUME_ML = 5000.0  # far above any brain; a bigger number is a broken model, not a finding
+MASK_FILE_PATTERN = r"^masks/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.nii\.gz$"
+
+_STRICT = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+Confidence = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False)]
+VolumeMl = Annotated[float, Field(ge=0.0, le=MAX_VOLUME_ML, allow_inf_nan=False)]
+MaskFile = Annotated[str, Field(pattern=MASK_FILE_PATTERN)]
+
+
+class TumorLabel(StrEnum):
+    GLIOMA = "glioma"
+    MENINGIOMA = "meningioma"
+    PITUITARY = "pituitary"
+    NO_TUMOR = "no_tumor"
+
+
+class Hemisphere(StrEnum):
+    LEFT = "left"
+    RIGHT = "right"
+    BILATERAL = "bilateral"
+    MIDLINE = "midline"
+    CANNOT_VERIFY = "cannot_verify"
+
+
+class Region(StrEnum):
+    FRONTAL_LOBE = "frontal lobe"
+    PARIETAL_LOBE = "parietal lobe"
+    TEMPORAL_LOBE = "temporal lobe"
+    OCCIPITAL_LOBE = "occipital lobe"
+    INSULA = "insula"
+    BASAL_GANGLIA = "basal ganglia"
+    THALAMUS = "thalamus"
+    CORPUS_CALLOSUM = "corpus callosum"
+    VENTRICLES = "ventricles"
+    BRAINSTEM = "brainstem"
+    CEREBELLUM = "cerebellum"
+    SELLAR_REGION = "sellar region"
+
+
+class InvalidFindingError(ValueError):
+    """An analyzer's finding breaks the contract (for example a tumor without a mask)."""
+
+
+class Finding(BaseModel):
+    """What an analyzer found, before the contract's rules are applied."""
+
+    model_config = _STRICT
+
+    is_brain_mri: bool
+    label: TumorLabel | None = None
+    confidence: Confidence | None = None
+    hemisphere: Hemisphere | None = None
+    regions: tuple[Region, ...] = Field(default=(), max_length=MAX_REGIONS)
+    volume_ml: VolumeMl | None = None
+
+
+class TumorType(BaseModel):
+    model_config = _STRICT
+
+    label: TumorLabel
+    confidence: Confidence
+    uncertain: bool
+
+
+class FactsCard(BaseModel):
+    """Every key is always present (null when it does not apply), in the order of CLAUDE.md."""
+
+    model_config = _STRICT
+
+    input_type: InputType
+    is_brain_mri: bool
+    tumor_present: bool | None
+    tumor_type: TumorType | None
+    hemisphere: Hemisphere | None
+    regions: Annotated[list[Region], Field(max_length=MAX_REGIONS)] | None
+    volume_ml: VolumeMl | None
+    mask_file: MaskFile | None
+
+    @model_validator(mode="after")
+    def _rules(self) -> Self:
+        after_gate = (
+            self.tumor_present,
+            self.tumor_type,
+            self.hemisphere,
+            self.regions,
+            self.volume_ml,
+            self.mask_file,
+        )
+        if not self.is_brain_mri:
+            if any(value is not None for value in after_gate):
+                raise ValueError("not a brain MRI: every field after is_brain_mri must be null")
+            return self
+        if self.tumor_present is None or self.tumor_type is None or self.regions is None:
+            raise ValueError("a brain MRI needs tumor_present, tumor_type and regions")
+        if len(set(self.regions)) != len(self.regions):
+            raise ValueError("regions must not repeat")
+        if self.tumor_present != (self.tumor_type.label is not TumorLabel.NO_TUMOR):
+            raise ValueError("tumor_present must match the label")
+        if not self.tumor_present:
+            if (self.hemisphere, self.volume_ml, self.mask_file) != (None, None, None):
+                raise ValueError("no tumor: hemisphere, volume_ml and mask_file must be null")
+            if self.regions:
+                raise ValueError("no tumor: regions must be empty")
+            return self
+        if self.hemisphere is None or self.mask_file is None:
+            raise ValueError("a tumor needs a hemisphere and a mask")
+        if self.input_type is InputType.IMAGE_2D:
+            if self.hemisphere is not Hemisphere.CANNOT_VERIFY or self.volume_ml is not None:
+                raise ValueError("2D image: hemisphere is cannot_verify and volume_ml is null")
+        elif self.volume_ml is None:
+            raise ValueError("a tumor in a 3D volume needs volume_ml")
+        return self
+
+
+def mask_file_name(mask_id: uuid.UUID) -> str:
+    """The name the facts card uses for a stored mask. A reference to the stored_files row with
+    this id, never a path on disk (files are stored encrypted under random names)."""
+    return f"masks/{mask_id}.nii.gz"
+
+
+def build_facts_card(
+    input_type: InputType,
+    finding: Finding,
+    *,
+    mask_id: uuid.UUID | None,
+    uncertain_threshold: float,
+) -> FactsCard:
+    """Apply the contract's rules to a finding. `mask_id` must be given exactly when a tumor was
+    found. Raises InvalidFindingError if the finding cannot make a valid card."""
+    if not finding.is_brain_mri:
+        if mask_id is not None:
+            raise InvalidFindingError("a mask for a scan that is not a brain MRI")
+        return FactsCard(
+            input_type=input_type,
+            is_brain_mri=False,
+            tumor_present=None,
+            tumor_type=None,
+            hemisphere=None,
+            regions=None,
+            volume_ml=None,
+            mask_file=None,
+        )
+    if finding.label is None or finding.confidence is None:
+        raise InvalidFindingError("a brain MRI finding needs a label and a confidence")
+
+    tumor_type = TumorType(
+        label=finding.label,
+        confidence=finding.confidence,
+        uncertain=finding.confidence < uncertain_threshold,
+    )
+    if finding.label is TumorLabel.NO_TUMOR:
+        if mask_id is not None:
+            raise InvalidFindingError("a mask for a scan without a tumor")
+        hemisphere, regions, volume_ml, mask_file = None, [], None, None
+    else:
+        if mask_id is None:
+            raise InvalidFindingError("a tumor without a mask")
+        regions = list(finding.regions)
+        mask_file = mask_file_name(mask_id)
+        if input_type is InputType.IMAGE_2D:
+            # A single image does not show which side is which (CLAUDE.md); no volume either.
+            hemisphere, volume_ml = Hemisphere.CANNOT_VERIFY, None
+        else:
+            hemisphere, volume_ml = finding.hemisphere, finding.volume_ml
+    try:
+        return FactsCard(
+            input_type=input_type,
+            is_brain_mri=True,
+            tumor_present=finding.label is not TumorLabel.NO_TUMOR,
+            tumor_type=tumor_type,
+            hemisphere=hemisphere,
+            regions=regions,
+            volume_ml=volume_ml,
+            mask_file=mask_file,
+        )
+    except ValueError as exc:  # pydantic's ValidationError is a ValueError
+        raise InvalidFindingError("the finding breaks the facts card rules") from exc

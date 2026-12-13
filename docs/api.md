@@ -1,4 +1,4 @@
-# API reference — accounts, sessions, two-factor authentication, Google (M1, M2)
+# API reference — accounts, sessions, two-factor authentication, Google, scans (M1 to M3)
 
 For whoever builds the frontend (M4) or tests the API by hand. The reasons behind each rule are in
 `docs/decisions.md` (D-numbers below). Interactive docs, development only: https://localhost:8443/docs
@@ -37,7 +37,10 @@ it does not change at login. Without it the reply is 403
 |---|---|---|
 | 400 | Link invalid, used or expired | `{"detail": "..."}` |
 | 401 | Not signed in, wrong password, or session ended | `{"detail": "..."}` |
-| 403 | CSRF token missing or wrong; email not confirmed (login) | `{"detail": "..."}` |
+| 403 | CSRF token missing or wrong; email not confirmed (login); account may not do this | `{"detail": "..."}` |
+| 404 | Not found, or not yours (the two look the same) | `{"detail": "..."}` |
+| 413 | Upload too large | `{"detail": "..."}` |
+| 415 | Upload type not accepted | `{"detail": "..."}` |
 | 422 | Input refused (validation, weak password) | `{"detail": [{"loc": [...], "msg": "...", ...}]}` |
 | 429 | Too many requests, or account locked; see `Retry-After` header (seconds) | `{"detail": "..."}` |
 | 503 | Rate-limit store (Redis) unreachable; try again later | `{"detail": "..."}` |
@@ -185,6 +188,77 @@ reset it first, then sign in with Google again.
 Body: `{"role": "clinician" | "researcher", "consent": true}`. 200 like login; the account has no
 password (`has_password: false`; a password reset can add one). 409 if the email was registered in the
 meantime. Limit: 10 per hour per IP (as register).
+
+## Scans (signed in; CSRF header on POST) — M3
+
+Who may do what is decided by `app/core/permissions.py` (D49, D56). Everyone sees only their own
+scans: another user's scan id answers exactly like an unknown id (404 `Scan not found.`).
+
+### `POST /scans`
+The file itself is the request body: `Content-Type: application/octet-stream` (no form, no file
+name; the name is never sent or stored, D51). Example in the browser:
+`fetch(url, {method: "POST", body: file, credentials: "include", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": token}})`.
+The type is found from the file's first bytes, not its name: DICOM (`.dcm`), a zip of a DICOM series,
+NIfTI (`.nii`, `.nii.gz`), PNG or JPEG.
+
+202 `{"scan_id": "<uuid>", "status": "queued"}` with `Location: /scans/<uuid>`. The file is encrypted
+into quarantine (D50) and queued; poll `GET /scans/{id}`.
+
+| Status | When |
+|---|---|
+| 400 | Empty file, or a malformed `Content-Length` |
+| 403 | CSRF token missing, or the account may not upload |
+| 413 | PNG/JPEG over 20 MB, any other file over 500 MB (checked from `Content-Length` and while streaming) |
+| 415 | Not `application/octet-stream`, or not one of the accepted types |
+| 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
+
+### `GET /scans/{id}`
+200:
+```json
+{
+  "id": "<uuid>", "status": "queued | processing | done | failed | rejected",
+  "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg",
+  "input_type": "3d_volume | 2d_image | null",
+  "burned_in_text_warning": "text to show, or null",
+  "error": "text to show when failed or rejected, or null",
+  "facts": "the facts card below, or null",
+  "uncertain": "Uncertain — specialist review recommended, or null",
+  "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
+  "created_at": "...", "finished_at": "... or null"
+}
+```
+Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
+they are not null. Polling is not written to the audit log.
+
+`facts` is set when the status is `done`, and also when it is `rejected` because the scan is not a
+brain MRI. Every key is always present (D69):
+```json
+{
+  "input_type": "3d_volume",
+  "is_brain_mri": true,
+  "tumor_present": true,
+  "tumor_type": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+  "hemisphere": "left",
+  "regions": ["frontal lobe"],
+  "volume_ml": 24.1,
+  "mask_file": "masks/<uuid>.nii.gz"
+}
+```
+| Case | Values |
+|---|---|
+| Labels | `glioma`, `meningioma`, `pituitary`, `no_tumor` |
+| Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
+| Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
+| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
+| 2D image | `hemisphere` is `cannot_verify` and `volume_ml` is null when there is a tumor |
+| No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
+| Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
+
+`mask_file` names the segmentation mask; it is not a URL or a path, and the endpoint that serves it
+comes in M5. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
+for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
+column, 1) of the stored PNG (D72). Results now come from the mock analyzer `mock-1` (D71): they
+show the format, not a diagnosis.
 
 ## Owner command line (no endpoint)
 

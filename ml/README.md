@@ -1,10 +1,17 @@
 # ml/
 
-Model wrappers live here. Nothing yet.
+Training notes and model export for the real models (Phase 3). Nothing yet.
 
-Plan:
-- M3 adds mock wrappers (classifier, segmenter, safety gates) that return the facts card defined in `CLAUDE.md`.
-- Phase 3 swaps in the real models trained on Kaggle, behind the same interface, so nothing else in the app changes.
+The code the app runs lives in the backend, because the worker imports it (D73):
+- `backend/app/inference/contract.py`: the facts card (`CLAUDE.md`) and its rules.
+- `backend/app/inference/analyzer.py`: the `Analyzer` interface every model implements.
+- `backend/app/inference/mock.py`: the deterministic mock (`mock-1`) used until the real models are ready.
+- `backend/app/inference/registry.py`: Phase 3 adds the real models here and changes the default,
+  so nothing else in the app changes.
+
+An analyzer gets the cleaned pixels (3D float32, RAS+ for volumes) and returns a finding plus,
+when it finds a tumor, a 0/1 mask of the same shape. It runs inside the worker's sandboxed child
+process (time and memory limits, no secrets).
 
 Rules:
 - Model weights are never committed (`.gitignore` blocks `*.pt`, `*.pth`, `*.onnx`, `*.h5` and `ml/weights/`).

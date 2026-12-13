@@ -355,3 +355,203 @@ section 5 (filter by owner, 404 for another user's data) stays in the database q
 module adds the role rules. Reason: account tiers are planned for later (demo/student, researcher,
 clinician with admin approval, admin; see "Later improvements" in `docs/progress.md`). With the rules in
 one place, adding the tiers changes only that module and its tests, not every endpoint.
+
+## M3 plan review — owner's answers (2026-12-13)
+
+**D50. The raw upload waits in an encrypted quarantine.**
+SECURITY.md section 8 asks for DICOM de-identification "before anything is stored", and also that files
+are parsed only in the worker, never in the web process. The worker can only clean a file that has been
+stored somewhere first, so both cannot hold literally. Agreed reading: the raw upload is stored only
+encrypted (D52) as a "quarantine" file that is never served, and deleted as soon as the worker has
+finished with it; a cleanup removes any quarantine file older than 1 hour. No plaintext copy is ever
+written to disk: the upload is encrypted chunk by chunk while it arrives (no multipart form upload,
+which would spool the file to a plaintext temp file).
+
+**D51. Cleaned scans are stored as NIfTI volumes built from an allowlist; images are re-encoded.**
+A DICOM series becomes one NIfTI volume that keeps only an allowlist of fields (geometry, spacing,
+modality, pixels). Names, IDs, dates, institution, private tags and UIDs cannot survive, which is
+stricter than the PS3.15 Basic Profile requires. NIfTI uploads get their text fields and header
+extensions cleared (extensions can hold a whole DICOM header). PNG and JPEG are re-encoded from
+their pixels only, so EXIF and all other metadata are dropped. Original file names are never stored
+or logged (they often contain the patient's name).
+
+**D52. File encryption format.**
+Envelope encryption as SECURITY.md section 9 asks: each file has its own random 256-bit data key; the
+database keeps it only wrapped by a key derived from MASTER_KEY with HKDF (label "file-key-wrap v1",
+separate from the field-encryption key of D38) and bound to the file id. Files are AES-256-GCM in
+1 MiB chunks (the STREAM construction): each chunk's nonce holds a random per-file prefix, the chunk
+number and a last-chunk flag, and the file header (with the file id) is checked with every chunk. So
+changed, reordered, cut-off, extended and swapped files are all refused, and large files are never
+held in memory whole. Files are named by random id only. Deleting the database row deletes the only
+copy of the data key, so a leftover copy of the file cannot be read.
+
+**D53. Master key rotation moves out of M3 (owner's change).**
+SECURITY.md section 9 and D38 planned a rotation script for M3. Security features are frozen for M3,
+so it is listed under "Later improvements" in `docs/progress.md`. The format leaves room for it: every
+wrapped key and encrypted field starts with a version byte.
+
+**D54. The worker runs on the host for now (owner's answer).**
+The time limit on parsing works everywhere (the child process is killed). The memory limit uses
+`RLIMIT_AS`, which only exists on Linux: it is enforced in CI and in any Linux deployment, not on the
+owner's Windows laptop, and its test is skipped on Windows with that reason. Running the worker in
+Docker (Linux) is listed under "Later improvements" for the open-house packaging.
+
+**D55. Facts card for "no tumor" and "not a brain MRI" (owner's answer; CLAUDE.md updated).**
+No tumor: `tumor_type.label` is `no_tumor`; `hemisphere`, `volume_ml` and `mask_file` are null and
+`regions` is empty. Not a brain MRI: the scan is rejected and every field after `is_brain_mri` is null.
+The "uncertain" threshold (0.70) is a setting, not a constant.
+
+## M3 commit 1 — permissions, tables, file storage (2026-12-13)
+
+**D56. Shape of the permission module.**
+`app/core/permissions.py` has a list of actions (upload, view, download, delete a scan) and, per action,
+the roles allowed; `require(user, action)` raises, an action missing from the table is refused for
+everyone, and an unconfirmed account may do nothing. Today every role may act on its own scans, and on
+nothing else. A test reads the source of `app/` and fails if any module other than the account modules
+(sign-up role choice, "admins need 2FA", the admin command line) looks at a user's role.
+
+**D57. One pipeline status on the scan; analyses hold only results.**
+`scans.status` is queued, processing, done, failed or rejected, with a fixed `error_code` exactly when
+failed or rejected and `finished_at` exactly when finished (database check constraints). `analyses`
+holds the facts card (JSONB) and the model name, in its own table so a scan can be analysed again later
+(real models, Phase 3) without losing the earlier result. `stored_files` keeps `owner_id` as well as
+`scan_id`, so deleting a user removes every wrapped key directly (ON DELETE CASCADE).
+
+## M3 commit 2 — upload endpoint (2026-12-13)
+
+**D58. Uploads are a raw request body, read by a worker thread.**
+`POST /scans` takes the file as the body with `Content-Type: application/octet-stream`; anything else
+gets 415. A multipart form would be spooled by the framework to a plaintext temp file, and would carry
+a file name we do not want. The upload code is synchronous (encryption, disk and database work) and
+runs in a thread, fetching each chunk from the request stream on the event loop as it goes, so one
+large upload never blocks other requests. Each upload in progress holds one thread of the pool (40 by
+default); acceptable for development and the open house, to revisit for any real deployment.
+
+**D59. Order of checks, and the limit checked twice.**
+Before the body is read: permission, rate limits (20 an hour per account, 60 per IP), a declared
+`Content-Length` over 500 MB, and the active-scan limit. After the first 352 bytes: the real type, which
+sets the limit (20 MB for PNG/JPEG, 500 MB otherwise; MB = 1024 x 1024 bytes); the upload stops as soon
+as it passes the limit and the partial file is deleted. After the last byte, with the user row locked
+(`SELECT ... FOR UPDATE`), the active-scan limit is checked again, because two parallel uploads can
+both pass the first check; the lock is held only for the final insert, never during the upload. A
+gzip is accepted as NIfTI and a zip as a DICOM series at this point; the worker refuses them if their
+content is something else.
+
+**D60. Queue failures do not lose an upload.**
+The scan and its quarantine file are committed first, then the job (only the scan id, as JSON) is
+pushed to Redis. If that push fails, the upload is still accepted: the scan is queued in the database,
+and the worker's sweep (commit 3) queues scans that have waited too long.
+
+**D61. Caddy limits `/scans` bodies to 510 MiB.**
+A little above the API's 500 MiB, so the API's own message ("File is larger than 500 MB") is what the
+user sees. Written in MiB because Caddy reads "MB" as 1,000,000 bytes, which would be below the API's
+limit. Other paths are unchanged.
+
+## M3 commit 3 — worker and safe parsing (2026-12-14)
+
+**D62. The parsing child gets bytes in, bytes out, and nothing else.**
+The worker decrypts the quarantine file into memory and writes it to the stdin of a new Python
+process (`python -E -s -m app.worker.child <format>`, fixed argument list, no shell). The child
+answers on stdout with a small JSON report and the clean file (`app/worker/protocol.py`); the
+parent checks that answer as untrusted input (capped header, strict model, exact lengths, JSON
+only, nothing unpickled). The child has no database connection, no keys, and an environment with
+only what Python needs to start: MASTER_KEY, SESSION_SECRET, DATABASE_URL, REDIS_URL and every
+other secret stay with the parent (tested). Its stderr is discarded, since it could echo parts of
+the file. Time limit 30 s for PNG/JPEG and 180 s otherwise; on Linux also RLIMIT_AS 3 GB and no
+core dumps (a core dump would write the plaintext scan to disk). The plaintext never touches disk.
+
+**D63. What a parser accepts.**
+DICOM: single-frame, uncompressed, greyscale MR only; one file (2D) or one series (3D). Multi-frame
+(enhanced) and compressed DICOM are refused with a clear message for now (they need extra decoder
+libraries and more geometry code). Modality other than MR is rejected as "not an MRI". A zip must
+hold one series; other files in it (README, `__MACOSX`, DICOMDIR without images) are skipped.
+Slices are ordered by their position along the slice normal, never by file name or order, and must
+be evenly spaced (10 % tolerance) with the same size, orientation and pixel spacing. Pixels get
+RescaleSlope/Intercept; MONOCHROME1 is turned round. NIfTI: single-file NIfTI-1 or NIfTI-2; 2D, 3D,
+or 4D with one time point. The shape is checked from the header before any voxel is read.
+PNG/JPEG: the size is checked from the header before decoding; Pillow may only use the decoder the
+magic bytes chose. Every volume is stored as float32 NIfTI-1 in the closest RAS+ orientation.
+
+**D64. Stored image formats.**
+PNG and JPEG uploads are stored as a new greyscale PNG; everything else as `.nii.gz`. The format
+follows from `scans.upload_format` alone, so no column was added.
+
+**D65. Rejected or failed: fixed codes with user texts.**
+`app/worker/errors.py` lists every code; "rejected" codes need a different upload, "failed" codes
+mean processing went wrong. Every code has a user-facing text (tested), and an unknown code shows a
+general text. The audit entry `scan.finished` records status and code, never anything from the file.
+
+**D66. Jobs and housekeeping.**
+The worker takes one job at a time (Redis `BRPOP`) and claims the scan in the database (queued ->
+processing in one UPDATE), so a duplicate job does nothing and several workers can run. The result is
+written only if the scan is still "processing" (row locked). Every minute a sweep marks scans that
+have been "processing" for more than 10 minutes as interrupted, scans queued for more than 1 hour as
+expired (deleting their quarantine file, D50), queues again scans queued for more than 2 minutes whose
+job is missing from Redis (D60), and deletes encrypted files older than 1 hour that have no database
+row, and unfinished `.part` files.
+
+**D67. mypy and nibabel.**
+nibabel types only part of its API. `untyped_calls_exclude = ["nibabel"]` lets strict mypy accept
+calls into it, instead of a `type: ignore` on each call.
+
+## M3 commit 4 — mock inference and the facts card (2026-12-14)
+
+**D68. The analyzer runs inside the sandboxed child, after cleaning.**
+The pixels come from an untrusted upload, so they are analysed where they were parsed: in the
+child process with the time and memory limits and no secrets (D62). The child is now started as
+`app.worker.child <format> <analyzer>`; the analyzer name comes from a fixed list and the child
+refuses any other. It sends back the clean image, a small strict "finding" and, with a tumor, the
+mask. The parent never decodes an image or a mask; it only checks the finding and stores bytes.
+The same answer comes out in and out of the sandbox (tested). For the real models (Phase 3) the
+time and memory limits will need to be measured again, since a neural network is far heavier
+than the mock.
+
+**D69. The facts card in code: strict, closed, and built in one place.**
+`app/inference/contract.py`. A `Finding` (what an analyzer says) and a `FactsCard` (what is stored
+and returned) are both strict pydantic models: no type coercion ("true" is not a boolean), unknown
+fields refused, every card key always present. Labels, hemispheres and regions are fixed lists
+(12 regions), so no free text can reach the report-writing LLM later (SECURITY.md section 13).
+`build_facts_card` is the only producer and applies the rules that do not depend on the model;
+the card also checks the same rules itself, so an inconsistent card cannot be made by any route.
+A finding that breaks the contract (a tumor without a mask, a mask without a tumor, a 3D tumor
+without a volume, a different model's answer) fails the scan with the new failure code
+`analysis_failed` and nothing is kept. The card is checked again when it is read back:
+PostgreSQL's `jsonb` does not keep key order, so `GET /scans/{id}` returns it through the model,
+in the order of CLAUDE.md and with a typed schema for the frontend.
+
+**D70. How the CLAUDE.md rules are read (owner to confirm the first two).**
+- 2D: `hemisphere` is `cannot_verify` for every 2D image, also a single DICOM slice. CLAUDE.md
+  names JPG/PNG only; a single slice does have an orientation, but one slice is a weak basis for
+  a side, and one rule is simpler to check. `regions` stay allowed on 2D images (CLAUDE.md does
+  not forbid them), though a lobe on an unoriented image is just as hard to verify.
+- `uncertain` applies to `no_tumor` too: a low-confidence "no tumor" is as much in need of review.
+- Not a brain MRI: status `rejected`, code `not_brain_mri`; the clean image is not kept (like
+  every rejection), the card is (it holds nothing identifying, and shows which model refused).
+- `uncertain` is decided when the scan is analysed and stored in the card. Changing
+  `UNCERTAIN_THRESHOLD` (new setting, between 0 and 1, default 0.70) does not relabel earlier
+  results.
+
+**D71. The mock analyzer `mock-1`.**
+Deterministic: every choice comes from a SHA-256 of the pixels (sampled on a grid above a million
+values, so a 500 MB volume is not copied to hash it). Safety gate: an image without any contrast
+(every pixel the same) is "not a brain MRI". Label: one of the four, evenly; confidence 0.55 to
+0.98, so about a third fall below 0.70. Mask: an ellipsoid (12 % of each side) in the left or
+right half, in the middle for pituitary. Hemisphere and volume are measured from that mask
+(centre of mass along the left-right axis, 5 % band for midline; voxel count times voxel volume),
+so the card always agrees with the segmentation, as the report check (CGVM, Phase 3) will need
+from the real models. Regions: one lobe, or the sellar region for pituitary. Its answers mean
+nothing medically.
+
+**D72. Masks.**
+NIfTI-1, uint8 with values 0 and 1, never empty, written from scratch like the clean image, on
+exactly its grid: same shape and affine (RAS+) for volumes; for PNG/JPEG the axes are (row,
+column, 1) of the stored PNG with an identity affine. Encrypted with its own data key (D52), kind
+`mask`. The card's `mask_file` is `masks/<stored file id>.nii.gz`: a reference to the
+`stored_files` row, never a path (files on disk have random names). The id is chosen before
+anything is stored (`FileStore.create(file_id=...)`), so the whole card is checked first and
+image, mask, card and the end of the scan are committed in one transaction.
+
+**D73. Inference code lives in `backend/app/inference`, not in `ml/`.**
+`ml/README.md` planned the mock wrappers in `ml/`. The worker has to import the analyzer, and the
+backend is its own uv project; importing from a folder outside it would need path tricks or a
+second package. `ml/` keeps training notes and export steps for Phase 3; weights stay out of git.

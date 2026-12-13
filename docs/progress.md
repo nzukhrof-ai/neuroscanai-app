@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## M0 — repository setup (done, on main)
 
@@ -241,6 +241,93 @@ What commit 4 delivered (D45 to D48):
 - Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
 - `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
 
+## M3 — upload pipeline, mock inference worker, facts card (in progress)
+
+Goal in simple words: a signed-in user sends one scan file. The server checks its real type and size,
+encrypts it straight away and queues a job. A separate worker opens it in a locked-down child process
+(time and memory limits), removes all patient details, stores a clean encrypted copy and runs a mock
+AI that returns the facts card. Branch `m3-upload-pipeline`, pull request at the end.
+Security features are frozen: only what M3 itself needs (upload validation, DICOM de-identification,
+file encryption, central permission module).
+
+Agreed answers (owner, 2026-12-13; D50 to D55):
+1. Raw uploads wait in an encrypted quarantine, deleted after processing; cleanup after 1 hour.
+2. DICOM is stored as a cleaned NIfTI volume (allowlist); NIfTI text fields and extensions cleared;
+   PNG/JPEG re-encoded from pixels only.
+3. The worker runs on the host. Time limit everywhere; memory limit (`RLIMIT_AS`) on Linux only, so its
+   test runs in CI and is skipped on Windows with a clear reason.
+4. Facts card rules for "no tumor" and "not a brain MRI" as proposed; CLAUDE.md updated.
+5. Master key rotation is left out of M3 (frozen) and listed under Later improvements.
+6. The 0.70 "uncertain" threshold is a setting.
+7. Other defaults accepted: size limits 2D 20 MB / 3D 500 MB; zip at most 2,000 files, 1 GB unpacked,
+   100:1 ratio per entry, no `../`, absolute paths, links, nested zips or encrypted entries; child
+   process 30 s (2D) / 180 s (3D) and 3 GB; 20 uploads per hour per account, 60 per IP; at most 2
+   waiting or running analyses per user; burned-in text warning for DICOM `BurnedInAnnotation=YES`,
+   secondary and screen captures, and every PNG/JPEG; everyone sees only their own scans (404
+   otherwise), admins included; status polling is not audited.
+
+| Step | State |
+|---|---|
+| Commit 1: permissions, tables, file storage | Done: `a19c02b`; CI green (checked by the owner) |
+| Commit 2: upload endpoint | Done: `f1abd1b`; CI green (checked by the owner) |
+| Commit 3: worker and safe parsing | Done: `4f0309b`; CI green, 526 passed on Linux including the memory-limit test (checked by the owner) |
+| Commit 4: mock inference, facts card, docs | Done (this commit). 609 tests pass locally, 1 skipped (the Linux-only memory-limit test); ruff, mypy, bandit clean; Semgrep with the CI rule sets: no findings. CI result not yet checked |
+| Pull request | Next; the owner opens it |
+
+What commit 1 delivered (D50 to D57):
+- `app/core/permissions.py`: the only place role rules live; a test fails on role checks elsewhere.
+- Migration `0003`: `scans`, `stored_files`, `analyses`, with check constraints on the scan state.
+- `app/core/file_crypto.py`: per-file data keys wrapped by a key derived from MASTER_KEY, files
+  encrypted in 1 MiB AES-256-GCM chunks; changed, reordered, cut-off and swapped files are refused.
+- `app/services/storage.py`: encrypted files under `STORAGE_DIR` (new setting, default
+  `<repo>/storage`, git-ignored), named by random id, written to `.part` and renamed when complete.
+
+What commit 2 delivered (D58 to D61):
+- `POST /scans`: raw body, type from magic bytes (`app/core/file_types.py`), size limits checked from
+  `Content-Length` and while streaming, encrypted straight into quarantine, rate limits, at most 2
+  active scans per user (checked again under a row lock), audit entry `scan.uploaded`, job queued in
+  Redis (`app/services/job_queue.py`).
+- `GET /scans/{id}`: status, fixed error text, facts card when done, uncertain and burned-in notices,
+  disclaimer; another user's scan gives the same 404 as a missing one.
+- Caddy: `/scans` bodies up to 510 MiB. Checked live through Caddy: health, CSRF refusal on POST,
+  401 on GET without sign-in.
+- `docs/api.md`: the two endpoints.
+
+What commit 3 delivered (D62 to D67):
+- `python -m app.worker`: takes jobs from Redis, claims each scan once, decrypts the quarantine file
+  in memory, runs the sandboxed child, stores the clean image encrypted, deletes the quarantine file
+  and its key, and records `scan.finished`. A sweep every minute handles interrupted, expired and
+  lost jobs and orphan files. README: how to run it.
+- Child process (`app/worker/child.py`): bytes in, bytes out; no database, keys or secrets; time limit,
+  and on Linux a 3 GB memory limit and no core dumps.
+- Parsing (`app/worker/parsing/`): zip and gzip limits (count, size, ratio, paths, links, passwords,
+  nested archives); DICOM allowlist into a RAS+ NIfTI volume; NIfTI rebuilt with empty text fields and
+  no extensions; PNG/JPEG re-encoded from pixels; burned-in text warning.
+- New packages: pydicom 3.0.2, nibabel 5.5.0, numpy 2.4.6, Pillow 13.0.0 (pip-audit: no known
+  vulnerabilities). Semgrep with the CI rule sets: no findings.
+- Tests with synthetic DICOM, NIfTI, PNG and JPEG files carrying fake identifying values; the stored
+  output is searched for every one of them. The memory-limit test runs only on Linux (CI) and is
+  reported as skipped on Windows. Live check: the worker starts against the development database and
+  Redis and sweeps without errors.
+
+What commit 4 delivered (D68 to D73):
+- `app/inference/`: the facts card contract (`contract.py`, strict models and every CLAUDE.md
+  rule), the `Analyzer` interface (`analyzer.py`), the deterministic mock `mock-1` (`mock.py`) and
+  the list of analyzers (`registry.py`, where Phase 3 plugs in the real models).
+- The analyzer runs in the sandboxed child after cleaning; the worker checks its finding, builds
+  the facts card and stores the clean image, the encrypted mask and the card in one transaction.
+  Not a brain MRI: rejected with `not_brain_mri`, only the card kept. A finding that breaks the
+  contract: failed with the new code `analysis_failed`, nothing kept.
+- New setting `UNCERTAIN_THRESHOLD` (default 0.70, in `.env.example`), passed to the worker.
+- `GET /scans/{id}` returns the whole card in the documented key order (typed for the frontend).
+- `docs/api.md`: the card, its values and the mask format. `ml/README.md` points to the code.
+- 84 new tests: card rules (valid and broken cards), threshold edges, the setting, mock
+  determinism and coverage over 200 volumes (all labels, sides, both sides of the threshold, card
+  agrees with the mask), real child end to end, every worker outcome, and the API.
+
+Open points for the owner (D70): hemisphere `cannot_verify` for every 2D image, also a single
+DICOM slice (CLAUDE.md names JPG/PNG only); and whether `regions` should be allowed on 2D images.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -256,6 +343,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
+
+### M5 — upload page and results viewer
+
+- **One file per upload** (D58): `POST /scans` takes exactly one file. A DICOM series of many files must
+  be zipped in the browser before upload (for example with a streaming zip library, so a 500 MB series
+  is never held in memory twice), or the user may pick a zip they made themselves. Both paths need a
+  test. The file name is not sent.
 
 ### M3 onwards — one place for permissions (D49)
 
@@ -279,6 +373,17 @@ Not scheduled yet; picked up once M0 to M8 work.
     real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
     the event.
   - Where the PMDC number is kept and who can see it (it identifies a person).
+- **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
+  frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
+  one transaction; the files themselves do not change.
+- **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
+  limit also applies on Windows laptops.
+- **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
+  (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
+  compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).
+  Needs decoder packages for pydicom (for example pylibjpeg with its libjpeg and openjpeg plugins),
+  which decode in the sandboxed child like everything else; check them with pip-audit, and add
+  synthetic compressed test files of each kind.
 
 ## Waiting on the owner
 
