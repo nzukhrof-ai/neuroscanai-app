@@ -62,3 +62,33 @@ on PostgreSQL 16. Those four PRs are closed with a pointer to this entry; the mi
 Consequence: if a fix for a known vulnerability only ships in a new major version, Dependabot will not propose it
 here. pip-audit and npm audit in CI still fail the build for known vulnerabilities, so it will show up there, and
 the upgrade is then planned by hand. Majors are reviewed at the start of each milestone.
+
+## M1 commit 1 — database (2026-12-13)
+
+**D13. Hash-chained audit log, created in M1.**
+Each entry stores SHA-256 over a canonical JSON of its fields plus the previous entry's hash; the first entry
+chains onto 32 zero bytes. A database trigger refuses UPDATE, DELETE and TRUNCATE on `audit_log`, and writers
+take a Postgres advisory lock so two requests never chain onto the same entry. Details may only hold flat
+values, and keys that look like secrets (password, token, key, secret, cookie, ...) are refused.
+Known limit: removing the newest entries leaves a shorter chain that still verifies; anchoring the latest
+hash outside the database is planned with the admin page (M7). `actor_user_id` has no foreign key, so
+deleting a user never changes audit rows.
+
+**D14. Emails stored lowercase, enforced by the database.**
+The model trims and lowercases emails; the database adds a unique index on `lower(email)` and a check
+constraint that the stored value is lowercase, so raw SQL cannot bypass the rule either.
+
+**D15. All timestamps are timezone-aware UTC.**
+Every datetime column is `timestamp with time zone`, the connection's session time zone is UTC, and code uses
+`app.core.time.utcnow()`. Tests check that values read back with a zero UTC offset.
+
+**D16. Local services are addressed as 127.0.0.1, not localhost.**
+On Windows, `localhost` resolves to IPv6 `::1` first; Docker publishes the ports on IPv4 `127.0.0.1` only
+(D6), so each connection waited about 60 seconds before falling back (measured: 60.10 s vs 0.06 s).
+`.env.example` uses 127.0.0.1 for the database, Redis and SMTP. FRONTEND_ORIGIN stays `localhost`
+because that is the address the browser uses.
+
+**D17. Tests run against a real PostgreSQL, in a separate `_test` database.**
+SQLite would hide PostgreSQL behaviour the app relies on (JSONB, triggers, advisory locks, expression indexes).
+The test database is rebuilt from the real migrations on every run, each test is rolled back, and the
+suite refuses any database whose name does not end in `_test`.

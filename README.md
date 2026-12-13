@@ -39,6 +39,7 @@ docker compose ps                 # all three should say "healthy"
 # 3. Backend
 cd backend
 uv sync
+uv run alembic upgrade head       # create or update the database tables
 uv run uvicorn app.main:create_app --factory --reload
 # open http://localhost:8000/health  ->  {"status":"ok"}
 
@@ -56,6 +57,9 @@ backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pr
 Test emails arrive in Mailpit: http://localhost:8025
 
 ## Running the checks
+
+Backend tests need the Docker services running. They use a separate database
+(`neuroscan_test`, created automatically and rebuilt on every run); your development data is never touched.
 
 ```
 cd backend

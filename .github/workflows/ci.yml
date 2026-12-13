@@ -20,6 +20,24 @@ jobs:
     name: Backend (ruff, mypy, bandit, pytest, pip-audit)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Throwaway database for the tests; same PostgreSQL version as docker-compose.yml.
+    # The credentials exist only inside this CI job.
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://ci:ci@127.0.0.1:5432/neuroscan_test
     defaults:
       run:
         working-directory: backend

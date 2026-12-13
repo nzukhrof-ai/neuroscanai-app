@@ -1,0 +1,12 @@
+# Gitleaks configuration: the default rules plus project rules.
+# Used by the pre-commit hook and by the Gitleaks job in CI.
+
+[extend]
+useDefault = true
+
+# Any certificate or private-key file is rejected by its name, whatever its contents.
+# .gitignore already ignores these; this rule also catches `git add -f`.
+[[rules]]
+id = "certificate-or-key-file"
+description = "Certificate or private key file (mkcert rootCA-key.pem, localhost-key.pem, ...)"
+path = '''(?i)(^|/)(rootCA(-key)?\.pem|[^/]*-key\.pem|[^/]*\.(pem|key|crt|p12|pfx))$'''
