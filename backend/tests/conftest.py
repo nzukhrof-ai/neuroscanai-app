@@ -7,21 +7,34 @@
 The test database is TEST_DATABASE_URL if set, otherwise DATABASE_URL with "_test" added to the
 database name (neuroscan -> neuroscan_test). It is created if missing and rebuilt from the
 migrations once per test run. As a safety rule, its name must end in "_test".
+
+- `redis`: Redis from TEST_REDIS_URL, otherwise REDIS_URL. Each test writes only under its own
+  random key prefix and deletes exactly those keys afterwards; other keys are never touched.
+- `api`: a test client for the whole app, wired to `db`, `redis`, a fake mailbox (`outbox`) and
+  a sleep function that records waits instead of waiting (`sleeps`).
 """
 
 import os
-from collections.abc import Iterator
+import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from redis import Redis
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.api.deps import Sleep, get_mailer, get_redis, get_sleep
 from app.core.config import Settings
-from app.db.session import make_engine
+from app.core.mailer import OutgoingEmail
+from app.core.rate_limit import RedisContext
+from app.db.session import get_db, make_engine
+from app.main import create_app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -118,3 +131,94 @@ def db(engine: Engine) -> Iterator[Session]:
         session.close()
         outer.rollback()
         connection.close()
+
+
+# ---------------------------------------------------------------- redis
+
+
+@pytest.fixture(scope="session")
+def redis_client() -> Iterator[Redis]:
+    url = os.environ.get("TEST_REDIS_URL") or str(Settings().redis_url)
+    client = Redis.from_url(url, decode_responses=True, socket_timeout=5)
+    client.ping()
+    yield client
+    client.close()
+
+
+@pytest.fixture
+def redis(redis_client: Redis) -> Iterator[RedisContext]:
+    ctx = RedisContext(redis_client, prefix=f"test:{uuid.uuid4().hex}:")
+    yield ctx
+    keys = list(redis_client.scan_iter(match=f"{ctx.prefix}*"))
+    if keys:
+        redis_client.delete(*keys)
+
+
+# ---------------------------------------------------------------- api
+
+
+class Outbox:
+    """Collects emails instead of sending them."""
+
+    def __init__(self) -> None:
+        self.sent: list[OutgoingEmail] = []
+
+    def send(self, email: OutgoingEmail) -> None:
+        self.sent.append(email)
+
+    def kinds(self) -> list[str]:
+        return [email.kind for email in self.sent]
+
+
+class SleepRecorder:
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.waits.append(seconds)
+
+
+@pytest.fixture
+def outbox() -> Outbox:
+    return Outbox()
+
+
+@pytest.fixture
+def sleeps() -> SleepRecorder:
+    return SleepRecorder()
+
+
+ApiFactory = Callable[..., TestClient]
+
+
+@pytest.fixture
+def make_api(
+    settings: Settings,
+    db: Session,
+    redis: RedisContext,
+    outbox: Outbox,
+    sleeps: SleepRecorder,
+) -> ApiFactory:
+    """Build a client; pass settings changes (e.g. trusted_proxies) or a client address."""
+
+    def build(
+        *,
+        peer: tuple[str, int] = ("testclient", 50000),
+        redis_ctx: RedisContext | None = None,
+        **changes: object,
+    ) -> TestClient:
+        app: FastAPI = create_app(settings.model_copy(update=changes))
+        sleep: Sleep = sleeps
+        chosen_redis = redis_ctx or redis
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_redis] = lambda: chosen_redis
+        app.dependency_overrides[get_mailer] = lambda: outbox
+        app.dependency_overrides[get_sleep] = lambda: sleep
+        return TestClient(app, client=peer)
+
+    return build
+
+
+@pytest.fixture
+def api(make_api: ApiFactory) -> TestClient:
+    return make_api()

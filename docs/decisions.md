@@ -92,3 +92,56 @@ because that is the address the browser uses.
 SQLite would hide PostgreSQL behaviour the app relies on (JSONB, triggers, advisory locks, expression indexes).
 The test database is rebuilt from the real migrations on every run, each test is rolled back, and the
 suite refuses any database whose name does not end in `_test`.
+
+## M1 commit 2 — accounts (2026-12-13)
+
+**D18. Argon2id with m = 64 MiB, t = 2, p = 1.**
+Above the OWASP minimum (m = 19 MiB, t = 2, p = 1). Measured on the owner's laptop: about 220 ms per check
+(19 MiB/t=2: 69 ms; 64 MiB/t=3: 383 ms). Salt 16 bytes, hash 32 bytes. At most 4 hashes run at once
+(256 MiB), so a burst of sign-ins cannot exhaust memory. Passwords are Unicode-normalised (NFKC) first.
+A hash with older, weaker parameters is replaced at the next successful sign-in.
+
+**D19. "Common password" means a zxcvbn score below 3.**
+SECURITY.md asks to reject the most common passwords. zxcvbn (Dropbox's estimator, with its own lists of
+common passwords, names and keyboard patterns) is stricter than a plain list and also catches variations
+("Password123!") and passwords built from the email or the product name. No symbols or capitals are forced.
+Length 12 to 128. zxcvbn refuses input over 72 characters, so only the first 72 are scored. The same
+library can drive the strength meter in the frontend (M4).
+
+**D20. Rate limit numbers.**
+Fixed windows in Redis. Per IP: register 10/hour, resend link 10/hour, confirm email 30/15 min, sign in
+50/15 min. Per email (stored as SHA-256, never the address): sign in 20/15 min, and account emails
+3/hour applied silently (the reply does not change; extra emails are just not sent), so the forms cannot
+flood someone's inbox. If Redis is unreachable, these endpoints answer 503 instead of running unlimited.
+
+**D21. Lockout without revealing which emails exist.**
+Accounts: failures counted in `users.failed_login_count`; from the 6th attempt each one waits 1, 2, 4, 8,
+16, then 30 s before the password is checked (the wait comes first, so a right password is not answered
+faster); at 10 the account locks for 15 minutes and the owner gets one email. Only a successful sign-in
+(or, from commit 4, a password reset) clears the counter, so after the lock each further wrong password
+locks again: one guess per 15 minutes. Emails without an account get the same treatment, counted in
+Redis for 24 hours, plus a dummy Argon2 check, so status, text, wait and timing are the same
+(tested by running 12 attempts against both and comparing). Known limit: the Redis count for an unknown
+email is forgotten after 24 hours without failures, while an account's count is not.
+The wait is non-blocking (async), so it does not tie up a worker thread.
+
+**D22. Client IP from X-Forwarded-For only behind a trusted proxy.**
+`TRUSTED_PROXIES` lists the proxies (empty by default: trust none). Behind one, the rightmost address
+that is not a trusted proxy is the client; anything further left was written by the client.
+Uvicorn runs with `--no-proxy-headers`, because by default it trusts 127.0.0.1 and would rewrite the
+address before the app sees it.
+
+**D23. Email links carry the token after "#".**
+`/verify-email#token=...`: browsers never send the fragment to a server, so the token stays out of
+server logs and Referer headers. The frontend page (M4) reads it and posts it. Tokens are 256-bit random,
+stored as SHA-256, single use; a new confirm link cancels older unused ones. Confirm links last 24 hours.
+
+**D24. Emails are sent after the response, also on error replies.**
+Sending time then never shows in the response time. FastAPI drops background tasks when a route raises,
+which silently lost the "account locked" email (found by a test); sign-in errors are therefore returned
+as responses, not raised. SMTP has a 10 s timeout and no TLS, which is fine for Mailpit; a real mail
+server needs STARTTLS, to be added before deployment.
+
+**D25. Order of work within M1 adjusted.**
+Sign-in in commit 2 checks the password only; session cookies arrive in commit 3. The Redis service in CI
+was planned for commit 4 but is added now, because the commit 2 tests need it.

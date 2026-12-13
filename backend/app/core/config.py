@@ -4,11 +4,14 @@ The app refuses to start if a required value is missing or has the wrong type.
 """
 
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn
+from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+IPNetwork = IPv4Network | IPv6Network
 
 # backend/app/core/config.py -> repo root is three folders up.
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -30,11 +33,28 @@ class Settings(BaseSettings):
     smtp_host: str = Field(default="localhost", min_length=1)
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     mail_from: str = Field(default="no-reply@neuroscan.local", min_length=3)
+    # Reverse proxies whose X-Forwarded-For header is believed (comma-separated IPs or networks).
+    # Empty means: trust no proxy, use the address of whoever connected.
+    trusted_proxies: str = ""
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: str) -> str:
+        _parse_networks(value)  # refuse to start with a typo in the list
+        return value
 
     @property
     def cors_origin(self) -> str:
         """The frontend origin exactly as browsers send it (no trailing slash)."""
         return str(self.frontend_origin).rstrip("/")
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
+        return _parse_networks(self.trusted_proxies)
+
+
+def _parse_networks(value: str) -> tuple[IPNetwork, ...]:
+    return tuple(ip_network(part.strip()) for part in value.split(",") if part.strip())
 
 
 @lru_cache

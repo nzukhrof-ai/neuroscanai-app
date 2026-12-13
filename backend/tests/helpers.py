@@ -1,0 +1,54 @@
+"""Small helpers shared by the API tests. Synthetic data only."""
+
+import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.mailer import OutgoingEmail
+from app.core.passwords import hash_password
+from app.core.time import utcnow
+from app.models import AuditLog, User, UserRole
+
+PASSWORD = "quiet lantern orbit shelf"
+
+
+def add_user(
+    db: Session,
+    email: str = "clinician@example.com",
+    *,
+    password: str = PASSWORD,
+    verified: bool = True,
+    role: UserRole = UserRole.CLINICIAN,
+) -> User:
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        role=role,
+        consented_at=utcnow(),
+        email_verified_at=utcnow() if verified else None,
+    )
+    db.add(user)
+    db.commit()
+    return user
+
+
+def token_from(email: OutgoingEmail) -> str:
+    match = re.search(r"/verify-email#token=([A-Za-z0-9_-]+)", email.body)
+    assert match, "no verification link in the email"
+    return match.group(1)
+
+
+def audit_events(db: Session) -> list[AuditLog]:
+    return list(db.scalars(select(AuditLog).order_by(AuditLog.id)))
+
+
+def register_body(email: str = "new.clinician@example.com", **changes: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "email": email,
+        "password": PASSWORD,
+        "role": "clinician",
+        "consent": True,
+    }
+    body.update(changes)
+    return body

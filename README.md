@@ -40,8 +40,9 @@ docker compose ps                 # all three should say "healthy"
 cd backend
 uv sync
 uv run alembic upgrade head       # create or update the database tables
-uv run uvicorn app.main:create_app --factory --reload
+uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers
 # open http://localhost:8000/health  ->  {"status":"ok"}
+# API docs (development only): http://localhost:8000/docs
 
 # 4. Frontend (second terminal)
 cd frontend
@@ -60,6 +61,8 @@ Test emails arrive in Mailpit: http://localhost:8025
 
 Backend tests need the Docker services running. They use a separate database
 (`neuroscan_test`, created automatically and rebuilt on every run); your development data is never touched.
+In Redis, each test writes only under its own random key prefix and deletes exactly those keys afterwards.
+The full backend run takes about a minute, mostly real Argon2 password hashing.
 
 ```
 cd backend
