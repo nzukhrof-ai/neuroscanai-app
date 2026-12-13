@@ -1,0 +1,57 @@
+# NeuroScanAI design rules
+
+Goal: look like real clinical / enterprise software made by a product team, not like a generated demo.
+Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHub settings pages. Calm, dense, precise.
+
+## Never do this
+- Emojis anywhere (UI, copy, toasts, empty states, commit messages, docs).
+- Italic text for emphasis.
+- Gradients, glows, glassmorphism, neon, purple-to-blue "AI" colours, sparkle icons.
+- Double borders, borders plus heavy shadow, cards inside cards, a shadow on every box.
+- Huge rounded corners and pill shapes everywhere.
+- Centred marketing hero sections with gradient text inside the app.
+- An icon next to every heading. Decorative illustrations.
+- Exclamation marks, hype words ("powerful", "seamless", "revolutionary", "magic").
+- Title Case On Every Label.
+
+## Do this
+Typography
+- Font: Inter (or IBM Plex Sans). Numbers use tabular figures.
+- Sizes: 12, 13, 14 (body), 16, 20, 24. Weights 400 and 500, 600 only for page titles.
+- Sentence case for all labels and buttons ("Upload scan", not "Upload Scan").
+
+Colour
+- Neutral grey scale (slate) for text, borders and backgrounds. White surfaces, very light grey page background.
+- One accent colour: clinical blue (#1F5FBF), used for primary buttons, links and focus.
+- Status colours only for meaning, always with a text label (never colour alone):
+  verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey.
+- Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software.
+
+Shape and depth
+- Borders: 1px, light grey (#E5E7EB). Radius: 6px (4px for small controls).
+- Shadows only on floating things: menus, popovers, dialogs, toasts.
+- Tables: no outer box border, single 1px row dividers, left-aligned text, right-aligned numbers,
+  compact rows (40px), sticky header.
+
+Layout
+- App shell: left sidebar (Dashboard, New analysis, History, Benchmarks, Settings; Admin for admins),
+  top bar with breadcrumb and user menu.
+- 8px spacing grid. Max content width for forms ~640px. Data pages use full width.
+- Icons: lucide, 16px, only where they help (navigation, actions). Same stroke width everywhere.
+
+Key screens
+- Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
+- Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
+  facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
+- Report: looks like a real radiology report document (Clinical information, Findings, Impression).
+  Each sentence has a small status label (Verified / Contradicted / Cannot verify) and, on hover,
+  the segmentation evidence. Disclaimer at the bottom, always visible.
+- Uncertain results: amber banner "Uncertain — specialist review recommended".
+
+Copy
+- Plain clinical language. Short. No marketing tone.
+- Errors say what happened and what to do ("File is larger than 500 MB. Upload a smaller series.").
+- Empty states: one line of text and one action button, no illustration.
+
+Accessibility
+- WCAG 2.1 AA contrast, visible focus rings, full keyboard use, labels on every input, aria-live for job progress.

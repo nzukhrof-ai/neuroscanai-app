@@ -1,0 +1,93 @@
+# NeuroScanAI — project brief for Claude Code
+
+Read this file, `docs/SECURITY.md` and `docs/DESIGN.md` before doing anything. They are binding.
+
+## What we are building
+NeuroScanAI is a final-year project (BSCS, University of Central Punjab, group S26CS005, supervisor Dr. Ghulam Mustafa).
+A web app where a clinician uploads a brain MRI (a 3D scan or a single 2D image). The system:
+1. checks the upload is a brain MRI (safety gates),
+2. classifies the tumor (glioma, meningioma, pituitary, no tumor) with a confidence score,
+3. segments (outlines) the tumor,
+4. writes a radiology-style report with a LOCAL LLM using RAG,
+5. checks every location claim in the report against the segmentation (CGVM) and marks each sentence
+   as verified, contradicted, or cannot verify.
+
+Team: Zukhrof Naveed (ML, Scrum Master), Sana Shahzad (backend, LLM/RAG), Ayesha Tariq (frontend, reports, docs).
+
+## Current state
+Nothing of the app exists. Build from zero. The ML models are being trained separately on Kaggle and are NOT ready.
+So every AI step starts as a MOCK behind a clean interface, and is swapped for the real model later
+without changing the rest of the app.
+
+## Stack (decided)
+- Frontend: Next.js (App Router, TypeScript, strict mode), Tailwind CSS, shadcn/ui as a base (restyled per DESIGN.md).
+- Backend: FastAPI (Python 3.11), Pydantic v2, SQLAlchemy 2.0 ORM, Alembic migrations.
+- Database: PostgreSQL 16. Redis for rate limiting and the job queue.
+- Background jobs: inference runs in a worker, never inside the web request.
+- Local services via Docker Compose: postgres, redis, mailpit (catches emails in development).
+  Ollama (local LLM) and ChromaDB (RAG) are added in Phase 3.
+- PDF: ReportLab.
+- Tests: pytest (backend), Vitest + Playwright (frontend).
+- CI: GitHub Actions.
+
+## Repository layout
+```
+neuroscanai/
+  CLAUDE.md
+  docs/            SECURITY.md, DESIGN.md, API notes, decisions log
+  backend/         FastAPI app, models, migrations, workers, tests
+  frontend/        Next.js app
+  ml/              model wrappers (mock first, real later)
+  docker-compose.yml
+  .github/workflows/
+  .env.example     (real .env is never committed)
+```
+
+## The facts card (contract between AI and everything else)
+Every analysis produces exactly this JSON. Mock and real models must both return it.
+```json
+{
+  "input_type": "3d_volume | 2d_image",
+  "is_brain_mri": true,
+  "tumor_present": true,
+  "tumor_type": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+  "hemisphere": "left | right | bilateral | midline | cannot_verify",
+  "regions": ["frontal lobe"],
+  "volume_ml": 24.1,
+  "mask_file": "masks/<uuid>.nii.gz"
+}
+```
+Rules: for a 2D JPG/PNG, hemisphere is "cannot_verify" (orientation unknown). volume_ml is null for 2D.
+The LLM never sees the segmentation mask, only the facts card and retrieved text.
+
+## Build order (Phase 2, mock AI)
+- M0 Repo setup: folders, Docker Compose, linting, pre-commit, CI, .env.example, README.
+- M1 Backend core: DB models + migrations, register, email verification, login, refresh, logout, lockout, password reset.
+- M2 Two-factor authentication (authenticator app) and Sign in with Google.
+- M3 Upload pipeline: validation, DICOM de-identification, encryption at rest, mock inference worker, facts card.
+- M4 Frontend shell: design system, layout, auth pages.
+- M5 Upload page and results viewer (2D image + 3D slice viewer with mask overlay).
+- M6 Report page with per-sentence verification status (mock), PDF export with disclaimer.
+- M7 History, delete my data, export my data, audit log, admin page, benchmark page.
+- M8 Security testing and hardening (see SECURITY.md), documentation.
+Phase 3 (later): real models, RAG + Ollama report, real CGVM.
+
+## How to work with me (the owner)
+I watch in VS Code. Explain in simple words first, then the technical detail.
+1. Before each milestone: write a short plan (what files, why) and WAIT for my "go".
+2. After EVERY file you create or change, report one line:
+   `Changed: <path> — what changed — why (simple words)`
+3. After each milestone: run the tests, show results, tell me how to try it myself,
+   commit with a clear message, push, then say what comes next.
+4. If something fails, say so plainly. Never hide a failing test or skip it silently.
+5. If my request has a weak spot, tell me directly before building it.
+
+## Hard rules
+- Only work inside this repository. Never touch other folders or my other GitHub repos.
+- Never commit secrets. Secrets live in `.env` (git-ignored). Add every new variable to `.env.example` with a dummy value.
+- Never type, store or ask for my passwords. I sign in to services myself.
+- Ask before: deleting files, force-pushing, rewriting git history, installing system-wide software, dropping database tables.
+- No external AI APIs. The LLM is local only (privacy).
+- Never put real patient data in the repo, tests or fixtures. Use synthetic data.
+- Medical disclaimer on every result and report: "Decision support only. Not a diagnosis. Review by a qualified specialist is required."
+- Low-confidence results are labelled "Uncertain — specialist review recommended", never shown as final.
