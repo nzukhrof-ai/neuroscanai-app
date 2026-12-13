@@ -1,4 +1,4 @@
-# API reference — accounts and sessions (M1)
+# API reference — accounts, sessions and two-factor authentication (M1, M2)
 
 For whoever builds the frontend (M4) or tests the API by hand. The reasons behind each rule are in
 `docs/decisions.md` (D-numbers below). Interactive docs, development only: https://localhost:8443/docs
@@ -18,6 +18,7 @@ For whoever builds the frontend (M4) or tests the API by hand. The reasons behin
 | `__Host-ns_access` | access token (JWT) | no (HttpOnly) | `/` | 15 minutes |
 | `__Secure-ns_refresh` | refresh token | no (HttpOnly) | `/auth` | 7 days, never past 30 days after login |
 | `__Host-ns_csrf` | CSRF token | yes | `/` | 7 days |
+| `__Host-ns_login_code` | sign-in challenge between password and code (2FA) | no (HttpOnly) | `/` | 5 minutes, single use |
 
 All are `Secure` and `SameSite=Strict`.
 
@@ -62,7 +63,11 @@ the page reads `location.hash` and posts it (D23). 200 on success, 400 if invali
 Body: `{"email"}`. Always 202 with the same message.
 
 ### `POST /auth/login`
-Body: `{"email", "password"}`. 200 `{"id", "email", "role"}` and sets the session cookies.
+Body: `{"email", "password"}`. 200 `{"id", "email", "role", "two_factor_enabled"}` and sets the
+session cookies.
+- 202 `{"code_required": true, "detail": "..."}` when the account has the authenticator app on: no
+  session yet; the `__Host-ns_login_code` cookie is set. Show the code field and call
+  `POST /auth/login/2fa`.
 - 401 `Email or password is incorrect.` (same for unknown emails).
 - 403 if the email is not confirmed yet (only after a correct password).
 - 429 with `Retry-After` while locked.
@@ -72,6 +77,19 @@ state, do not retry automatically. Locks: after 10 failures (15 minutes), then a
 (30, then 60 minutes). Success or a password reset clears everything (D21, D26). Limits: 50 per
 15 minutes per IP, 20 per 15 minutes per email.
 
+### `POST /auth/login/2fa`
+Body: `{"code"}`: 6 digits from the app, or a recovery code (`XXXX-XXXX-XXXX-XXXX`; case, spaces and
+hyphens do not matter). Needs the `__Host-ns_login_code` cookie from the password step.
+- 200 like a normal login (session cookies set, challenge cookie cleared).
+- 401 `The code is incorrect...`: try again (same challenge).
+- 401 `The sign-in has expired...`: the challenge is gone (5 minutes passed, 5 wrong codes, the
+  account locked, or the password was reset). Go back to the password step.
+- 429 with `Retry-After` while locked.
+
+Wrong codes count toward the same delay and lockout as wrong passwords (D41). A code is accepted
+from 30 seconds before to 30 seconds after the phone's current one, and only once. Signing in with a
+recovery code uses it up and emails the owner. Limit: 50 per 15 minutes per IP.
+
 ### `POST /auth/refresh`
 No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared): sign in again.
 **Single flight (D32):** never send two refreshes at once, across tabs too. The first request that gets
@@ -79,7 +97,7 @@ No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared)
 theft and ends the session.
 
 ### `GET /auth/me`
-200 `{"id", "email", "role"}` or 401.
+200 `{"id", "email", "role", "two_factor_enabled"}` or 401.
 
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.
@@ -97,6 +115,38 @@ Body: `{"token", "password"}`. 200 `{"message": "Password changed. Sign in with 
 the password is changed, every session ends (cookies cleared), the lock is cleared, the email counts
 as confirmed, and the owner gets a "password changed" email. 400 for a bad link; 422 for a weak
 password, and the link stays usable for another try.
+
+## Two-factor authentication (signed in, CSRF header)
+
+`password` is the account's current password. Accounts without a password (created with Google, M2
+commit 4) leave it out and must have signed in within the last 10 minutes, otherwise 403
+`For your security, sign in again...`. A wrong password or code here counts toward the lockout (except
+in `/confirm`). Limit: 20 calls per 15 minutes per account. 409 when the state does not fit (already on,
+not on, setup not started).
+
+### `POST /auth/2fa/setup`
+Body: `{"password"}`. 200 `{"otpauth_uri", "secret"}`. Draw the QR code from `otpauth_uri` in the page
+(M4); show `secret` for typing in by hand. Nothing is switched on yet; calling it again makes a new
+secret.
+
+### `POST /auth/2fa/confirm`
+Body: `{"code"}` from the app. 200 `{"recovery_codes": [10 codes], "detail"}`: the app is on, the
+user's other sessions end (this one stays), and an email is sent. Show the codes once, with a way to
+copy or download them; they cannot be shown again. 401 for a wrong code (not counted).
+
+### `POST /auth/2fa/recovery-codes`
+Body: `{"password", "code"}`. 200 with 10 new codes; the old ones stop working. Email sent.
+
+### `POST /auth/2fa/disable`
+Body: `{"password", "code"}` (a recovery code works too). 200 `{"message"}`: off, recovery codes
+deleted, other sessions ended, email sent. 403 for admins (they must keep it on).
+
+## Owner command line (no endpoint)
+
+From `backend/`: `uv run python -m app.cli set-role --email ... --role admin|clinician|researcher`
+(admin only for a confirmed account with 2FA on) and `uv run python -m app.cli reset-2fa --email ...`
+(someone lost their phone and recovery codes; check who is asking first). Both are audited and email
+the account owner.
 
 ### `GET /health`
 200 `{"status": "ok"}`.

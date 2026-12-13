@@ -271,3 +271,42 @@ Google account per user and one user per Google account (unique constraints). `p
 optional for Google-only accounts; signing in with a password to such an account does the dummy Argon2
 check and counts as a wrong password, so it looks like any other failure. Check constraints: an
 enabled app needs a secret, and an admin must have the app on (the database refuses otherwise).
+
+## M2 commit 3 — authenticator app (2026-12-13)
+
+**D40. TOTP settings.**
+RFC 6238 defaults every app supports: SHA-1, 6 digits, 30-second steps, 160-bit secret (pyotp). One
+step either side is accepted (clock drift). The last accepted step is stored and that step and older
+ones are refused, so a code cannot be used twice, also not in two parallel requests (the user row is
+locked while a code is checked). The QR code is drawn by the frontend from the `otpauth://` link (M4);
+the API does not render images. The secret is encrypted with D38.
+
+**D41. Sign-in in two steps; wrong codes count toward the lockout (owner's answer).**
+A correct password for an account with 2FA returns 202 "code required" and a challenge: 256-bit random
+value in an HttpOnly `__Host-` cookie, only its SHA-256 in Redis, for 5 minutes. It records the user and
+the time the password was last changed, so a password reset in between cancels it. A wrong code
+counts in `failed_login_count` exactly like a wrong password (same delay and locks, D26), and a correct
+password alone no longer clears that count when 2FA is on: otherwise someone who knows the password
+could reset it between code guesses. Only a completed sign-in clears it. After 5 wrong codes the
+challenge ends and the password is needed again. With the lockout this leaves an attacker who has the
+password about 10 code guesses before a 15-minute lock, then 3 per 30 or 60 minutes, against 1 in
+333,333 odds per guess (3 valid codes in a million).
+
+**D42. Changing 2FA settings needs the password again and a current code.**
+Turning it off and making new recovery codes ask for the password and a code (a recovery code works),
+so a stolen session cookie alone cannot weaken the account. Wrong answers count toward the lockout.
+Turning it on asks for the password; the confirming code is not counted (the secret was just made for
+this session). Turning it on or off ends the user's other sessions and sends an email. Accounts
+without a password must have signed in within the last 10 minutes instead (re-authentication by
+recent sign-in). Admins cannot turn it off (API refusal and database check, D39).
+
+**D43. Recovery codes.**
+Ten codes of 16 characters from Crockford's base32 alphabet (no I, L, O, U), 80 bits each, shown as
+XXXX-XXXX-XXXX-XXXX, returned once, stored as SHA-256 (D39), single use. Case, spaces and hyphens are
+ignored when typed. Using one emails the owner with the number left. New codes replace all old ones.
+
+**D44. Admins are made from the command line.**
+No admin page until M7, and no self-registration of admins. `python -m app.cli set-role` promotes a
+confirmed account that already has 2FA on; `reset-2fa` turns 2FA off for someone who lost their phone
+and codes, and ends their sessions. An admin is changed to another role first. Both are audited
+(actor "command_line") and email the account owner. Checking who is asking is the owner's job.

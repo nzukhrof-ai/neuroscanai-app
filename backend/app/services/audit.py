@@ -47,6 +47,15 @@ class AuditEvent(StrEnum):
     LOGGED_OUT_ALL = "auth.logged_out_all"
     PASSWORD_RESET_REQUESTED = "auth.password_reset_requested"  # noqa: S105  # nosec B105
     PASSWORD_RESET_COMPLETED = "auth.password_reset_completed"  # noqa: S105  # nosec B105
+    # M2: authenticator app (2FA) and admin tools.
+    LOGIN_CODE_REQUIRED = "auth.login_code_required"
+    TWO_FACTOR_SETUP_STARTED = "auth.2fa_setup_started"
+    TWO_FACTOR_ENABLED = "auth.2fa_enabled"
+    TWO_FACTOR_DISABLED = "auth.2fa_disabled"
+    RECOVERY_CODES_REGENERATED = "auth.recovery_codes_regenerated"
+    RECOVERY_CODE_USED = "auth.recovery_code_used"
+    ROLE_CHANGED = "admin.role_changed"
+    TWO_FACTOR_RESET = "admin.2fa_reset"
 
 
 class AuditDetailsError(ValueError):

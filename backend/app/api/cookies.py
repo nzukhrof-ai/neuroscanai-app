@@ -16,6 +16,8 @@ ACCESS_COOKIE = "__Host-ns_access"
 REFRESH_COOKIE = "__Secure-ns_refresh"
 CSRF_COOKIE = "__Host-ns_csrf"
 CSRF_HEADER = "X-CSRF-Token"
+# Between the password step and the code step of a sign-in with 2FA (5 minutes, single use).
+LOGIN_CODE_COOKIE = "__Host-ns_login_code"
 REFRESH_PATH = "/auth"
 CSRF_TTL_SECONDS = int(REFRESH_TOKEN_TTL.total_seconds())
 
@@ -60,4 +62,22 @@ def clear_session_cookies(response: Response) -> None:
     response.delete_cookie(ACCESS_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     response.delete_cookie(
         REFRESH_COOKIE, path=REFRESH_PATH, secure=True, httponly=True, samesite="strict"
+    )
+
+
+def set_login_code_cookie(response: Response, raw: str, max_age: int) -> None:
+    response.set_cookie(
+        LOGIN_CODE_COOKIE,
+        raw,
+        max_age=max_age,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def clear_login_code_cookie(response: Response) -> None:
+    response.delete_cookie(
+        LOGIN_CODE_COOKIE, path="/", secure=True, httponly=True, samesite="strict"
     )

@@ -208,13 +208,25 @@ Agreed answers (owner, 2026-12-13):
 | Step | State |
 |---|---|
 | Commit 1: CI, gitleaks `pull-requests: read` | Done: `e797806`; CI green (checked by the owner) |
-| Commit 2: database and field encryption | Done (this commit) |
-| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Next |
-| Commit 4: Sign in with Google | Planned |
+| Commit 2: database and field encryption | Done: `e11584d`; CI green (checked by the owner); migration applied to the development database by the owner |
+| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Done (this commit) |
+| Commit 4: Sign in with Google | Next |
 
 What commit 2 delivered (D37 to D39): `MASTER_KEY` setting and AES-256-GCM field encryption,
 migration `0002` (TOTP columns, `recovery_codes`, `external_identities`, optional `password_hash`,
 admin-needs-2FA check), password sign-in for accounts without a password handled like a wrong password.
+
+What commit 3 delivered (D40 to D44):
+- `POST /auth/2fa/setup`, `/confirm`, `/disable`, `/recovery-codes`; `POST /auth/login/2fa`.
+- Sign-in with 2FA in two steps (202 "code required", 5-minute single-use challenge); wrong codes
+  count toward the lockout and a correct password alone no longer clears the count.
+- Codes accepted once (replay refused), one step of clock drift; 10 single-use recovery codes.
+- Password (or a recent sign-in) plus a code to turn it off or make new codes; other sessions end
+  when it is turned on or off; emails for every change and for a used recovery code.
+- `/auth/me` and login replies include `two_factor_enabled`.
+- Owner command line: `python -m app.cli set-role` and `reset-2fa`.
+- Checked end to end against the running API through Caddy (synthetic account): register, confirm
+  email, turn the app on, sign out, password step (202), wrong code (401), right code (200).
 
 ## Requirements for later milestones
 

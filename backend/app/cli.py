@@ -1,0 +1,90 @@
+"""Owner's command-line tools (run from backend/, with the Docker services up):
+
+  uv run python -m app.cli set-role  --email someone@example.com --role admin
+  uv run python -m app.cli reset-2fa --email someone@example.com
+
+set-role:  clinician, researcher or admin. Admin needs a confirmed account with 2FA already on.
+reset-2fa: turns the authenticator app off for someone who lost their phone and recovery codes,
+           and signs them out everywhere. Check who is asking first (in person or by phone).
+           An admin is changed to another role first.
+Every change is written to the audit log and the account owner gets an email.
+"""
+
+import argparse
+import sys
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+
+from sqlalchemy.orm import Session
+
+from app.core.mailer import Mailer, OutgoingEmail, SmtpMailer, send_quietly
+from app.models import UserRole
+from app.services import admin_tools, two_factor
+from app.services.accounts import find_user
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    role = commands.add_parser("set-role", help="change an account's role")
+    role.add_argument("--email", required=True)
+    role.add_argument("--role", required=True, choices=[r.value for r in UserRole])
+    reset = commands.add_parser("reset-2fa", help="turn two-factor off for a locked-out user")
+    reset.add_argument("--email", required=True)
+    return parser
+
+
+def run(
+    argv: Sequence[str],
+    *,
+    session_factory: Callable[[], AbstractContextManager[Session]],
+    mailer: Mailer,
+    origin: str,
+    out: Callable[[str], None] = print,
+) -> int:
+    args = _parser().parse_args(argv)
+    with session_factory() as db:
+        user = find_user(db, args.email, for_update=True)
+        if user is None:
+            out("No account with that email address.")
+            return 1
+        emails: list[OutgoingEmail]
+        try:
+            if args.command == "set-role":
+                emails = admin_tools.set_role(db, user, UserRole(args.role), origin=origin)
+                message = f"Role changed to {args.role}."
+            else:
+                if not user.has_totp:
+                    out("Two-factor authentication is not on for this account.")
+                    return 1
+                emails = two_factor.reset_by_administrator(db, user, origin=origin)
+                message = "Two-factor authentication turned off; all sessions ended."
+        except ValueError as exc:  # AdminToolError and the admin check in reset_by_administrator
+            db.rollback()
+            out(str(exc))
+            return 1
+    for email in emails:
+        send_quietly(mailer, email)
+    out(message)
+    return 0
+
+
+def main() -> int:  # pragma: no cover - wiring only; run() is tested
+    from app.core.config import get_settings
+    from app.db.session import make_engine
+
+    settings = get_settings()
+    engine = make_engine(str(settings.database_url))
+    try:
+        return run(
+            sys.argv[1:],
+            session_factory=lambda: Session(bind=engine),
+            mailer=SmtpMailer(settings.smtp_host, settings.smtp_port, settings.mail_from),
+            origin=settings.cors_origin,
+        )
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

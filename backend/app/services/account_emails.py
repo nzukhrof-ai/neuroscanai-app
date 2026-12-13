@@ -71,3 +71,65 @@ def account_locked_email(*, to: str, origin: str, minutes: int) -> OutgoingEmail
         "Reset your password to be safe.\n"
     )
     return OutgoingEmail(to=to, subject="Your account was locked", body=body, kind="account_locked")
+
+
+_NOT_YOU = (
+    "If this was not you, reset your password now at {origin}/sign-in "
+    "and tell your administrator.\n"
+)
+
+
+def two_factor_enabled_email(*, to: str, origin: str) -> OutgoingEmail:
+    body = (
+        "Two-factor authentication was turned on for your NeuroScanAI account. From now on, "
+        "signing in needs your password and a code from your authenticator app.\n\n"
+        "Keep your recovery codes somewhere safe; each one works once if you lose your phone.\n"
+        "You were signed out on your other devices.\n\n" + _NOT_YOU.format(origin=origin)
+    )
+    return OutgoingEmail(
+        to=to, subject="Two-factor authentication is on", body=body, kind="2fa_enabled"
+    )
+
+
+def two_factor_disabled_email(
+    *, to: str, origin: str, by_administrator: bool = False
+) -> OutgoingEmail:
+    who = "by an administrator" if by_administrator else "from your account settings"
+    body = (
+        f"Two-factor authentication was turned off for your NeuroScanAI account, {who}. "
+        "Signing in now needs only your password.\n"
+        "You were signed out on your other devices.\n\n" + _NOT_YOU.format(origin=origin)
+    )
+    return OutgoingEmail(
+        to=to, subject="Two-factor authentication is off", body=body, kind="2fa_disabled"
+    )
+
+
+def recovery_code_used_email(*, to: str, origin: str, remaining: int) -> OutgoingEmail:
+    body = (
+        "A recovery code was used to sign in to your NeuroScanAI account. "
+        f"You have {remaining} unused recovery codes left.\n\n"
+        "If you lost your phone, make new recovery codes and set up the authenticator app again "
+        "in your account settings.\n\n" + _NOT_YOU.format(origin=origin)
+    )
+    return OutgoingEmail(
+        to=to, subject="A recovery code was used", body=body, kind="recovery_code_used"
+    )
+
+
+def recovery_codes_regenerated_email(*, to: str, origin: str) -> OutgoingEmail:
+    body = (
+        "New recovery codes were made for your NeuroScanAI account. "
+        "The old codes no longer work.\n\n" + _NOT_YOU.format(origin=origin)
+    )
+    return OutgoingEmail(
+        to=to, subject="New recovery codes", body=body, kind="recovery_codes_regenerated"
+    )
+
+
+def role_changed_email(*, to: str, origin: str, role: str) -> OutgoingEmail:
+    body = (
+        f"An administrator changed the role of your NeuroScanAI account to {role}.\n"
+        f"Sign in at {origin}/sign-in to continue.\n"
+    )
+    return OutgoingEmail(to=to, subject="Your role was changed", body=body, kind="role_changed")

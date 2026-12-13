@@ -9,6 +9,8 @@ Rules (SECURITY.md section 1):
   After 10, the account is locked for 15 minutes and the owner gets an email. After a lock ends,
   3 more wrong passwords lock it again, for 30 minutes, then 60 minutes each time after that.
   A successful sign-in or a password reset (commit 4) clears everything.
+- With the authenticator app on, a correct password is only the first step; wrong codes count
+  toward the same lockout (app/services/two_factor.py).
 - Tokens sent by email are random (256 bits) and only their SHA-256 is stored.
 
 Functions here run inside one database transaction and commit it themselves. They return the
@@ -291,6 +293,8 @@ class LoginOutcome(StrEnum):
     WRONG_CREDENTIALS = "wrong_credentials"
     LOCKED = "locked"
     EMAIL_NOT_VERIFIED = "email_not_verified"
+    # Password right, and the account has the authenticator app on: a code is needed next.
+    CODE_REQUIRED = "code_required"
 
 
 @dataclass(frozen=True)
@@ -299,6 +303,52 @@ class LoginResult:
     user_id: uuid.UUID | None = None
     retry_after: int = 0
     emails: list[OutgoingEmail] = field(default_factory=list)
+
+
+def locked_for(user: User) -> int:
+    """Seconds the account stays locked; 0 if it is not locked."""
+    return _gate(user.failed_login_count, user.locked_until, utcnow()).locked_for_seconds
+
+
+def record_failed_attempt(
+    db: Session, user: User, *, reason: str, ip: str, origin: str
+) -> list[OutgoingEmail]:
+    """Count one failed attempt (wrong password or wrong 2FA code) and lock if it is time.
+
+    Runs inside the caller's transaction (no commit); the caller holds the user row lock.
+    Returns the "account locked" email when this attempt locks the account.
+    """
+    user.failed_login_count += 1
+    emails: list[OutgoingEmail] = []
+    record_event(
+        db, AuditEvent.LOGIN_FAILED, actor_user_id=user.id, details={"reason": reason, "ip": ip}
+    )
+    duration = lock_after(user.failed_login_count)
+    if duration is not None:
+        minutes = int(duration.total_seconds() // 60)
+        user.locked_until = utcnow() + duration
+        record_event(
+            db,
+            AuditEvent.ACCOUNT_LOCKED,
+            actor_user_id=user.id,
+            details={"failures": user.failed_login_count, "minutes": minutes, "ip": ip},
+        )
+        # The owner is emailed at every lock; locks are at least 15 minutes apart.
+        emails.append(account_locked_email(to=user.email, origin=origin, minutes=minutes))
+    return emails
+
+
+def clear_failures(user: User) -> None:
+    user.failed_login_count = 0
+    user.locked_until = None
+
+
+def check_password(user: User, password: str) -> PasswordCheck:
+    """Accounts without a password (Google only) do the same work and never match."""
+    if user.password_hash is None:
+        dummy_verify(password)
+        return PasswordCheck(ok=False, needs_rehash=False)
+    return verify_password(user.password_hash, password)
 
 
 def attempt_login(
@@ -326,9 +376,8 @@ def attempt_login(
         db.commit()
         return LoginResult(LoginOutcome.WRONG_CREDENTIALS)
 
-    now = utcnow()
-    gate = _gate(user.failed_login_count, user.locked_until, now)
-    if gate.locked_for_seconds:
+    lock_seconds = locked_for(user)
+    if lock_seconds:
         record_event(
             db,
             AuditEvent.LOGIN_FAILED,
@@ -336,43 +385,26 @@ def attempt_login(
             details={"reason": "locked", "ip": ip},
         )
         db.commit()
-        return LoginResult(LoginOutcome.LOCKED, retry_after=gate.locked_for_seconds)
+        return LoginResult(LoginOutcome.LOCKED, retry_after=lock_seconds)
 
-    if user.password_hash is None:
-        # Google-only account: no password can match. Same work and reply as a wrong password.
-        dummy_verify(password)
-        check = PasswordCheck(ok=False, needs_rehash=False)
-    else:
-        check = verify_password(user.password_hash, password)
+    check = check_password(user, password)
     if not check.ok:
-        user.failed_login_count += 1
-        emails: list[OutgoingEmail] = []
-        record_event(
-            db,
-            AuditEvent.LOGIN_FAILED,
-            actor_user_id=user.id,
-            details={"reason": "wrong_password", "ip": ip},
-        )
-        duration = lock_after(user.failed_login_count)
-        if duration is not None:
-            minutes = int(duration.total_seconds() // 60)
-            user.locked_until = now + duration
-            record_event(
-                db,
-                AuditEvent.ACCOUNT_LOCKED,
-                actor_user_id=user.id,
-                details={"failures": user.failed_login_count, "minutes": minutes, "ip": ip},
-            )
-            # The owner is emailed at every lock; locks are at least 15 minutes apart.
-            emails.append(account_locked_email(to=user.email, origin=origin, minutes=minutes))
+        emails = record_failed_attempt(db, user, reason="wrong_password", ip=ip, origin=origin)
         db.commit()
         return LoginResult(LoginOutcome.WRONG_CREDENTIALS, emails=emails)
 
     # Correct password.
-    user.failed_login_count = 0
-    user.locked_until = None
     if check.needs_rehash:
         user.password_hash = hash_password(password)
+    if user.has_totp and user.is_email_verified:
+        # The failure count is NOT cleared here: wrong codes count toward the same lockout, and
+        # someone who knows the password must not be able to reset it between code guesses.
+        # Only a completed sign-in (password and code) clears it.
+        record_event(db, AuditEvent.LOGIN_CODE_REQUIRED, actor_user_id=user.id, details={"ip": ip})
+        db.commit()
+        return LoginResult(LoginOutcome.CODE_REQUIRED, user_id=user.id)
+
+    clear_failures(user)
     if not user.is_email_verified:
         record_event(
             db,

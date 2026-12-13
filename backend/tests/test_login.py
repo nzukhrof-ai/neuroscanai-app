@@ -32,7 +32,12 @@ def test_right_password_signs_in(api: TestClient, db: Session) -> None:
         "/auth/login", json={"email": "Clinician@Example.com", "password": PASSWORD}
     )
     assert response.status_code == 200
-    assert response.json() == {"id": str(user.id), "email": user.email, "role": "clinician"}
+    assert response.json() == {
+        "id": str(user.id),
+        "email": user.email,
+        "role": "clinician",
+        "two_factor_enabled": False,
+    }
     assert [e.event_type for e in audit_events(db)] == ["auth.login_succeeded"]
 
 

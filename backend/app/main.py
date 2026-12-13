@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
 from app.api.security_headers import add_security_headers
+from app.api.two_factor import router as two_factor_router
 from app.core import passwords
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RateLimitedError, RedisUnavailableError
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RateLimitedError, _rate_limited)
     app.add_exception_handler(RedisUnavailableError, _redis_unavailable)
     app.include_router(auth_router)
+    app.include_router(two_factor_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
