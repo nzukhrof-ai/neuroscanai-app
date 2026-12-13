@@ -1,5 +1,7 @@
 # Dependabot opens pull requests when packages have updates or security fixes.
-# Security fixes arrive straight away; routine updates are grouped once a week.
+# Routine updates are grouped once a week.
+# Cooldown: a new release is only proposed once it is at least 7 days old, so a hijacked
+# or broken release is usually found and pulled before it reaches us (supply-chain safety).
 version: 2
 
 updates:
@@ -7,6 +9,8 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
@@ -15,6 +19,8 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -23,8 +29,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7

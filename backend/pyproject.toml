@@ -3,25 +3,28 @@ name = "neuroscanai-backend"
 version = "0.1.0"
 description = "NeuroScanAI API"
 requires-python = ">=3.11,<3.12"
+# Minimum versions are floors only; uv.lock pins the exact versions used.
 dependencies = [
-    "fastapi>=0.168.0",
-    "pydantic-settings>=2.16.4",
-    "uvicorn[standard]>=0.56.0",
+    "fastapi>=0.160",
+    "pydantic-settings>=2.10",
+    "uvicorn[standard]>=0.50",
 ]
 
 [dependency-groups]
 dev = [
-    "bandit[toml]>=1.9.4",
-    "httpx2>=2.18.1",
-    "mypy>=2.4.1",
-    "pip-audit>=2.10.1",
-    "pre-commit>=4.7.0",
-    "pytest>=9.2.0",
-    "ruff>=0.17.7",
+    "bandit[toml]>=1.9",
+    "httpx2>=2.0",
+    "mypy>=2.0",
+    "pip-audit>=2.9",
+    "pre-commit>=4.0",
+    "pytest>=9.0",
+    "ruff>=0.17",
 ]
 
 [tool.uv]
 package = false
+# Only use package releases that are at least 7 days old (supply-chain safety, matches Dependabot).
+exclude-newer = "7 days"
 
 # ---------- ruff (lint + format) ----------
 [tool.ruff]

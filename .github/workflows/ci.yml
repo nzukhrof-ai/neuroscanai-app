@@ -68,7 +68,8 @@ jobs:
         run: npm ci
       - name: ESLint
         run: npm run lint
-      - name: TypeScript
+      - name: TypeScript (next typegen, then tsc)
+        # The script generates Next.js route types first, so a clean machine works the same as a laptop.
         run: npm run typecheck
       - name: Tests
         run: npm test

@@ -36,3 +36,17 @@ Matches the privacy rule: no analytics or trackers.
 
 **D9. httpx2 for the backend test client.**
 Starlette 1.10 deprecates `httpx` in its test client. Pytest treats every warning as an error, so deprecations are fixed straight away.
+
+## M0 fix — CI failures on the first push (2026-12-13)
+
+**D10. 7-day cooldown on new package releases.**
+Semgrep flagged missing dependency cooldowns. Dependabot (all four ecosystems) waits 7 days before proposing
+a new release, and uv uses `exclude-newer = "7 days"`, so a hijacked or broken release is usually found and
+withdrawn before we install it. Consequence: we run versions about a week behind. The minimum versions in
+`backend/pyproject.toml` are floors only (the lock pins exact versions); re-locking moved 13 packages back to
+their newest release older than 7 days, for example FastAPI 0.168.0 to 0.165.2. pip-audit found no known vulnerabilities in them.
+The ruff pre-commit hook is kept at the same version as `uv.lock`.
+
+**D11. Route types generated before type checking.**
+`npm run typecheck` runs `next typegen` first. Next.js creates types such as `LayoutProps` during a build, so on a
+clean CI machine `tsc` failed; on a laptop it passed only because an old `.next` folder existed.
