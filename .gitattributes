@@ -1,0 +1,18 @@
+# Store text with LF line endings in the repo, whatever the OS.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: never touch.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.gz binary
+*.zip binary
+*.dcm binary
+*.nii binary

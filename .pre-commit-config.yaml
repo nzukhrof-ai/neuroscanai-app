@@ -1,0 +1,61 @@
+# Checks that run on your laptop before every commit.
+# One-time setup (from the repo root):  backend\.venv\Scripts\pre-commit install
+# Run on everything by hand:             backend\.venv\Scripts\pre-commit run --all-files
+# Update hook versions:                  backend\.venv\Scripts\pre-commit autoupdate
+
+default_install_hook_types: [pre-commit]
+fail_fast: false
+
+repos:
+  # General file hygiene and safety.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]       # stops scans or model weights being committed by accident
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: ["--markdown-linebreak-ext=md"]
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        exclude: '\.(ps1|bat|cmd)$'
+
+  # Secret scanning (SECURITY.md section 14).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Python lint and format. Same ruff version as backend/uv.lock.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+      - id: ruff-format
+
+  # Tools that must use the project's own installed packages.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (backend)
+        entry: uv run --directory backend mypy app tests
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+      - id: bandit
+        name: bandit (backend)
+        entry: uv run --directory backend bandit -c pyproject.toml -r app -q
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+      - id: eslint
+        name: eslint (frontend)
+        entry: npm --prefix frontend run lint
+        language: system
+        files: ^frontend/.*\.(ts|tsx|js|jsx|mjs|mts)$
+        pass_filenames: false
