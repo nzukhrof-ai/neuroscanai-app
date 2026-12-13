@@ -345,3 +345,13 @@ Google sign-in to an account without 2FA works while password sign-in is locked,
 failure count like any completed sign-in: the lock stops password guessing, and Google is a separate
 proof of identity. With 2FA on, Google counts as the password step only: the code step follows, and it
 refuses while the account is locked.
+
+## After M2 — permissions in one place (2026-12-13)
+
+**D49. From M3 on, all permission checks live in one central module (owner's request).**
+Who may upload, view, download or delete a scan, mask, report or other user data is decided by one
+backend module. Endpoints call it and never compare roles themselves. The owner check from SECURITY.md
+section 5 (filter by owner, 404 for another user's data) stays in the database queries; the central
+module adds the role rules. Reason: account tiers are planned for later (demo/student, researcher,
+clinician with admin approval, admin; see "Later improvements" in `docs/progress.md`). With the rules in
+one place, adding the tiers changes only that module and its tests, not every endpoint.

@@ -211,7 +211,8 @@ Agreed answers (owner, 2026-12-13):
 | Commit 2: database and field encryption | Done: `e11584d`; CI green (checked by the owner); migration applied to the development database by the owner |
 | Commit 3: authenticator app (TOTP), recovery codes, admin tool | Done: `2b5f777`; CI green (checked by the owner) |
 | Commit 4: Sign in with Google | Done (this commit). Owner's OAuth client is in `.env`; the start step was checked live through Caddy (303 to Google with PKCE, state, nonce, the right redirect URI; flow cookie Lax, HttpOnly, Secure, 10 minutes). The full sign-in needs the owner's Google account in a browser |
-| Pull request | Next, after the real Google check |
+| Semgrep fix for commit 4 | Done: `2141ad8`. CI's Semgrep flagged the log line "Google token endpoint answered %s" (python-logger-credential-disclosure, because of the word "token"); only the HTTP status was logged, so it was a false positive. Reworded, no `nosemgrep` comment; Semgrep 1.189.0 with the CI configs finds 0 locally |
+| Pull request | Next, after the real Google check (the owner opens it) |
 
 What commit 2 delivered (D37 to D39): `MASTER_KEY` setting and AES-256-GCM field encryption,
 migration `0002` (TOTP columns, `recovery_codes`, `external_identities`, optional `password_hash`,
@@ -255,6 +256,29 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
+
+### M3 onwards — one place for permissions (D49)
+
+- Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
+  and never compare roles themselves, so the account tiers below change only that module.
+
+## Later improvements (after the core system works)
+
+Not scheduled yet; picked up once M0 to M8 work.
+
+- **Account tiers**:
+  - Demo / student: instant sign-up, built-in sample scans only, no own uploads.
+  - Researcher.
+  - Clinician: needs admin approval; sign-up asks for a PMDC number, which an admin checks by hand.
+    While waiting for approval, the account has demo access.
+  - Admin.
+  - A pre-approved "Demo Doctor" account for the open house.
+- Open points to settle when this is planned:
+  - Today registration lets anyone choose clinician; with tiers, clinician access waits for approval.
+  - A shared Demo Doctor account at the open house should not be able to upload: visitors could upload
+    real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
+    the event.
+  - Where the PMDC number is kept and who can see it (it identifies a person).
 
 ## Waiting on the owner
 
