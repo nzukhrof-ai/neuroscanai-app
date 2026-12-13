@@ -101,8 +101,8 @@ class GoogleClient:
         except httpx2.HTTPError as exc:
             raise GoogleError("token request failed") from exc
         if response.status_code != 200:
-            # Google's error code only (e.g. invalid_grant); never the request or the body.
-            logger.warning("Google token endpoint answered %s", response.status_code)
+            # The HTTP status only; never the request or the body.
+            logger.warning("Google code exchange failed with HTTP status %s", response.status_code)
             raise GoogleError("token request refused")
         id_token = _json(response).get("id_token")
         if not isinstance(id_token, str) or not id_token:
