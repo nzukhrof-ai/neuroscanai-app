@@ -50,3 +50,15 @@ The ruff pre-commit hook is kept at the same version as `uv.lock`.
 **D11. Route types generated before type checking.**
 `npm run typecheck` runs `next typegen` first. Next.js creates types such as `LayoutProps` during a build, so on a
 clean CI machine `tsc` failed; on a laptop it passed only because an old `.next` folder existed.
+
+## After M0 — Dependabot major versions (2026-12-13)
+
+**D12. Dependabot proposes only minor and patch updates; majors are planned by hand.**
+The first Dependabot run opened four major-version PRs: PostgreSQL 16 to 18, TypeScript 5 to 7, @types/node 22 to 26
+and jsdom 29 to 31. Major versions can break things and need planned work (code changes, a database migration,
+matching Node 22 with @types/node 22), so they should not arrive as weekly PRs. `.github/dependabot.yml` now ignores
+`semver-major` updates in all four ecosystems, and pins PostgreSQL below 17 explicitly because the stack is decided
+on PostgreSQL 16. Those four PRs are closed with a pointer to this entry; the minor/patch group stays open.
+Consequence: if a fix for a known vulnerability only ships in a new major version, Dependabot will not propose it
+here. pip-audit and npm audit in CI still fail the build for known vulnerabilities, so it will show up there, and
+the upgrade is then planned by hand. Majors are reviewed at the start of each milestone.
