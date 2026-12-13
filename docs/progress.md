@@ -241,6 +241,47 @@ What commit 4 delivered (D45 to D48):
 - Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
 - `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
 
+## M3 — upload pipeline, mock inference worker, facts card (in progress)
+
+Goal in simple words: a signed-in user sends one scan file. The server checks its real type and size,
+encrypts it straight away and queues a job. A separate worker opens it in a locked-down child process
+(time and memory limits), removes all patient details, stores a clean encrypted copy and runs a mock
+AI that returns the facts card. Branch `m3-upload-pipeline`, pull request at the end.
+Security features are frozen: only what M3 itself needs (upload validation, DICOM de-identification,
+file encryption, central permission module).
+
+Agreed answers (owner, 2026-12-13; D50 to D55):
+1. Raw uploads wait in an encrypted quarantine, deleted after processing; cleanup after 1 hour.
+2. DICOM is stored as a cleaned NIfTI volume (allowlist); NIfTI text fields and extensions cleared;
+   PNG/JPEG re-encoded from pixels only.
+3. The worker runs on the host. Time limit everywhere; memory limit (`RLIMIT_AS`) on Linux only, so its
+   test runs in CI and is skipped on Windows with a clear reason.
+4. Facts card rules for "no tumor" and "not a brain MRI" as proposed; CLAUDE.md updated.
+5. Master key rotation is left out of M3 (frozen) and listed under Later improvements.
+6. The 0.70 "uncertain" threshold is a setting.
+7. Other defaults accepted: size limits 2D 20 MB / 3D 500 MB; zip at most 2,000 files, 1 GB unpacked,
+   100:1 ratio per entry, no `../`, absolute paths, links, nested zips or encrypted entries; child
+   process 30 s (2D) / 180 s (3D) and 3 GB; 20 uploads per hour per account, 60 per IP; at most 2
+   waiting or running analyses per user; burned-in text warning for DICOM `BurnedInAnnotation=YES`,
+   secondary and screen captures, and every PNG/JPEG; everyone sees only their own scans (404
+   otherwise), admins included; status polling is not audited.
+
+| Step | State |
+|---|---|
+| Commit 1: permissions, tables, file storage | Done (this commit) |
+| Commit 2: upload endpoint | Next |
+| Commit 3: worker and safe parsing | Planned |
+| Commit 4: mock inference, facts card, docs | Planned |
+| Pull request | After commit 4 |
+
+What commit 1 delivered (D50 to D57):
+- `app/core/permissions.py`: the only place role rules live; a test fails on role checks elsewhere.
+- Migration `0003`: `scans`, `stored_files`, `analyses`, with check constraints on the scan state.
+- `app/core/file_crypto.py`: per-file data keys wrapped by a key derived from MASTER_KEY, files
+  encrypted in 1 MiB AES-256-GCM chunks; changed, reordered, cut-off and swapped files are refused.
+- `app/services/storage.py`: encrypted files under `STORAGE_DIR` (new setting, default
+  `<repo>/storage`, git-ignored), named by random id, written to `.part` and renamed when complete.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -279,6 +320,11 @@ Not scheduled yet; picked up once M0 to M8 work.
     real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
     the event.
   - Where the PMDC number is kept and who can see it (it identifies a person).
+- **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
+  frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
+  one transaction; the files themselves do not change.
+- **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
+  limit also applies on Windows laptops.
 
 ## Waiting on the owner
 

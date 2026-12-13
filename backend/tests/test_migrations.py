@@ -45,5 +45,8 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
         "audit_log",
         "recovery_codes",
         "external_identities",
+        "scans",
+        "stored_files",
+        "analyses",
     } <= tables
     assert _schema_differences(engine) == []

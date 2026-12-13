@@ -355,3 +355,64 @@ section 5 (filter by owner, 404 for another user's data) stays in the database q
 module adds the role rules. Reason: account tiers are planned for later (demo/student, researcher,
 clinician with admin approval, admin; see "Later improvements" in `docs/progress.md`). With the rules in
 one place, adding the tiers changes only that module and its tests, not every endpoint.
+
+## M3 plan review — owner's answers (2026-12-13)
+
+**D50. The raw upload waits in an encrypted quarantine.**
+SECURITY.md section 8 asks for DICOM de-identification "before anything is stored", and also that files
+are parsed only in the worker, never in the web process. The worker can only clean a file that has been
+stored somewhere first, so both cannot hold literally. Agreed reading: the raw upload is stored only
+encrypted (D52) as a "quarantine" file that is never served, and deleted as soon as the worker has
+finished with it; a cleanup removes any quarantine file older than 1 hour. No plaintext copy is ever
+written to disk: the upload is encrypted chunk by chunk while it arrives (no multipart form upload,
+which would spool the file to a plaintext temp file).
+
+**D51. Cleaned scans are stored as NIfTI volumes built from an allowlist; images are re-encoded.**
+A DICOM series becomes one NIfTI volume that keeps only an allowlist of fields (geometry, spacing,
+modality, pixels). Names, IDs, dates, institution, private tags and UIDs cannot survive, which is
+stricter than the PS3.15 Basic Profile requires. NIfTI uploads get their text fields and header
+extensions cleared (extensions can hold a whole DICOM header). PNG and JPEG are re-encoded from
+their pixels only, so EXIF and all other metadata are dropped. Original file names are never stored
+or logged (they often contain the patient's name).
+
+**D52. File encryption format.**
+Envelope encryption as SECURITY.md section 9 asks: each file has its own random 256-bit data key; the
+database keeps it only wrapped by a key derived from MASTER_KEY with HKDF (label "file-key-wrap v1",
+separate from the field-encryption key of D38) and bound to the file id. Files are AES-256-GCM in
+1 MiB chunks (the STREAM construction): each chunk's nonce holds a random per-file prefix, the chunk
+number and a last-chunk flag, and the file header (with the file id) is checked with every chunk. So
+changed, reordered, cut-off, extended and swapped files are all refused, and large files are never
+held in memory whole. Files are named by random id only. Deleting the database row deletes the only
+copy of the data key, so a leftover copy of the file cannot be read.
+
+**D53. Master key rotation moves out of M3 (owner's change).**
+SECURITY.md section 9 and D38 planned a rotation script for M3. Security features are frozen for M3,
+so it is listed under "Later improvements" in `docs/progress.md`. The format leaves room for it: every
+wrapped key and encrypted field starts with a version byte.
+
+**D54. The worker runs on the host for now (owner's answer).**
+The time limit on parsing works everywhere (the child process is killed). The memory limit uses
+`RLIMIT_AS`, which only exists on Linux: it is enforced in CI and in any Linux deployment, not on the
+owner's Windows laptop, and its test is skipped on Windows with that reason. Running the worker in
+Docker (Linux) is listed under "Later improvements" for the open-house packaging.
+
+**D55. Facts card for "no tumor" and "not a brain MRI" (owner's answer; CLAUDE.md updated).**
+No tumor: `tumor_type.label` is `no_tumor`; `hemisphere`, `volume_ml` and `mask_file` are null and
+`regions` is empty. Not a brain MRI: the scan is rejected and every field after `is_brain_mri` is null.
+The "uncertain" threshold (0.70) is a setting, not a constant.
+
+## M3 commit 1 — permissions, tables, file storage (2026-12-13)
+
+**D56. Shape of the permission module.**
+`app/core/permissions.py` has a list of actions (upload, view, download, delete a scan) and, per action,
+the roles allowed; `require(user, action)` raises, an action missing from the table is refused for
+everyone, and an unconfirmed account may do nothing. Today every role may act on its own scans, and on
+nothing else. A test reads the source of `app/` and fails if any module other than the account modules
+(sign-up role choice, "admins need 2FA", the admin command line) looks at a user's role.
+
+**D57. One pipeline status on the scan; analyses hold only results.**
+`scans.status` is queued, processing, done, failed or rejected, with a fixed `error_code` exactly when
+failed or rejected and `finished_at` exactly when finished (database check constraints). `analyses`
+holds the facts card (JSONB) and the model name, in its own table so a scan can be analysed again later
+(real models, Phase 3) without losing the earlier result. `stored_files` keeps `owner_id` as well as
+`scan_id`, so deleting a user removes every wrapped key directly (ON DELETE CASCADE).

@@ -58,6 +58,9 @@ Every analysis produces exactly this JSON. Mock and real models must both return
 }
 ```
 Rules: for a 2D JPG/PNG, hemisphere is "cannot_verify" (orientation unknown). volume_ml is null for 2D.
+No tumor: tumor_type.label is "no_tumor"; hemisphere, volume_ml and mask_file are null; regions is [].
+Not a brain MRI: the scan is rejected; every field after is_brain_mri is null.
+Confidence below the UNCERTAIN_THRESHOLD setting (default 0.70) sets "uncertain": true.
 The LLM never sees the segmentation mask, only the facts card and retrieved text.
 
 ## Build order (Phase 2, mock AI)

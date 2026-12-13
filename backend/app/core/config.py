@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr = SecretStr("")
     # Must match the redirect URI registered in Google Cloud Console exactly.
     google_redirect_uri: AnyHttpUrl = AnyHttpUrl("https://localhost:8443/auth/google/callback")
+    # Where encrypted scan, mask and quarantine files are kept (git-ignored). Files are named by
+    # random id only; without MASTER_KEY and the database they cannot be read.
+    storage_dir: Path = REPO_ROOT / "storage"
 
     @field_validator("session_secret")
     @classmethod
@@ -63,6 +66,16 @@ class Settings(BaseSettings):
             raise ValueError("MASTER_KEY still has the example value; generate a random one")
         decode_master_key(value.get_secret_value())  # refuse to start with a malformed key
         return value
+
+    @field_validator("storage_dir", mode="before")
+    @classmethod
+    def _storage_dir_from_repo_root(cls, value: object) -> object:
+        """Empty means the default. A relative path is taken from the repository root, so the
+        API and the worker use the same folder whatever directory they are started in."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return REPO_ROOT / "storage"
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
 
     @field_validator("trusted_proxies")
     @classmethod
