@@ -416,3 +416,33 @@ failed or rejected and `finished_at` exactly when finished (database check const
 holds the facts card (JSONB) and the model name, in its own table so a scan can be analysed again later
 (real models, Phase 3) without losing the earlier result. `stored_files` keeps `owner_id` as well as
 `scan_id`, so deleting a user removes every wrapped key directly (ON DELETE CASCADE).
+
+## M3 commit 2 — upload endpoint (2026-12-13)
+
+**D58. Uploads are a raw request body, read by a worker thread.**
+`POST /scans` takes the file as the body with `Content-Type: application/octet-stream`; anything else
+gets 415. A multipart form would be spooled by the framework to a plaintext temp file, and would carry
+a file name we do not want. The upload code is synchronous (encryption, disk and database work) and
+runs in a thread, fetching each chunk from the request stream on the event loop as it goes, so one
+large upload never blocks other requests. Each upload in progress holds one thread of the pool (40 by
+default); acceptable for development and the open house, to revisit for any real deployment.
+
+**D59. Order of checks, and the limit checked twice.**
+Before the body is read: permission, rate limits (20 an hour per account, 60 per IP), a declared
+`Content-Length` over 500 MB, and the active-scan limit. After the first 352 bytes: the real type, which
+sets the limit (20 MB for PNG/JPEG, 500 MB otherwise; MB = 1024 x 1024 bytes); the upload stops as soon
+as it passes the limit and the partial file is deleted. After the last byte, with the user row locked
+(`SELECT ... FOR UPDATE`), the active-scan limit is checked again, because two parallel uploads can
+both pass the first check; the lock is held only for the final insert, never during the upload. A
+gzip is accepted as NIfTI and a zip as a DICOM series at this point; the worker refuses them if their
+content is something else.
+
+**D60. Queue failures do not lose an upload.**
+The scan and its quarantine file are committed first, then the job (only the scan id, as JSON) is
+pushed to Redis. If that push fails, the upload is still accepted: the scan is queued in the database,
+and the worker's sweep (commit 3) queues scans that have waited too long.
+
+**D61. Caddy limits `/scans` bodies to 510 MiB.**
+A little above the API's 500 MiB, so the API's own message ("File is larger than 500 MB") is what the
+user sees. Written in MiB because Caddy reads "MB" as 1,000,000 bytes, which would be below the API's
+limit. Other paths are unchanged.

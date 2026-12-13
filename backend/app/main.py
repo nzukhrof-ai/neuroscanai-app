@@ -15,11 +15,13 @@ from fastapi.responses import JSONResponse
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
+from app.api.scans import router as scans_router
 from app.api.security_headers import add_security_headers
 from app.api.two_factor import router as two_factor_router
 from app.core import passwords
 from app.core.config import Settings, get_settings
 from app.core.google_oidc import HTTP_TIMEOUT_SECONDS, GoogleClient
+from app.core.permissions import PermissionDeniedError
 from app.core.rate_limit import RateLimitedError, RedisUnavailableError
 
 
@@ -30,6 +32,10 @@ async def _rate_limited(_request: Request, exc: Exception) -> JSONResponse:
         content={"detail": f"Too many requests. Try again in {retry_after} seconds."},
         headers={"Retry-After": str(retry_after)},
     )
+
+
+async def _permission_denied(_request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
 
 
 async def _redis_unavailable(_request: Request, _exc: Exception) -> JSONResponse:
@@ -83,9 +89,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.add_exception_handler(RateLimitedError, _rate_limited)
     app.add_exception_handler(RedisUnavailableError, _redis_unavailable)
+    app.add_exception_handler(PermissionDeniedError, _permission_denied)
     app.include_router(auth_router)
     app.include_router(two_factor_router)
     app.include_router(google_router)
+    app.include_router(scans_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

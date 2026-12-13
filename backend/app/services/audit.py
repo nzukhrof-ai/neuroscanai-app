@@ -57,6 +57,8 @@ class AuditEvent(StrEnum):
     GOOGLE_LINKED = "auth.google_linked"
     ROLE_CHANGED = "admin.role_changed"
     TWO_FACTOR_RESET = "admin.2fa_reset"
+    # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
+    SCAN_UPLOADED = "scan.uploaded"
 
 
 class AuditDetailsError(ValueError):

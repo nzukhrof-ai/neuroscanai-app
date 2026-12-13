@@ -268,9 +268,9 @@ Agreed answers (owner, 2026-12-13; D50 to D55):
 
 | Step | State |
 |---|---|
-| Commit 1: permissions, tables, file storage | Done (this commit) |
-| Commit 2: upload endpoint | Next |
-| Commit 3: worker and safe parsing | Planned |
+| Commit 1: permissions, tables, file storage | Done: `a19c02b`; CI green (checked by the owner) |
+| Commit 2: upload endpoint | Done (this commit) |
+| Commit 3: worker and safe parsing | Next |
 | Commit 4: mock inference, facts card, docs | Planned |
 | Pull request | After commit 4 |
 
@@ -281,6 +281,17 @@ What commit 1 delivered (D50 to D57):
   encrypted in 1 MiB AES-256-GCM chunks; changed, reordered, cut-off and swapped files are refused.
 - `app/services/storage.py`: encrypted files under `STORAGE_DIR` (new setting, default
   `<repo>/storage`, git-ignored), named by random id, written to `.part` and renamed when complete.
+
+What commit 2 delivered (D58 to D61):
+- `POST /scans`: raw body, type from magic bytes (`app/core/file_types.py`), size limits checked from
+  `Content-Length` and while streaming, encrypted straight into quarantine, rate limits, at most 2
+  active scans per user (checked again under a row lock), audit entry `scan.uploaded`, job queued in
+  Redis (`app/services/job_queue.py`).
+- `GET /scans/{id}`: status, fixed error text, facts card when done, uncertain and burned-in notices,
+  disclaimer; another user's scan gives the same 404 as a missing one.
+- Caddy: `/scans` bodies up to 510 MiB. Checked live through Caddy: health, CSRF refusal on POST,
+  401 on GET without sign-in.
+- `docs/api.md`: the two endpoints.
 
 ## Requirements for later milestones
 
