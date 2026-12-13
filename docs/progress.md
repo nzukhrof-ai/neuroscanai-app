@@ -91,8 +91,8 @@ Four commits:
 | Escalating lockout (owner's change) | Done: `7821a78`; CI green on GitHub (checked by the owner) |
 | Commit 3: sessions | Done: `2a7946e` (+ `6160c41` progress); CI green on GitHub (checked by the owner) |
 | 30-day maximum session age (owner's change) | Done: `61fd226`, pushed; CI result on GitHub not yet checked |
-| Commit 4: reset, HTTPS, docs | Done (this commit); 219 tests pass locally, ruff, mypy, bandit, pip-audit clean |
-| Pull request | Not started (opened after commit 4) |
+| Commit 4: reset, HTTPS, docs | Done: `32e6f9b`, pushed; 219 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
+| Pull request | Not opened yet: the GitHub connector cannot see the private repository (404) and the GitHub CLI is not installed. Text prepared; the owner opens it (see "Waiting on the owner") |
 
 What commit 1 delivered:
 - Tables `users`, `refresh_tokens`, `email_tokens`, `audit_log` (migration `0001`), applied to the
@@ -217,7 +217,12 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   Also in `.env`: set `TRUSTED_PROXIES=127.0.0.1` and `NEXT_PUBLIC_API_URL=https://localhost:8443`.
 - Create the local HTTPS certificate (README, step 2): `winget install FiloSottile.mkcert`,
   `mkcert -install`, then the `mkcert -cert-file ...` line. Then `docker compose up -d` starts Caddy.
-- Review the M1 pull request.
+- Open the M1 pull request (`m1-backend-core` into `main`):
+  https://github.com/nzukhrof-ai/neuroscanai-app/compare/main...m1-backend-core?expand=1
+  Title: "M1: backend core (accounts, sessions, password reset, local HTTPS)". Or, once the GitHub CLI
+  is installed, ask Claude to open it. Alternatively give the claude.ai GitHub connector access to this
+  repository.
+- Check the CI results for `61fd226` and `32e6f9b`.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).
