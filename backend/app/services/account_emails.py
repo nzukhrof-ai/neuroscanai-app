@@ -8,6 +8,32 @@ reads it and posts it to the API.
 from app.core.mailer import OutgoingEmail
 
 VERIFY_LINK_HOURS = 24
+RESET_LINK_MINUTES = 30
+
+
+def password_reset_email(*, to: str, origin: str, token: str) -> OutgoingEmail:
+    link = f"{origin}/reset-password#token={token}"
+    body = (
+        "Open this link to choose a new password for NeuroScanAI:\n\n"
+        f"{link}\n\n"
+        f"The link works once and expires in {RESET_LINK_MINUTES} minutes. "
+        "Choosing a new password signs you out on all devices.\n"
+        "If you did not ask for this, you can ignore this email; your password stays the same.\n"
+    )
+    return OutgoingEmail(to=to, subject="Reset your password", body=body, kind="password_reset")
+
+
+def password_changed_email(*, to: str, origin: str) -> OutgoingEmail:
+    body = (
+        "The password for your NeuroScanAI account was just changed, "
+        "and you were signed out on all devices.\n\n"
+        "If this was you, no action is needed.\n"
+        f"If it was not you, reset your password now at {origin}/sign-in "
+        "and tell your administrator.\n"
+    )
+    return OutgoingEmail(
+        to=to, subject="Your password was changed", body=body, kind="password_changed"
+    )
 
 
 def verification_email(*, to: str, origin: str, token: str) -> OutgoingEmail:

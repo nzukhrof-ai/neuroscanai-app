@@ -1,8 +1,10 @@
 """NeuroScanAI API entry point.
 
-Run locally:  uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers
+Run locally:
+  uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-server-header
 (The app is built on start-up, not on import, so importing this module never needs a .env.
---no-proxy-headers: the app decides itself which proxy to believe; see app/core/client_ip.py.)
+--no-proxy-headers: the app decides itself which proxy to believe; see app/core/client_ip.py.
+--no-server-header: no "server: uvicorn" header telling attackers what runs here.)
 """
 
 from fastapi import FastAPI, Request
@@ -11,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
+from app.api.security_headers import add_security_headers
 from app.core import passwords
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RateLimitedError, RedisUnavailableError
@@ -50,6 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Added before CORS so CORS wraps it: a refused request still gets CORS headers and the
     # page can read the error.
     add_csrf_protection(app, secret=settings.session_secret.get_secret_value())
+    # Outside the CSRF check, so its refusals get the headers too.
+    add_security_headers(app)
 
     # CORS: only the frontend origin, never "*" (SECURITY.md section 7).
     app.add_middleware(

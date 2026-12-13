@@ -1,0 +1,34 @@
+# Local HTTPS in front of the API (development).
+#   browser --HTTPS--> https://localhost:8443 (Caddy, Docker) --HTTP--> API on this machine, 127.0.0.1:8000
+#
+# Certificate: made by mkcert (steps in README.md) and kept in certs/, which is never committed.
+# Caddy throws away any X-Forwarded-For the browser sends and writes its own, so the API can trust it.
+# The API sees Caddy's connections as coming from 127.0.0.1, hence TRUSTED_PROXIES=127.0.0.1 in .env.
+#
+# No HSTS here on purpose: HSTS covers the whole host name "localhost", every port, so it would force
+# the Next.js dev server (http://localhost:3000) onto HTTPS too. It belongs in the production config.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		# No HTTP/3: it needs a UDP port that docker-compose does not publish.
+		protocols h1 h2
+	}
+}
+
+https://localhost:8443 {
+	tls /certs/localhost.pem /certs/localhost-key.pem {
+		protocols tls1.2 tls1.3
+	}
+
+	# Do not tell visitors which software runs here.
+	header {
+		-Server
+		-Via
+	}
+
+	reverse_proxy host.docker.internal:8000 {
+		header_down -Server
+		header_down -Via
+	}
+}

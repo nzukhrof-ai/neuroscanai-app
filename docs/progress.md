@@ -90,8 +90,8 @@ Four commits:
 | Commit 2: accounts | Done: `7cfd100` (+ `7c92792` progress); CI green on GitHub (checked by the owner) |
 | Escalating lockout (owner's change) | Done: `7821a78`; CI green on GitHub (checked by the owner) |
 | Commit 3: sessions | Done: `2a7946e` (+ `6160c41` progress); CI green on GitHub (checked by the owner) |
-| 30-day maximum session age (owner's change) | Done, see below; 195 tests pass locally |
-| Commit 4: reset, HTTPS, docs | Not started |
+| 30-day maximum session age (owner's change) | Done: `61fd226`, pushed; CI result on GitHub not yet checked |
+| Commit 4: reset, HTTPS, docs | Done (this commit); 219 tests pass locally, ruff, mypy, bandit, pip-audit clean |
 | Pull request | Not started (opened after commit 4) |
 
 What commit 1 delivered:
@@ -154,19 +154,42 @@ Found and fixed during commit 3 (before any test run):
   renamed to "revoked".
 - Changing the CSRF token at login would have left the page holding a stale token; dropped (D29).
 
-From the agreed additions, all done except HTTPS with mkcert and Caddy (commit 4, which also sets
-`TRUSTED_PROXIES`): lowercase emails, UTC timestamps, hash-chained audit table, key-file protection,
-trusted proxy IP, dummy Argon2 verify, Argon2id parameters, constant-time token comparison, pinned JWT
-algorithm.
+30-day maximum session age, `61fd226` (owner's change, D31):
+- A session ends 30 days after its login, however active. Refresh tokens and their cookie never outlive
+  that, refresh is refused past it, and the access token stops at once. 4 new tests.
+- Owner confirmed: the owner is emailed at every lock (D26).
+- Single-flight refresh recorded as an M4 requirement (D32, below).
+
+What commit 4 delivered (decisions D33 to D36):
+- `POST /auth/password-reset/request` and `/confirm`: 30-minute single-use link, same reply for every
+  email; completing it changes the password, clears the lockout, ends every session, confirms the email
+  and tells the owner by email. A weak new password is refused without using up the link. 19 tests.
+- Local HTTPS: Caddy 2.11.9 in docker-compose at https://localhost:8443, mkcert certificate from `certs/`
+  (the owner creates it, see README), TLS 1.2+ only, `TRUSTED_PROXIES=127.0.0.1` (measured).
+  Checked end to end with the real API behind the real Caddyfile (throwaway certificate): health,
+  CSRF cookie, security headers, TLS 1.1 refused, no `Server` or `Via` header.
+- No `server: uvicorn` header (`--no-server-header`); no HSTS on localhost (D35).
+- Security headers on every API response, refusals included (D36). 3 tests.
+- `docs/api.md`: endpoint reference for the frontend. README: mkcert and HTTPS steps.
+
+Found and fixed during commit 4:
+- A test assumed "clinician.example1" counts as weak for clinician@example.com; zxcvbn accepts it (the
+  domain is not a context word). The test now uses "clinician12345", which is refused. Rule unchanged.
+- Caddy advertised HTTP/3 on a UDP port Docker does not publish, and named itself in `Via`; both off.
+- The API would not start on the owner's machine: `SESSION_SECRET` is not found in `.env` (see "Waiting
+  on the owner"). The end-to-end check used a throwaway secret given to that one process instead.
+
+All agreed additions from the M1 plan review are done: lowercase emails, UTC timestamps, hash-chained
+audit table, key-file protection, trusted proxy IP, dummy Argon2 verify, Argon2id parameters,
+constant-time token comparison, pinned JWT algorithm, HTTPS with mkcert and Caddy.
 
 Known limits, recorded for later:
 - SMTP has no TLS; fine for Mailpit, a real mail server needs STARTTLS before deployment (D24).
 - The Redis failure count for an email without an account is forgotten after 24 hours without failures;
   an account's count is kept until a successful sign-in (D21).
-30-day maximum session age (owner's change, D31):
-- A session ends 30 days after its login, however active. Refresh tokens and their cookie never outlive
-  that, refresh is refused past it, and the access token stops at once. 4 new tests.
-- Owner confirmed: the owner is emailed at every lock (D26).
+- Development only: behind Docker every visitor appears as 172.17.0.1, and a local program could call
+  127.0.0.1:8000 directly with a made-up X-Forwarded-For (D34). Revisit for any deployment.
+- HSTS is not sent in development; add it in the production configuration (D35, M8).
 
 ## Requirements for later milestones
 
@@ -184,8 +207,17 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
 
-### Waiting on the owner
+## Waiting on the owner
 
+- `SESSION_SECRET` is not seen in `.env`: the API refuses to start with "session_secret Field required".
+  Likely cause: the line was added with `>>` or `echo ... >>`, which in Windows PowerShell 5.1 writes
+  UTF-16 that the settings reader cannot see; or it went into another `.env` (for example `backend\.env`).
+  Fix: open the repo-root `.env` in VS Code, delete any broken SESSION_SECRET line, and run from the repo
+  root: `Add-Content .env ("SESSION_SECRET=" + (py -3.11 -c "import secrets; print(secrets.token_urlsafe(48))")) -Encoding utf8`
+  Also in `.env`: set `TRUSTED_PROXIES=127.0.0.1` and `NEXT_PUBLIC_API_URL=https://localhost:8443`.
+- Create the local HTTPS certificate (README, step 2): `winget install FiloSottile.mkcert`,
+  `mkcert -install`, then the `mkcert -cert-file ...` line. Then `docker compose up -d` starts Caddy.
+- Review the M1 pull request.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

@@ -205,3 +205,43 @@ The refresh cookie's lifetime follows its token. No new column: the start is the
 Because reuse detection has no grace window (D27), two refreshes sent at the same moment would look like
 theft and sign the user out. The M4 frontend must run at most one refresh at a time and let other requests
 wait for its result. Listed under M4 requirements in `docs/progress.md`.
+
+## M1 commit 4 — password reset, HTTPS, docs (2026-12-13)
+
+**D33. Password reset.**
+Request: same 202 reply for every email; a reset email only for existing accounts, at most 3 per hour per
+address (silently) and 10 requests per hour per IP. Works while locked (agreed answer 3 of the M1 plan).
+Link: 256-bit token after "#" (D23), stored as SHA-256, single use, 30 minutes, a newer link cancels older
+ones. Completing it, in one transaction: new Argon2id hash, `password_changed_at`, failed count and lock
+cleared (D26), every session revoked, email marked confirmed if it was not (only the owner of the address
+could open the link), audit entry, and a "your password was changed" email to the owner. The new password
+must pass the same rules as at registration, checked against the account's email; a refused password
+does not use up the link.
+
+**D34. Caddy in Docker in front of the API on the host.**
+Caddy 2.11.9 runs in docker-compose and forwards to the API through `host.docker.internal:8000`; the API
+keeps listening on 127.0.0.1 only, so it is never reachable from the network. Measured on the owner's
+laptop with a throwaway echo app: Docker Desktop delivers Caddy's connections to the API from 127.0.0.1,
+so `TRUSTED_PROXIES=127.0.0.1`; Caddy drops any X-Forwarded-For the browser sends and writes its own.
+TLS 1.2 and 1.3 only (TLS 1.1 refused, tested with curl). HTTP/3 is off because its UDP port is not
+published. The `Server` and `Via` headers are removed, and uvicorn runs with `--no-server-header`, so no
+response names the software (checked end to end through Caddy).
+Development-only limits: Docker's port forwarding hides the browser's address, so every visitor appears
+as the Docker gateway (172.17.0.1) and per-IP limits are shared on one laptop; and a program on the same
+computer could call 127.0.0.1:8000 directly with its own X-Forwarded-For. Both are acceptable on a
+development laptop and must be revisited for any deployment.
+mkcert is installed by the owner (system-wide software that also changes the computer's trusted
+certificates; CLAUDE.md asks for that to be the owner's step). The certificate lives in `certs/`, which
+`.gitignore` and gitleaks keep out of git.
+
+**D35. No HSTS on localhost.**
+HSTS applies to a host name on every port. Sent from https://localhost:8443 it would make the browser
+force HTTPS on http://localhost:3000 (the Next.js dev server) too, and it is hard to undo in a browser.
+It goes into the production configuration instead (M8 hardening).
+
+**D36. Security headers on API responses.**
+Set by the app (so tests cover them) on every response, refusals included: nosniff, `X-Frame-Options:
+DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` (auth replies must never be cached),
+COOP same-origin, CORP same-site, and a CSP that allows nothing (`default-src 'none'`), since the API
+only returns JSON. The development `/docs` page loads scripts from a CDN, so it gets no CSP; it does not
+exist in production. The page CSP with nonces belongs to the frontend (M4).

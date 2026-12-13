@@ -46,12 +46,26 @@ class LoginIn(StrictModel):
     password: str = Field(min_length=1, max_length=MAX_LENGTH)
 
 
+LinkToken = Annotated[str, Field(min_length=20, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
+
+
 class VerifyEmailIn(StrictModel):
-    token: str = Field(min_length=20, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    token: LinkToken
 
 
 class ResendVerificationIn(StrictModel):
     email: Email
+
+
+class PasswordResetRequestIn(StrictModel):
+    email: Email
+
+
+class PasswordResetConfirmIn(StrictModel):
+    token: LinkToken
+    # Length only here; the full password rules need the account's email and run after the
+    # link is checked.
+    password: str = Field(min_length=1, max_length=MAX_LENGTH)
 
 
 class MessageOut(BaseModel):

@@ -209,14 +209,19 @@ def end_session(db: Session, *, user_id: uuid.UUID, session_id: uuid.UUID, ip: s
     return ended
 
 
-def end_all_sessions(db: Session, *, user_id: uuid.UUID, ip: str) -> int:
-    """Sign out of all devices. Also used by the password reset (commit 4)."""
+def revoke_all(db: Session, *, user_id: uuid.UUID) -> int:
+    """Revoke every refresh token of the user, inside the caller's transaction (no commit)."""
     result = db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=utcnow())
     )
-    count = int(result.rowcount)  # type: ignore[attr-defined]
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+def end_all_sessions(db: Session, *, user_id: uuid.UUID, ip: str) -> int:
+    """Sign out of all devices."""
+    count = revoke_all(db, user_id=user_id)
     record_event(
         db, AuditEvent.LOGGED_OUT_ALL, actor_user_id=user_id, details={"revoked": count, "ip": ip}
     )

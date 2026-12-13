@@ -34,30 +34,45 @@ copy .env.example .env            # macOS/Linux: cp .env.example .env
 #    SESSION_SECRET must be random; generate one with:
 #    python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-# 2. Start Postgres, Redis and Mailpit
-docker compose up -d
-docker compose ps                 # all three should say "healthy"
+#    Add lines to .env with an editor or Add-Content, not with ">>": in Windows PowerShell 5.1
+#    ">>" writes UTF-16, and the settings reader cannot see such a line.
 
-# 3. Backend
+# 2. Local HTTPS certificate (once per computer). mkcert makes a local certificate authority,
+#    adds it to this computer's trusted list, and signs a certificate for localhost with it.
+winget install FiloSottile.mkcert
+mkcert -install                   # asks once to trust the new local authority
+mkdir certs
+mkcert -cert-file certs/localhost.pem -key-file certs/localhost-key.pem localhost 127.0.0.1 ::1
+#    certs/ is never committed (.gitignore and gitleaks). Never share rootCA-key.pem from
+#    "mkcert -CAROOT": with it anyone could make certificates this computer trusts.
+
+# 3. Start Postgres, Redis, Mailpit and Caddy (HTTPS)
+docker compose up -d
+docker compose ps                 # postgres, redis and mailpit say "healthy"; caddy "running"
+
+# 4. Backend
 cd backend
 uv sync
 uv run alembic upgrade head       # create or update the database tables
-uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers
-# open http://localhost:8000/health  ->  {"status":"ok"}
-# API docs (development only): http://localhost:8000/docs
+uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-server-header
+# open https://localhost:8443/health  ->  {"status":"ok"}   (through Caddy, HTTPS)
+# API docs (development only): https://localhost:8443/docs
+# The API listens on 127.0.0.1:8000 only; browsers use https://localhost:8443.
 
-# 4. Frontend (second terminal)
+# 5. Frontend (second terminal)
 cd frontend
 npm ci
 npx next telemetry disable
 npm run dev
 # open http://localhost:3000
 
-# 5. Pre-commit checks (once, from the repo root)
+# 6. Pre-commit checks (once, from the repo root)
 backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pre-commit install
 ```
 
 Test emails arrive in Mailpit: http://localhost:8025
+
+The API endpoints are described in `docs/api.md`.
 
 ## Running the checks
 

@@ -32,13 +32,16 @@ from app.schemas.auth import (
     CsrfOut,
     LoginIn,
     MessageOut,
+    PasswordResetConfirmIn,
+    PasswordResetRequestIn,
     RegisterIn,
     ResendVerificationIn,
     UserOut,
     VerifyEmailIn,
 )
-from app.services import accounts, sessions
+from app.services import accounts, password_reset, sessions
 from app.services.accounts import LoginOutcome, UnknownEmailFailures
+from app.services.password_reset import ResetOutcome
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -50,8 +53,12 @@ LOGIN_PER_IP = Limit("login-ip", 50, 15 * 60)
 LOGIN_PER_EMAIL = Limit("login-email", 20, 15 * 60)
 # A browser refreshes about every 15 minutes; this allows many users behind one address.
 REFRESH_PER_IP = Limit("refresh-ip", 300, 15 * 60)
+RESET_REQUEST_PER_IP = Limit("reset-request-ip", 10, 60 * 60)
+RESET_CONFIRM_PER_IP = Limit("reset-confirm-ip", 30, 15 * 60)
 
 SESSION_ENDED = "Your session has ended. Sign in again."
+# A message, not a secret: the S105/B105 markers mark the line as reviewed.
+PASSWORD_CHANGED = "Password changed. Sign in with your new password."  # noqa: S105  # nosec B105
 
 CHECK_EMAIL = "Check your email. If the address can be used, we sent a link to it."
 WRONG_CREDENTIALS = "Email or password is incorrect."
@@ -241,6 +248,63 @@ def logout_all(current: CurrentSessionDep, db: DbDep, ip: ClientIpDep) -> Respon
     sessions.end_all_sessions(db, user_id=current.user.id, ip=ip)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookies(response)
+    return response
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+def password_reset_request(
+    body: PasswordResetRequestIn,
+    background: BackgroundTasks,
+    db: DbDep,
+    limiter: LimiterDep,
+    mailer: MailerDep,
+    settings: SettingsDep,
+    ip: ClientIpDep,
+) -> MessageOut:
+    """Works while the account is locked. Same reply whether or not the email has an account."""
+    limiter.hit(RESET_REQUEST_PER_IP, ip)
+    emails = password_reset.request_reset(
+        db, limiter, email=body.email, origin=settings.cors_origin, ip=ip
+    )
+    _send_later(background, mailer, emails)
+    return MessageOut(message=CHECK_EMAIL)
+
+
+@router.post("/password-reset/confirm", response_model=MessageOut)
+def password_reset_confirm(
+    body: PasswordResetConfirmIn,
+    background: BackgroundTasks,
+    db: DbDep,
+    limiter: LimiterDep,
+    mailer: MailerDep,
+    settings: SettingsDep,
+    ip: ClientIpDep,
+) -> MessageOut | JSONResponse:
+    limiter.hit(RESET_CONFIRM_PER_IP, ip)
+    result = password_reset.complete_reset(
+        db, token=body.token, password=body.password, ip=ip, origin=settings.cors_origin
+    )
+    if result.outcome is ResetOutcome.BAD_LINK:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=BAD_LINK)
+    if result.outcome is ResetOutcome.WEAK_PASSWORD:
+        # Same shape as FastAPI's own validation errors, so the page handles both alike.
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {
+                        "loc": ["body", "password"],
+                        "msg": " ".join(result.problems),
+                        "type": "value_error",
+                    }
+                ]
+            },
+        )
+    _send_later(background, mailer, result.emails)
+    response = JSONResponse(
+        content=MessageOut(message=PASSWORD_CHANGED).model_dump(), background=background
+    )
+    clear_session_cookies(response)  # every session was ended, this browser's included
     return response
 
 
