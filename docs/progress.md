@@ -27,13 +27,13 @@ What it gave us:
 Commits on main: `2a2fbda` M0 setup, `845a580` CI fixes (typegen, cooldown), `3066e7e` Dependabot majors,
 `23aa1cb` merge of PR #2 (Tailwind 4.3.5).
 
-## M1 — backend core (in progress)
+## M1 — backend core (done, on main)
 
 Goal in simple words: people can register, confirm their email, log in, stay logged in safely,
 log out, get locked out after too many wrong passwords, and reset a forgotten password.
 Every step is tested. Emails arrive in Mailpit. No screens yet (those come in M4).
 
-Work happens on branch `m1-backend-core`; a pull request is opened at the end.
+Built on branch `m1-backend-core` and merged into `main` through PR #6 (merge commit `4db6a0a`).
 Four commits:
 
 1. **Database**: models, migrations, hash-chained audit log, lowercase emails, UTC timestamps.
@@ -92,7 +92,8 @@ Four commits:
 | Commit 3: sessions | Done: `2a7946e` (+ `6160c41` progress); CI green on GitHub (checked by the owner) |
 | 30-day maximum session age (owner's change) | Done: `61fd226`, pushed; CI result on GitHub not yet checked |
 | Commit 4: reset, HTTPS, docs | Done: `32e6f9b`, pushed; 219 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
-| Pull request | Not opened yet: the GitHub connector cannot see the private repository (404) and the GitHub CLI is not installed. Text prepared; the owner opens it (see "Waiting on the owner") |
+| Pull request | Merged by the owner: PR #6, merge commit `4db6a0a` on `main`. The Gitleaks job failed on the pull request (403 "Resource not accessible by integration": no permission to list the PR's commits); fixed as the first commit of M2 |
+| Check on `main` after the merge | 219 tests pass locally, ruff and mypy clean (2026-12-13) |
 
 What commit 1 delivered:
 - Tables `users`, `refresh_tokens`, `email_tokens`, `audit_log` (migration `0001`), applied to the
@@ -209,20 +210,16 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 ## Waiting on the owner
 
-- `SESSION_SECRET` is not seen in `.env`: the API refuses to start with "session_secret Field required".
-  Likely cause: the line was added with `>>` or `echo ... >>`, which in Windows PowerShell 5.1 writes
-  UTF-16 that the settings reader cannot see; or it went into another `.env` (for example `backend\.env`).
-  Fix: open the repo-root `.env` in VS Code, delete any broken SESSION_SECRET line, and run from the repo
-  root: `Add-Content .env ("SESSION_SECRET=" + (py -3.11 -c "import secrets; print(secrets.token_urlsafe(48))")) -Encoding utf8`
-  Also in `.env`: set `TRUSTED_PROXIES=127.0.0.1` and `NEXT_PUBLIC_API_URL=https://localhost:8443`.
-- Create the local HTTPS certificate (README, step 2): `winget install FiloSottile.mkcert`,
-  `mkcert -install`, then the `mkcert -cert-file ...` line. Then `docker compose up -d` starts Caddy.
-- Open the M1 pull request (`m1-backend-core` into `main`):
-  https://github.com/nzukhrof-ai/neuroscanai-app/compare/main...m1-backend-core?expand=1
-  Title: "M1: backend core (accounts, sessions, password reset, local HTTPS)". Or, once the GitHub CLI
-  is installed, ask Claude to open it. Alternatively give the claude.ai GitHub connector access to this
-  repository.
-- Check the CI results for `61fd226` and `32e6f9b`.
+- The new `SESSION_SECRET`, `TRUSTED_PROXIES` and `NEXT_PUBLIC_API_URL` lines are in `d:\project\.env`
+  (the folder above the repository), which the app never reads; the repository's own
+  `d:\project\neuroscanai-app\.env` does not have them, so the API still refuses to start. That outer file
+  also starts with a byte-order mark (UTF-8 "with BOM"), which would hide the first key. Fix: move the
+  three lines into `neuroscanai-app\.env` (save as "UTF-8", not "UTF-8 with BOM"), replacing the existing
+  `NEXT_PUBLIC_API_URL` line there, then delete `d:\project\.env`.
+- Create the local HTTPS certificate (README, step 2): no `certs/` folder exists in the repository and
+  mkcert is not on the PATH. `winget install FiloSottile.mkcert`, open a new terminal, `mkcert -install`,
+  then the `mkcert -cert-file ...` line from the repository root. Then `docker compose up -d` starts Caddy
+  and https://localhost:8443/health can be checked.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).
