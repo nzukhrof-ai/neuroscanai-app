@@ -13,6 +13,7 @@ from app.api.cookies import ACCESS_COOKIE, CSRF_COOKIE, CSRF_HEADER, REFRESH_COO
 from app.core.time import utcnow
 from app.core.tokens import create_access_token
 from app.models import RefreshToken, User
+from app.services.sessions import MAX_SESSION_AGE
 from app.services.sessions import _hash as hash_refresh_token
 from tests.conftest import TEST_ENV, ApiFactory
 from tests.helpers import PASSWORD, add_user, audit_events
@@ -216,6 +217,62 @@ def test_refresh_with_missing_or_unknown_token_is_401(
     api = make_api()
     cookies = {REFRESH_COOKIE: value} if value else {}
     assert with_cookies(api, "POST", "/auth/refresh", **cookies) == 401
+
+
+# ------------------------------------------------------------------ 30-day maximum age
+
+
+def _age_session(db: Session, started_ago: timedelta) -> RefreshToken:
+    """Pretend the session began `started_ago`, with the caps its tokens would have had."""
+    rows = list(db.scalars(select(RefreshToken).order_by(RefreshToken.created_at)))
+    first = rows[0]
+    first.created_at = utcnow() - started_ago
+    for row in rows:
+        row.expires_at = min(row.expires_at, first.created_at + MAX_SESSION_AGE)
+    db.commit()
+    return first
+
+
+def test_refresh_near_the_limit_is_capped_at_30_days(api: TestClient, db: Session) -> None:
+    sign_in(api, db)
+    assert api.post("/auth/refresh").status_code == 204
+    first = _age_session(db, timedelta(days=30) - timedelta(hours=1))
+
+    response = api.post("/auth/refresh")
+    assert response.status_code == 204  # still inside the 30 days
+    newest = db.scalars(select(RefreshToken).order_by(RefreshToken.created_at.desc())).first()
+    assert newest is not None
+    limit = first.created_at + MAX_SESSION_AGE
+    assert abs(newest.expires_at - limit) < timedelta(seconds=1)  # not 7 days from now
+    line = set_cookie_lines(response.headers)[REFRESH_COOKIE]
+    max_age = int(line.split("max-age=")[1].split(";")[0])
+    assert 3500 < max_age <= 3600  # the cookie ends with the session
+
+
+def test_session_ends_at_30_days_even_when_active(api: TestClient, db: Session) -> None:
+    sign_in(api, db)
+    assert api.post("/auth/refresh").status_code == 204  # used recently
+    _age_session(db, timedelta(days=30, minutes=1))
+    assert api.get("/auth/me").status_code == 401  # the access token stops at once
+    assert api.post("/auth/refresh").status_code == 401
+
+
+def test_refresh_is_refused_past_30_days_whatever_the_token_says(
+    api: TestClient, db: Session
+) -> None:
+    sign_in(api, db)
+    first = db.scalars(select(RefreshToken)).one()
+    first.created_at = utcnow() - timedelta(days=31)  # expiry left in the future on purpose
+    db.commit()
+    assert api.post("/auth/refresh").status_code == 401
+
+
+def test_a_new_login_starts_a_new_30_days(api: TestClient, db: Session) -> None:
+    sign_in(api, db)
+    _age_session(db, timedelta(days=31))
+    assert api.get("/auth/me").status_code == 401
+    sign_in(api, db)
+    assert api.get("/auth/me").status_code == 200
 
 
 # ------------------------------------------------------------------ logout

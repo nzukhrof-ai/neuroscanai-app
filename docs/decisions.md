@@ -155,7 +155,7 @@ after that. So locks happen at 10, 13, 16, 19, ... failures. A successful sign-i
 clears the count and any lock. Worked out from `failed_login_count` alone, so no new column is needed.
 The same schedule applies to emails without an account (Redis), and a test compares both across a re-lock.
 The owner is emailed at every lock (before: only the first): locks are at least 15 minutes apart, and a
-continuing attack is worth knowing about. Attempts while locked are refused without a password check and
+continuing attack is worth knowing about (confirmed by the owner). Attempts while locked are refused without a password check and
 do not count. Each lock is in the audit log with its length in minutes.
 
 **D27. Session design.**
@@ -168,8 +168,8 @@ so the frontend (M4) must never run two refreshes at once. Every request that ne
 checks in the database that the session is still active, so logout takes effect immediately instead of
 after up to 15 minutes; the cost is one indexed query per request. Logout works with the refresh cookie or,
 failing that, the access cookie. Routine refreshes are not audited (one entry per user every 15 minutes
-would bury the events that matter); logins, logouts and reuse are. Known limit: a session that refreshes at
-least once a week never ends on its own; an absolute maximum age can be added if wanted.
+would bury the events that matter); logins, logouts and reuse are. (Sessions now also end after at most
+30 days, see D31.)
 
 **D28. Cookies.**
 `__Host-ns_access` (path /) and `__Secure-ns_refresh` (path /auth, the only place it is needed) are
@@ -190,3 +190,18 @@ One secret from `.env` (at least 32 characters; the app refuses to start with th
 Separate keys for access tokens and CSRF tokens are derived from it with HMAC and different labels.
 Changing it invalidates access and CSRF tokens; refresh tokens are random database values and keep working.
 Tests read only the database and Redis addresses from `.env`, so they do not need the real secret.
+
+## After M1 commit 3 — owner's follow-ups (2026-12-13)
+
+**D31. Sessions end 30 days after login, however active (owner's request).**
+Before, a session that refreshed at least once a week could last forever. Now each new refresh token expires
+at whichever comes first: 7 days after it is issued, or 30 days after the login that started the session
+(the session's first token). A refresh past the 30 days is refused, and the "is this session active" check
+also requires an unexpired token, so the access token stops at the limit instead of up to 15 minutes later.
+The refresh cookie's lifetime follows its token. No new column: the start is the family's earliest
+`created_at`. A new login starts a new 30 days.
+
+**D32. Single-flight refresh is a frontend requirement (M4).**
+Because reuse detection has no grace window (D27), two refreshes sent at the same moment would look like
+theft and sign the user out. The M4 frontend must run at most one refresh at a time and let other requests
+wait for its result. Listed under M4 requirements in `docs/progress.md`.

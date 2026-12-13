@@ -88,8 +88,9 @@ Four commits:
 | Project settings, key-file protection | Done (in commit 1) |
 | Commit 1: database | Done: `5d42917`, pushed to `m1-backend-core`; CI green on GitHub (32/32 tests, checked by the owner) |
 | Commit 2: accounts | Done: `7cfd100` (+ `7c92792` progress); CI green on GitHub (checked by the owner) |
-| Escalating lockout (owner's change) | Done: `7821a78`, pushed; 133 tests pass locally. CI result on GitHub not yet checked |
-| Commit 3: sessions | Done: `2a7946e`, pushed; 191 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
+| Escalating lockout (owner's change) | Done: `7821a78`; CI green on GitHub (checked by the owner) |
+| Commit 3: sessions | Done: `2a7946e` (+ `6160c41` progress); CI green on GitHub (checked by the owner) |
+| 30-day maximum session age (owner's change) | Done, see below; 195 tests pass locally |
 | Commit 4: reset, HTTPS, docs | Not started |
 | Pull request | Not started (opened after commit 4) |
 
@@ -162,15 +163,29 @@ Known limits, recorded for later:
 - SMTP has no TLS; fine for Mailpit, a real mail server needs STARTTLS before deployment (D24).
 - The Redis failure count for an email without an account is forgotten after 24 hours without failures;
   an account's count is kept until a successful sign-in (D21).
-- A session that refreshes at least once a week never ends on its own; an absolute maximum age can be
-  added (D27).
-- No grace window for refresh-token reuse: the frontend (M4) must never run two refreshes at once (D27).
+30-day maximum session age (owner's change, D31):
+- A session ends 30 days after its login, however active. Refresh tokens and their cookie never outlive
+  that, refresh is refused past it, and the access token stops at once. 4 new tests.
+- Owner confirmed: the owner is emailed at every lock (D26).
+
+## Requirements for later milestones
+
+Agreed during M1; each must be met (and tested) in the milestone named.
+
+### M4 — frontend shell
+
+- **Single-flight refresh** (D27, D32): at most one `POST /auth/refresh` may be in flight at a time.
+  When the access token has expired, the first request that gets 401 starts the refresh; every other
+  request waits for that same refresh and then retries once. Two parallel refreshes would present the
+  same refresh token twice, which the server treats as theft and signs the user out. Also across browser
+  tabs (for example with a lock in `navigator.locks` or a BroadcastChannel). Needs a test that fires
+  several requests with an expired access token and checks exactly one refresh is sent.
+- Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
+- Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
+  pages read it from the fragment and post it to the API (D23).
 
 ### Waiting on the owner
 
-- Add `SESSION_SECRET` to `.env` (the API will not start without it). In PowerShell, from the repo root:
-  `Add-Content .env ("SESSION_SECRET=" + (py -3.11 -c "import secrets; print(secrets.token_urlsafe(48))"))`
-- Check the CI results for `7821a78` and `2a7946e` on GitHub.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

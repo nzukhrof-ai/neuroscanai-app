@@ -8,6 +8,7 @@ The refresh cookie is sent only to /auth, the only place it is needed ("__Secure
 
 from fastapi import Response
 
+from app.core.time import utcnow
 from app.core.tokens import ACCESS_TOKEN_TTL
 from app.services.sessions import REFRESH_TOKEN_TTL, IssuedTokens
 
@@ -29,10 +30,12 @@ def set_session_cookies(response: Response, issued: IssuedTokens) -> None:
         httponly=True,
         samesite="strict",
     )
+    # The cookie lives as long as the token: 7 days, or less near the 30-day session limit.
+    refresh_seconds = round((issued.refresh_expires_at - utcnow()).total_seconds())
     response.set_cookie(
         REFRESH_COOKIE,
         issued.refresh_token,
-        max_age=int(REFRESH_TOKEN_TTL.total_seconds()),
+        max_age=max(refresh_seconds, 0),
         path=REFRESH_PATH,
         secure=True,
         httponly=True,
