@@ -78,6 +78,23 @@ backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pr
 
 Test emails arrive in Mailpit: http://localhost:8025
 
+## Sign in with Google (optional)
+
+Without these settings everything else works; `/auth/google/*` answers 404. To turn it on:
+
+1. https://console.cloud.google.com : create a project (free), then "Google Auth Platform".
+2. Branding / consent screen: app name NeuroScanAI, your email as support and developer contact.
+   Audience: External, publishing status "Testing", and add your own Google account under
+   "Test users" (only test users can sign in while it is in testing).
+3. Data access: scopes `openid` and `.../auth/userinfo.email` only. Nothing else is needed.
+4. Clients: "Create client", type "Web application".
+   Authorized redirect URI: `https://localhost:8443/auth/google/callback` (exactly).
+   No JavaScript origins are needed: the browser never talks to Google from page scripts.
+5. Copy the client ID and secret into `.env` with an editor (never into a chat, issue or commit):
+   `GOOGLE_CLIENT_ID=...` and `GOOGLE_CLIENT_SECRET=...`, then restart the API.
+6. Try it: open https://localhost:8443/auth/google/start in the browser. Until the frontend exists
+   (M4), Google sends you on to http://localhost:3000/..., which shows the next step's address.
+
 The API endpoints are described in `docs/api.md`.
 
 ## Running the checks

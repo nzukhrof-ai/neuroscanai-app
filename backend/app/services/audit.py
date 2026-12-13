@@ -54,6 +54,7 @@ class AuditEvent(StrEnum):
     TWO_FACTOR_DISABLED = "auth.2fa_disabled"
     RECOVERY_CODES_REGENERATED = "auth.recovery_codes_regenerated"
     RECOVERY_CODE_USED = "auth.recovery_code_used"
+    GOOGLE_LINKED = "auth.google_linked"
     ROLE_CHANGED = "admin.role_changed"
     TWO_FACTOR_RESET = "admin.2fa_reset"
 

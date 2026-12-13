@@ -82,6 +82,7 @@ def test_me_after_login(api: TestClient, db: Session) -> None:
         "email": user.email,
         "role": "clinician",
         "two_factor_enabled": False,
+        "has_password": True,
     }
 
 

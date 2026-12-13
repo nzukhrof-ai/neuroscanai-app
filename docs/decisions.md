@@ -310,3 +310,38 @@ No admin page until M7, and no self-registration of admins. `python -m app.cli s
 confirmed account that already has 2FA on; `reset-2fa` turns 2FA off for someone who lost their phone
 and codes, and ends their sessions. An admin is changed to another role first. Both are audited
 (actor "command_line") and email the account owner. Checking who is asking is the owner's job.
+
+## M2 commit 4 — Sign in with Google (2026-12-13)
+
+**D45. Libraries: Authlib's PKCE helper and joserfc for the ID token.**
+SECURITY.md names Authlib. Authlib 1.9 marks its own `authlib.jose` module deprecated in favour of
+`joserfc`, the same project's JOSE library, so the ID token is checked with joserfc and Authlib
+supplies the PKCE (S256) helper. Calls to Google use `httpx2` (already locked; now a runtime
+dependency) with a 10-second timeout, no redirects followed. Google's fixed endpoints are used, no
+discovery request. Google's signing keys are cached for an hour and fetched again once when a token
+names an unknown key (rotation). Google's access and refresh tokens are never stored.
+
+**D46. Checks on the sign-in itself.**
+State (256 bits) is single use and kept in Redis for 10 minutes under its SHA-256, together with the
+nonce, the PKCE verifier and the hash of a random browser-binding value in an HttpOnly `__Host-`
+cookie. The callback needs both, so a sign-in cannot be finished in another browser (login CSRF); the
+code is not even exchanged otherwise. That cookie must be SameSite=Lax: Google returns the browser
+with a cross-site navigation, which carries no Strict cookies. ID token: RS256 only, Google's keys,
+issuer, audience, azp, expiry and issue time (60 s leeway), nonce. Every failure sends the browser to
+`/sign-in?error=<fixed code>`; nothing from Google is shown, and only the error class is logged.
+
+**D47. Which account (owner's answers).**
+The Google account id ("sub") finds the account, never the email, because Google addresses can change.
+Not linked yet: Google must say the email is verified. If an account with that email exists, Google is
+linked only after that account's password is entered once; a wrong password counts toward the lockout
+and the owner gets an email when linking succeeds. This also blocks the "pre-registered account" trick:
+someone who registered the address first (never confirmed) cannot gain access through Google, and the
+real owner uses password reset, which replaces that password. No account: a "finish sign-up" step
+collects consent and the role, and only then is the account created (verified, no password). An
+account already linked to another Google account is refused.
+
+**D48. Google sign-in and the lockout, and 2FA.**
+Google sign-in to an account without 2FA works while password sign-in is locked, and clears the
+failure count like any completed sign-in: the lock stops password guessing, and Google is a separate
+proof of identity. With 2FA on, Google counts as the password step only: the code step follows, and it
+refuses while the account is locked.

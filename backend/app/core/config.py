@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Encrypts sensitive database fields (TOTP secrets) and, from M3, the keys of stored files.
     # 32 random bytes as URL-safe base64. Losing it makes that data unreadable: back it up.
     master_key: SecretStr
+    # Sign in with Google (OAuth client from Google Cloud Console). Both empty = feature off.
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+    # Must match the redirect URI registered in Google Cloud Console exactly.
+    google_redirect_uri: AnyHttpUrl = AnyHttpUrl("https://localhost:8443/auth/google/callback")
 
     @field_validator("session_secret")
     @classmethod
@@ -73,6 +78,18 @@ class Settings(BaseSettings):
     @property
     def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
         return _parse_networks(self.trusted_proxies)
+
+    @field_validator("google_client_id", "google_client_secret")
+    @classmethod
+    def _refuse_example_google(cls, value: str | SecretStr) -> str | SecretStr:
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if "change-me" in raw:
+            raise ValueError("still has the example value; set it or leave it empty")
+        return value
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret.get_secret_value())
 
     @property
     def master_key_bytes(self) -> bytes:

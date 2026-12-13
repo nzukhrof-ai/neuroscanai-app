@@ -15,6 +15,7 @@ from app.api.cookies import ACCESS_COOKIE
 from app.core.client_ip import client_ip
 from app.core.config import Settings
 from app.core.crypto import FieldCipher
+from app.core.google_oidc import GoogleClient
 from app.core.mailer import Mailer, SmtpMailer
 from app.core.rate_limit import RateLimiter, RedisContext
 from app.core.tokens import read_access_token
@@ -56,6 +57,15 @@ def get_cipher(settings: SettingsDep) -> FieldCipher:
 
 
 CipherDep = Annotated[FieldCipher, Depends(get_cipher)]
+
+
+def get_google(request: Request) -> GoogleClient | None:
+    """None when Sign in with Google is not configured. Built once per app (keeps Google's keys)."""
+    google: GoogleClient | None = getattr(request.app.state, "google", None)
+    return google
+
+
+GoogleDep = Annotated[GoogleClient | None, Depends(get_google)]
 
 
 def get_redis(settings: SettingsDep) -> RedisContext:

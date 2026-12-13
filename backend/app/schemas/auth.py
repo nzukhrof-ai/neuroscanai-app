@@ -83,6 +83,24 @@ class UserOut(BaseModel):
     email: str
     role: UserRole
     two_factor_enabled: bool = Field(validation_alias="has_totp")
+    # False for accounts created with Google; the settings page offers "set a password" (reset).
+    has_password: bool
+
+
+class GooglePendingOut(BaseModel):
+    """What the "finish" page after Google shows: link with a password, or finish sign-up."""
+
+    kind: Literal["link", "sign_up"]
+    email: str
+
+
+class GoogleLinkIn(StrictModel):
+    password: str = Field(min_length=1, max_length=MAX_LENGTH)
+
+
+class GoogleSignUpIn(StrictModel):
+    role: Literal["clinician", "researcher"]
+    consent: Literal[True]
 
 
 class CodeRequiredOut(BaseModel):

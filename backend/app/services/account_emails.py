@@ -133,3 +133,14 @@ def role_changed_email(*, to: str, origin: str, role: str) -> OutgoingEmail:
         f"Sign in at {origin}/sign-in to continue.\n"
     )
     return OutgoingEmail(to=to, subject="Your role was changed", body=body, kind="role_changed")
+
+
+def google_linked_email(*, to: str, origin: str) -> OutgoingEmail:
+    body = (
+        "A Google account was linked to your NeuroScanAI account. "
+        "You can now sign in with Google as well as with your password.\n\n"
+        + _NOT_YOU.format(origin=origin)
+    )
+    return OutgoingEmail(
+        to=to, subject="Google sign-in was linked", body=body, kind="google_linked"
+    )

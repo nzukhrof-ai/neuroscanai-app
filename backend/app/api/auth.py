@@ -208,34 +208,44 @@ async def login(
     user_id = result.user_id
 
     if result.outcome is LoginOutcome.CODE_REQUIRED:
-        user = await run_in_threadpool(db.get, User, user_id)
-        if user is None:
-            raise RuntimeError("user disappeared during sign-in")
-        raw = await run_in_threadpool(LoginChallenges(redis).create, user)
-        await run_in_threadpool(db.rollback)
-        needs_code = JSONResponse(
-            status_code=status.HTTP_202_ACCEPTED,
-            content=CodeRequiredOut(detail=CODE_REQUIRED).model_dump(),
-            background=background,
-        )
-        set_login_code_cookie(needs_code, raw, CHALLENGE_TTL_SECONDS)
-        return needs_code
+        raw = await run_in_threadpool(code_challenge_for, db, redis, user_id)
+        return code_required_response(raw, background)
 
-    return await _start_session(request, response, db, settings, user_id)
+    return await run_in_threadpool(open_session, request, response, db, settings, user_id)
 
 
-async def _start_session(
+def code_challenge_for(db: DbDep, redis: RedisDep, user_id: uuid.UUID) -> str:
+    """Password (or Google) step done and the account has 2FA: a challenge for the code step."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise RuntimeError("user disappeared during sign-in")
+    raw = LoginChallenges(redis).create(user)
+    db.rollback()
+    return raw
+
+
+def code_required_response(raw: str, background: BackgroundTasks) -> JSONResponse:
+    needs_code = JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content=CodeRequiredOut(detail=CODE_REQUIRED).model_dump(),
+        background=background,
+    )
+    set_login_code_cookie(needs_code, raw, CHALLENGE_TTL_SECONDS)
+    return needs_code
+
+
+def open_session(
     request: Request, response: Response, db: DbDep, settings: SettingsDep, user_id: uuid.UUID
 ) -> UserOut:
-    secret = settings.session_secret.get_secret_value()
-    issued = await run_in_threadpool(
-        lambda: sessions.start_session(
-            db, user_id=user_id, user_agent=request.headers.get("user-agent"), secret=secret
-        )
+    """Start a session for a fully signed-in user and set its cookies on `response`."""
+    issued = sessions.start_session(
+        db,
+        user_id=user_id,
+        user_agent=request.headers.get("user-agent"),
+        secret=settings.session_secret.get_secret_value(),
     )
     set_session_cookies(response, issued)
-    user = await run_in_threadpool(db.get, User, user_id)
-    return UserOut.model_validate(user)
+    return UserOut.model_validate(db.get(User, user_id))
 
 
 @router.post("/login/2fa", response_model=UserOut)
@@ -299,7 +309,8 @@ async def login_code(
     if result.user_id is None:
         raise RuntimeError("code accepted without a user id")
     clear_login_code_cookie(response)
-    return await _start_session(request, response, db, settings, result.user_id)
+    user_id = result.user_id
+    return await run_in_threadpool(open_session, request, response, db, settings, user_id)
 
 
 @router.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)

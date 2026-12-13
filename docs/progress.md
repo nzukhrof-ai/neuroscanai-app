@@ -209,8 +209,9 @@ Agreed answers (owner, 2026-12-13):
 |---|---|
 | Commit 1: CI, gitleaks `pull-requests: read` | Done: `e797806`; CI green (checked by the owner) |
 | Commit 2: database and field encryption | Done: `e11584d`; CI green (checked by the owner); migration applied to the development database by the owner |
-| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Done (this commit) |
-| Commit 4: Sign in with Google | Next |
+| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Done: `2b5f777`; CI green (checked by the owner) |
+| Commit 4: Sign in with Google | Done (this commit). Owner's OAuth client is in `.env`; the start step was checked live through Caddy (303 to Google with PKCE, state, nonce, the right redirect URI; flow cookie Lax, HttpOnly, Secure, 10 minutes). The full sign-in needs the owner's Google account in a browser |
+| Pull request | Next, after the real Google check |
 
 What commit 2 delivered (D37 to D39): `MASTER_KEY` setting and AES-256-GCM field encryption,
 migration `0002` (TOTP columns, `recovery_codes`, `external_identities`, optional `password_hash`,
@@ -227,6 +228,17 @@ What commit 3 delivered (D40 to D44):
 - Owner command line: `python -m app.cli set-role` and `reset-2fa`.
 - Checked end to end against the running API through Caddy (synthetic account): register, confirm
   email, turn the app on, sign out, password step (202), wrong code (401), right code (200).
+- MASTER_KEY replaced by the owner after it appeared in the chat (nothing was encrypted with the old
+  key except the synthetic test account's secret; its 2FA was reset with `reset-2fa`).
+
+What commit 4 delivered (D45 to D48):
+- `GET /auth/google/start`, `/callback`, `/pending`; `POST /auth/google/link`, `/sign-up`.
+- PKCE, single-use state bound to the browser, nonce; ID token checked (RS256, Google's keys,
+  issuer, audience, azp, expiry, nonce); fixed error codes only.
+- Linked accounts found by Google id; linking an existing account needs its password once (counts
+  toward the lockout, email notice); new accounts finish with consent and role; 2FA still applies.
+- Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
+- `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
 
 ## Requirements for later milestones
 
@@ -246,8 +258,9 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 ## Waiting on the owner
 
-- Add `MASTER_KEY` to `.env` (README step 1) and back it up outside the repository; the API does not
-  start without it from M2 commit 2 on.
+- Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
+  M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its
+  address shows the result.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).
