@@ -86,8 +86,8 @@ Four commits:
 | Step | State |
 |---|---|
 | Project settings, key-file protection | Done (in commit 1) |
-| Commit 1: database | Done: `5d42917`, pushed to `m1-backend-core`; 32 tests pass locally. CI result on GitHub not yet checked |
-| Commit 2: accounts | Not started |
+| Commit 1: database | Done: `5d42917`, pushed to `m1-backend-core`; CI green on GitHub (32/32 tests, checked by the owner) |
+| Commit 2: accounts | Done: `7cfd100`, pushed to `m1-backend-core`; 120 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
 | Commit 3: sessions | Not started |
 | Commit 4: reset, HTTPS, docs | Not started |
 | Pull request | Not started (opened after commit 4) |
@@ -101,17 +101,46 @@ What commit 1 delivered:
 - Tests against a real PostgreSQL `neuroscan_test` database; CI has its own Postgres service.
 - `.claude/settings.json`, and certificate and key files blocked by `.gitignore` and gitleaks (tested).
 
-From the agreed additions, done so far: lowercase emails, UTC timestamps, hash-chained audit table,
-key-file protection for mkcert. Left for commits 2 to 4: trusted proxy IP, dummy Argon2 verify,
-Argon2id parameters, constant-time token comparison, pinned JWT algorithm, HTTPS with mkcert and Caddy.
-
 Found and fixed during commit 1:
 - On Windows, `localhost` made every database connection wait about 60 seconds (IPv6 tried first).
   `.env.example` and the owner's `.env` now use 127.0.0.1 (decision D16).
 - `verify_chain` left a database cursor open when it found a broken entry; it now always closes it.
 
+What commit 2 delivered (decisions D18 to D25):
+- `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`.
+  Login checks the password only; it does not create a session yet (cookies come in commit 3).
+- Passwords: Argon2id m = 64 MiB, t = 2, p = 1 (about 220 ms), weaker old hashes upgraded at sign-in,
+  12 to 128 characters, common or guessable passwords refused (zxcvbn score below 3), no forced symbols.
+- No email enumeration: the same replies for new and taken emails at register and resend; at login,
+  unknown emails get a dummy Argon2 check and the same delay and lockout (counted in Redis).
+- Lockout: wait from the 6th failure (1, 2, 4, 8, 16, then 30 s), 15-minute lock after 10, one email to
+  the owner. Only a successful sign-in (or the reset in commit 4) clears the count.
+- Rate limits in Redis per IP and per email; 503 if Redis is down. Per-address email cap (3 an hour).
+- Real client IP from `X-Forwarded-For` only behind `TRUSTED_PROXIES` (new setting, empty for now);
+  uvicorn runs with `--no-proxy-headers`.
+- Email links: 256-bit single-use tokens, stored as SHA-256, put after `#` in the link. Emails go out
+  after the response; checked once by hand that the real SMTP sender delivers to Mailpit.
+- CI: Redis service added for the tests (planned for commit 4, needed now).
+
+Found and fixed during commit 2:
+- The "account locked" email was never sent: FastAPI drops after-response tasks when a route raises an
+  error, and every failed sign-in is an error reply. Sign-in errors are now returned as responses (D24).
+  A test caught it.
+
+From the agreed additions, done so far: lowercase emails, UTC timestamps, hash-chained audit table,
+key-file protection for mkcert, trusted proxy IP, dummy Argon2 verify, Argon2id parameters.
+Constant-time comparison is already used for email tokens. Left for commits 3 and 4: constant-time
+comparison for session tokens, pinned JWT algorithm, HTTPS with mkcert and Caddy (which also sets
+`TRUSTED_PROXIES`).
+
+Known limits, recorded for later:
+- SMTP has no TLS; fine for Mailpit, a real mail server needs STARTTLS before deployment (D24).
+- The Redis failure count for an email without an account is forgotten after 24 hours without failures;
+  an account's count is kept until a successful sign-in (D21).
+
 ### Waiting on the owner
 
+- Check the CI result for commit 2 (`7cfd100`) on GitHub. It is the first run with the Redis service.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).
