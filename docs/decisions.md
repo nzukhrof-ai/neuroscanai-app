@@ -114,7 +114,7 @@ Fixed windows in Redis. Per IP: register 10/hour, resend link 10/hour, confirm e
 3/hour applied silently (the reply does not change; extra emails are just not sent), so the forms cannot
 flood someone's inbox. If Redis is unreachable, these endpoints answer 503 instead of running unlimited.
 
-**D21. Lockout without revealing which emails exist.**
+**D21. Lockout without revealing which emails exist.** (What happens after a lock ends was changed by D26.)
 Accounts: failures counted in `users.failed_login_count`; from the 6th attempt each one waits 1, 2, 4, 8,
 16, then 30 s before the password is checked (the wait comes first, so a right password is not answered
 faster); at 10 the account locks for 15 minutes and the owner gets one email. Only a successful sign-in
@@ -145,3 +145,15 @@ server needs STARTTLS, to be added before deployment.
 **D25. Order of work within M1 adjusted.**
 Sign-in in commit 2 checks the password only; session cookies arrive in commit 3. The Redis service in CI
 was planned for commit 4 but is added now, because the commit 2 tests need it.
+
+## M1 commit 3 — sessions (2026-12-13)
+
+**D26. Escalating lockout (owner's request; replaces the "one guess per 15 minutes" rule of D21).**
+The first lock still comes after 10 failed sign-ins and lasts 15 minutes. After a lock ends, 3 more wrong
+passwords lock the account again: 30 minutes the second time, 60 minutes the third time and every time
+after that. So locks happen at 10, 13, 16, 19, ... failures. A successful sign-in or a password reset
+clears the count and any lock. Worked out from `failed_login_count` alone, so no new column is needed.
+The same schedule applies to emails without an account (Redis), and a test compares both across a re-lock.
+The owner is emailed at every lock (before: only the first): locks are at least 15 minutes apart, and a
+continuing attack is worth knowing about. Attempts while locked are refused without a password check and
+do not count. Each lock is in the audit log with its length in minutes.

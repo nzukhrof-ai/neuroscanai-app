@@ -1,5 +1,7 @@
 """Sign-in: password check, delay, lockout, and no difference between known and unknown emails."""
 
+import uuid
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
@@ -9,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.api import auth as auth_api
 from app.core import passwords
-from app.core.rate_limit import Limit
+from app.core.rate_limit import Limit, RedisContext, email_subject
 from app.core.time import utcnow
+from app.models import User
 from app.services import accounts
 from tests.conftest import ApiFactory, Outbox, SleepRecorder
 from tests.helpers import PASSWORD, add_user, audit_events
@@ -131,19 +134,106 @@ def test_lock_ends_after_15_minutes(
     assert user.locked_until is None
 
 
-def test_wrong_password_after_lock_ends_locks_again_without_a_new_email(
-    api: TestClient, db: Session, outbox: Outbox
-) -> None:
-    user = add_user(db)
-    user.failed_login_count = 10
+@pytest.mark.parametrize(
+    ("failures", "minutes"),
+    [
+        (9, None),
+        (10, 15),  # first lock
+        (11, None),  # after a lock ends: 3 more attempts
+        (12, None),
+        (13, 30),  # second lock
+        (14, None),
+        (16, 60),  # third lock
+        (19, 60),  # never longer than 60
+        (100, 60),
+        (101, None),
+    ],
+)
+def test_lock_schedule(failures: int, minutes: int | None) -> None:
+    expected = None if minutes is None else timedelta(minutes=minutes)
+    assert accounts.lock_after(failures) == expected
+
+
+def _end_lock(db: Session, user_id: uuid.UUID) -> None:
+    user = db.get(User, user_id)
+    assert user is not None
     user.locked_until = utcnow() - timedelta(seconds=1)
     db.commit()
 
+
+def test_after_a_lock_3_more_attempts_then_longer_locks(
+    api: TestClient, db: Session, outbox: Outbox
+) -> None:
+    user = add_user(db)
+    user.failed_login_count = 10  # first lock (15 minutes) has just ended
+    db.commit()
+    _end_lock(db, user.id)
+
+    for expected_minutes in (30, 60, 60):
+        assert [login(api, user.email, WRONG)[0] for _ in range(3)] == [401, 401, 401]
+        db.refresh(user)
+        assert user.locked_until is not None
+        remaining = user.locked_until - utcnow()
+        assert timedelta(minutes=expected_minutes - 1) < remaining
+        assert remaining <= timedelta(minutes=expected_minutes)
+        assert login(api, user.email, PASSWORD)[0] == 429  # locked, even the right password
+        _end_lock(db, user.id)
+
+    assert user.failed_login_count == 19
+    assert outbox.kinds() == ["account_locked"] * 3  # the owner is told at every lock
+    assert "30 minutes" in outbox.sent[0].body
+    assert "60 minutes" in outbox.sent[1].body
+    locks = [e.details for e in audit_events(db) if e.event_type == "auth.account_locked"]
+    assert [d["minutes"] for d in locks] == [30, 60, 60]
+
+
+def test_success_after_locks_clears_everything(api: TestClient, db: Session) -> None:
+    user = add_user(db)
+    user.failed_login_count = 16  # three locks so far
+    db.commit()
+    _end_lock(db, user.id)
+
+    assert login(api, user.email, PASSWORD)[0] == 200
+    db.refresh(user)
+    assert (user.failed_login_count, user.locked_until) == (0, None)
+    # A fresh start: one wrong password does not lock.
     assert login(api, user.email, WRONG)[0] == 401
     db.refresh(user)
-    assert user.failed_login_count == 11
-    assert user.locked_until is not None and user.locked_until > utcnow()
-    assert outbox.sent == []  # the owner was already told when it first locked
+    assert user.locked_until is None
+
+
+def test_unknown_email_locks_escalate_the_same_way(
+    api: TestClient, redis: RedisContext, sleeps: SleepRecorder
+) -> None:
+    email = "nobody@example.com"
+    lock_key = redis.key("login-lock", email_subject(email))
+    _attempts(api, sleeps, email, 10)
+    assert 14 * 60 < int(redis.client.ttl(lock_key)) <= 15 * 60
+
+    for expected_minutes in (30, 60):
+        redis.client.delete(lock_key)  # the lock has ended
+        statuses = [r[0] for r in _attempts(api, sleeps, email, 4)]  # type: ignore[index]
+        assert statuses == [401, 401, 401, 429]
+        ttl = int(redis.client.ttl(lock_key))
+        assert (expected_minutes - 1) * 60 < ttl <= expected_minutes * 60
+
+
+def test_known_and_unknown_emails_match_across_a_relock(
+    api: TestClient, db: Session, redis: RedisContext, sleeps: SleepRecorder
+) -> None:
+    user = add_user(db)
+
+    def run(email: str, end_lock: Callable[[], object]) -> list[object]:
+        first = _attempts(api, sleeps, email, 11)
+        end_lock()
+        return first + _attempts(api, sleeps, email, 4)
+
+    real = run(user.email, lambda: _end_lock(db, user.id))
+    fake = run(
+        "nobody@example.com",
+        lambda: redis.client.delete(redis.key("login-lock", email_subject("nobody@example.com"))),
+    )
+    assert real == fake
 
 
 def test_success_clears_the_failure_count(api: TestClient, db: Session) -> None:

@@ -6,9 +6,9 @@ Rules (SECURITY.md section 1):
   failed sign-ins for emails without an account are counted in Redis and slowed down and locked
   exactly like real accounts.
 - After 5 failed sign-ins in a row, every further attempt waits (1, 2, 4, 8, 16, then 30 s).
-  After 10, the account is locked for 15 minutes and the owner gets an email. The counter is
-  cleared only by a successful sign-in, so after the lock ends each further wrong password locks
-  it again (one guess per 15 minutes). A password reset (commit 4) also clears it.
+  After 10, the account is locked for 15 minutes and the owner gets an email. After a lock ends,
+  3 more wrong passwords lock it again, for 30 minutes, then 60 minutes each time after that.
+  A successful sign-in or a password reset (commit 4) clears everything.
 - Tokens sent by email are random (256 bits) and only their SHA-256 is stored.
 
 Functions here run inside one database transaction and commit it themselves. They return the
@@ -52,7 +52,9 @@ VERIFY_TOKEN_TTL = timedelta(hours=VERIFY_LINK_HOURS)
 
 DELAY_AFTER_FAILURES = 5
 LOCK_AFTER_FAILURES = 10
-LOCK_DURATION = timedelta(minutes=15)
+# After a lock ends, this many more wrong passwords lock the account again, for longer each time.
+ATTEMPTS_BETWEEN_LOCKS = 3
+LOCK_MINUTES = (15, 30, 60)  # first, second, third and every later lock
 MAX_DELAY_SECONDS = 30
 # How long Redis remembers failed sign-ins for an email that has no account.
 UNKNOWN_EMAIL_MEMORY_SECONDS = 24 * 60 * 60
@@ -211,6 +213,20 @@ def delay_for(failures: int) -> int:
     return int(min(2 ** (failures - DELAY_AFTER_FAILURES), MAX_DELAY_SECONDS))
 
 
+def lock_after(failures: int) -> timedelta | None:
+    """How long to lock once the failure count reaches this value; None means no lock now.
+
+    Locks at 10, 13, 16, ... failures, for 15, 30, then 60 minutes (60 from then on).
+    """
+    if failures < LOCK_AFTER_FAILURES:
+        return None
+    since_first = failures - LOCK_AFTER_FAILURES
+    if since_first % ATTEMPTS_BETWEEN_LOCKS:
+        return None
+    lock_number = since_first // ATTEMPTS_BETWEEN_LOCKS
+    return timedelta(minutes=LOCK_MINUTES[min(lock_number, len(LOCK_MINUTES) - 1)])
+
+
 @dataclass(frozen=True)
 class LoginGate:
     delay_seconds: int
@@ -251,8 +267,9 @@ class UnknownEmailFailures:
             pipe.incr(count_key)
             pipe.expire(count_key, UNKNOWN_EMAIL_MEMORY_SECONDS)
             failures = int(pipe.execute()[0])
-            if failures >= LOCK_AFTER_FAILURES:
-                self._redis.client.set(lock_key, "1", ex=int(LOCK_DURATION.total_seconds()))
+            duration = lock_after(failures)
+            if duration is not None:
+                self._redis.client.set(lock_key, "1", ex=int(duration.total_seconds()))
         except RedisError as exc:
             raise RedisUnavailableError from exc
 
@@ -331,17 +348,18 @@ def attempt_login(
             actor_user_id=user.id,
             details={"reason": "wrong_password", "ip": ip},
         )
-        if user.failed_login_count >= LOCK_AFTER_FAILURES:
-            user.locked_until = now + LOCK_DURATION
+        duration = lock_after(user.failed_login_count)
+        if duration is not None:
+            minutes = int(duration.total_seconds() // 60)
+            user.locked_until = now + duration
             record_event(
                 db,
                 AuditEvent.ACCOUNT_LOCKED,
                 actor_user_id=user.id,
-                details={"failures": user.failed_login_count, "ip": ip},
+                details={"failures": user.failed_login_count, "minutes": minutes, "ip": ip},
             )
-            if user.failed_login_count == LOCK_AFTER_FAILURES:  # email once, not on every re-lock
-                minutes = int(LOCK_DURATION.total_seconds() // 60)
-                emails.append(account_locked_email(to=user.email, origin=origin, minutes=minutes))
+            # The owner is emailed at every lock; locks are at least 15 minutes apart.
+            emails.append(account_locked_email(to=user.email, origin=origin, minutes=minutes))
         db.commit()
         return LoginResult(LoginOutcome.WRONG_CREDENTIALS, emails=emails)
 
