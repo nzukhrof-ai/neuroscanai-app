@@ -77,7 +77,13 @@ def test_me_after_login(api: TestClient, db: Session) -> None:
     user = sign_in(api, db)
     response = api.get("/auth/me")
     assert response.status_code == 200
-    assert response.json() == {"id": str(user.id), "email": user.email, "role": "clinician"}
+    assert response.json() == {
+        "id": str(user.id),
+        "email": user.email,
+        "role": "clinician",
+        "two_factor_enabled": False,
+        "has_password": True,
+    }
 
 
 def test_me_without_session_is_401(api: TestClient) -> None:

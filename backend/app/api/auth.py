@@ -3,18 +3,24 @@
 Every POST needs the CSRF header (app/api/csrf.py); get a token from GET /auth/csrf first.
 """
 
+import uuid
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.api.cookies import (
     ACCESS_COOKIE,
+    LOGIN_CODE_COOKIE,
     REFRESH_COOKIE,
+    clear_login_code_cookie,
     clear_session_cookies,
     set_csrf_cookie,
+    set_login_code_cookie,
     set_session_cookies,
 )
 from app.api.deps import (
+    CipherDep,
     ClientIpDep,
     CurrentSessionDep,
     DbDep,
@@ -29,7 +35,9 @@ from app.core.rate_limit import Limit, RateLimiter, email_subject
 from app.core.tokens import new_csrf_token, read_access_token
 from app.models import User, UserRole
 from app.schemas.auth import (
+    CodeRequiredOut,
     CsrfOut,
+    LoginCodeIn,
     LoginIn,
     MessageOut,
     PasswordResetConfirmIn,
@@ -39,9 +47,10 @@ from app.schemas.auth import (
     UserOut,
     VerifyEmailIn,
 )
-from app.services import accounts, password_reset, sessions
+from app.services import accounts, password_reset, sessions, two_factor
 from app.services.accounts import LoginOutcome, UnknownEmailFailures
 from app.services.password_reset import ResetOutcome
+from app.services.two_factor import CHALLENGE_TTL_SECONDS, CodeOutcome, LoginChallenges
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -55,6 +64,8 @@ LOGIN_PER_EMAIL = Limit("login-email", 20, 15 * 60)
 REFRESH_PER_IP = Limit("refresh-ip", 300, 15 * 60)
 RESET_REQUEST_PER_IP = Limit("reset-request-ip", 10, 60 * 60)
 RESET_CONFIRM_PER_IP = Limit("reset-confirm-ip", 30, 15 * 60)
+# Second sign-in step. Guessing is limited mainly by the lockout and 5 tries per challenge.
+LOGIN_CODE_PER_IP = Limit("login-code-ip", 50, 15 * 60)
 
 SESSION_ENDED = "Your session has ended. Sign in again."
 # A message, not a secret: the S105/B105 markers mark the line as reviewed.
@@ -66,6 +77,9 @@ LOCKED = "Too many failed sign-in attempts. Try again later, or reset your passw
 NOT_VERIFIED = "Confirm your email address before signing in. You can ask for a new link."
 BAD_LINK = "This link is invalid or has expired. Ask for a new one."
 EMAIL_CONFIRMED = "Email address confirmed. You can sign in now."
+CODE_REQUIRED = "Enter the 6-digit code from your authenticator app, or a recovery code."
+WRONG_CODE = "The code is incorrect. Check the time on your phone and try again."
+SIGN_IN_AGAIN = "The sign-in has expired. Sign in again with your email and password."
 
 
 def _send_later(
@@ -134,7 +148,11 @@ def _login_limits(limiter: RateLimiter, ip: str, email: str) -> None:
     limiter.hit(LOGIN_PER_EMAIL, email_subject(email))
 
 
-@router.post("/login", response_model=UserOut)
+@router.post(
+    "/login",
+    response_model=UserOut,
+    responses={202: {"model": CodeRequiredOut, "description": "Password right; code needed"}},
+)
 async def login(
     body: LoginIn,
     request: Request,
@@ -185,18 +203,114 @@ async def login(
     if result.outcome is LoginOutcome.EMAIL_NOT_VERIFIED:
         return _error(status.HTTP_403_FORBIDDEN, NOT_VERIFIED, background)
 
-    if result.user_id is None:  # SUCCESS always carries the user
+    if result.user_id is None:  # SUCCESS and CODE_REQUIRED always carry the user
         raise RuntimeError("login succeeded without a user id")
     user_id = result.user_id
-    secret = settings.session_secret.get_secret_value()
-    issued = await run_in_threadpool(
-        lambda: sessions.start_session(
-            db, user_id=user_id, user_agent=request.headers.get("user-agent"), secret=secret
-        )
+
+    if result.outcome is LoginOutcome.CODE_REQUIRED:
+        raw = await run_in_threadpool(code_challenge_for, db, redis, user_id)
+        return code_required_response(raw, background)
+
+    return await run_in_threadpool(open_session, request, response, db, settings, user_id)
+
+
+def code_challenge_for(db: DbDep, redis: RedisDep, user_id: uuid.UUID) -> str:
+    """Password (or Google) step done and the account has 2FA: a challenge for the code step."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise RuntimeError("user disappeared during sign-in")
+    raw = LoginChallenges(redis).create(user)
+    db.rollback()
+    return raw
+
+
+def code_required_response(raw: str, background: BackgroundTasks) -> JSONResponse:
+    needs_code = JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content=CodeRequiredOut(detail=CODE_REQUIRED).model_dump(),
+        background=background,
+    )
+    set_login_code_cookie(needs_code, raw, CHALLENGE_TTL_SECONDS)
+    return needs_code
+
+
+def open_session(
+    request: Request, response: Response, db: DbDep, settings: SettingsDep, user_id: uuid.UUID
+) -> UserOut:
+    """Start a session for a fully signed-in user and set its cookies on `response`."""
+    issued = sessions.start_session(
+        db,
+        user_id=user_id,
+        user_agent=request.headers.get("user-agent"),
+        secret=settings.session_secret.get_secret_value(),
     )
     set_session_cookies(response, issued)
-    user = await run_in_threadpool(db.get, User, user_id)
-    return UserOut.model_validate(user)
+    return UserOut.model_validate(db.get(User, user_id))
+
+
+@router.post("/login/2fa", response_model=UserOut)
+async def login_code(
+    body: LoginCodeIn,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: DbDep,
+    redis: RedisDep,
+    limiter: LimiterDep,
+    mailer: MailerDep,
+    cipher: CipherDep,
+    sleep: SleepDep,
+    settings: SettingsDep,
+    ip: ClientIpDep,
+) -> UserOut | JSONResponse:
+    """Second sign-in step: a code from the app or a recovery code, with the challenge cookie.
+
+    Same wait and lockout as passwords. After 5 wrong codes, or when the account locks, the
+    challenge ends and the user starts again with the password.
+    """
+    await run_in_threadpool(limiter.hit, LOGIN_CODE_PER_IP, ip)
+    raw = request.cookies.get(LOGIN_CODE_COOKIE) or ""
+    challenges = LoginChallenges(redis)
+    gate = await run_in_threadpool(two_factor.code_gate, db, challenges, raw)
+    if gate is not None and gate.delay_seconds and not gate.locked_for_seconds:
+        await sleep(gate.delay_seconds)
+
+    result = await run_in_threadpool(
+        lambda: two_factor.complete_login(
+            db,
+            cipher,
+            challenges,
+            raw_challenge=raw,
+            code=body.code,
+            ip=ip,
+            origin=settings.cors_origin,
+        )
+    )
+    _send_later(background, mailer, result.emails)
+
+    failed: JSONResponse | None = None
+    if result.outcome is CodeOutcome.EXPIRED:
+        failed = _error(status.HTTP_401_UNAUTHORIZED, SIGN_IN_AGAIN, background)
+    elif result.outcome is CodeOutcome.LOCKED:
+        failed = _error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            LOCKED,
+            background,
+            headers={"Retry-After": str(result.retry_after)},
+        )
+    elif result.outcome is CodeOutcome.WRONG_CODE:
+        detail = SIGN_IN_AGAIN if result.challenge_ended else WRONG_CODE
+        failed = _error(status.HTTP_401_UNAUTHORIZED, detail, background)
+    if failed is not None:
+        if result.challenge_ended:
+            clear_login_code_cookie(failed)
+        return failed
+
+    if result.user_id is None:
+        raise RuntimeError("code accepted without a user id")
+    clear_login_code_cookie(response)
+    user_id = result.user_id
+    return await run_in_threadpool(open_session, request, response, db, settings, user_id)
 
 
 @router.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)

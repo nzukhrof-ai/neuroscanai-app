@@ -245,3 +245,113 @@ DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` (auth replies m
 COOP same-origin, CORP same-site, and a CSP that allows nothing (`default-src 'none'`), since the API
 only returns JSON. The development `/docs` page loads scripts from a CDN, so it gets no CSP; it does not
 exist in production. The page CSP with nonces belongs to the frontend (M4).
+
+## M2 commit 2 — database and field encryption (2026-12-13)
+
+**D37. Gitleaks job gets `pull-requests: read`.**
+On pull requests the gitleaks action lists the PR's commits through the GitHub API; with only
+`contents: read` it failed with 403 "Resource not accessible by integration" (PR #6). Job-level
+permissions replace the workflow-level ones, so `contents: read` is repeated there.
+
+**D38. Field encryption with MASTER_KEY.**
+TOTP secrets are encrypted in the database with AES-256-GCM (SECURITY.md section 9, `cryptography`).
+`MASTER_KEY` (32 random bytes, base64, in `.env`) is never used directly: HKDF-SHA256 derives a key
+per purpose ("field-encryption v1" now, file keys in M3). Each value is version byte, 12-byte random
+nonce, ciphertext and tag, and is bound to its place ("users.totp_secret:<user id>") as GCM associated
+data, so a value copied to another row fails like a tampered one. The app refuses to start without a
+valid key or with the example value. The version byte leaves room for the key rotation script (M3).
+Losing the key loses what it encrypted: the owner backs it up outside the repository.
+
+**D39. Schema for 2FA and Google (migration 0002).**
+On `users`: encrypted TOTP secret, `totp_enabled_at` (a secret without it is an unconfirmed setup)
+and `totp_last_step` (replay protection). `recovery_codes`: SHA-256 of each code, single use. Codes
+have 80 random bits, so a fast hash is enough: they cannot be guessed from a list, and 2^80 tries is
+out of reach. `external_identities`: provider and the provider's fixed account id ("sub"); one
+Google account per user and one user per Google account (unique constraints). `password_hash` is now
+optional for Google-only accounts; signing in with a password to such an account does the dummy Argon2
+check and counts as a wrong password, so it looks like any other failure. Check constraints: an
+enabled app needs a secret, and an admin must have the app on (the database refuses otherwise).
+
+## M2 commit 3 — authenticator app (2026-12-13)
+
+**D40. TOTP settings.**
+RFC 6238 defaults every app supports: SHA-1, 6 digits, 30-second steps, 160-bit secret (pyotp). One
+step either side is accepted (clock drift). The last accepted step is stored and that step and older
+ones are refused, so a code cannot be used twice, also not in two parallel requests (the user row is
+locked while a code is checked). The QR code is drawn by the frontend from the `otpauth://` link (M4);
+the API does not render images. The secret is encrypted with D38.
+
+**D41. Sign-in in two steps; wrong codes count toward the lockout (owner's answer).**
+A correct password for an account with 2FA returns 202 "code required" and a challenge: 256-bit random
+value in an HttpOnly `__Host-` cookie, only its SHA-256 in Redis, for 5 minutes. It records the user and
+the time the password was last changed, so a password reset in between cancels it. A wrong code
+counts in `failed_login_count` exactly like a wrong password (same delay and locks, D26), and a correct
+password alone no longer clears that count when 2FA is on: otherwise someone who knows the password
+could reset it between code guesses. Only a completed sign-in clears it. After 5 wrong codes the
+challenge ends and the password is needed again. With the lockout this leaves an attacker who has the
+password about 10 code guesses before a 15-minute lock, then 3 per 30 or 60 minutes, against 1 in
+333,333 odds per guess (3 valid codes in a million).
+
+**D42. Changing 2FA settings needs the password again and a current code.**
+Turning it off and making new recovery codes ask for the password and a code (a recovery code works),
+so a stolen session cookie alone cannot weaken the account. Wrong answers count toward the lockout.
+Turning it on asks for the password; the confirming code is not counted (the secret was just made for
+this session). Turning it on or off ends the user's other sessions and sends an email. Accounts
+without a password must have signed in within the last 10 minutes instead (re-authentication by
+recent sign-in). Admins cannot turn it off (API refusal and database check, D39).
+
+**D43. Recovery codes.**
+Ten codes of 16 characters from Crockford's base32 alphabet (no I, L, O, U), 80 bits each, shown as
+XXXX-XXXX-XXXX-XXXX, returned once, stored as SHA-256 (D39), single use. Case, spaces and hyphens are
+ignored when typed. Using one emails the owner with the number left. New codes replace all old ones.
+
+**D44. Admins are made from the command line.**
+No admin page until M7, and no self-registration of admins. `python -m app.cli set-role` promotes a
+confirmed account that already has 2FA on; `reset-2fa` turns 2FA off for someone who lost their phone
+and codes, and ends their sessions. An admin is changed to another role first. Both are audited
+(actor "command_line") and email the account owner. Checking who is asking is the owner's job.
+
+## M2 commit 4 — Sign in with Google (2026-12-13)
+
+**D45. Libraries: Authlib's PKCE helper and joserfc for the ID token.**
+SECURITY.md names Authlib. Authlib 1.9 marks its own `authlib.jose` module deprecated in favour of
+`joserfc`, the same project's JOSE library, so the ID token is checked with joserfc and Authlib
+supplies the PKCE (S256) helper. Calls to Google use `httpx2` (already locked; now a runtime
+dependency) with a 10-second timeout, no redirects followed. Google's fixed endpoints are used, no
+discovery request. Google's signing keys are cached for an hour and fetched again once when a token
+names an unknown key (rotation). Google's access and refresh tokens are never stored.
+
+**D46. Checks on the sign-in itself.**
+State (256 bits) is single use and kept in Redis for 10 minutes under its SHA-256, together with the
+nonce, the PKCE verifier and the hash of a random browser-binding value in an HttpOnly `__Host-`
+cookie. The callback needs both, so a sign-in cannot be finished in another browser (login CSRF); the
+code is not even exchanged otherwise. That cookie must be SameSite=Lax: Google returns the browser
+with a cross-site navigation, which carries no Strict cookies. ID token: RS256 only, Google's keys,
+issuer, audience, azp, expiry and issue time (60 s leeway), nonce. Every failure sends the browser to
+`/sign-in?error=<fixed code>`; nothing from Google is shown, and only the error class is logged.
+
+**D47. Which account (owner's answers).**
+The Google account id ("sub") finds the account, never the email, because Google addresses can change.
+Not linked yet: Google must say the email is verified. If an account with that email exists, Google is
+linked only after that account's password is entered once; a wrong password counts toward the lockout
+and the owner gets an email when linking succeeds. This also blocks the "pre-registered account" trick:
+someone who registered the address first (never confirmed) cannot gain access through Google, and the
+real owner uses password reset, which replaces that password. No account: a "finish sign-up" step
+collects consent and the role, and only then is the account created (verified, no password). An
+account already linked to another Google account is refused.
+
+**D48. Google sign-in and the lockout, and 2FA.**
+Google sign-in to an account without 2FA works while password sign-in is locked, and clears the
+failure count like any completed sign-in: the lock stops password guessing, and Google is a separate
+proof of identity. With 2FA on, Google counts as the password step only: the code step follows, and it
+refuses while the account is locked.
+
+## After M2 — permissions in one place (2026-12-13)
+
+**D49. From M3 on, all permission checks live in one central module (owner's request).**
+Who may upload, view, download or delete a scan, mask, report or other user data is decided by one
+backend module. Endpoints call it and never compare roles themselves. The owner check from SECURITY.md
+section 5 (filter by owner, 404 for another user's data) stays in the database queries; the central
+module adds the role rules. Reason: account tiers are planned for later (demo/student, researcher,
+clinician with admin approval, admin; see "Later improvements" in `docs/progress.md`). With the rules in
+one place, adding the tiers changes only that module and its tests, not every endpoint.

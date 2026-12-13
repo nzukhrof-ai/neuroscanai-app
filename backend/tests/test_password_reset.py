@@ -240,4 +240,5 @@ def test_old_password_hash_is_gone(api: TestClient, db: Session, outbox: Outbox)
     assert stored is not None
     db.refresh(stored)
     assert stored.password_hash != old_hash
+    assert stored.password_hash is not None
     assert stored.password_hash.startswith("$argon2id$")

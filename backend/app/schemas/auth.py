@@ -82,3 +82,63 @@ class UserOut(BaseModel):
     id: uuid.UUID
     email: str
     role: UserRole
+    two_factor_enabled: bool = Field(validation_alias="has_totp")
+    # False for accounts created with Google; the settings page offers "set a password" (reset).
+    has_password: bool
+
+
+class GooglePendingOut(BaseModel):
+    """What the "finish" page after Google shows: link with a password, or finish sign-up."""
+
+    kind: Literal["link", "sign_up"]
+    email: str
+
+
+class GoogleLinkIn(StrictModel):
+    password: str = Field(min_length=1, max_length=MAX_LENGTH)
+
+
+class GoogleSignUpIn(StrictModel):
+    role: Literal["clinician", "researcher"]
+    consent: Literal[True]
+
+
+class CodeRequiredOut(BaseModel):
+    """Sign-in step 1 done: the password was right, a code from the app is needed next."""
+
+    code_required: Literal[True] = True
+    detail: str
+
+
+# A 6-digit code from the app, or a recovery code (XXXX-XXXX-XXXX-XXXX; spaces, hyphens, case free).
+Code = Annotated[str, Field(min_length=6, max_length=24, pattern=r"^[0-9A-Za-z -]+$")]
+# Accounts without a password (Google only) leave it out and must have signed in recently.
+CurrentPassword = Annotated[str | None, Field(default=None, min_length=1, max_length=MAX_LENGTH)]
+
+
+class LoginCodeIn(StrictModel):
+    code: Code
+
+
+class TwoFactorSetupIn(StrictModel):
+    password: CurrentPassword
+
+
+class TwoFactorSetupOut(BaseModel):
+    otpauth_uri: str
+    # For typing into the app by hand when the QR code cannot be scanned.
+    secret: str
+
+
+class TwoFactorConfirmIn(StrictModel):
+    code: Code
+
+
+class TwoFactorChangeIn(StrictModel):
+    password: CurrentPassword
+    code: Code
+
+
+class RecoveryCodesOut(BaseModel):
+    recovery_codes: list[str]
+    detail: str

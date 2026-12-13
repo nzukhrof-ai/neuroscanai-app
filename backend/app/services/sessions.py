@@ -219,6 +219,17 @@ def revoke_all(db: Session, *, user_id: uuid.UUID) -> int:
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
+def revoke_others(db: Session, *, user_id: uuid.UUID, keep_session_id: uuid.UUID | None) -> int:
+    """Revoke every session of the user except one (no commit). None keeps nothing."""
+    stmt = update(RefreshToken).where(
+        RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)
+    )
+    if keep_session_id is not None:
+        stmt = stmt.where(RefreshToken.family_id != keep_session_id)
+    result = db.execute(stmt.values(revoked_at=utcnow()))
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
 def end_all_sessions(db: Session, *, user_id: uuid.UUID, ip: str) -> int:
     """Sign out of all devices."""
     count = revoke_all(db, user_id=user_id)

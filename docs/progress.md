@@ -94,6 +94,7 @@ Four commits:
 | Commit 4: reset, HTTPS, docs | Done: `32e6f9b`, pushed; 219 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
 | Pull request | Merged by the owner: PR #6, merge commit `4db6a0a` on `main`. The Gitleaks job failed on the pull request (403 "Resource not accessible by integration": no permission to list the PR's commits); fixed as the first commit of M2 |
 | Check on `main` after the merge | 219 tests pass locally, ruff and mypy clean (2026-12-13) |
+| Local HTTPS on the owner's machine | Works: `.env` and `certs/` fixed by the owner; https://localhost:8443/health returns `{"status":"ok"}` through Caddy, certificate trusted, TLS 1.1 refused (2026-12-13). CI green on `main` (checked by the owner) |
 
 What commit 1 delivered:
 - Tables `users`, `refresh_tokens`, `email_tokens`, `audit_log` (migration `0001`), applied to the
@@ -192,6 +193,54 @@ Known limits, recorded for later:
   127.0.0.1:8000 directly with a made-up X-Forwarded-For (D34). Revisit for any deployment.
 - HSTS is not sent in development; add it in the production configuration (D35, M8).
 
+## M2 — two-factor authentication and Sign in with Google (in progress)
+
+Goal in simple words: people can turn on 6-digit codes from an authenticator app (with 10 backup
+codes), admins must; and people can sign in with Google. Branch `m2-2fa-google`, pull request at the end.
+
+Agreed answers (owner, 2026-12-13):
+1. New accounts through Google are allowed, with a "finish sign-up" step for consent and role.
+2. Linking Google to an existing password account asks for that account's password once, plus an
+   email notice.
+3. Wrong 2FA codes count toward the existing lockout (D26).
+4. MASTER_KEY generation is in the README, with a note to back it up outside the repository.
+
+| Step | State |
+|---|---|
+| Commit 1: CI, gitleaks `pull-requests: read` | Done: `e797806`; CI green (checked by the owner) |
+| Commit 2: database and field encryption | Done: `e11584d`; CI green (checked by the owner); migration applied to the development database by the owner |
+| Commit 3: authenticator app (TOTP), recovery codes, admin tool | Done: `2b5f777`; CI green (checked by the owner) |
+| Commit 4: Sign in with Google | Done (this commit). Owner's OAuth client is in `.env`; the start step was checked live through Caddy (303 to Google with PKCE, state, nonce, the right redirect URI; flow cookie Lax, HttpOnly, Secure, 10 minutes). The full sign-in needs the owner's Google account in a browser |
+| Semgrep fix for commit 4 | Done: `2141ad8`. CI's Semgrep flagged the log line "Google token endpoint answered %s" (python-logger-credential-disclosure, because of the word "token"); only the HTTP status was logged, so it was a false positive. Reworded, no `nosemgrep` comment; Semgrep 1.189.0 with the CI configs finds 0 locally |
+| Pull request | Next, after the real Google check (the owner opens it) |
+
+What commit 2 delivered (D37 to D39): `MASTER_KEY` setting and AES-256-GCM field encryption,
+migration `0002` (TOTP columns, `recovery_codes`, `external_identities`, optional `password_hash`,
+admin-needs-2FA check), password sign-in for accounts without a password handled like a wrong password.
+
+What commit 3 delivered (D40 to D44):
+- `POST /auth/2fa/setup`, `/confirm`, `/disable`, `/recovery-codes`; `POST /auth/login/2fa`.
+- Sign-in with 2FA in two steps (202 "code required", 5-minute single-use challenge); wrong codes
+  count toward the lockout and a correct password alone no longer clears the count.
+- Codes accepted once (replay refused), one step of clock drift; 10 single-use recovery codes.
+- Password (or a recent sign-in) plus a code to turn it off or make new codes; other sessions end
+  when it is turned on or off; emails for every change and for a used recovery code.
+- `/auth/me` and login replies include `two_factor_enabled`.
+- Owner command line: `python -m app.cli set-role` and `reset-2fa`.
+- Checked end to end against the running API through Caddy (synthetic account): register, confirm
+  email, turn the app on, sign out, password step (202), wrong code (401), right code (200).
+- MASTER_KEY replaced by the owner after it appeared in the chat (nothing was encrypted with the old
+  key except the synthetic test account's secret; its 2FA was reset with `reset-2fa`).
+
+What commit 4 delivered (D45 to D48):
+- `GET /auth/google/start`, `/callback`, `/pending`; `POST /auth/google/link`, `/sign-up`.
+- PKCE, single-use state bound to the browser, nonce; ID token checked (RS256, Google's keys,
+  issuer, audience, azp, expiry, nonce); fixed error codes only.
+- Linked accounts found by Google id; linking an existing account needs its password once (counts
+  toward the lockout, email notice); new accounts finish with consent and role; 2FA still applies.
+- Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
+- `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -208,18 +257,34 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
 
+### M3 onwards — one place for permissions (D49)
+
+- Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
+  and never compare roles themselves, so the account tiers below change only that module.
+
+## Later improvements (after the core system works)
+
+Not scheduled yet; picked up once M0 to M8 work.
+
+- **Account tiers**:
+  - Demo / student: instant sign-up, built-in sample scans only, no own uploads.
+  - Researcher.
+  - Clinician: needs admin approval; sign-up asks for a PMDC number, which an admin checks by hand.
+    While waiting for approval, the account has demo access.
+  - Admin.
+  - A pre-approved "Demo Doctor" account for the open house.
+- Open points to settle when this is planned:
+  - Today registration lets anyone choose clinician; with tiers, clinician access waits for approval.
+  - A shared Demo Doctor account at the open house should not be able to upload: visitors could upload
+    real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
+    the event.
+  - Where the PMDC number is kept and who can see it (it identifies a person).
+
 ## Waiting on the owner
 
-- The new `SESSION_SECRET`, `TRUSTED_PROXIES` and `NEXT_PUBLIC_API_URL` lines are in `d:\project\.env`
-  (the folder above the repository), which the app never reads; the repository's own
-  `d:\project\neuroscanai-app\.env` does not have them, so the API still refuses to start. That outer file
-  also starts with a byte-order mark (UTF-8 "with BOM"), which would hide the first key. Fix: move the
-  three lines into `neuroscanai-app\.env` (save as "UTF-8", not "UTF-8 with BOM"), replacing the existing
-  `NEXT_PUBLIC_API_URL` line there, then delete `d:\project\.env`.
-- Create the local HTTPS certificate (README, step 2): no `certs/` folder exists in the repository and
-  mkcert is not on the PATH. `winget install FiloSottile.mkcert`, open a new terminal, `mkcert -install`,
-  then the `mkcert -cert-file ...` line from the repository root. Then `docker compose up -d` starts Caddy
-  and https://localhost:8443/health can be checked.
+- Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
+  M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its
+  address shows the result.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

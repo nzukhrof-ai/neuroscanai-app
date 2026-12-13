@@ -7,15 +7,19 @@ Run locally:
 --no-server-header: no "server: uvicorn" header telling attackers what runs here.)
 """
 
+import httpx2
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
+from app.api.google import router as google_router
 from app.api.security_headers import add_security_headers
+from app.api.two_factor import router as two_factor_router
 from app.core import passwords
 from app.core.config import Settings, get_settings
+from app.core.google_oidc import HTTP_TIMEOUT_SECONDS, GoogleClient
 from app.core.rate_limit import RateLimitedError, RedisUnavailableError
 
 
@@ -36,6 +40,17 @@ async def _redis_unavailable(_request: Request, _exc: Exception) -> JSONResponse
     )
 
 
+def _google_client(settings: Settings) -> GoogleClient | None:
+    if not settings.google_enabled:
+        return None
+    return GoogleClient(
+        client_id=settings.google_client_id,
+        client_secret=settings.google_client_secret.get_secret_value(),
+        redirect_uri=str(settings.google_redirect_uri),
+        http=httpx2.Client(timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=False),
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     is_prod = settings.app_env == "production"
@@ -49,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_prod else "/openapi.json",
     )
     app.state.settings = settings
+    app.state.google = _google_client(settings)
 
     # Added before CORS so CORS wraps it: a refused request still gets CORS headers and the
     # page can read the error.
@@ -68,6 +84,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RateLimitedError, _rate_limited)
     app.add_exception_handler(RedisUnavailableError, _redis_unavailable)
     app.include_router(auth_router)
+    app.include_router(two_factor_router)
+    app.include_router(google_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

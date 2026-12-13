@@ -14,6 +14,7 @@ migrations once per test run. As a safety rule, its name must end in "_test".
   a sleep function that records waits instead of waiting (`sleeps`).
 """
 
+import base64
 import os
 import uuid
 from collections.abc import Callable, Iterator
@@ -46,6 +47,9 @@ TEST_ENV = {
     "DATABASE_URL": "postgresql+psycopg://test:test@localhost:5432/test",
     "REDIS_URL": "redis://localhost:6379/0",
     "SESSION_SECRET": "test-only-session-secret-0123456789-abcdefghij",
+    # Bytes 0x00..0x1f: a fixed, obviously fake key for tests only. Built in code so no
+    # key-shaped string sits in the source (gitleaks would rightly flag one).
+    "MASTER_KEY": base64.urlsafe_b64encode(bytes(range(32))).decode("ascii"),
 }
 
 
