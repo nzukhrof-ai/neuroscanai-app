@@ -87,8 +87,9 @@ Four commits:
 |---|---|
 | Project settings, key-file protection | Done (in commit 1) |
 | Commit 1: database | Done: `5d42917`, pushed to `m1-backend-core`; CI green on GitHub (32/32 tests, checked by the owner) |
-| Commit 2: accounts | Done: `7cfd100`, pushed to `m1-backend-core`; 120 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
-| Commit 3: sessions | Not started |
+| Commit 2: accounts | Done: `7cfd100` (+ `7c92792` progress); CI green on GitHub (checked by the owner) |
+| Escalating lockout (owner's change) | Done: `7821a78`, pushed; 133 tests pass locally. CI result on GitHub not yet checked |
+| Commit 3: sessions | Done: `2a7946e`, pushed; 191 tests pass locally, ruff, mypy, bandit, pip-audit clean. CI result on GitHub not yet checked |
 | Commit 4: reset, HTTPS, docs | Not started |
 | Pull request | Not started (opened after commit 4) |
 
@@ -113,8 +114,8 @@ What commit 2 delivered (decisions D18 to D25):
   12 to 128 characters, common or guessable passwords refused (zxcvbn score below 3), no forced symbols.
 - No email enumeration: the same replies for new and taken emails at register and resend; at login,
   unknown emails get a dummy Argon2 check and the same delay and lockout (counted in Redis).
-- Lockout: wait from the 6th failure (1, 2, 4, 8, 16, then 30 s), 15-minute lock after 10, one email to
-  the owner. Only a successful sign-in (or the reset in commit 4) clears the count.
+- Lockout: wait from the 6th failure (1, 2, 4, 8, 16, then 30 s), 15-minute lock after 10.
+  (Changed after commit 2 at the owner's request, see below and D26.)
 - Rate limits in Redis per IP and per email; 503 if Redis is down. Per-address email cap (3 an hour).
 - Real client IP from `X-Forwarded-For` only behind `TRUSTED_PROXIES` (new setting, empty for now);
   uvicorn runs with `--no-proxy-headers`.
@@ -127,20 +128,49 @@ Found and fixed during commit 2:
   error, and every failed sign-in is an error reply. Sign-in errors are now returned as responses (D24).
   A test caught it.
 
-From the agreed additions, done so far: lowercase emails, UTC timestamps, hash-chained audit table,
-key-file protection for mkcert, trusted proxy IP, dummy Argon2 verify, Argon2id parameters.
-Constant-time comparison is already used for email tokens. Left for commits 3 and 4: constant-time
-comparison for session tokens, pinned JWT algorithm, HTTPS with mkcert and Caddy (which also sets
-`TRUSTED_PROXIES`).
+Escalating lockout, `7821a78` (owner's change, D26):
+- After the first lock (10 failures, 15 minutes), 3 more wrong passwords lock again for 30 minutes, then
+  60 minutes each time (max 60). Locks at 10, 13, 16, ... failures. A successful sign-in or a password
+  reset clears everything. Same schedule for emails without an account. The owner is emailed at every
+  lock (before: only the first). 13 new tests, including known vs unknown email across a re-lock.
+
+What commit 3 delivered (decisions D27 to D30):
+- Login now starts a session: cookies `__Host-ns_access` (JWT, 15 minutes) and `__Secure-ns_refresh`
+  (7 days, path /auth), both HttpOnly, Secure, SameSite=Strict. No token ever appears in a response body.
+- JWT: HS256 pinned; "none", HS384, HS512, a wrong key, wrong or missing claims, tampering and expiry are
+  all refused (tested). Every signed-in request also checks that the session is still active.
+- `POST /auth/refresh`: rotates the refresh token. Presenting an already-used one revokes that whole
+  session (only that one) and is audited. Failures clear the cookies.
+- `POST /auth/logout` (immediate, even for a copied access token), `POST /auth/logout-all`,
+  `GET /auth/me`, `GET /auth/csrf`.
+- CSRF: signed double-submit token required on every POST, PUT, PATCH and DELETE, login and register
+  included. Refusals still carry CORS headers.
+- Constant-time comparison for refresh and CSRF tokens (PyJWT does the same for signatures).
+- New setting `SESSION_SECRET` (required; the example value is refused).
+
+Found and fixed during commit 3 (before any test run):
+- The logout-all audit entry used the key "tokens", which the audit log refuses (it looks like a secret);
+  renamed to "revoked".
+- Changing the CSRF token at login would have left the page holding a stale token; dropped (D29).
+
+From the agreed additions, all done except HTTPS with mkcert and Caddy (commit 4, which also sets
+`TRUSTED_PROXIES`): lowercase emails, UTC timestamps, hash-chained audit table, key-file protection,
+trusted proxy IP, dummy Argon2 verify, Argon2id parameters, constant-time token comparison, pinned JWT
+algorithm.
 
 Known limits, recorded for later:
 - SMTP has no TLS; fine for Mailpit, a real mail server needs STARTTLS before deployment (D24).
 - The Redis failure count for an email without an account is forgotten after 24 hours without failures;
   an account's count is kept until a successful sign-in (D21).
+- A session that refreshes at least once a week never ends on its own; an absolute maximum age can be
+  added (D27).
+- No grace window for refresh-token reuse: the frontend (M4) must never run two refreshes at once (D27).
 
 ### Waiting on the owner
 
-- Check the CI result for commit 2 (`7cfd100`) on GitHub. It is the first run with the Redis service.
+- Add `SESSION_SECRET` to `.env` (the API will not start without it). In PowerShell, from the repo root:
+  `Add-Content .env ("SESSION_SECRET=" + (py -3.11 -c "import secrets; print(secrets.token_urlsafe(48))"))`
+- Check the CI results for `7821a78` and `2a7946e` on GitHub.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).
