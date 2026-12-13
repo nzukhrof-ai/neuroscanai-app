@@ -1,14 +1,22 @@
-"""/auth endpoints: register, confirm email, resend the link, sign in.
+"""/auth endpoints: register, confirm email, resend the link, sign in, sessions, sign out.
 
-Sign-in here checks the password only. Session cookies are added in M1 commit 3.
+Every POST needs the CSRF header (app/api/csrf.py); get a token from GET /auth/csrf first.
 """
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.api.cookies import (
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    clear_session_cookies,
+    set_csrf_cookie,
+    set_session_cookies,
+)
 from app.api.deps import (
     ClientIpDep,
+    CurrentSessionDep,
     DbDep,
     LimiterDep,
     MailerDep,
@@ -18,8 +26,10 @@ from app.api.deps import (
 )
 from app.core.mailer import OutgoingEmail, send_quietly
 from app.core.rate_limit import Limit, RateLimiter, email_subject
+from app.core.tokens import new_csrf_token, read_access_token
 from app.models import User, UserRole
 from app.schemas.auth import (
+    CsrfOut,
     LoginIn,
     MessageOut,
     RegisterIn,
@@ -27,7 +37,7 @@ from app.schemas.auth import (
     UserOut,
     VerifyEmailIn,
 )
-from app.services import accounts
+from app.services import accounts, sessions
 from app.services.accounts import LoginOutcome, UnknownEmailFailures
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -38,6 +48,10 @@ RESEND_PER_IP = Limit("resend-ip", 10, 60 * 60)
 VERIFY_PER_IP = Limit("verify-ip", 30, 15 * 60)
 LOGIN_PER_IP = Limit("login-ip", 50, 15 * 60)
 LOGIN_PER_EMAIL = Limit("login-email", 20, 15 * 60)
+# A browser refreshes about every 15 minutes; this allows many users behind one address.
+REFRESH_PER_IP = Limit("refresh-ip", 300, 15 * 60)
+
+SESSION_ENDED = "Your session has ended. Sign in again."
 
 CHECK_EMAIL = "Check your email. If the address can be used, we sent a link to it."
 WRONG_CREDENTIALS = "Email or password is incorrect."
@@ -116,6 +130,8 @@ def _login_limits(limiter: RateLimiter, ip: str, email: str) -> None:
 @router.post("/login", response_model=UserOut)
 async def login(
     body: LoginIn,
+    request: Request,
+    response: Response,
     background: BackgroundTasks,
     db: DbDep,
     redis: RedisDep,
@@ -162,8 +178,83 @@ async def login(
     if result.outcome is LoginOutcome.EMAIL_NOT_VERIFIED:
         return _error(status.HTTP_403_FORBIDDEN, NOT_VERIFIED, background)
 
-    user = await run_in_threadpool(db.get, User, result.user_id)
+    if result.user_id is None:  # SUCCESS always carries the user
+        raise RuntimeError("login succeeded without a user id")
+    user_id = result.user_id
+    secret = settings.session_secret.get_secret_value()
+    issued = await run_in_threadpool(
+        lambda: sessions.start_session(
+            db, user_id=user_id, user_agent=request.headers.get("user-agent"), secret=secret
+        )
+    )
+    set_session_cookies(response, issued)
+    user = await run_in_threadpool(db.get, User, user_id)
     return UserOut.model_validate(user)
+
+
+@router.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)
+def refresh(
+    request: Request, db: DbDep, limiter: LimiterDep, settings: SettingsDep, ip: ClientIpDep
+) -> Response:
+    """Swap the refresh cookie for new session cookies. Any failure clears the cookies."""
+    limiter.hit(REFRESH_PER_IP, ip)
+    raw = request.cookies.get(REFRESH_COOKIE)
+    issued = (
+        sessions.rotate(
+            db,
+            raw=raw,
+            user_agent=request.headers.get("user-agent"),
+            ip=ip,
+            secret=settings.session_secret.get_secret_value(),
+        )
+        if raw
+        else None
+    )
+    if issued is None:
+        failed = JSONResponse(status_code=401, content={"detail": SESSION_ENDED})
+        clear_session_cookies(failed)
+        return failed
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_session_cookies(response, issued)
+    return response
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, db: DbDep, settings: SettingsDep, ip: ClientIpDep) -> Response:
+    """End this session on the server and clear the cookies. Safe to call when signed out."""
+    raw = request.cookies.get(REFRESH_COOKIE)
+    access = request.cookies.get(ACCESS_COOKIE)
+    if raw:
+        sessions.end_session_by_refresh_token(db, raw=raw, ip=ip)
+    elif access:
+        claims = read_access_token(access, secret=settings.session_secret.get_secret_value())
+        if claims is not None:
+            sessions.end_session(db, user_id=claims.user_id, session_id=claims.session_id, ip=ip)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response)
+    return response
+
+
+@router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all(current: CurrentSessionDep, db: DbDep, ip: ClientIpDep) -> Response:
+    """Sign out of all devices, this one included."""
+    sessions.end_all_sessions(db, user_id=current.user.id, ip=ip)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response)
+    return response
+
+
+@router.get("/me")
+def me(current: CurrentSessionDep) -> UserOut:
+    return UserOut.model_validate(current.user)
+
+
+@router.get("/csrf")
+def csrf(response: Response, settings: SettingsDep) -> CsrfOut:
+    """A CSRF token, also set as a cookie. Send it back in the X-CSRF-Token header."""
+    token = new_csrf_token(secret=settings.session_secret.get_secret_value())
+    set_csrf_cookie(response, token)
+    return CsrfOut(csrf_token=token)
 
 
 def _error(

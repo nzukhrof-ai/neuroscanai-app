@@ -58,6 +58,10 @@ class MessageOut(BaseModel):
     message: str
 
 
+class CsrfOut(BaseModel):
+    csrf_token: str
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

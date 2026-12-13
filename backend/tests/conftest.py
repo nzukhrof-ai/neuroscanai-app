@@ -24,13 +24,15 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis import Redis
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.api.cookies import CSRF_HEADER
 from app.api.deps import Sleep, get_mailer, get_redis, get_sleep
-from app.core.config import Settings
+from app.core.config import REPO_ROOT, Settings
 from app.core.mailer import OutgoingEmail
 from app.core.rate_limit import RedisContext
 from app.db.session import get_db, make_engine
@@ -43,7 +45,17 @@ TEST_ENV = {
     "FRONTEND_ORIGIN": "http://localhost:3000",
     "DATABASE_URL": "postgresql+psycopg://test:test@localhost:5432/test",
     "REDIS_URL": "redis://localhost:6379/0",
+    "SESSION_SECRET": "test-only-session-secret-0123456789-abcdefghij",
 }
+
+
+class _ConnectionSettings(BaseSettings):
+    """Only the two addresses the tests need from .env; the rest of .env is not required."""
+
+    model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
+
+    database_url: str
+    redis_url: str
 
 
 @pytest.fixture
@@ -62,7 +74,7 @@ def _test_database_url() -> URL:
         url = make_url(explicit)
     else:
         # Reads DATABASE_URL from the environment or .env, without printing it.
-        base = make_url(str(Settings().database_url))
+        base = make_url(_ConnectionSettings().database_url)
         url = base.set(database=f"{base.database}_test")
     if not (url.database or "").endswith("_test"):
         raise RuntimeError(
@@ -138,7 +150,7 @@ def db(engine: Engine) -> Iterator[Session]:
 
 @pytest.fixture(scope="session")
 def redis_client() -> Iterator[Redis]:
-    url = os.environ.get("TEST_REDIS_URL") or str(Settings().redis_url)
+    url = os.environ.get("TEST_REDIS_URL") or _ConnectionSettings().redis_url
     client = Redis.from_url(url, decode_responses=True, socket_timeout=5)
     client.ping()
     yield client
@@ -205,8 +217,11 @@ def make_api(
         *,
         peer: tuple[str, int] = ("testclient", 50000),
         redis_ctx: RedisContext | None = None,
+        csrf: bool = True,
         **changes: object,
     ) -> TestClient:
+        """csrf=True: the client fetches a CSRF token first and sends it on every request,
+        as the frontend will. The base URL is https because the cookies are Secure."""
         app: FastAPI = create_app(settings.model_copy(update=changes))
         sleep: Sleep = sleeps
         chosen_redis = redis_ctx or redis
@@ -214,7 +229,10 @@ def make_api(
         app.dependency_overrides[get_redis] = lambda: chosen_redis
         app.dependency_overrides[get_mailer] = lambda: outbox
         app.dependency_overrides[get_sleep] = lambda: sleep
-        return TestClient(app, client=peer)
+        client = TestClient(app, base_url="https://testserver", client=peer)
+        if csrf:
+            client.headers[CSRF_HEADER] = client.get("/auth/csrf").json()["csrf_token"]
+        return client
 
     return build
 

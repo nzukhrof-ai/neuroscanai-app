@@ -157,3 +157,36 @@ The same schedule applies to emails without an account (Redis), and a test compa
 The owner is emailed at every lock (before: only the first): locks are at least 15 minutes apart, and a
 continuing attack is worth knowing about. Attempts while locked are refused without a password check and
 do not count. Each lock is in the audit log with its length in minutes.
+
+**D27. Session design.**
+Access token: JWT, HS256 only (the algorithm is pinned; "none", HS384, HS512 and the rest are refused),
+15 minutes, with issuer, audience, type, subject, session id and expiry all required. Refresh token: 256-bit
+random, stored as SHA-256, 7 days from its issue, single use: every refresh marks it used and issues a new
+one in the same session ("family"). A used token presented again means a copy exists, so the whole family is
+revoked and the reuse is audited; other sessions of the same user are not touched. There is no grace window,
+so the frontend (M4) must never run two refreshes at once. Every request that needs a signed-in user also
+checks in the database that the session is still active, so logout takes effect immediately instead of
+after up to 15 minutes; the cost is one indexed query per request. Logout works with the refresh cookie or,
+failing that, the access cookie. Routine refreshes are not audited (one entry per user every 15 minutes
+would bury the events that matter); logins, logouts and reuse are. Known limit: a session that refreshes at
+least once a week never ends on its own; an absolute maximum age can be added if wanted.
+
+**D28. Cookies.**
+`__Host-ns_access` (path /) and `__Secure-ns_refresh` (path /auth, the only place it is needed) are
+HttpOnly, Secure and SameSite=Strict. The `__Host-` prefix makes the browser refuse the cookie unless it is
+Secure, has path / and no domain, so no subdomain can set or overwrite it. Tokens never appear in a response
+body. Browsers treat http://localhost as secure, so the Secure cookies work in development; tests use https.
+
+**D29. CSRF: signed double-submit on every POST, PUT, PATCH and DELETE.**
+`GET /auth/csrf` gives a token "random.HMAC(random)", also set as the readable cookie `__Host-ns_csrf`;
+the page sends it back in `X-CSRF-Token`. Header and cookie must match and the signature must be ours, so
+a planted cookie fails too. This includes register and login (login CSRF). The token is not tied to the
+session and is not changed at login: with the signature and the `__Host-` prefix, changing it would add
+nothing, and it would leave an open page holding a stale token. The check runs inside the CORS middleware,
+so a refusal still carries CORS headers and the page can show the message.
+
+**D30. SESSION_SECRET.**
+One secret from `.env` (at least 32 characters; the app refuses to start with the `.env.example` value).
+Separate keys for access tokens and CSRF tokens are derived from it with HMAC and different labels.
+Changing it invalidates access and CSRF tokens; refresh tokens are random database values and keep working.
+Tests read only the database and Redis addresses from `.env`, so they do not need the real secret.

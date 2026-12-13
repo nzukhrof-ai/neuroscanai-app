@@ -1,19 +1,25 @@
 """Shared FastAPI dependencies. Tests replace these with app.dependency_overrides."""
 
+import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
 
 import anyio
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
 from redis import Redis
 from sqlalchemy.orm import Session
 
+from app.api.cookies import ACCESS_COOKIE
 from app.core.client_ip import client_ip
 from app.core.config import Settings
 from app.core.mailer import Mailer, SmtpMailer
 from app.core.rate_limit import RateLimiter, RedisContext
+from app.core.tokens import read_access_token
 from app.db.session import get_db
+from app.models import User
+from app.services.sessions import session_active
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -73,3 +79,32 @@ def get_client_ip(request: Request, settings: SettingsDep) -> str:
 
 
 ClientIpDep = Annotated[str, Depends(get_client_ip)]
+
+SIGN_IN_REQUIRED = "Sign in to continue."
+
+
+@dataclass(frozen=True)
+class CurrentSession:
+    user: User
+    session_id: uuid.UUID
+
+
+def get_current_session(request: Request, db: DbDep, settings: SettingsDep) -> CurrentSession:
+    """The signed-in user. 401 unless the access token is valid AND its session is still active."""
+    token = request.cookies.get(ACCESS_COOKIE)
+    claims = (
+        read_access_token(token, secret=settings.session_secret.get_secret_value())
+        if token
+        else None
+    )
+    if claims is None or not session_active(
+        db, user_id=claims.user_id, session_id=claims.session_id
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=SIGN_IN_REQUIRED)
+    user = db.get(User, claims.user_id)
+    if user is None or not user.is_email_verified:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=SIGN_IN_REQUIRED)
+    return CurrentSession(user=user, session_id=claims.session_id)
+
+
+CurrentSessionDep = Annotated[CurrentSession, Depends(get_current_session)]

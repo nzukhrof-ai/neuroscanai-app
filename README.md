@@ -29,8 +29,10 @@ Choices and their reasons are logged in `docs/decisions.md`.
 ## First-time setup
 
 ```
-# 1. Settings: copy the template, then change every "change-me" password in .env
+# 1. Settings: copy the template, then change every "change-me" value in .env
 copy .env.example .env            # macOS/Linux: cp .env.example .env
+#    SESSION_SECRET must be random; generate one with:
+#    python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 # 2. Start Postgres, Redis and Mailpit
 docker compose up -d

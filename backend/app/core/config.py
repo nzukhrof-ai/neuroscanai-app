@@ -8,7 +8,7 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, field_validator
+from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 IPNetwork = IPv4Network | IPv6Network
@@ -36,6 +36,15 @@ class Settings(BaseSettings):
     # Reverse proxies whose X-Forwarded-For header is believed (comma-separated IPs or networks).
     # Empty means: trust no proxy, use the address of whoever connected.
     trusted_proxies: str = ""
+    # Signs session tokens (JWT) and CSRF tokens. Random, at least 32 characters, never committed.
+    session_secret: SecretStr = Field(min_length=32)
+
+    @field_validator("session_secret")
+    @classmethod
+    def _refuse_example_secret(cls, value: SecretStr) -> SecretStr:
+        if "change-me" in value.get_secret_value():
+            raise ValueError("SESSION_SECRET still has the example value; generate a random one")
+        return value
 
     @field_validator("trusted_proxies")
     @classmethod

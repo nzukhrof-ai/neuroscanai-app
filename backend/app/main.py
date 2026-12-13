@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
+from app.api.csrf import add_csrf_protection
 from app.core import passwords
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RateLimitedError, RedisUnavailableError
@@ -45,6 +46,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_prod else "/openapi.json",
     )
     app.state.settings = settings
+
+    # Added before CORS so CORS wraps it: a refused request still gets CORS headers and the
+    # page can read the error.
+    add_csrf_protection(app, secret=settings.session_secret.get_secret_value())
 
     # CORS: only the frontend origin, never "*" (SECURITY.md section 7).
     app.add_middleware(
