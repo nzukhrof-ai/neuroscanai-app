@@ -1,0 +1,190 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import AdminPage from "@/app/(app)/admin/page";
+import { Dashboard } from "@/app/(app)/dashboard";
+import type { User } from "@/lib/api/auth";
+import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
+import { SessionProvider } from "@/lib/session/session-provider";
+
+import { AppShell, DISCLAIMER } from "./app-shell";
+
+let pathname = "/";
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}));
+
+const CLINICIAN: User = {
+  id: "u1",
+  email: "clinician@example.com",
+  role: "clinician",
+  two_factor_enabled: false,
+  has_password: true,
+};
+const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", two_factor_enabled: true };
+
+function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
+  const calls: string[] = [];
+  const client: ApiClient = {
+    async request<T>(method: Method, path: string) {
+      const call = `${method} ${path}`;
+      calls.push(call);
+      const failure = fail[call];
+      if (failure) throw failure;
+      if (path === "/auth/me") return { status: 200, data: user as T } as ApiResponse<T>;
+      return { status: 204, data: undefined as T };
+    },
+    onSessionEnded: () => () => undefined,
+    resetCsrf() {},
+  };
+  return { client, calls };
+}
+
+async function renderShell(user: User, children = <p>Page body</p>, fail = {}) {
+  const fake = fakeClient(user, fail);
+  render(
+    <SessionProvider client={fake.client}>
+      <AppShell initialTheme="system">{children}</AppShell>
+    </SessionProvider>,
+  );
+  await screen.findByRole("button", { name: "Account menu" });
+  return fake;
+}
+
+/** Radix menus open on pointerdown with the primary button. */
+function openAccountMenu() {
+  const trigger = screen.getByRole("button", { name: "Account menu" });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+  return screen.findByRole("menu");
+}
+
+beforeAll(() => {
+  // jsdom lacks these; Radix uses them to place and scroll menus.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView ??= () => undefined;
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+});
+
+beforeEach(() => {
+  pathname = "/";
+  document.documentElement.removeAttribute("data-theme");
+  document.cookie = "__Host-ns_theme=; Max-Age=0; Path=/";
+});
+
+afterEach(cleanup);
+
+describe("app frame", () => {
+  it("shows the sidebar items without Admin for a clinician, the page and the disclaimer", async () => {
+    await renderShell(CLINICIAN);
+    const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
+    const links = within(nav).getAllByRole("link").map((link) => link.textContent);
+    expect(links).toEqual(["Dashboard", "New analysis", "History", "Benchmarks", "Settings"]);
+    expect(screen.getByText("Page body")).toBeDefined();
+    expect(screen.getByText(DISCLAIMER)).toBeDefined();
+  });
+
+  it("shows Admin to an admin", async () => {
+    await renderShell(ADMIN);
+    const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
+    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
+  });
+
+  it("marks the current page in the sidebar and the breadcrumb", async () => {
+    pathname = "/history";
+    await renderShell(CLINICIAN);
+    const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
+    expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
+
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("/");
+    expect(within(crumbs).getByText("History").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("has a skip link to the page content", async () => {
+    await renderShell(CLINICIAN);
+    expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#main");
+    expect(document.getElementById("main")?.tagName).toBe("MAIN");
+  });
+});
+
+describe("account menu", () => {
+  it("shows who is signed in and switches the theme", async () => {
+    await renderShell(CLINICIAN);
+    const menu = await openAccountMenu();
+    expect(within(menu).getByText("Clinician")).toBeDefined();
+    expect(within(menu).getByRole("menuitemradio", { name: "System" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Dark" }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("signs out through the API", async () => {
+    const { calls } = await renderShell(CLINICIAN);
+    const menu = await openAccountMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(calls).toContain("POST /auth/logout"));
+  });
+
+  it("asks before signing out of all devices", async () => {
+    const { calls } = await renderShell(CLINICIAN);
+    const menu = await openAccountMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out of all devices" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Sign out of all devices?" });
+    expect(calls).not.toContain("POST /auth/logout-all");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sign out everywhere" }));
+    });
+    await waitFor(() => expect(calls).toContain("POST /auth/logout-all"));
+  });
+
+  it("says so when signing out fails", async () => {
+    await renderShell(CLINICIAN, undefined, {
+      "POST /auth/logout": new ApiError(0, "Cannot reach the server."),
+    });
+    const menu = await openAccountMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Cannot reach the server.");
+  });
+});
+
+describe("pages", () => {
+  it("dashboard shows the account and the empty analyses list with one action", async () => {
+    await renderShell(CLINICIAN, <Dashboard />);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
+    const recent = screen.getByRole("region", { name: "Recent analyses" });
+    expect(within(recent).getByText("No analyses yet.")).toBeDefined();
+    expect(within(recent).getByRole("link", { name: "New analysis" }).getAttribute("href")).toBe(
+      "/analyses/new",
+    );
+    const account = screen.getByRole("region", { name: "Account" });
+    expect(within(account).getByText("Clinician")).toBeDefined();
+    expect(within(account).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe("/settings");
+  });
+
+  it("dashboard says two-factor is on, without a link, when it is", async () => {
+    await renderShell(ADMIN, <Dashboard />);
+    const account = screen.getByRole("region", { name: "Account" });
+    expect(within(account).getByText("On")).toBeDefined();
+    expect(within(account).queryByRole("link", { name: "Turn on" })).toBeNull();
+  });
+
+  it("admin page tells other roles it is for administrators", async () => {
+    pathname = "/admin";
+    await renderShell(CLINICIAN, <AdminPage />);
+    expect(screen.getByText("This page is for administrators.")).toBeDefined();
+    cleanup();
+    await renderShell(ADMIN, <AdminPage />);
+    expect(screen.queryByText("This page is for administrators.")).toBeNull();
+  });
+});

@@ -639,3 +639,36 @@ like a sign-out). When a signed-in call finds the session ended, the page goes t
 then tells the other tabs over a BroadcastChannel; signing in tells them to reload. `next` is
 accepted only as a path on this site that is not an API path (`lib/navigation/safe-next.ts`), so
 the sign-in page cannot be used to send people elsewhere.
+
+## M4 commit 3 — app frame (2026-12-15)
+
+**D82. One route group for signed-in pages; role checks in one frontend file.**
+Every signed-in page lives in `app/(app)/`, whose layout wraps it in `RequireSession` and the app
+frame (sidebar, top bar with breadcrumb and account menu, the medical disclaimer at the bottom of
+every page). Sign-in and the email-link pages (commit 4) stay outside it. Pages: `/` (dashboard),
+`/analyses/new`, `/history`, `/benchmarks`, `/settings`, `/admin`; the sidebar and the breadcrumb
+come from one list (`lib/navigation/nav.ts`). Like the backend's permission module (D49), the only
+frontend file that looks at a role is `lib/session/access.ts`; today it only decides whether Admin is
+shown. Someone who types `/admin` without being an admin sees "This page is for administrators.";
+the admin API (M7) refuses them on the server either way. The breadcrumb starts at Dashboard
+("Dashboard / History"). Signing out of all devices asks first, since it also ends sessions on other
+computers. The dashboard shows only facts the app has: the account (email, role, whether a password
+is set, two-factor on or off) and "Recent analyses", which stays empty until the list endpoint (M7).
+A line says the analyses use a mock model, so nobody reads meaning into its results.
+
+**D83. Menus and dialogs get the page's nonce for their scroll-lock style.**
+Found by the screenshot run's console check: opening a Radix menu or dialog adds a `<style>` tag
+(react-remove-scroll) without a nonce, which the CSP (D76) refused, so the page behind did not stop
+scrolling. That library asks the small `get-nonce` package for a nonce; `StyleNonce` in the root
+layout reads the nonce from one of Next.js's own scripts (browsers keep the `nonce` property readable
+while hiding the attribute) and passes it on. The nonce is not added to the page data, and the CSP is
+unchanged. `get-nonce` 1.0.1 is now a direct dependency at the version Radix already used, so there is
+one copy. The browser check opens the menu and the dialog and fails on any console error.
+
+**D84. Playwright arrives now, for the design-review screenshots.**
+`@playwright/test` 1.65.2 (7-day cooldown, D10) and its Chromium, downloaded to the user's
+Playwright cache (`%LOCALAPPDATA%\ms-playwright`), not the repository. `npm run screenshots` runs
+`e2e/screenshots.spec.ts` against the app through Caddy at 1440 x 900 and writes `docs/screenshots/`.
+Only `GET /auth/me` is answered by the test, with a synthetic clinician, so no account in the
+development database is needed; pages, headers and the CSP are the real ones. Not in CI yet: the
+Playwright suite against a fake API is commit 5.

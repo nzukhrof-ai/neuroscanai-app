@@ -346,8 +346,8 @@ Agreed answers (owner, 2026-12-14):
 |---|---|
 | Commit 0: no location claims on 2D images (D74) | Done: `36c9260`; CI green (checked by the owner) |
 | Commit 1: one address, CSP and headers, design tokens, base components | Done: `5ce3f73`; CI green (checked by the owner); owner updated `.env` |
-| Commit 2: API client, single-flight refresh across tabs, session, guards | Done (this commit) |
-| Commit 3: app frame, then screenshots for the owner's review | Next |
+| Commit 2: API client, single-flight refresh across tabs, session, guards | Done: `68ef885`; CI green (checked by the owner) |
+| Commit 3: app frame, then screenshots for the owner's review | Done (this commit). Waiting for the owner's design review before commit 4 |
 | Commit 4: sign-up, verify email, sign-in, code step, forgot and reset password | |
 | Commit 5: 2FA settings, Google pages, Playwright, docs | |
 
@@ -379,6 +379,21 @@ What commit 2 delivered (D79 to D81):
   in commit 5.
 - Requirements met: single-flight refresh and CSRF header (see "Requirements for later milestones").
   The `#token` email-link pages come with commit 4.
+
+What commit 3 delivered (D82 to D84):
+- App frame for every signed-in page (`app/(app)/`): sidebar with Dashboard, New analysis, History,
+  Benchmarks, Settings, and Admin for admins only; top bar with breadcrumb and account menu (who is
+  signed in, theme System/Light/Dark, sign out, sign out of all devices with a confirmation); the
+  medical disclaimer at the bottom of every page; skip link; below 768px the sidebar is a drawer.
+- Dashboard: account facts and an empty "Recent analyses" list with one action (the list endpoint
+  comes in M7), plus a line that analyses use a mock model.
+- Placeholder pages (one line, one button): New analysis (M5), History (M7), Benchmarks (M7),
+  Settings (commit 5), Admin (M7; other roles are told it is for administrators).
+- Fix: menus and dialogs no longer break the CSP when they open (D83).
+- Playwright and `npm run screenshots`; screenshots in `docs/screenshots/`: `dashboard-light.png`,
+  `dashboard-dark.png`, `placeholder-history-light.png`, `placeholder-history-dark.png`,
+  `account-menu-light.png`. Taken from the production build through Caddy, no console errors.
+- 82 frontend tests (18 new, the old home-page test removed), eslint and tsc clean, build passes.
 
 ## Requirements for later milestones
 
