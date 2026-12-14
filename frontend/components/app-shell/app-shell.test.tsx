@@ -25,7 +25,13 @@ const CLINICIAN: User = {
 };
 const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", two_factor_enabled: true };
 
-function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
+const MOCK_ANALYZER = { name: "mock-1", mock: true };
+
+function fakeClient(
+  user: User,
+  fail: Partial<Record<string, ApiError>> = {},
+  analyzer: { name: string; mock: boolean } = MOCK_ANALYZER,
+) {
   const calls: string[] = [];
   const client: ApiClient = {
     async request<T>(method: Method, path: string) {
@@ -34,6 +40,7 @@ function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
       const failure = fail[call];
       if (failure) throw failure;
       if (path === "/auth/me") return { status: 200, data: user as T } as ApiResponse<T>;
+      if (path === "/scans/analyzer") return { status: 200, data: analyzer as T } as ApiResponse<T>;
       return { status: 204, data: undefined as T };
     },
     onSessionEnded: () => () => undefined,
@@ -42,8 +49,13 @@ function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
   return { client, calls };
 }
 
-async function renderShell(user: User, children = <p>Page body</p>, fail = {}) {
-  const fake = fakeClient(user, fail);
+async function renderShell(
+  user: User,
+  children = <p>Page body</p>,
+  fail = {},
+  analyzer = MOCK_ANALYZER,
+) {
+  const fake = fakeClient(user, fail, analyzer);
   render(
     <SessionProvider client={fake.client}>
       <AppShell initialTheme="system">{children}</AppShell>
@@ -103,8 +115,9 @@ describe("app frame", () => {
     expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
     expect(within(nav).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
 
+    // A sidebar page shows only its own name (owner's review).
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(crumbs).getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("/");
+    expect(within(crumbs).queryAllByRole("link")).toHaveLength(0);
     expect(within(crumbs).getByText("History").getAttribute("aria-current")).toBe("page");
   });
 
@@ -170,6 +183,25 @@ describe("pages", () => {
     const account = screen.getByRole("region", { name: "Account" });
     expect(within(account).getByText("Clinician")).toBeDefined();
     expect(within(account).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe("/settings");
+  });
+
+  it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {
+    await renderShell(CLINICIAN, <Dashboard />);
+    expect((await screen.findByText(/test model \(mock-1\)/)).textContent).toContain(
+      "no medical meaning",
+    );
+    cleanup();
+
+    const { calls } = await renderShell(CLINICIAN, <Dashboard />, {}, { name: "real-1", mock: false });
+    await waitFor(() => expect(calls).toContain("GET /scans/analyzer"));
+    expect(screen.queryByText(/test model/)).toBeNull();
+    cleanup();
+
+    // If the API cannot be asked, no notice rather than a guess.
+    await renderShell(CLINICIAN, <Dashboard />, {
+      "GET /scans/analyzer": new ApiError(0, "Cannot reach the server."),
+    });
+    expect(screen.queryByText(/test model/)).toBeNull();
   });
 
   it("dashboard says two-factor is on, without a link, when it is", async () => {

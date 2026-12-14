@@ -8,7 +8,7 @@ export default function NewAnalysisPage() {
   return (
     <PlaceholderPage
       title="New analysis"
-      text="Uploading a scan arrives in milestone M5, together with the results viewer."
+      text="Uploading a scan for analysis will be available here."
     />
   );
 }

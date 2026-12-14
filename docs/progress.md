@@ -347,7 +347,8 @@ Agreed answers (owner, 2026-12-14):
 | Commit 0: no location claims on 2D images (D74) | Done: `36c9260`; CI green (checked by the owner) |
 | Commit 1: one address, CSP and headers, design tokens, base components | Done: `5ce3f73`; CI green (checked by the owner); owner updated `.env` |
 | Commit 2: API client, single-flight refresh across tabs, session, guards | Done: `68ef885`; CI green (checked by the owner) |
-| Commit 3: app frame, then screenshots for the owner's review | Done (this commit). Waiting for the owner's design review before commit 4 |
+| Commit 3: app frame, then screenshots for the owner's review | Done: `3a3cc6a`; design approved by the owner with five changes |
+| Design review changes (D85, D86) | Done (this commit): placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
 | Commit 4: sign-up, verify email, sign-in, code step, forgot and reset password | |
 | Commit 5: 2FA settings, Google pages, Playwright, docs | |
 
@@ -410,6 +411,18 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23).
+
+### M5 and M6 — results and report pages
+
+- **Disclaimer near the result** (owner's design review, 2026-12-15): the footer on every page keeps
+  the disclaimer, and the results page (M5) and the report page (M6) also show it prominently next
+  to the result itself, not only in the footer. Use the `disclaimer` text from `GET /scans/{id}`.
+
+### M7 — dashboard
+
+- **Summary cards** on the dashboard (owner's design review, 2026-12-15), once the list endpoint
+  exists: for example analyses this month, waiting or running, and uncertain results. Until then the
+  dashboard stays as approved in M4.
 
 ### M5 — upload page and results viewer
 

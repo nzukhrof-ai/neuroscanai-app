@@ -66,6 +66,7 @@ def hemisphere_of(mask: MaskArray) -> Hemisphere:
 
 class MockAnalyzer(Analyzer):
     name = "mock-1"
+    is_mock = True
 
     def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
         pixels = image.pixels

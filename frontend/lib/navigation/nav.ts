@@ -49,10 +49,23 @@ export interface Crumb {
   href?: string;
 }
 
-/** Dashboard is the root; other pages show "Dashboard / <page>". */
-export function breadcrumbFor(pathname: string): Crumb[] {
+/**
+ * Names of pages below a sidebar item, by path (for example "/settings/security": "Security").
+ * Empty for now; later milestones add their nested pages here.
+ */
+export const SUBPAGES: Readonly<Record<string, string>> = {};
+
+/**
+ * A sidebar page shows only its own name ("History"). A page below one shows the trail
+ * ("Settings / Security"), with the parent as a link (owner's review of commit 3).
+ */
+export function breadcrumbFor(
+  pathname: string,
+  subpages: Readonly<Record<string, string>> = SUBPAGES,
+): Crumb[] {
   const item = activeItem(pathname);
   if (!item) return [];
-  if (item.href === "/") return [{ label: item.label }];
-  return [{ label: "Dashboard", href: "/" }, { label: item.label }];
+  const sub = pathname === item.href ? undefined : subpages[pathname];
+  if (!sub) return [{ label: item.label }];
+  return [{ label: item.label, href: item.href }, { label: sub }];
 }

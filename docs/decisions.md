@@ -672,3 +672,20 @@ Playwright cache (`%LOCALAPPDATA%\ms-playwright`), not the repository. `npm run 
 Only `GET /auth/me` is answered by the test, with a synthetic clinician, so no account in the
 development database is needed; pages, headers and the CSP are the real ones. Not in CI yet: the
 Playwright suite against a fake API is commit 5.
+
+## M4 design review of commit 3 — owner's changes (2026-12-15)
+
+**D85. The test-model notice follows the API, not the build.**
+Every analyzer class says whether it is a mock (`is_mock`, true for `mock-1`), and the signed-in
+endpoint `GET /scans/analyzer` reports the analyzer new uploads go to (the worker's default) as
+`{"name", "mock"}`. The dashboard shows "Analyses currently use a test model (mock-1). Its results
+have no medical meaning." only while `mock` is true, so the notice disappears by itself when Phase 3
+makes a real model the default. If the API cannot be asked, no notice is shown rather than a guess;
+the results pages (M5) carry the disclaimer either way. It is under `/scans` because Caddy already
+sends that prefix to the API (D75), and it is declared before `/scans/{id}`.
+
+**D86. Breadcrumb and placeholder wording.**
+Changes D82: a sidebar page shows only its own name in the breadcrumb ("History"); a page below one
+shows the trail with the parent as a link ("Settings / Security"), from a list of nested page names
+in `lib/navigation/nav.ts` that later milestones fill. Placeholder pages say what will be there in
+user words ("Your past analyses will appear here."), without milestone names.

@@ -28,12 +28,20 @@ describe("navigation", () => {
     expect(activeItem("/unknown")).toBeUndefined();
   });
 
-  it("builds the breadcrumb from Dashboard", () => {
+  it("shows only the page's own name for sidebar pages", () => {
     expect(breadcrumbFor("/")).toEqual([{ label: "Dashboard" }]);
-    expect(breadcrumbFor("/benchmarks")).toEqual([
-      { label: "Dashboard", href: "/" },
-      { label: "Benchmarks" },
-    ]);
+    expect(breadcrumbFor("/benchmarks")).toEqual([{ label: "Benchmarks" }]);
+    expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
     expect(breadcrumbFor("/unknown")).toEqual([]);
+  });
+
+  it("shows the trail for a nested page", () => {
+    const subpages = { "/settings/security": "Security" };
+    expect(breadcrumbFor("/settings/security", subpages)).toEqual([
+      { label: "Settings", href: "/settings" },
+      { label: "Security" },
+    ]);
+    // A nested page without a name yet falls back to its section.
+    expect(breadcrumbFor("/settings/other", subpages)).toEqual([{ label: "Settings" }]);
   });
 });

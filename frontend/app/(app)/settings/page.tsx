@@ -8,7 +8,7 @@ export default function SettingsPage() {
   return (
     <PlaceholderPage
       title="Settings"
-      text="Two-factor authentication and account settings arrive in the next steps of milestone M4."
+      text="Your account and two-factor authentication settings will appear here."
     />
   );
 }

@@ -62,6 +62,11 @@ ERROR_MESSAGES: dict[str, str] = {
 GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
 
 
+class AnalyzerOut(BaseModel):
+    name: str
+    mock: bool
+
+
 class ScanUploadedOut(BaseModel):
     scan_id: uuid.UUID
     status: ScanStatus

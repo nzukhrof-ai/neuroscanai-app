@@ -14,7 +14,7 @@ export function AdminContent() {
   return (
     <PlaceholderPage
       title="Admin"
-      text="User management and the audit log check arrive in milestone M7."
+      text="User management and the audit log will appear here."
     />
   );
 }

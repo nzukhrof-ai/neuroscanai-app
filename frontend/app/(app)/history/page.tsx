@@ -6,9 +6,6 @@ export const metadata: Metadata = { title: "History" };
 
 export default function HistoryPage() {
   return (
-    <PlaceholderPage
-      title="History"
-      text="The list of your past analyses arrives in milestone M7."
-    />
+    <PlaceholderPage title="History" text="Your past analyses will appear here." />
   );
 }

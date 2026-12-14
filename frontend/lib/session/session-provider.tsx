@@ -40,6 +40,8 @@ export interface SessionValue {
   reload(): Promise<void>;
   signOut(): Promise<void>;
   signOutEverywhere(): Promise<void>;
+  /** The API client of this session, for pages' own calls (tests pass a fake one). */
+  client: ApiClient;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -155,8 +157,8 @@ export function SessionProvider({
   }, [auth, broadcast]);
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, signedIn, reload, signOut, signOutEverywhere }),
-    [state, signedIn, reload, signOut, signOutEverywhere],
+    () => ({ ...state, signedIn, reload, signOut, signOutEverywhere, client: api }),
+    [state, signedIn, reload, signOut, signOutEverywhere, api],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

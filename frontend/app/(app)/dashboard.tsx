@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { ApiClient } from "@/lib/api/client";
+import { scansApi, type AnalyzerInfo } from "@/lib/api/scans";
 import { roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 
 // Only facts the app really has. There is no list of analyses in the API until M7, so "Recent
-// analyses" shows the empty state; it is filled in when that endpoint exists.
+// analyses" shows the empty state; it is filled in when that endpoint exists, and summary cards
+// are added then (owner's review). The test-model notice follows the API, not the build (D85).
 
 function Panel({
   title,
@@ -43,19 +46,41 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
+/** Which analyzer the API runs; null until known, or when it cannot be asked. */
+function useAnalyzer(client: ApiClient): AnalyzerInfo | null {
+  const [info, setInfo] = useState<AnalyzerInfo | null>(null);
+  useEffect(() => {
+    let current = true;
+    scansApi(client)
+      .analyzer()
+      .then(
+        (answer) => current && setInfo(answer),
+        () => undefined, // no notice rather than a guess; the results pages show their own
+      );
+    return () => {
+      current = false;
+    };
+  }, [client]);
+  return info;
+}
+
 export function Dashboard() {
-  const { user } = useSession();
+  const { user, client } = useSession();
+  const analyzer = useAnalyzer(client);
   if (!user) return null;
 
   return (
     <div className="grid gap-6">
       <h1 className="text-xl font-semibold text-text">Dashboard</h1>
 
-      <Alert tone="info">
-        <AlertDescription className="text-text">
-          Development build: analyses use a mock model. Its results have no medical meaning.
-        </AlertDescription>
-      </Alert>
+      {analyzer?.mock ? (
+        <Alert tone="info">
+          <AlertDescription className="text-text">
+            Analyses currently use a test model ({analyzer.name}). Its results have no medical
+            meaning.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">

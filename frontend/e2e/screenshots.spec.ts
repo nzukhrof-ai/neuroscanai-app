@@ -5,8 +5,8 @@ import path from "node:path";
 // the dashboard and one placeholder page, light and dark, at desktop width.
 // Run with the app up through Caddy:  npm run screenshots
 //
-// Only GET /auth/me is answered here, with a synthetic clinician, so no real account is needed;
-// the pages themselves, their CSP and headers come from the real server.
+// Only GET /auth/me (a synthetic clinician) and GET /scans/analyzer are answered here, so no real
+// account is needed; the pages themselves, their CSP and headers come from the real server.
 
 const OUT = path.resolve(__dirname, "..", "..", "docs", "screenshots");
 
@@ -37,6 +37,14 @@ async function signedIn(page: Page, theme: "light" | "dark") {
   await page.route("**/auth/me", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USER) }),
   );
+  // Signed-in calls need a real session, so this one is answered too, as the API does today.
+  await page.route("**/scans/analyzer", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ name: "mock-1", mock: true }),
+    }),
+  );
   return errors;
 }
 
@@ -51,6 +59,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("/");
     await settle(page);
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.screenshot({ path: path.join(OUT, `dashboard-${theme}.png`) });
     expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);

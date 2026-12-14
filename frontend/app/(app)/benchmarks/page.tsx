@@ -8,7 +8,7 @@ export default function BenchmarksPage() {
   return (
     <PlaceholderPage
       title="Benchmarks"
-      text="Model accuracy figures arrive in milestone M7, once the trained models are measured."
+      text="Accuracy figures for the analysis models will appear here."
     />
   );
 }

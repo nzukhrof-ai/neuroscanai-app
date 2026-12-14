@@ -215,6 +215,11 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
+### `GET /scans/analyzer`
+Signed in. 200 `{"name": "mock-1", "mock": true}`: the analyzer new uploads are analysed with,
+and whether it is a test model whose results mean nothing medically. The interface shows a notice
+while `mock` is true (D85); it disappears by itself when Phase 3 makes a real model the default.
+
 ### `GET /scans/{id}`
 200:
 ```json
