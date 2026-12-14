@@ -689,3 +689,52 @@ Changes D82: a sidebar page shows only its own name in the breadcrumb ("History"
 shows the trail with the parent as a link ("Settings / Security"), from a list of nested page names
 in `lib/navigation/nav.ts` that later milestones fill. Placeholder pages say what will be there in
 user words ("Your past analyses will appear here."), without milestone names.
+
+## M4 commit 4 — sign-in pages (2026-12-15)
+
+**D87. The sign-in pages and how they behave.**
+They live in `app/(auth)/`: a centred column on the plain page background with the product name as
+a text logo (DESIGN.md), and a link to the privacy notice under every page. Sign-in, sign-up and
+the code step send someone already signed in on to their `next` page; forgot password, reset,
+verify email, check email and privacy are open to everyone (a signed-in user may still reset).
+- Email links (D23): the page takes the token from after `#`, removes it from the address bar at
+  once (so it is not left in the history or copied with the address), accepts only the token's
+  shape (URL-safe, 20 to 200 characters), and sends it once; React's double effect in development
+  cannot send a single-use link twice.
+- Password fields have a show/hide button instead of a second "repeat password" field.
+- After several failed sign-ins the API answers slowly on purpose (D21); after 3 seconds the page
+  says so. A lock shows the API's text plus how long to wait, from `Retry-After`.
+- "Confirm your email first" at sign-in offers a new link. The check-email page shows the address
+  just used at sign-up; it is kept in memory only, never in storage, so after a reload the resend
+  form is simply empty. None of these pages says whether an account exists, like the API.
+- The code step accepts the 6-digit code or a recovery code; when the API says the sign-in has
+  expired, the form is closed and points back to the password step.
+- Sign in with Google is a plain link to `/auth/google/start`, styled to Google's guidelines for
+  the standard button (their colours for light and dark, the four-colour G, Roboto Medium 14px,
+  served from our own address by `@fontsource/roboto`, Latin, weight 500 only). The pages Google
+  can return to for linking an account or finishing sign-up (`/sign-in/google/link`,
+  `/sign-up/google`) come with commit 5; until then those two cases end on a "not found" page.
+  The button is always shown; the frontend cannot tell whether Google is configured without
+  starting a sign-in.
+- The privacy notice (SECURITY.md section 11) says only what the system does: the account data,
+  de-identification and encryption of scans, the security log (with the IP address of sign-in
+  events, kept after an account is deleted), sessions with the browser name, no outside AI
+  service, no trackers, only necessary cookies. Export and deletion are described as coming to
+  Settings (M7). Sign-up links to it and needs the consent box ticked.
+
+**D88. Password strength meter: zxcvbn 4.4.2, loaded on demand, checked against the server.**
+The original `zxcvbn` package, which the backend's Python check is a port of, with the same rule
+(12 to 128 characters, score 3 or more on the first 72 characters) and the same context words
+(product name, the email, its local part and the parts of that). 822 KB unminified (about 400 KB
+compressed, as agreed), loaded with `import()` only when a password page opens, so the rest of the
+app does not carry it. A test runs 12 passwords through the meter and compares with the backend's
+own verdicts (taken from `password_problems` on 2026-12-15): all 12 agree. The meter only advises;
+the server's 422 message is shown under the field. On the reset page the meter does not know the
+account's email, so it can accept a password the server then refuses for containing it.
+
+**D89. Shared test setup and a live browser check.**
+`vitest.setup.ts` supplies the browser parts jsdom lacks and Radix needs (ResizeObserver and three
+element methods), once for every test file. `e2e/live-auth.spec.ts` runs the whole account flow in
+Chromium against the real API and Mailpit (sign up, confirm from the email, sign in, sign out,
+forgot password, reset from the email, sign in with the new password). It creates a synthetic
+account (`e2e-<time>@example.com`) in the development database, so it runs only with `E2E_LIVE=1`.

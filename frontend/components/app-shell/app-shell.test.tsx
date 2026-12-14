@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPage from "@/app/(app)/admin/page";
 import { Dashboard } from "@/app/(app)/dashboard";
@@ -71,18 +71,6 @@ function openAccountMenu() {
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
   return screen.findByRole("menu");
 }
-
-beforeAll(() => {
-  // jsdom lacks these; Radix uses them to place and scroll menus.
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  Element.prototype.scrollIntoView ??= () => undefined;
-  Element.prototype.hasPointerCapture ??= () => false;
-  Element.prototype.releasePointerCapture ??= () => undefined;
-});
 
 beforeEach(() => {
   pathname = "/";

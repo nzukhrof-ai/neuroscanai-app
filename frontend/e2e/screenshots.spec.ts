@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
-// Screenshots for the owner's design review (docs/progress.md, M4 agreed answer 5):
-// the dashboard and one placeholder page, light and dark, at desktop width.
+// Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
+// placeholder page (commit 3), sign-in and sign-up (commit 4); light and dark, desktop width.
 // Run with the app up through Caddy:  npm run screenshots
 //
-// Only GET /auth/me (a synthetic clinician) and GET /scans/analyzer are answered here, so no real
-// account is needed; the pages themselves, their CSP and headers come from the real server.
+// For the signed-in pages only GET /auth/me (a synthetic clinician) and GET /scans/analyzer are
+// answered here, so no real account is needed; the pages themselves, their CSP and headers come
+// from the real server.
 
 const OUT = path.resolve(__dirname, "..", "..", "docs", "screenshots");
 
@@ -18,13 +19,22 @@ const USER = {
   has_password: true,
 };
 
-async function signedIn(page: Page, theme: "light" | "dark") {
+/**
+ * Console errors on the page (CSP refusals show up here). Signed out, the browser also logs the
+ * API's expected 401 answers ("not signed in") as errors; only those are left out.
+ */
+function watchErrors(page: Page, { expect401 = false } = {}) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() !== "error") return;
+    if (expect401 && /status of 401/.test(message.text())) return;
+    errors.push(message.text());
   });
   page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
 
+async function chooseTheme(page: Page, theme: "light" | "dark") {
   await page.context().addCookies([
     {
       name: "__Host-ns_theme",
@@ -34,6 +44,11 @@ async function signedIn(page: Page, theme: "light" | "dark") {
       sameSite: "Strict",
     },
   ]);
+}
+
+async function signedIn(page: Page, theme: "light" | "dark") {
+  const errors = watchErrors(page);
+  await chooseTheme(page, theme);
   await page.route("**/auth/me", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USER) }),
   );
@@ -72,6 +87,35 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
     await page.screenshot({ path: path.join(OUT, `placeholder-history-${theme}.png`) });
     expect(errors).toEqual([]);
+  });
+}
+
+// Sign-in pages (M4 commit 4): signed out for real, every call goes to the real API.
+for (const theme of ["light", "dark"] as const) {
+  test(`sign in, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page, { expect401: true });
+    await chooseTheme(page, theme);
+    await page.goto("/sign-in");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `sign-in-${theme}.png`) });
+    expect(errors, "no console errors apart from expected 401s").toEqual([]);
+  });
+
+  test(`sign up, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page, { expect401: true });
+    await chooseTheme(page, theme);
+    await page.goto("/sign-up");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("heading", { level: 1, name: "Create an account" })).toBeVisible();
+    // Typed in, so the strength meter shows (its library loads on demand, under the CSP).
+    await page.getByLabel("Email").fill("clinician@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("glacier-violin-tundra-41");
+    await expect(page.getByText(/^(Good|Strong) password\.$/)).toBeVisible();
+    await page.mouse.click(5, 5); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `sign-up-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors apart from expected 401s").toEqual([]);
   });
 }
 

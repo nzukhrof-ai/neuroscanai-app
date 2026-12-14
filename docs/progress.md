@@ -348,8 +348,8 @@ Agreed answers (owner, 2026-12-14):
 | Commit 1: one address, CSP and headers, design tokens, base components | Done: `5ce3f73`; CI green (checked by the owner); owner updated `.env` |
 | Commit 2: API client, single-flight refresh across tabs, session, guards | Done: `68ef885`; CI green (checked by the owner) |
 | Commit 3: app frame, then screenshots for the owner's review | Done: `3a3cc6a`; design approved by the owner with five changes |
-| Design review changes (D85, D86) | Done (this commit): placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
-| Commit 4: sign-up, verify email, sign-in, code step, forgot and reset password | |
+| Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
+| Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done (this commit). Waiting for the owner's review of the sign-in and sign-up screenshots |
 | Commit 5: 2FA settings, Google pages, Playwright, docs | |
 
 What commit 1 delivered (D75 to D78):
@@ -396,6 +396,20 @@ What commit 3 delivered (D82 to D84):
   `account-menu-light.png`. Taken from the production build through Caddy, no console errors.
 - 82 frontend tests (18 new, the old home-page test removed), eslint and tsc clean, build passes.
 
+What commit 4 delivered (D87 to D89):
+- Pages: `/sign-in` (with Sign in with Google), `/sign-in/code`, `/sign-up` (role, consent,
+  strength meter), `/check-email` (resend), `/verify-email`, `/forgot-password`,
+  `/reset-password`, `/privacy`.
+- Email-link tokens read from after `#`, removed from the address bar, sent once.
+- Strength meter with zxcvbn, loaded only on the password pages; agrees with the server on all 12
+  sample passwords.
+- New packages: zxcvbn 4.4.2, @types/zxcvbn 4.4.5, @fontsource/roboto 5.3.1 (npm audit: 0).
+- 125 frontend tests (41 new), eslint and tsc clean, build passes. Browser checks through Caddy:
+  the 9 screenshot checks with no console errors (apart from the expected 401s while signed out),
+  and the live account flow against the real API and Mailpit (`E2E_LIVE=1`), which passed.
+- Screenshots: `sign-in-light.png`, `sign-in-dark.png`, `sign-up-light.png`, `sign-up-dark.png`.
+- Not yet: the Google link and finish-sign-up pages and 2FA settings (commit 5).
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -410,7 +424,8 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   several requests with an expired access token and checks exactly one refresh is sent.
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
-  pages read it from the fragment and post it to the API (D23).
+  pages read it from the fragment and post it to the API (D23). Met in commit 4 (D87), tested in
+  Vitest and in the live browser flow.
 
 ### M5 and M6 — results and report pages
 
