@@ -7,6 +7,9 @@ For whoever builds the frontend (M4) or tests the API by hand. The reasons behin
 
 - Base URL in development: `https://localhost:8443` (Caddy, HTTPS). The API itself listens on
   `127.0.0.1:8000` and is not meant to be called directly.
+- The frontend is served from the same address (D75): Caddy sends `/auth/*`, `/scans*`, `/health`,
+  `/docs*` and `/openapi.json` to the API and everything else to Next.js. The page calls the API
+  with relative URLs (`fetch("/auth/me")`); frontend pages never use those path prefixes.
 - Request and response bodies are JSON. Unknown fields in a request are refused with 422.
 - Emails are stored lowercase; `Sana@Example.com` and `sana@example.com` are the same account.
 - Every `fetch` must use `credentials: "include"`: the session lives in cookies, never in JS.

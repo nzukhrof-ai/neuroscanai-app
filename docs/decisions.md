@@ -566,3 +566,46 @@ the report check (CGVM) could not verify such a claim against it. `build_facts_c
 model reported, the card refuses a 2D card with a side or a region, and the mock no longer reports
 them for 2D. CLAUDE.md and `docs/api.md` updated. The report-writing LLM will therefore see no
 location at all for 2D images, so the report says nothing about where the tumor is.
+
+## M4 commit 1 — one address, page security, design tokens (2026-12-15)
+
+**D75. Frontend and API on one address through Caddy (owner's answer).**
+Before, the frontend ran on `http://localhost:3000` and the API on `https://localhost:8443`.
+Browsers that count the scheme as part of the site (Chrome does) treat those as two sites, so the
+SameSite=Strict session cookies would not have been sent from the page to the API. Now Caddy serves
+both on `https://localhost:8443`: `/auth`, `/auth/*`, `/scans`, `/scans/*`, `/health`, `/docs`,
+`/docs/*` and `/openapi.json` go to the API, everything else to Next.js on `127.0.0.1:3000` (the
+dev server listens there only). No CORS is involved, the page uses relative URLs, and
+`NEXT_PUBLIC_API_URL` is removed. `FRONTEND_ORIGIN` becomes `https://localhost:8443`, so email links
+and Google's return pages arrive at the frontend; the Google redirect URI does not change. Rule:
+frontend pages never start with those prefixes (results pages in M5 will be `/analyses/<id>`).
+Checked live through Caddy: page 200 with its headers, `/health` and `/auth/csrf` from the API.
+
+**D76. Content-Security-Policy with a nonce per request; every page rendered per request.**
+`proxy.ts` makes 128 random bits per page request and sends `script-src 'self' 'nonce-...'
+'strict-dynamic'`, `style-src 'self' 'nonce-...'`, `connect-src 'self'`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri 'none'`, no other site anywhere. Next.js puts the nonce on its own
+scripts (checked live: 9 of 9). Nonces need per-request rendering, which Cache Components and
+Partial Prerendering cannot do (Next.js's own CSP guide), so `cacheComponents` and
+`partialPrefetching` are turned off. Two allowances: `style-src-attr 'unsafe-inline'`, because
+`style=""` attributes cannot carry a nonce (they cannot run code, and React escapes their values;
+needed for things like a confidence bar's width); and in `next dev` only, `'unsafe-eval'` and inline
+styles, which the development server needs. The other SECURITY.md section 7 headers (nosniff,
+X-Frame-Options DENY, Referrer-Policy no-referrer, Permissions-Policy, COOP, CORP) come from
+`next.config.ts`. Still no HSTS on localhost (D35).
+
+**D77. Theme without a script: a cookie and CSS.**
+Light, dark or follow the system. The choice is kept in `__Host-ns_theme` ("light" or "dark",
+Secure, SameSite=Strict; no cookie = system), which the root layout reads to render
+`<html data-theme>`. Following the system is done in CSS (`prefers-color-scheme`). The usual
+approach (the `next-themes` package) needs an inline script before the page paints, which the
+strict policy would have to allow; so `next-themes` is not used, unlike the M4 plan said. All
+colours are CSS variables; a test keeps the two copies of the dark values equal.
+
+**D78. Base components written in the shadcn/ui style by hand.**
+Button, input, label, checkbox, radio group, alert, dropdown menu, dialog and separator, on the
+`radix-ui` primitives with `class-variance-authority`, `clsx` and `tailwind-merge`, styled to
+DESIGN.md (1px borders, 6px and 4px corners, one accent, shadows only on menus and dialogs).
+Written by hand instead of with the shadcn command line, which installs the newest releases and
+would skip the 7-day wait (D10). Inter comes from `@fontsource-variable/inter` (upright weights only,
+served from our own address). Packages installed with `npm install --before=<7 days ago>`.

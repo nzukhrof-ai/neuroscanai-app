@@ -74,8 +74,10 @@ uv run python -m app.worker
 cd frontend
 npm ci
 npx next telemetry disable
-npm run dev
-# open http://localhost:3000
+npm run dev                       # listens on 127.0.0.1:3000 only
+# open https://localhost:8443  (Caddy serves the frontend and the API on one address)
+# In .env, FRONTEND_ORIGIN must be https://localhost:8443 (email links and Google return there).
+# Do not use http://localhost:3000 directly: the session cookies would not reach the API from it.
 
 # 6. Pre-commit checks (once, from the repo root)
 backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pre-commit install
@@ -97,8 +99,8 @@ Without these settings everything else works; `/auth/google/*` answers 404. To t
    No JavaScript origins are needed: the browser never talks to Google from page scripts.
 5. Copy the client ID and secret into `.env` with an editor (never into a chat, issue or commit):
    `GOOGLE_CLIENT_ID=...` and `GOOGLE_CLIENT_SECRET=...`, then restart the API.
-6. Try it: open https://localhost:8443/auth/google/start in the browser. Until the frontend exists
-   (M4), Google sends you on to http://localhost:3000/..., which shows the next step's address.
+6. Try it: open https://localhost:8443/auth/google/start in the browser. Google sends you back to
+   a page of the frontend on https://localhost:8443 (the sign-in pages arrive later in M4).
 
 The API endpoints are described in `docs/api.md`.
 

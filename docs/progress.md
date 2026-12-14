@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## M0 — repository setup (done, on main)
 
@@ -241,7 +241,7 @@ What commit 4 delivered (D45 to D48):
 - Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
 - `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
 
-## M3 — upload pipeline, mock inference worker, facts card (in progress)
+## M3 — upload pipeline, mock inference worker, facts card (done, on main)
 
 Goal in simple words: a signed-in user sends one scan file. The server checks its real type and size,
 encrypts it straight away and queues a job. A separate worker opens it in a locked-down child process
@@ -272,7 +272,7 @@ Agreed answers (owner, 2026-12-13; D50 to D55):
 | Commit 2: upload endpoint | Done: `f1abd1b`; CI green (checked by the owner) |
 | Commit 3: worker and safe parsing | Done: `4f0309b`; CI green, 526 passed on Linux including the memory-limit test (checked by the owner) |
 | Commit 4: mock inference, facts card, docs | Done (this commit). 609 tests pass locally, 1 skipped (the Linux-only memory-limit test); ruff, mypy, bandit clean; Semgrep with the CI rule sets: no findings. CI result not yet checked |
-| Pull request | Next; the owner opens it |
+| Pull request | Merged by the owner: PR #8, merge commit `079c8ef` on `main` |
 
 What commit 1 delivered (D50 to D57):
 - `app/core/permissions.py`: the only place role rules live; a test fails on role checks elsewhere.
@@ -327,6 +327,44 @@ What commit 4 delivered (D68 to D73):
 
 Open points for the owner (D70), settled at the start of M4 (D74): every 2D image, a single DICOM
 slice included, gets hemisphere `cannot_verify` and `regions` `[]`.
+
+## M4 — frontend shell, design system, auth pages (in progress)
+
+Goal in simple words: real screens. People can sign up, confirm their email, sign in (with the
+code step when 2FA is on), sign in with Google, reset a forgotten password and turn on 2FA with a
+QR code, inside an app frame (sidebar, top bar) styled per DESIGN.md. Branch `m4-frontend-shell`.
+
+Agreed answers (owner, 2026-12-14):
+1. Frontend served through Caddy on the same address as the API, https://localhost:8443 (D75).
+2. The sidebar shows every item; pages from later milestones show a placeholder.
+3. Playwright in CI against a fake API, plus one live check on the owner's machine.
+4. The password strength meter (about 400 KB) is fine, loaded only on the password pages.
+5. After commit 3: screenshots of the dashboard and a placeholder page, light and dark, desktop
+   width, in `docs/screenshots/`; the owner reviews the design before the auth pages are built.
+
+| Step | State |
+|---|---|
+| Commit 0: no location claims on 2D images (D74) | Done: `36c9260`; CI green (checked by the owner) |
+| Commit 1: one address, CSP and headers, design tokens, base components | Done (this commit) |
+| Commit 2: API client, single-flight refresh across tabs, session, guards | Next |
+| Commit 3: app frame, then screenshots for the owner's review | |
+| Commit 4: sign-up, verify email, sign-in, code step, forgot and reset password | |
+| Commit 5: 2FA settings, Google pages, Playwright, docs | |
+
+What commit 1 delivered (D75 to D78):
+- Caddy serves the frontend and the API on https://localhost:8443; `FRONTEND_ORIGIN` changed,
+  `NEXT_PUBLIC_API_URL` removed, `npm run dev` listens on 127.0.0.1:3000 only.
+- `proxy.ts`: Content-Security-Policy with a fresh nonce per page request; other security headers
+  in `next.config.ts`. Cache Components turned off (nonces need per-request rendering).
+- Design tokens in `app/globals.css` (slate greys, #1F5FBF accent, status colours, 6/4 px corners,
+  DESIGN.md type sizes, tabular figures), light/dark/system theme without a script, Inter served
+  locally.
+- Base components in `components/ui/`. New packages: radix-ui 1.8.3, class-variance-authority
+  0.7.1, clsx 2.1.1, tailwind-merge 3.7.3, lucide-react 1.88.0, @fontsource-variable/inter 5.3.1
+  (npm audit: 0 vulnerabilities).
+- 18 frontend tests (CSP, nonce, proxy, headers, theme, tokens, components). Live check through
+  Caddy with the production build: headers present, 9 of 9 scripts carry the nonce, `/health`
+  and `/auth/csrf` reach the API.
 
 ## Requirements for later milestones
 
@@ -386,6 +424,9 @@ Not scheduled yet; picked up once M0 to M8 work.
   synthetic compressed test files of each kind.
 
 ## Waiting on the owner
+
+- In `.env`, change `FRONTEND_ORIGIN` to `https://localhost:8443` and delete the
+  `NEXT_PUBLIC_API_URL` line (D75), then restart the API.
 
 - Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
   M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its
