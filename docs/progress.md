@@ -325,8 +325,8 @@ What commit 4 delivered (D68 to D73):
   determinism and coverage over 200 volumes (all labels, sides, both sides of the threshold, card
   agrees with the mask), real child end to end, every worker outcome, and the API.
 
-Open points for the owner (D70): hemisphere `cannot_verify` for every 2D image, also a single
-DICOM slice (CLAUDE.md names JPG/PNG only); and whether `regions` should be allowed on 2D images.
+Open points for the owner (D70), settled at the start of M4 (D74): every 2D image, a single DICOM
+slice included, gets hemisphere `cannot_verify` and `regions` `[]`.
 
 ## Requirements for later milestones
 

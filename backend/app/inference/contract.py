@@ -5,8 +5,8 @@ Two models:
   it is strict (no type coercion, unknown fields refused, closed lists of values).
 - FactsCard: what is stored and returned. Built only by `build_facts_card`, which applies the rules
   that do not depend on the model: the "uncertain" threshold, 2D images (hemisphere cannot be
-  verified, no volume), "no tumor" and "not a brain MRI". The card checks the same rules itself,
-  so an inconsistent card cannot be made by any route.
+  verified, no regions, no volume), "no tumor" and "not a brain MRI". The card checks the same
+  rules itself, so an inconsistent card cannot be made by any route.
 
 Everything the report-writing LLM will later see (SECURITY.md section 13) comes from here, so no
 free text is allowed: labels, hemispheres and regions are fixed lists.
@@ -135,6 +135,8 @@ class FactsCard(BaseModel):
         if self.input_type is InputType.IMAGE_2D:
             if self.hemisphere is not Hemisphere.CANNOT_VERIFY or self.volume_ml is not None:
                 raise ValueError("2D image: hemisphere is cannot_verify and volume_ml is null")
+            if self.regions:
+                raise ValueError("2D image: regions must be empty")
         elif self.volume_ml is None:
             raise ValueError("a tumor in a 3D volume needs volume_ml")
         return self
@@ -176,6 +178,7 @@ def build_facts_card(
         confidence=finding.confidence,
         uncertain=finding.confidence < uncertain_threshold,
     )
+    regions: list[Region]
     if finding.label is TumorLabel.NO_TUMOR:
         if mask_id is not None:
             raise InvalidFindingError("a mask for a scan without a tumor")
@@ -183,13 +186,14 @@ def build_facts_card(
     else:
         if mask_id is None:
             raise InvalidFindingError("a tumor without a mask")
-        regions = list(finding.regions)
         mask_file = mask_file_name(mask_id)
         if input_type is InputType.IMAGE_2D:
-            # A single image does not show which side is which (CLAUDE.md); no volume either.
-            hemisphere, volume_ml = Hemisphere.CANNOT_VERIFY, None
+            # Any 2D image, a single DICOM slice included (D70): a side or a lobe cannot be
+            # checked against one slice, so neither is claimed; no volume either.
+            hemisphere, regions, volume_ml = Hemisphere.CANNOT_VERIFY, [], None
         else:
-            hemisphere, volume_ml = finding.hemisphere, finding.volume_ml
+            hemisphere, regions = finding.hemisphere, list(finding.regions)
+            volume_ml = finding.volume_ml
     try:
         return FactsCard(
             input_type=input_type,

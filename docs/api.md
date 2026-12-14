@@ -250,7 +250,7 @@ brain MRI. Every key is always present (D69):
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
-| 2D image | `hemisphere` is `cannot_verify` and `volume_ml` is null when there is a tumor |
+| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 

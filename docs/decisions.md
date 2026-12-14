@@ -519,7 +519,8 @@ without a volume, a different model's answer) fails the scan with the new failur
 PostgreSQL's `jsonb` does not keep key order, so `GET /scans/{id}` returns it through the model,
 in the order of CLAUDE.md and with a typed schema for the frontend.
 
-**D70. How the CLAUDE.md rules are read (owner to confirm the first two).**
+**D70. How the CLAUDE.md rules are read.** (The first point was settled by the owner on 2026-12-14,
+see "M4 start" below.)
 - 2D: `hemisphere` is `cannot_verify` for every 2D image, also a single DICOM slice. CLAUDE.md
   names JPG/PNG only; a single slice does have an orientation, but one slice is a weak basis for
   a side, and one rule is simpler to check. `regions` stay allowed on 2D images (CLAUDE.md does
@@ -555,3 +556,13 @@ image, mask, card and the end of the scan are committed in one transaction.
 `ml/README.md` planned the mock wrappers in `ml/`. The worker has to import the analyzer, and the
 backend is its own uv project; importing from a folder outside it would need path tricks or a
 second package. `ml/` keeps training notes and export steps for Phase 3; weights stay out of git.
+
+## M4 start — owner's answer on D70 (2026-12-14)
+
+**D74. No location claims on any 2D image.**
+For every 2D image, a single DICOM slice included, `hemisphere` is `cannot_verify` and `regions` is
+`[]`. A single slice does have an orientation, but one slice is a weak basis for a side or a lobe, and
+the report check (CGVM) could not verify such a claim against it. `build_facts_card` drops whatever the
+model reported, the card refuses a 2D card with a side or a region, and the mock no longer reports
+them for 2D. CLAUDE.md and `docs/api.md` updated. The report-writing LLM will therefore see no
+location at all for 2D images, so the report says nothing about where the tumor is.
