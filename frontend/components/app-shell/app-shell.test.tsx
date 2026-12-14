@@ -170,7 +170,7 @@ describe("pages", () => {
     );
     const account = screen.getByRole("region", { name: "Account" });
     expect(within(account).getByText("Clinician")).toBeDefined();
-    expect(within(account).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe("/settings");
+    expect(within(account).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe("/settings/security");
   });
 
   it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {

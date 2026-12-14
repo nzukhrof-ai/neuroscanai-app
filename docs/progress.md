@@ -337,7 +337,8 @@ QR code, inside an app frame (sidebar, top bar) styled per DESIGN.md. Branch `m4
 Agreed answers (owner, 2026-12-14):
 1. Frontend served through Caddy on the same address as the API, https://localhost:8443 (D75).
 2. The sidebar shows every item; pages from later milestones show a placeholder.
-3. Playwright in CI against a fake API, plus one live check on the owner's machine.
+3. Playwright in CI against a fake API, plus one live check on the owner's machine (both done in
+   commit 5, D91).
 4. The password strength meter (about 400 KB) is fine, loaded only on the password pages.
 5. After commit 3: screenshots of the dashboard and a placeholder page, light and dark, desktop
    width, in `docs/screenshots/`; the owner reviews the design before the auth pages are built.
@@ -350,8 +351,8 @@ Agreed answers (owner, 2026-12-14):
 | Commit 3: app frame, then screenshots for the owner's review | Done: `3a3cc6a`; design approved by the owner with five changes |
 | Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
 | Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done: `d732c63`; sign-in and sign-up design approved by the owner. CI failed in Semgrep (next row) |
-| Semgrep fix for commit 4 | Done (this commit). `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
-| Commit 5: 2FA settings, Google pages, Playwright, docs | |
+| Semgrep fix for commit 4 | Done: `8ef5a12`, pushed. `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
+| Commit 5: security settings, Google pages, Playwright in CI, docs | Done (this commit). Waiting for the owner's review of the security settings screenshots; then the pull request (the owner opens it) |
 
 What commit 1 delivered (D75 to D78):
 - Caddy serves the frontend and the API on https://localhost:8443; `FRONTEND_ORIGIN` changed,
@@ -411,6 +412,27 @@ What commit 4 delivered (D87 to D89):
 - Screenshots: `sign-in-light.png`, `sign-in-dark.png`, `sign-up-light.png`, `sign-up-dark.png`.
 - Not yet: the Google link and finish-sign-up pages and 2FA settings (commit 5).
 
+What commit 5 delivered (D90 to D93):
+- `/settings` (list of settings pages) and `/settings/security`: turn on two-factor (password again,
+  QR code drawn in the page as SVG, the key for typing in, a code from the app), recovery codes shown
+  once with copy and download and "I have saved these codes", turn off and new recovery codes (each
+  with password and code), admins cannot turn it off, sign out of all devices.
+- `/sign-in/google/link` (link an existing account with its password; the code step follows when
+  two-factor is on) and `/sign-up/google` (role and consent), both with the "start again" state.
+- Fix found on the way (D90): a wrong password on the two-factor settings would have been sent
+  twice and signed the user out; those calls now refresh only on the API's "sign in" 401.
+- Playwright in CI against a fake API (D91): new job "Browser tests", 13 tests, including the M4
+  requirement in a real browser: two tabs with an expired access token send exactly one refresh.
+- The live check on this machine now also turns two-factor on with a real code, signs in with a
+  recovery code at the code step and turns it off, against the real API: passed.
+- New packages: qrcode-generator 2.0.4, jsqr 1.4.0 (dev); npm audit: 0 vulnerabilities.
+- Shared pieces: role and consent fields (sign-up and Google sign-up), the "sign out of all devices"
+  dialog (account menu and security page), the panel (dashboard and settings).
+- 158 Vitest tests (33 new: QR decoding, the 401 rule, the security page, the Google pages), eslint
+  and tsc clean, build passes, 13 Playwright tests pass (39 of 39 with each repeated 3 times).
+- Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
+  console errors).
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -423,6 +445,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   same refresh token twice, which the server treats as theft and signs the user out. Also across browser
   tabs (for example with a lock in `navigator.locks` or a BroadcastChannel). Needs a test that fires
   several requests with an expired access token and checks exactly one refresh is sent.
+  Met in commit 2 (D79, Vitest) and commit 5 (D91, two real browser tabs in Playwright).
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
   pages read it from the fragment and post it to the API (D23). Met in commit 4 (D87), tested in
@@ -484,9 +507,9 @@ Not scheduled yet; picked up once M0 to M8 work.
 ## Waiting on the owner
 
 
-- Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
-  M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its
-  address shows the result.
+- Try the real Google sign-in in a browser: "Sign in with Google" on https://localhost:8443/sign-in.
+  All the pages Google can return to exist now (M4 commit 5); the browser suite covers them only
+  against a fake API.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

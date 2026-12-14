@@ -3,17 +3,9 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
+import { SignOutEverywhereDialog } from "@/components/session/sign-out-everywhere-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +32,7 @@ function problemText(error: unknown): string {
  * Signing out of all devices asks first, because it also ends sessions on other computers.
  */
 export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
-  const { user, signOut, signOutEverywhere } = useSession();
+  const { user, signOut } = useSession();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [confirmAll, setConfirmAll] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,11 +46,11 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
     applyTheme(next);
   };
 
-  const run = async (action: () => Promise<void>) => {
+  const signOutHere = async () => {
     setBusy(true);
     setProblem(null);
     try {
-      await action();
+      await signOut();
       // Signed out: the page guard sends the browser to sign-in.
     } catch (error) {
       setProblem(problemText(error));
@@ -90,7 +82,7 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={busy} onSelect={() => void run(signOut)}>
+          <DropdownMenuItem disabled={busy} onSelect={() => void signOutHere()}>
             Sign out
           </DropdownMenuItem>
           <DropdownMenuItem disabled={busy} onSelect={() => setConfirmAll(true)}>
@@ -99,33 +91,9 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog open={confirmAll} onOpenChange={(open) => !busy && setConfirmAll(open)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Sign out of all devices?</DialogTitle>
-            <DialogDescription>
-              Every session ends, on this device and on every other. You will need to sign in again.
-            </DialogDescription>
-          </DialogHeader>
-          {problem && confirmAll ? (
-            <Alert tone="error">
-              <AlertDescription className="text-text">{problem}</AlertDescription>
-            </Alert>
-          ) : null}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="secondary" disabled={busy}>
-                Cancel
-              </Button>
-            </DialogClose>
-            <Button loading={busy} onClick={() => void run(signOutEverywhere)}>
-              Sign out everywhere
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SignOutEverywhereDialog open={confirmAll} onOpenChange={setConfirmAll} />
 
-      {problem && !confirmAll ? (
+      {problem ? (
         <div className="fixed top-14 right-4 z-40 w-80 shadow-float">
           <Alert tone="error">
             <AlertDescription className="text-text">Could not sign out. {problem}</AlertDescription>

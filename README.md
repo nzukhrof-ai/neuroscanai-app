@@ -99,8 +99,9 @@ Without these settings everything else works; `/auth/google/*` answers 404. To t
    No JavaScript origins are needed: the browser never talks to Google from page scripts.
 5. Copy the client ID and secret into `.env` with an editor (never into a chat, issue or commit):
    `GOOGLE_CLIENT_ID=...` and `GOOGLE_CLIENT_SECRET=...`, then restart the API.
-6. Try it: open https://localhost:8443/auth/google/start in the browser. Google sends you back to
-   a page of the frontend on https://localhost:8443 (the sign-in pages arrive later in M4).
+6. Try it: on https://localhost:8443/sign-in click "Sign in with Google". Google sends you back to
+   the dashboard, to the code step (two-factor on), to "Link your Google account" (an account with
+   that email exists: enter its password once) or to "Finish creating your account" (role and consent).
 
 The API endpoints are described in `docs/api.md`.
 
@@ -123,7 +124,18 @@ npm run lint
 npm run typecheck
 ```
 
-The same checks run in GitHub Actions on every push, plus Semgrep and Gitleaks.
+Browser tests (Playwright). The first time: `npx playwright install chromium`.
+
+```
+cd frontend
+npm run build && npm run e2e      # the CI suite: production server on 127.0.0.1:3100, fake API in the tests
+npm run screenshots               # design screenshots into docs/screenshots (app running behind Caddy)
+$env:E2E_LIVE="1"; npx playwright test e2e/live-auth.spec.ts
+                                  # live check against the real API and Mailpit (API, Caddy, frontend running);
+                                  # creates a synthetic e2e-<time>@example.com account in the development database
+```
+
+The same checks run in GitHub Actions on every push (the browser suite included), plus Semgrep and Gitleaks.
 
 ## Stopping the services
 

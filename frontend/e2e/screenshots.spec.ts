@@ -119,6 +119,34 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// Security settings (M4 commit 5): the two-factor setup step with the QR code. The setup call is
+// answered here with a synthetic secret; the QR code is drawn by the page itself.
+const SYNTHETIC_SECRET = "SYNTHETIC".padEnd(32, "A");
+for (const theme of ["light", "dark"] as const) {
+  test(`security settings, two-factor setup with QR code, ${theme}`, async ({ page }) => {
+    const errors = await signedIn(page, theme);
+    await page.route("**/auth/2fa/setup", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          otpauth_uri: `otpauth://totp/NeuroScanAI:clinician%40example.com?secret=${SYNTHETIC_SECRET}&issuer=NeuroScanAI`,
+          secret: SYNTHETIC_SECRET,
+        }),
+      }),
+    );
+    await page.goto("/settings/security");
+    await settle(page);
+    await page.getByRole("button", { name: "Turn on" }).click();
+    await page.getByLabel("Current password").fill("glacier-violin-tundra-41");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `security-2fa-setup-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
+}
+
 test("account menu open, light", async ({ page }) => {
   const errors = await signedIn(page, "light");
   await page.goto("/");

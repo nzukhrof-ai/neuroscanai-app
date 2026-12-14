@@ -9,6 +9,11 @@ export function canOpenAdmin(user: Pick<User, "role"> | null): boolean {
   return user?.role === "admin";
 }
 
+/** Admins must keep two-factor authentication on (D39, D42): no "Turn off" for them. */
+export function mustKeepTwoFactor(user: Pick<User, "role"> | null): boolean {
+  return user?.role === "admin";
+}
+
 const ROLE_LABELS: Record<User["role"], string> = {
   clinician: "Clinician",
   researcher: "Researcher",

@@ -49,11 +49,10 @@ export interface Crumb {
   href?: string;
 }
 
-/**
- * Names of pages below a sidebar item, by path (for example "/settings/security": "Security").
- * Empty for now; later milestones add their nested pages here.
- */
-export const SUBPAGES: Readonly<Record<string, string>> = {};
+/** Names of pages below a sidebar item, by path. Later milestones add their nested pages here. */
+export const SUBPAGES: Readonly<Record<string, string>> = {
+  "/settings/security": "Security",
+};
 
 /**
  * A sidebar page shows only its own name ("History"). A page below one shows the trail

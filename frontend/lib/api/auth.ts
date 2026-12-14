@@ -44,6 +44,7 @@ function signInResult(status: number, data: unknown): SignInResult {
 export function authApi(client: ApiClient = apiClient()) {
   const call = client.request.bind(client);
   const noRefresh = { refresh: false } as const;
+  const onlySession = { refresh: "session" } as const;
 
   return {
     me: async () => (await call<User>("GET", "/auth/me")).data,
@@ -97,20 +98,32 @@ export function authApi(client: ApiClient = apiClient()) {
         })
       ).data,
 
-    // Two-factor settings: signed in, so an expired access token is refreshed as usual.
+    // Two-factor settings: signed in, so an expired access token is refreshed, but only on the
+    // API's "sign in" 401; their own 401 means a wrong password or code and is never resent (D90).
     // `password` is left out for accounts without one (they need a recent sign-in instead).
     startTwoFactor: async (password?: string) =>
-      (await call<TwoFactorSetup>("POST", "/auth/2fa/setup", { body: { password } })).data,
+      (await call<TwoFactorSetup>("POST", "/auth/2fa/setup", { body: { password }, ...onlySession }))
+        .data,
 
     confirmTwoFactor: async (code: string) =>
-      (await call<RecoveryCodes>("POST", "/auth/2fa/confirm", { body: { code } })).data,
+      (await call<RecoveryCodes>("POST", "/auth/2fa/confirm", { body: { code }, ...onlySession }))
+        .data,
 
     disableTwoFactor: async (code: string, password?: string) =>
-      (await call<Message>("POST", "/auth/2fa/disable", { body: { password, code } })).data,
+      (
+        await call<Message>("POST", "/auth/2fa/disable", {
+          body: { password, code },
+          ...onlySession,
+        })
+      ).data,
 
     newRecoveryCodes: async (code: string, password?: string) =>
-      (await call<RecoveryCodes>("POST", "/auth/2fa/recovery-codes", { body: { password, code } }))
-        .data,
+      (
+        await call<RecoveryCodes>("POST", "/auth/2fa/recovery-codes", {
+          body: { password, code },
+          ...onlySession,
+        })
+      ).data,
 
     // After Google: the step lives in its own cookie; 401 means it expired (start again).
     googlePending: async () =>

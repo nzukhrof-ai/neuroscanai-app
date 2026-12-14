@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { authApi } from "./auth";
-import { createApiClient, CSRF_FAILED_DETAIL, type ClientEnvironment } from "./client";
+import {
+  createApiClient,
+  CSRF_FAILED_DETAIL,
+  SIGN_IN_REQUIRED_DETAIL,
+  type ClientEnvironment,
+} from "./client";
 import { ApiError, errorFromResponse, waitText } from "./errors";
+
+const RIGHT_PASSWORD = ["right", "horse", "battery"].join(" ");
 
 // ---------------------------------------------------------------- a fake API with real rules
 
@@ -20,7 +27,8 @@ function fakeServer() {
     refreshCalls: 0,
     csrfCalls: 0,
     csrfValid: "csrf-1",
-    log: [] as { method: string; path: string; csrf: string | null }[],
+    wrongPasswords: 0,
+    log:[] as { method: string; path: string; csrf: string | null }[],
   };
 
   const json = (status: number, body: unknown) =>
@@ -58,8 +66,18 @@ function fakeServer() {
       return new Response(null, { status: 204 });
     }
     if (path === "/auth/me" || path === "/scans/x" || path === "/auth/2fa/setup") {
-      if (!server.accessValid || server.revoked) return json(401, { detail: "Sign in first." });
+      if (!server.accessValid || server.revoked) return json(401, { detail: SIGN_IN_REQUIRED_DETAIL });
       return json(200, { id: "u1", email: "a@example.com", role: "clinician" });
+    }
+    if (path === "/auth/2fa/disable") {
+      // Its own 401 means a wrong password; like the API, every wrong one is counted.
+      if (!server.accessValid || server.revoked) return json(401, { detail: SIGN_IN_REQUIRED_DETAIL });
+      const body = JSON.parse(String(init.body)) as { password?: string };
+      if (body.password !== RIGHT_PASSWORD) {
+        server.wrongPasswords += 1;
+        return json(401, { detail: "Password is incorrect." });
+      }
+      return json(200, { message: "Two-factor authentication is off." });
     }
     if (path === "/auth/login") return json(401, { detail: "Email or password is incorrect." });
     return json(404, { detail: "Not found." });
@@ -214,6 +232,68 @@ describe("refresh after the access token expired", () => {
 
     expect(server.refreshCalls).toBe(0);
     expect(ended).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------- 401 that is the call's answer
+
+describe("two-factor settings: a 401 can be the answer, not an expired session (D90)", () => {
+  it("a wrong password is reported once: no refresh, not sent again, still signed in", async () => {
+    const { server, fetch } = fakeServer();
+    server.accessValid = true;
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+    const ended = vi.fn();
+    client.onSessionEnded(ended);
+
+    await expect(authApi(client).disableTwoFactor("123456", "wrong password!")).rejects.toMatchObject({
+      status: 401,
+      message: "Password is incorrect.",
+    });
+
+    expect(server.refreshCalls).toBe(0);
+    expect(server.wrongPasswords).toBe(1); // counted once toward the lockout, not twice
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it("an expired access token is still refreshed once, then the call goes through", async () => {
+    const { server, fetch } = fakeServer(); // access token expired
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+
+    const result = await authApi(client).disableTwoFactor("123456", RIGHT_PASSWORD);
+
+    expect(result.message).toBe("Two-factor authentication is off.");
+    expect(server.refreshCalls).toBe(1);
+  });
+
+  it("a wrong password after the refresh is the answer, not a sign-out", async () => {
+    const { server, fetch } = fakeServer(); // access token expired
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+    const ended = vi.fn();
+    client.onSessionEnded(ended);
+
+    await expect(authApi(client).disableTwoFactor("123456", "wrong password!")).rejects.toMatchObject({
+      status: 401,
+      message: "Password is incorrect.",
+    });
+
+    expect(server.refreshCalls).toBe(1);
+    expect(server.wrongPasswords).toBe(1);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it("an ended session is still reported as ended", async () => {
+    const { server, fetch } = fakeServer();
+    server.revoked = true;
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+    const ended = vi.fn();
+    client.onSessionEnded(ended);
+
+    await expect(authApi(client).disableTwoFactor("123456", RIGHT_PASSWORD)).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(server.wrongPasswords).toBe(0);
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 });
 

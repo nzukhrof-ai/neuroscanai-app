@@ -1,8 +1,11 @@
+import { createHmac } from "node:crypto";
+
 import { expect, request, test, type Page } from "@playwright/test";
 
 // The whole account flow against the real API and Mailpit, in a real browser:
 // sign up, confirm from the email, sign in, sign out, forgot password, reset from the email,
-// sign in with the new password. Creates a synthetic account (e2e-<time>@example.com) in the
+// sign in with the new password, turn on two-factor (a real code computed from the key the page
+// shows), sign in through the code step with a recovery code, turn it off. Creates a synthetic account (e2e-<time>@example.com) in the
 // development database, so it runs only when asked:  E2E_LIVE=1 npx playwright test live-auth
 // (with the API, the worker not needed, Caddy, Next.js and Mailpit running).
 
@@ -85,4 +88,58 @@ test("sign up, confirm, sign in, sign out, reset the password", async ({ page })
   await expect(page.getByRole("heading", { name: "Password changed" })).toBeVisible();
 
   await signIn(page, email, second);
+
+  // Two-factor against the real API: the key the page shows, a real TOTP code from it.
+  await page.goto("/settings/security");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByLabel("Current password").fill(second);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+  const key = (await page.getByLabel("Setup key").textContent())!.replace(/\s+/g, "");
+  await page.getByLabel("6-digit code").fill(totp(key));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  const list = page.getByRole("list", { name: "Recovery codes" });
+  await expect(list.getByRole("listitem")).toHaveCount(10);
+  const codes = await list.getByRole("listitem").allTextContents();
+  await page.getByRole("checkbox", { name: "I have saved these codes somewhere safe" }).check();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Authenticator app: On")).toBeVisible();
+
+  // Sign out, then in again through the code step, with a recovery code (the app's code of this
+  // 30 seconds was just used, and the API accepts each step only once).
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in/);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(second);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in\/code/);
+  await page.getByLabel("Code").fill(codes[0]!);
+  await page.getByRole("button", { name: "Verify" }).click();
+  // Signed out from the security page, so sign-in brings the browser back there (`next`).
+  await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+
+  // Turn it off again, with another recovery code.
+  await page.getByRole("button", { name: "Turn off" }).click();
+  const dialog = page.getByRole("dialog", { name: "Turn off two-factor authentication?" });
+  await dialog.getByLabel("Current password").fill(second);
+  await dialog.getByLabel("Code").fill(codes[1]!);
+  await dialog.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByText("Authenticator app: Off")).toBeVisible();
 });
+
+/** The current RFC 6238 code for a base32 key (SHA-1, 6 digits, 30 seconds), as an app shows it. */
+function totp(base32: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of base32.toUpperCase().replace(/=+$/, "")) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+  }
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  const value = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return String(value).padStart(6, "0");
+}

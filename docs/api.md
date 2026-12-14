@@ -132,10 +132,15 @@ commit 4) leave it out and must have signed in within the last 10 minutes, other
 in `/confirm`). Limit: 20 calls per 15 minutes per account. 409 when the state does not fit (already on,
 not on, setup not started).
 
+These endpoints answer 401 for two different things: `Sign in to continue.` (the access token has
+expired: refresh, then send again) and a wrong password or code (`Password is incorrect.`, `The code is
+incorrect...`: show it, never send it again, or a wrong password would count twice). The frontend
+refreshes only on the first (D90).
+
 ### `POST /auth/2fa/setup`
 Body: `{"password"}`. 200 `{"otpauth_uri", "secret"}`. Draw the QR code from `otpauth_uri` in the page
-(M4); show `secret` for typing in by hand. Nothing is switched on yet; calling it again makes a new
-secret.
+(done in M4, D92: never sent to another service to be drawn); show `secret` for typing in by hand.
+Nothing is switched on yet; calling it again makes a new secret.
 
 ### `POST /auth/2fa/confirm`
 Body: `{"code"}` from the app. 200 `{"recovery_codes": [10 codes], "detail"}`: the app is on, the

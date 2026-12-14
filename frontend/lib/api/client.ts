@@ -19,6 +19,8 @@
 import { ApiError, errorFromResponse, NETWORK_ERROR } from "./errors";
 
 export const CSRF_FAILED_DETAIL = "Missing or invalid security token. Reload the page and try again.";
+/** The API's 401 when the access token is missing, expired or its session has ended. */
+export const SIGN_IN_REQUIRED_DETAIL = "Sign in to continue.";
 const REFRESH_LOCK = "ns-auth-refresh";
 const LAST_REFRESH_KEY = "ns-auth-last-refresh";
 
@@ -29,8 +31,11 @@ export interface RequestOptions {
   /**
    * Refresh the session and retry once when the reply is 401 (default true). Off for calls where
    * 401 means "wrong password or code" or "this step expired", not "access token expired".
+   * "session": signed-in calls whose own answer can also be 401 (the two-factor settings: wrong
+   * password or code). Refresh only when the 401 is the API's "sign in" answer; any other 401 is
+   * the call's result and is never sent again (a resent password would count twice, D90).
    */
-  refresh?: boolean;
+  refresh?: boolean | "session";
 }
 
 export interface ApiResponse<T> {
@@ -154,10 +159,15 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     const sentAt = env.now();
     let response = await sendWithCsrf(method, path, options.body);
 
-    if (response.status === 401 && options.refresh !== false) {
+    const onlySession = options.refresh === "session";
+    /** A 401 that means "not signed in" (for "session" calls, only the API's own text). */
+    const signedOut = async (reply: Response) =>
+      reply.status === 401 && (!onlySession || (await hasDetail(reply, SIGN_IN_REQUIRED_DETAIL)));
+
+    if (options.refresh !== false && (await signedOut(response))) {
       const refreshed = await ensureRefreshed(sentAt);
       if (refreshed) response = await sendWithCsrf(method, path, options.body);
-      if (response.status === 401) {
+      if (!refreshed || (await signedOut(response))) {
         for (const listener of sessionEndedListeners) listener();
       }
     }
@@ -183,13 +193,18 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
   };
 }
 
-async function isCsrfRefusal(response: Response): Promise<boolean> {
+/** Whether the reply's `detail` is exactly this text (the body stays readable). */
+async function hasDetail(response: Response, detail: string): Promise<boolean> {
   try {
     const body = (await response.clone().json()) as { detail?: unknown };
-    return body.detail === CSRF_FAILED_DETAIL;
+    return body.detail === detail;
   } catch {
     return false;
   }
+}
+
+function isCsrfRefusal(response: Response): Promise<boolean> {
+  return hasDetail(response, CSRF_FAILED_DETAIL);
 }
 
 function browserEnvironment(): ClientEnvironment {

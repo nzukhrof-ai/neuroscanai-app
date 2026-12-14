@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "@/lib/api/auth";
-import type { ApiClient, ApiResponse, Method, RequestOptions } from "@/lib/api/client";
+import type { ApiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { RedirectWhenSignedIn } from "@/lib/session/guards";
 import { SessionProvider } from "@/lib/session/session-provider";
+import { fakeApi, type Handler } from "@/lib/testing/fake-client";
 
 import { CheckEmail } from "./check-email/check-email";
 import { ForgotPasswordForm } from "./forgot-password/forgot-password-form";
@@ -32,36 +33,6 @@ const USER: User = {
 const TOKEN = "synthetic-link".padEnd(43, "x");
 const STRONG_PHRASE = ["glacier", "violin", "tundra", "41"].join("-");
 const OTHER_PHRASE = ["zebra", "kettle", "orbit", "plume"].join(" ");
-
-type Handler = (body: unknown) => unknown;
-
-/** A fake API: each "METHOD /path" answers with a handler's value (status 200) or its throw. */
-function fakeApi(handlers: Record<string, Handler>) {
-  const calls: { call: string; body: unknown }[] = [];
-  const client: ApiClient = {
-    async request<T>(method: Method, path: string, options?: RequestOptions) {
-      const call = `${method} ${path}`;
-      calls.push({ call, body: options?.body });
-      const handler =
-        handlers[call] ??
-        (call === "GET /auth/me"
-          ? () => {
-              throw new ApiError(401, "Sign in first.");
-            }
-          : undefined);
-      if (!handler) throw new Error(`unexpected call ${call}`);
-      const value = handler(options?.body);
-      if (value && typeof value === "object" && "status" in value && "data" in value) {
-        return value as ApiResponse<T>;
-      }
-      return { status: 200, data: value as T };
-    },
-    onSessionEnded: () => () => undefined,
-    resetCsrf() {},
-  };
-  const sent = (call: string) => calls.filter((entry) => entry.call === call);
-  return { client, calls, sent };
-}
 
 function renderWith(client: ApiClient, page: ReactNode) {
   return render(<SessionProvider client={client}>{page}</SessionProvider>);
@@ -291,7 +262,7 @@ describe("verify email", () => {
     const api = fakeApi({ "POST /auth/verify-email": () => ({ message: "ok" }) });
     renderWith(api.client, <VerifyEmail />);
     expect(await screen.findByRole("heading", { name: "Email confirmed" })).toBeDefined();
-    expect(api.sent("POST /auth/verify-email")).toEqual([
+    expect(api.sent("POST /auth/verify-email")).toMatchObject([
       { call: "POST /auth/verify-email", body: { token: TOKEN } },
     ]);
     expect(window.location.hash).toBe("");

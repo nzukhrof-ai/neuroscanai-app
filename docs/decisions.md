@@ -738,3 +738,73 @@ element methods), once for every test file. `e2e/live-auth.spec.ts` runs the who
 Chromium against the real API and Mailpit (sign up, confirm from the email, sign in, sign out,
 forgot password, reset from the email, sign in with the new password). It creates a synthetic
 account (`e2e-<time>@example.com`) in the development database, so it runs only with `E2E_LIVE=1`.
+
+## M4 commit 4 fix — Semgrep (2026-12-15)
+
+The live check built its email-link pattern with `new RegExp` from the path, which Semgrep's
+`detect-non-literal-regexp` refuses (CI failed on `d732c63`). It now picks one fixed regex literal per
+link type; no `nosemgrep`. Checked with Semgrep 1.189.0 in Docker and the CI rule sets before the push.
+
+## M4 commit 5 — security settings, Google pages, browser suite (2026-12-15)
+
+**D90. A 401 from the two-factor settings is not always an expired session.**
+Found while building the security page: `/auth/2fa/setup`, `/disable` and `/recovery-codes` answer a
+wrong password (and a wrong code) with 401, the same status as an expired access token. The client
+(D79) treated every 401 on a signed-in call as "refresh, send again, and if 401 again the session
+has ended". For a wrong password that meant: one refresh, the password sent a second time (counted
+twice toward the lockout, D42), and then the user signed out. These calls now use the client's
+`refresh: "session"` mode: they refresh only when the 401 says `Sign in to continue.` (the API's
+answer for a missing or expired session), and any other 401 is shown as the call's answer. A second
+401 after a refresh counts as "session ended" only if it is that same text. Tested in Vitest
+(counted once, no refresh, not signed out; expired token still refreshed once) and in the browser.
+The backend is unchanged; `docs/api.md` notes the two meanings.
+
+**D91. Playwright in CI: the production server and a fake API inside the tests (owner's answer 3).**
+`playwright.ci.config.ts` starts `next start` on `127.0.0.1:3100` and runs `e2e/app/`. The fake API
+(`e2e/support/fake-api.ts`) is installed with `context.route` on the API paths of the page's own
+address (D75), so every tab of a test shares one server state, which the two-tab refresh check
+needs. It follows `docs/api.md` where the pages depend on it: CSRF header required on every POST,
+401 `Sign in to continue.` until one refresh, a second refresh ends the session (reuse), unknown
+body fields refused, the two-factor and Google answers. Plain HTTP on loopback works with the real
+CSP (browsers count 127.0.0.1 as secure: `__Host-` cookies, the clipboard and
+`upgrade-insecure-requests` behave as on HTTPS; checked before choosing it), so CI needs no
+certificate, Caddy, database or Redis. Every test fails on a console error (CSP refusals show up
+there), with the expected 401s allowed only where a test says so. 13 tests: two-factor on, off and
+new codes; a wrong password not resent; an expired token refreshed once; sign out of all devices;
+Google link (with and without two-factor), finish sign-up, expired step, wrong page; sign-in with the
+code step; and the M4 requirement in a real browser: two tabs with an expired access token send
+exactly one refresh, with a control test that hides the shared lock and shows the fake does catch
+two refreshes. New CI job "Browser tests" (Chromium installed by the pinned Playwright). The live
+check (D89) also turns two-factor on with a real code computed from the shown key, signs in through
+the code step with a recovery code and turns it off again, against the real API.
+
+**D92. Security settings page; the QR code drawn in the page.**
+`/settings` lists the settings pages; `/settings/security` ("Settings / Security" in the breadcrumb,
+D86) has two panels. Two-factor authentication: Turn on asks for the password again (accounts
+without one skip it and, if their sign-in is older than 10 minutes, are offered "Sign in again"),
+then shows the QR code with the key in groups of four (copy button) and a 6-digit code field; the
+recovery codes then appear once, with "Copy codes" and "Download as text file", and can only be
+closed after ticking "I have saved these codes somewhere safe" (until then, leaving the page asks
+first). When it is on: New recovery codes and Turn off, each in a dialog asking for the password
+and a code from the app or a recovery code (D42; the dialog says wrong answers count toward the
+lockout). Admins see that they must keep it on instead of Turn off (`lib/session/access.ts`).
+Sessions: Sign out of all devices, with the same confirmation as the account menu (one shared dialog).
+The QR code: the `otpauth://` link holds the secret, so it is drawn in the page and never sent
+anywhere. `qrcode-generator` 2.0.4 (MIT, no dependencies, 7-day cooldown met) computes the modules;
+`components/security/qr-code.tsx` draws them as one SVG path in React (no SVG string, no
+`dangerouslySetInnerHTML`), error correction M, 4-module quiet zone, always black on white (scanners
+read inverted codes poorly), so in dark mode it sits in a white square. A Vitest test draws the
+modules to pixels and decodes them with `jsqr` 1.4.0 (dev only, Apache-2.0, no dependencies): the
+scanner reads back exactly the link. The encoder keeps 8 bits per character, so non-ASCII text is
+refused (otpauth links are percent-encoded ASCII). The dashboard's "Turn on" link goes to this page.
+
+**D93. The pages after Google.**
+`/sign-in/google/link` and `/sign-up/google` ask `GET /auth/google/pending` which step this browser
+is in and show its email; the wrong page for the step forwards to the right one. Link: the email
+read-only (so password managers fill the right password), the account's password, "Link and sign in";
+a wrong password stays on the page (it counts toward the lockout); with two-factor on, the code step
+follows; "Forgot the password? Reset it, then sign in with Google again." Finish sign-up: the same
+role choice and privacy consent as sign-up (now one shared component); 409 (the address was
+registered meanwhile) says so and points to sign-in. An expired step, on load or on submit, shows the
+API's "start again" text with the Google button. Both are open only to signed-out visitors, like
+sign-in.

@@ -2,16 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { AuthCard, textLink } from "@/components/auth/auth-card";
 import { Field, PasswordField } from "@/components/auth/field";
 import { PasswordMeter, usePasswordStrength } from "@/components/auth/password-meter";
+import { CONSENT_MISSING, ConsentField, RoleField } from "@/components/auth/role-consent";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { SelfServiceRole } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/errors";
 import { errorText, rememberPendingEmail } from "@/lib/auth/messages";
@@ -21,15 +19,9 @@ import { useAuthApi } from "@/lib/auth/use-auth-api";
 type FieldName = "email" | "password" | "role" | "consent";
 type Errors = Partial<Record<FieldName, string>>;
 
-const ROLES: { value: SelfServiceRole; label: string; hint: string }[] = [
-  { value: "clinician", label: "Clinician", hint: "Radiologist, neurologist or other doctor" },
-  { value: "researcher", label: "Researcher", hint: "Research or teaching use" },
-];
-
 export function SignUpForm() {
   const auth = useAuthApi();
   const router = useRouter();
-  const id = useId();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<SelfServiceRole>("clinician");
@@ -47,7 +39,7 @@ export function SignUpForm() {
     } else if (strength && !strength.acceptable) {
       found.password = "This password is too easy to guess. A longer phrase of unrelated words works well.";
     }
-    if (!consent) found.consent = "Agree to the privacy notice to create an account.";
+    if (!consent) found.consent = CONSENT_MISSING;
     return found;
   }
 
@@ -115,54 +107,8 @@ export function SignUpForm() {
           hint={<PasswordMeter strength={strength} />}
         />
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 text-13 font-medium text-text">Role</legend>
-          <RadioGroup
-            value={role}
-            onValueChange={(value) => setRole(value as SelfServiceRole)}
-            aria-describedby={errors.role ? `${id}-role-error` : undefined}
-          >
-            {ROLES.map((option) => (
-              <div key={option.value} className="flex items-start gap-2.5">
-                <RadioGroupItem value={option.value} id={`${id}-${option.value}`} className="mt-0.5" />
-                <Label htmlFor={`${id}-${option.value}`} className="grid gap-0.5 font-normal">
-                  <span className="font-medium">{option.label}</span>
-                  <span className="text-xs text-muted">{option.hint}</span>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-          {errors.role ? (
-            <p id={`${id}-role-error`} className="text-xs text-error">
-              {errors.role}
-            </p>
-          ) : null}
-        </fieldset>
-
-        <div className="grid gap-1.5">
-          <div className="flex items-start gap-2.5">
-            <Checkbox
-              id={`${id}-consent`}
-              checked={consent}
-              onCheckedChange={(value) => setConsent(value === true)}
-              aria-invalid={errors.consent ? true : undefined}
-              aria-describedby={errors.consent ? `${id}-consent-error` : undefined}
-              className="mt-0.5"
-            />
-            <Label htmlFor={`${id}-consent`} className="font-normal leading-5">
-              I have read the{" "}
-              <Link href="/privacy" target="_blank" rel="noopener" className={textLink}>
-                privacy notice
-              </Link>{" "}
-              and agree to my data being processed as it describes.
-            </Label>
-          </div>
-          {errors.consent ? (
-            <p id={`${id}-consent-error`} className="text-xs text-error">
-              {errors.consent}
-            </p>
-          ) : null}
-        </div>
+        <RoleField value={role} onChange={setRole} error={errors.role} />
+        <ConsentField checked={consent} onChange={setConsent} error={errors.consent} />
 
         <Button type="submit" size="lg" className="w-full" loading={busy}>
           Create account

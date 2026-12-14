@@ -1,10 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Browser tests. For now only the design-review screenshots (M4 commit 3); the CI suite against a
-// fake API follows in commit 5. Runs against the app through Caddy, so pages carry their real
-// security headers. The mkcert certificate is trusted by the system, so HTTPS errors are not ignored.
+// Browser checks on the owner's machine, through Caddy, so pages carry their real security
+// headers: the design-review screenshots and the live account check (E2E_LIVE=1). The mkcert
+// certificate is trusted by the system, so HTTPS errors are not ignored. The CI suite against a
+// fake API has its own configuration, playwright.ci.config.ts (e2e/app).
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: ["app/**"],
   outputDir: "test-results",
   reporter: "list",
   fullyParallel: false,
