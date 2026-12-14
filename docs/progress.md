@@ -349,7 +349,8 @@ Agreed answers (owner, 2026-12-14):
 | Commit 2: API client, single-flight refresh across tabs, session, guards | Done: `68ef885`; CI green (checked by the owner) |
 | Commit 3: app frame, then screenshots for the owner's review | Done: `3a3cc6a`; design approved by the owner with five changes |
 | Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
-| Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done (this commit). Waiting for the owner's review of the sign-in and sign-up screenshots |
+| Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done: `d732c63`; sign-in and sign-up design approved by the owner. CI failed in Semgrep (next row) |
+| Semgrep fix for commit 4 | Done (this commit). `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
 | Commit 5: 2FA settings, Google pages, Playwright, docs | |
 
 What commit 1 delivered (D75 to D78):

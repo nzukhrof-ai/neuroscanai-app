@@ -10,10 +10,16 @@ const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
 
 test.skip(!process.env.E2E_LIVE, "live check: set E2E_LIVE=1 to run against the real API and Mailpit");
 
+// One fixed pattern per kind of email link (no pattern is built from a variable).
+const LINK_PATTERNS = {
+  "/verify-email": /https:\/\/\S+\/verify-email#token=[A-Za-z0-9_-]+/,
+  "/reset-password": /https:\/\/\S+\/reset-password#token=[A-Za-z0-9_-]+/,
+} as const;
+
 /** The newest link of this kind in the newest email to `to`, waiting for it to arrive. */
-async function linkFromEmail(to: string, path: "/verify-email" | "/reset-password"): Promise<string> {
+async function linkFromEmail(to: string, path: keyof typeof LINK_PATTERNS): Promise<string> {
   const mailpit = await request.newContext({ baseURL: MAILPIT });
-  const pattern = new RegExp(`https://[^\\s]+${path}#token=[A-Za-z0-9_-]+`);
+  const pattern = LINK_PATTERNS[path];
   try {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const search = await mailpit.get(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`);
