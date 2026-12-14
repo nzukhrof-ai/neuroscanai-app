@@ -1,0 +1,138 @@
+// Typed calls for the account endpoints (docs/api.md). Pages use these, never `fetch` directly.
+// `refresh: false` on calls where a 401 means a wrong password or code, or an expired step:
+// refreshing the session would not help there and must not be attempted.
+
+import { apiClient, type ApiClient } from "./client";
+
+export type Role = "clinician" | "researcher" | "admin";
+export type SelfServiceRole = Exclude<Role, "admin">;
+
+export interface User {
+  id: string;
+  email: string;
+  role: Role;
+  two_factor_enabled: boolean;
+  has_password: boolean;
+}
+
+/** A sign-in step ends either signed in, or waiting for the authenticator code (202). */
+export type SignInResult = { kind: "signed_in"; user: User } | { kind: "code_required" };
+
+export interface Message {
+  message: string;
+}
+
+export interface TwoFactorSetup {
+  otpauth_uri: string;
+  secret: string;
+}
+
+export interface RecoveryCodes {
+  recovery_codes: string[];
+  detail: string;
+}
+
+export interface GooglePending {
+  kind: "link" | "sign_up";
+  email: string;
+}
+
+function signInResult(status: number, data: unknown): SignInResult {
+  return status === 202 ? { kind: "code_required" } : { kind: "signed_in", user: data as User };
+}
+
+export function authApi(client: ApiClient = apiClient()) {
+  const call = client.request.bind(client);
+  const noRefresh = { refresh: false } as const;
+
+  return {
+    me: async () => (await call<User>("GET", "/auth/me")).data,
+
+    register: async (body: {
+      email: string;
+      password: string;
+      role: SelfServiceRole;
+      consent: true;
+    }) => (await call<Message>("POST", "/auth/register", { body, ...noRefresh })).data,
+
+    verifyEmail: async (token: string) =>
+      (await call<Message>("POST", "/auth/verify-email", { body: { token }, ...noRefresh })).data,
+
+    resendVerification: async (email: string) =>
+      (await call<Message>("POST", "/auth/resend-verification", { body: { email }, ...noRefresh }))
+        .data,
+
+    login: async (email: string, password: string): Promise<SignInResult> => {
+      const { status, data } = await call<unknown>("POST", "/auth/login", {
+        body: { email, password },
+        ...noRefresh,
+      });
+      return signInResult(status, data);
+    },
+
+    loginCode: async (code: string) =>
+      (await call<User>("POST", "/auth/login/2fa", { body: { code }, ...noRefresh })).data,
+
+    logout: async () => {
+      await call<undefined>("POST", "/auth/logout", noRefresh);
+    },
+
+    logoutEverywhere: async () => {
+      await call<undefined>("POST", "/auth/logout-all");
+    },
+
+    requestPasswordReset: async (email: string) =>
+      (
+        await call<Message>("POST", "/auth/password-reset/request", {
+          body: { email },
+          ...noRefresh,
+        })
+      ).data,
+
+    confirmPasswordReset: async (token: string, password: string) =>
+      (
+        await call<Message>("POST", "/auth/password-reset/confirm", {
+          body: { token, password },
+          ...noRefresh,
+        })
+      ).data,
+
+    // Two-factor settings: signed in, so an expired access token is refreshed as usual.
+    // `password` is left out for accounts without one (they need a recent sign-in instead).
+    startTwoFactor: async (password?: string) =>
+      (await call<TwoFactorSetup>("POST", "/auth/2fa/setup", { body: { password } })).data,
+
+    confirmTwoFactor: async (code: string) =>
+      (await call<RecoveryCodes>("POST", "/auth/2fa/confirm", { body: { code } })).data,
+
+    disableTwoFactor: async (code: string, password?: string) =>
+      (await call<Message>("POST", "/auth/2fa/disable", { body: { password, code } })).data,
+
+    newRecoveryCodes: async (code: string, password?: string) =>
+      (await call<RecoveryCodes>("POST", "/auth/2fa/recovery-codes", { body: { password, code } }))
+        .data,
+
+    // After Google: the step lives in its own cookie; 401 means it expired (start again).
+    googlePending: async () =>
+      (await call<GooglePending>("GET", "/auth/google/pending", noRefresh)).data,
+
+    googleLink: async (password: string): Promise<SignInResult> => {
+      const { status, data } = await call<unknown>("POST", "/auth/google/link", {
+        body: { password },
+        ...noRefresh,
+      });
+      return signInResult(status, data);
+    },
+
+    googleSignUp: async (role: SelfServiceRole) =>
+      (
+        await call<User>("POST", "/auth/google/sign-up", {
+          body: { role, consent: true },
+          ...noRefresh,
+        })
+      ).data,
+  };
+}
+
+/** Where the "Sign in with Google" button goes: a page navigation, never a fetch (docs/api.md). */
+export const GOOGLE_START_PATH = "/auth/google/start";

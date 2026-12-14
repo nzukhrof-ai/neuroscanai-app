@@ -345,9 +345,9 @@ Agreed answers (owner, 2026-12-14):
 | Step | State |
 |---|---|
 | Commit 0: no location claims on 2D images (D74) | Done: `36c9260`; CI green (checked by the owner) |
-| Commit 1: one address, CSP and headers, design tokens, base components | Done (this commit) |
-| Commit 2: API client, single-flight refresh across tabs, session, guards | Next |
-| Commit 3: app frame, then screenshots for the owner's review | |
+| Commit 1: one address, CSP and headers, design tokens, base components | Done: `5ce3f73`; CI green (checked by the owner); owner updated `.env` |
+| Commit 2: API client, single-flight refresh across tabs, session, guards | Done (this commit) |
+| Commit 3: app frame, then screenshots for the owner's review | Next |
 | Commit 4: sign-up, verify email, sign-in, code step, forgot and reset password | |
 | Commit 5: 2FA settings, Google pages, Playwright, docs | |
 
@@ -365,6 +365,20 @@ What commit 1 delivered (D75 to D78):
 - 18 frontend tests (CSP, nonce, proxy, headers, theme, tokens, components). Live check through
   Caddy with the production build: headers present, 9 of 9 scripts carry the nonce, `/health`
   and `/auth/csrf` reach the API.
+
+What commit 2 delivered (D79 to D81):
+- `lib/api/client.ts`: every API call; CSRF header on unsafe methods; single-flight refresh
+  across tabs (navigator.locks plus a shared "last refresh" time); retry once; clear errors
+  (`lib/api/errors.ts`: API texts, per-field 422 messages, Retry-After, "cannot reach the server").
+- `lib/api/auth.ts`: typed calls for every account, 2FA and Google endpoint in `docs/api.md`.
+- `lib/session/`: session provider (signed in / signed out / unavailable, tabs kept in step over a
+  BroadcastChannel), `RequireSession` and `RedirectWhenSignedIn` guards; safe `next` paths.
+- 47 new tests (65 in all), including the M4 requirement: several requests with an expired access
+  token send exactly one refresh, in one tab and across two. The refresh tests ran 5 times in a
+  row without a failure. The same check in a real browser with two tabs follows with Playwright
+  in commit 5.
+- Requirements met: single-flight refresh and CSRF header (see "Requirements for later milestones").
+  The `#token` email-link pages come with commit 4.
 
 ## Requirements for later milestones
 
@@ -425,8 +439,6 @@ Not scheduled yet; picked up once M0 to M8 work.
 
 ## Waiting on the owner
 
-- In `.env`, change `FRONTEND_ORIGIN` to `https://localhost:8443` and delete the
-  `NEXT_PUBLIC_API_URL` line (D75), then restart the API.
 
 - Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
   M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its

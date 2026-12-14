@@ -609,3 +609,33 @@ DESIGN.md (1px borders, 6px and 4px corners, one accent, shadows only on menus a
 Written by hand instead of with the shadcn command line, which installs the newest releases and
 would skip the 7-day wait (D10). Inter comes from `@fontsource-variable/inter` (upright weights only,
 served from our own address). Packages installed with `npm install --before=<7 days ago>`.
+
+## M4 commit 2 — API client and session (2026-12-15)
+
+**D79. Single-flight refresh: a lock across tabs plus "refreshed since I sent?".**
+Every call goes through `lib/api/client.ts`. A request that gets 401 takes the browser lock
+`ns-auth-refresh` (navigator.locks, shared by every tab of the site). Holding it, it reads the time
+of the last successful refresh from localStorage (a time only, never a token). If that is later
+than the moment the request was sent, another request or tab has already refreshed: the request
+is simply sent again. Otherwise it sends the one refresh and records the time. Refreshes therefore
+never overlap, each carries the newest refresh cookie, and a burst of 401s costs one refresh.
+The request is retried once; a second 401 means the session ended. Without navigator.locks
+(old browsers) the lock is per tab, and the time check still prevents most repeats. Calls where
+401 means a wrong password or code or an expired step (sign-in, code step, Google link and sign-up,
+register, links, reset) never refresh. Tested against a fake API that ends the session on reuse
+like the real one: five parallel requests, and four across two tabs, send exactly one refresh; a
+control test without the shared lock shows the fake does catch the double refresh.
+
+**D80. CSRF token in memory, fetched once.**
+The token comes from `GET /auth/csrf` on the first unsafe call and is kept in memory (not read
+from the cookie). It goes on every POST, PUT, PATCH and DELETE, the refresh included. If the API
+refuses it with its CSRF message, a new one is fetched and the call is sent once more.
+
+**D81. Session state in the browser, shared between tabs.**
+`SessionProvider` asks `GET /auth/me` on load: signed in, signed out, or "unavailable" (server
+unreachable or 503, shown with a retry instead of a sign-in redirect, so an outage does not look
+like a sign-out). When a signed-in call finds the session ended, the page goes to
+`/sign-in?next=<page>&reason=session_ended`. Signing out (here or everywhere) calls the API first,
+then tells the other tabs over a BroadcastChannel; signing in tells them to reload. `next` is
+accepted only as a path on this site that is not an API path (`lib/navigation/safe-next.ts`), so
+the sign-in page cannot be used to send people elsewhere.
