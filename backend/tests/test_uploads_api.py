@@ -406,6 +406,28 @@ def test_status_needs_a_signed_in_user(client: TestClient) -> None:
     assert client.get(f"/scans/{uuid.uuid4()}").status_code == 401
 
 
+def test_analyzer_info_says_the_mock_is_active(client: TestClient, db: Session) -> None:
+    assert client.get("/scans/analyzer").status_code == 401
+    sign_in(client, db)
+    assert client.get("/scans/analyzer").json() == {"name": "mock-1", "mock": True}
+
+
+def test_analyzer_info_follows_the_active_analyzer(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.inference import registry
+    from app.inference.mock import MockAnalyzer
+
+    class RealModel(MockAnalyzer):  # stands in for a Phase 3 model
+        name = "real-1"
+        is_mock = False
+
+    monkeypatch.setitem(registry.ANALYZERS, RealModel.name, RealModel)
+    monkeypatch.setattr(registry, "DEFAULT_ANALYZER", RealModel.name)
+    sign_in(client, db)
+    assert client.get("/scans/analyzer").json() == {"name": "real-1", "mock": False}
+
+
 def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session) -> None:
     user = sign_in(client, db)
     rejected = _add_scan(db, user, ScanStatus.REJECTED)

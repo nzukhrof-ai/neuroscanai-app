@@ -57,7 +57,8 @@ Every analysis produces exactly this JSON. Mock and real models must both return
   "mask_file": "masks/<uuid>.nii.gz"
 }
 ```
-Rules: for a 2D JPG/PNG, hemisphere is "cannot_verify" (orientation unknown). volume_ml is null for 2D.
+Rules: for every 2D image (JPG/PNG and a single DICOM slice), hemisphere is "cannot_verify" and regions is []:
+a location claim on one 2D image cannot be verified. volume_ml is null for 2D.
 No tumor: tumor_type.label is "no_tumor"; hemisphere, volume_ml and mask_file are null; regions is [].
 Not a brain MRI: the scan is rejected; every field after is_brain_mri is null.
 Confidence below the UNCERTAIN_THRESHOLD setting (default 0.70) sets "uncertain": true.

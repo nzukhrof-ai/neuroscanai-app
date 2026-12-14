@@ -11,3 +11,8 @@ DEFAULT_ANALYZER = MockAnalyzer.name
 def get_analyzer(name: str) -> Analyzer:
     """Raises KeyError for an unknown name."""
     return ANALYZERS[name]()
+
+
+def active_analyzer() -> type[Analyzer]:
+    """The analyzer new uploads are analysed with (the worker's default)."""
+    return ANALYZERS[DEFAULT_ANALYZER]

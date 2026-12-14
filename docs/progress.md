@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## M0 — repository setup (done, on main)
 
@@ -241,7 +241,7 @@ What commit 4 delivered (D45 to D48):
 - Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; README has the Console steps.
 - `has_password` in `/auth/me`. 35 tests against a fake Google (own RSA keys); none call Google.
 
-## M3 — upload pipeline, mock inference worker, facts card (in progress)
+## M3 — upload pipeline, mock inference worker, facts card (done, on main)
 
 Goal in simple words: a signed-in user sends one scan file. The server checks its real type and size,
 encrypts it straight away and queues a job. A separate worker opens it in a locked-down child process
@@ -272,7 +272,7 @@ Agreed answers (owner, 2026-12-13; D50 to D55):
 | Commit 2: upload endpoint | Done: `f1abd1b`; CI green (checked by the owner) |
 | Commit 3: worker and safe parsing | Done: `4f0309b`; CI green, 526 passed on Linux including the memory-limit test (checked by the owner) |
 | Commit 4: mock inference, facts card, docs | Done (this commit). 609 tests pass locally, 1 skipped (the Linux-only memory-limit test); ruff, mypy, bandit clean; Semgrep with the CI rule sets: no findings. CI result not yet checked |
-| Pull request | Next; the owner opens it |
+| Pull request | Merged by the owner: PR #8, merge commit `079c8ef` on `main` |
 
 What commit 1 delivered (D50 to D57):
 - `app/core/permissions.py`: the only place role rules live; a test fails on role checks elsewhere.
@@ -325,8 +325,113 @@ What commit 4 delivered (D68 to D73):
   determinism and coverage over 200 volumes (all labels, sides, both sides of the threshold, card
   agrees with the mask), real child end to end, every worker outcome, and the API.
 
-Open points for the owner (D70): hemisphere `cannot_verify` for every 2D image, also a single
-DICOM slice (CLAUDE.md names JPG/PNG only); and whether `regions` should be allowed on 2D images.
+Open points for the owner (D70), settled at the start of M4 (D74): every 2D image, a single DICOM
+slice included, gets hemisphere `cannot_verify` and `regions` `[]`.
+
+## M4 — frontend shell, design system, auth pages (in progress)
+
+Goal in simple words: real screens. People can sign up, confirm their email, sign in (with the
+code step when 2FA is on), sign in with Google, reset a forgotten password and turn on 2FA with a
+QR code, inside an app frame (sidebar, top bar) styled per DESIGN.md. Branch `m4-frontend-shell`.
+
+Agreed answers (owner, 2026-12-14):
+1. Frontend served through Caddy on the same address as the API, https://localhost:8443 (D75).
+2. The sidebar shows every item; pages from later milestones show a placeholder.
+3. Playwright in CI against a fake API, plus one live check on the owner's machine (both done in
+   commit 5, D91).
+4. The password strength meter (about 400 KB) is fine, loaded only on the password pages.
+5. After commit 3: screenshots of the dashboard and a placeholder page, light and dark, desktop
+   width, in `docs/screenshots/`; the owner reviews the design before the auth pages are built.
+
+| Step | State |
+|---|---|
+| Commit 0: no location claims on 2D images (D74) | Done: `36c9260`; CI green (checked by the owner) |
+| Commit 1: one address, CSP and headers, design tokens, base components | Done: `5ce3f73`; CI green (checked by the owner); owner updated `.env` |
+| Commit 2: API client, single-flight refresh across tabs, session, guards | Done: `68ef885`; CI green (checked by the owner) |
+| Commit 3: app frame, then screenshots for the owner's review | Done: `3a3cc6a`; design approved by the owner with five changes |
+| Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
+| Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done: `d732c63`; sign-in and sign-up design approved by the owner. CI failed in Semgrep (next row) |
+| Semgrep fix for commit 4 | Done: `8ef5a12`, pushed. `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
+| Commit 5: security settings, Google pages, Playwright in CI, docs | Done (this commit). Waiting for the owner's review of the security settings screenshots; then the pull request (the owner opens it) |
+
+What commit 1 delivered (D75 to D78):
+- Caddy serves the frontend and the API on https://localhost:8443; `FRONTEND_ORIGIN` changed,
+  `NEXT_PUBLIC_API_URL` removed, `npm run dev` listens on 127.0.0.1:3000 only.
+- `proxy.ts`: Content-Security-Policy with a fresh nonce per page request; other security headers
+  in `next.config.ts`. Cache Components turned off (nonces need per-request rendering).
+- Design tokens in `app/globals.css` (slate greys, #1F5FBF accent, status colours, 6/4 px corners,
+  DESIGN.md type sizes, tabular figures), light/dark/system theme without a script, Inter served
+  locally.
+- Base components in `components/ui/`. New packages: radix-ui 1.8.3, class-variance-authority
+  0.7.1, clsx 2.1.1, tailwind-merge 3.7.3, lucide-react 1.88.0, @fontsource-variable/inter 5.3.1
+  (npm audit: 0 vulnerabilities).
+- 18 frontend tests (CSP, nonce, proxy, headers, theme, tokens, components). Live check through
+  Caddy with the production build: headers present, 9 of 9 scripts carry the nonce, `/health`
+  and `/auth/csrf` reach the API.
+
+What commit 2 delivered (D79 to D81):
+- `lib/api/client.ts`: every API call; CSRF header on unsafe methods; single-flight refresh
+  across tabs (navigator.locks plus a shared "last refresh" time); retry once; clear errors
+  (`lib/api/errors.ts`: API texts, per-field 422 messages, Retry-After, "cannot reach the server").
+- `lib/api/auth.ts`: typed calls for every account, 2FA and Google endpoint in `docs/api.md`.
+- `lib/session/`: session provider (signed in / signed out / unavailable, tabs kept in step over a
+  BroadcastChannel), `RequireSession` and `RedirectWhenSignedIn` guards; safe `next` paths.
+- 47 new tests (65 in all), including the M4 requirement: several requests with an expired access
+  token send exactly one refresh, in one tab and across two. The refresh tests ran 5 times in a
+  row without a failure. The same check in a real browser with two tabs follows with Playwright
+  in commit 5.
+- Requirements met: single-flight refresh and CSRF header (see "Requirements for later milestones").
+  The `#token` email-link pages come with commit 4.
+
+What commit 3 delivered (D82 to D84):
+- App frame for every signed-in page (`app/(app)/`): sidebar with Dashboard, New analysis, History,
+  Benchmarks, Settings, and Admin for admins only; top bar with breadcrumb and account menu (who is
+  signed in, theme System/Light/Dark, sign out, sign out of all devices with a confirmation); the
+  medical disclaimer at the bottom of every page; skip link; below 768px the sidebar is a drawer.
+- Dashboard: account facts and an empty "Recent analyses" list with one action (the list endpoint
+  comes in M7), plus a line that analyses use a mock model.
+- Placeholder pages (one line, one button): New analysis (M5), History (M7), Benchmarks (M7),
+  Settings (commit 5), Admin (M7; other roles are told it is for administrators).
+- Fix: menus and dialogs no longer break the CSP when they open (D83).
+- Playwright and `npm run screenshots`; screenshots in `docs/screenshots/`: `dashboard-light.png`,
+  `dashboard-dark.png`, `placeholder-history-light.png`, `placeholder-history-dark.png`,
+  `account-menu-light.png`. Taken from the production build through Caddy, no console errors.
+- 82 frontend tests (18 new, the old home-page test removed), eslint and tsc clean, build passes.
+
+What commit 4 delivered (D87 to D89):
+- Pages: `/sign-in` (with Sign in with Google), `/sign-in/code`, `/sign-up` (role, consent,
+  strength meter), `/check-email` (resend), `/verify-email`, `/forgot-password`,
+  `/reset-password`, `/privacy`.
+- Email-link tokens read from after `#`, removed from the address bar, sent once.
+- Strength meter with zxcvbn, loaded only on the password pages; agrees with the server on all 12
+  sample passwords.
+- New packages: zxcvbn 4.4.2, @types/zxcvbn 4.4.5, @fontsource/roboto 5.3.1 (npm audit: 0).
+- 125 frontend tests (41 new), eslint and tsc clean, build passes. Browser checks through Caddy:
+  the 9 screenshot checks with no console errors (apart from the expected 401s while signed out),
+  and the live account flow against the real API and Mailpit (`E2E_LIVE=1`), which passed.
+- Screenshots: `sign-in-light.png`, `sign-in-dark.png`, `sign-up-light.png`, `sign-up-dark.png`.
+- Not yet: the Google link and finish-sign-up pages and 2FA settings (commit 5).
+
+What commit 5 delivered (D90 to D93):
+- `/settings` (list of settings pages) and `/settings/security`: turn on two-factor (password again,
+  QR code drawn in the page as SVG, the key for typing in, a code from the app), recovery codes shown
+  once with copy and download and "I have saved these codes", turn off and new recovery codes (each
+  with password and code), admins cannot turn it off, sign out of all devices.
+- `/sign-in/google/link` (link an existing account with its password; the code step follows when
+  two-factor is on) and `/sign-up/google` (role and consent), both with the "start again" state.
+- Fix found on the way (D90): a wrong password on the two-factor settings would have been sent
+  twice and signed the user out; those calls now refresh only on the API's "sign in" 401.
+- Playwright in CI against a fake API (D91): new job "Browser tests", 13 tests, including the M4
+  requirement in a real browser: two tabs with an expired access token send exactly one refresh.
+- The live check on this machine now also turns two-factor on with a real code, signs in with a
+  recovery code at the code step and turns it off, against the real API: passed.
+- New packages: qrcode-generator 2.0.4, jsqr 1.4.0 (dev); npm audit: 0 vulnerabilities.
+- Shared pieces: role and consent fields (sign-up and Google sign-up), the "sign out of all devices"
+  dialog (account menu and security page), the panel (dashboard and settings).
+- 158 Vitest tests (33 new: QR decoding, the 401 rule, the security page, the Google pages), eslint
+  and tsc clean, build passes, 13 Playwright tests pass (39 of 39 with each repeated 3 times).
+- Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
+  console errors).
 
 ## Requirements for later milestones
 
@@ -340,9 +445,23 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   same refresh token twice, which the server treats as theft and signs the user out. Also across browser
   tabs (for example with a lock in `navigator.locks` or a BroadcastChannel). Needs a test that fires
   several requests with an expired access token and checks exactly one refresh is sent.
+  Met in commit 2 (D79, Vitest) and commit 5 (D91, two real browser tabs in Playwright).
 - Every POST/PUT/PATCH/DELETE sends the `X-CSRF-Token` header, taken from `GET /auth/csrf` (D29).
 - Email links carry the token after `#` (`/verify-email#token=...`, `/reset-password#token=...`); the
-  pages read it from the fragment and post it to the API (D23).
+  pages read it from the fragment and post it to the API (D23). Met in commit 4 (D87), tested in
+  Vitest and in the live browser flow.
+
+### M5 and M6 — results and report pages
+
+- **Disclaimer near the result** (owner's design review, 2026-12-15): the footer on every page keeps
+  the disclaimer, and the results page (M5) and the report page (M6) also show it prominently next
+  to the result itself, not only in the footer. Use the `disclaimer` text from `GET /scans/{id}`.
+
+### M7 — dashboard
+
+- **Summary cards** on the dashboard (owner's design review, 2026-12-15), once the list endpoint
+  exists: for example analyses this month, waiting or running, and uncertain results. Until then the
+  dashboard stays as approved in M4.
 
 ### M5 — upload page and results viewer
 
@@ -387,9 +506,10 @@ Not scheduled yet; picked up once M0 to M8 work.
 
 ## Waiting on the owner
 
-- Try the real Google sign-in in a browser: https://localhost:8443/auth/google/start (steps in the
-  M2 commit 4 report). Until M4 the last page is a "cannot connect" page on localhost:3000; its
-  address shows the result.
+
+- Try the real Google sign-in in a browser: "Sign in with Google" on https://localhost:8443/sign-in.
+  All the pages Google can return to exist now (M4 commit 5); the browser suite covers them only
+  against a fake API.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

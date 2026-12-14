@@ -113,6 +113,7 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     if masks:
         assert card.mask_file == f"masks/{masks[0].id}.nii.gz"
         assert card.hemisphere is Hemisphere.CANNOT_VERIFY  # 2D
+        assert card.regions == []
     expected = sorted(f"{f.id.hex}.enc" for f in [image, *masks])
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
@@ -323,15 +324,16 @@ def test_not_a_brain_mri_is_rejected_and_only_the_card_is_kept(
     }
 
 
-def test_a_2d_tumor_has_no_side_and_no_volume_whatever_the_model_says(
+def test_a_single_dicom_slice_claims_no_location_whatever_the_model_says(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
+    # A single DICOM slice has an orientation, but is still 2D: no side, no regions (D70).
     scan = _upload(db, store, redis, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
     sandbox = _answer(TUMOR, mask=True, input_type=InputType.IMAGE_2D)
     process.process_scan(db, store, scan.id, sandbox=sandbox)
     card = _card(db, scan)
-    assert (card["hemisphere"], card["volume_ml"]) == ("cannot_verify", None)
-    assert card["regions"] == ["frontal lobe"]
+    assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], None)
+    assert card["tumor_present"] is True
 
 
 @pytest.mark.parametrize(

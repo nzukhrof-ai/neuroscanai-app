@@ -44,6 +44,8 @@ class AnalyzerOutput:
 class Analyzer(ABC):
     # Stored with every analysis (analyses.model_name), at most 64 characters.
     name: ClassVar[str]
+    # True for stand-ins whose results mean nothing medically; the interface says so (D85).
+    is_mock: ClassVar[bool] = False
 
     @abstractmethod
     def analyze(self, image: AnalysisInput) -> AnalyzerOutput: ...

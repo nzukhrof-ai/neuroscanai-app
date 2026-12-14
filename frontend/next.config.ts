@@ -1,11 +1,12 @@
 import type { NextConfig } from "next";
 
+import { STATIC_SECURITY_HEADERS } from "./lib/security/headers";
+
 const nextConfig: NextConfig = {
   // Do not advertise the framework in an "X-Powered-By" header.
   poweredByHeader: false,
-  // Security headers (CSP with nonces, HSTS, ...) are added in M4, see SECURITY.md section 7.
-  cacheComponents: true,
-  partialPrefetching: true,
+  // No Cache Components / Partial Prerendering: the Content-Security-Policy uses a fresh nonce per
+  // request (proxy.ts), so every page is rendered per request, which prerendered shells cannot be (D76).
   turbopack: {
     rules: {
       "*.css": {
@@ -13,6 +14,10 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  // SECURITY.md section 7. The Content-Security-Policy itself is set per request in proxy.ts.
+  async headers() {
+    return [{ source: "/:path*", headers: STATIC_SECURITY_HEADERS }];
   },
 };
 

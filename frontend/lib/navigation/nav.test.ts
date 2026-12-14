@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import { safeNext } from "./safe-next";
+import { activeItem, breadcrumbFor, NAV_ITEMS, navItemsFor } from "./nav";
+
+const labels = (role: "clinician" | "researcher" | "admin" | null) =>
+  navItemsFor(role ? { role } : null).map((item) => item.label);
+
+describe("navigation", () => {
+  it("lists the DESIGN.md items in order, Admin only for admins", () => {
+    const everyone = ["Dashboard", "New analysis", "History", "Benchmarks", "Settings"];
+    expect(labels("clinician")).toEqual(everyone);
+    expect(labels("researcher")).toEqual(everyone);
+    expect(labels(null)).toEqual(everyone);
+    expect(labels("admin")).toEqual([...everyone, "Admin"]);
+  });
+
+  it("never uses an API path for a page (D75)", () => {
+    for (const item of NAV_ITEMS) expect(safeNext(item.href)).toBe(item.href);
+  });
+
+  it("marks the item a page belongs to; Dashboard only on the root", () => {
+    expect(activeItem("/")?.label).toBe("Dashboard");
+    expect(activeItem("/analyses/new")?.label).toBe("New analysis");
+    expect(activeItem("/history")?.label).toBe("History");
+    expect(activeItem("/settings/security")?.label).toBe("Settings");
+    expect(activeItem("/historyx")).toBeUndefined();
+    expect(activeItem("/unknown")).toBeUndefined();
+  });
+
+  it("shows only the page's own name for sidebar pages", () => {
+    expect(breadcrumbFor("/")).toEqual([{ label: "Dashboard" }]);
+    expect(breadcrumbFor("/benchmarks")).toEqual([{ label: "Benchmarks" }]);
+    expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
+    expect(breadcrumbFor("/unknown")).toEqual([]);
+  });
+
+  it("shows the trail for a nested page", () => {
+    const subpages = { "/settings/security": "Security" };
+    expect(breadcrumbFor("/settings/security", subpages)).toEqual([
+      { label: "Settings", href: "/settings" },
+      { label: "Security" },
+    ]);
+    // A nested page without a name yet falls back to its section.
+    expect(breadcrumbFor("/settings/other", subpages)).toEqual([{ label: "Settings" }]);
+  });
+});

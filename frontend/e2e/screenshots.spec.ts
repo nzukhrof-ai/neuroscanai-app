@@ -1,0 +1,165 @@
+import { expect, test, type Page } from "@playwright/test";
+import path from "node:path";
+
+// Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
+// placeholder page (commit 3), sign-in and sign-up (commit 4); light and dark, desktop width.
+// Run with the app up through Caddy:  npm run screenshots
+//
+// For the signed-in pages only GET /auth/me (a synthetic clinician) and GET /scans/analyzer are
+// answered here, so no real account is needed; the pages themselves, their CSP and headers come
+// from the real server.
+
+const OUT = path.resolve(__dirname, "..", "..", "docs", "screenshots");
+
+const USER = {
+  id: "00000000-0000-4000-8000-000000000001",
+  email: "clinician@example.com",
+  role: "clinician",
+  two_factor_enabled: false,
+  has_password: true,
+};
+
+/**
+ * Console errors on the page (CSP refusals show up here). Signed out, the browser also logs the
+ * API's expected 401 answers ("not signed in") as errors; only those are left out.
+ */
+function watchErrors(page: Page, { expect401 = false } = {}) {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (expect401 && /status of 401/.test(message.text())) return;
+    errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
+
+async function chooseTheme(page: Page, theme: "light" | "dark") {
+  await page.context().addCookies([
+    {
+      name: "__Host-ns_theme",
+      value: theme,
+      url: test.info().project.use.baseURL!,
+      secure: true,
+      sameSite: "Strict",
+    },
+  ]);
+}
+
+async function signedIn(page: Page, theme: "light" | "dark") {
+  const errors = watchErrors(page);
+  await chooseTheme(page, theme);
+  await page.route("**/auth/me", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USER) }),
+  );
+  // Signed-in calls need a real session, so this one is answered too, as the API does today.
+  await page.route("**/scans/analyzer", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ name: "mock-1", mock: true }),
+    }),
+  );
+  return errors;
+}
+
+async function settle(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`dashboard, ${theme}`, async ({ page }) => {
+    const errors = await signedIn(page, theme);
+    await page.goto("/");
+    await settle(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await page.screenshot({ path: path.join(OUT, `dashboard-${theme}.png`) });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
+
+  test(`placeholder page (history), ${theme}`, async ({ page }) => {
+    const errors = await signedIn(page, theme);
+    await page.goto("/history");
+    await settle(page);
+    await expect(page.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `placeholder-history-${theme}.png`) });
+    expect(errors).toEqual([]);
+  });
+}
+
+// Sign-in pages (M4 commit 4): signed out for real, every call goes to the real API.
+for (const theme of ["light", "dark"] as const) {
+  test(`sign in, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page, { expect401: true });
+    await chooseTheme(page, theme);
+    await page.goto("/sign-in");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `sign-in-${theme}.png`) });
+    expect(errors, "no console errors apart from expected 401s").toEqual([]);
+  });
+
+  test(`sign up, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page, { expect401: true });
+    await chooseTheme(page, theme);
+    await page.goto("/sign-up");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("heading", { level: 1, name: "Create an account" })).toBeVisible();
+    // Typed in, so the strength meter shows (its library loads on demand, under the CSP).
+    await page.getByLabel("Email").fill("clinician@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("glacier-violin-tundra-41");
+    await expect(page.getByText(/^(Good|Strong) password\.$/)).toBeVisible();
+    await page.mouse.click(5, 5); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `sign-up-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors apart from expected 401s").toEqual([]);
+  });
+}
+
+// Security settings (M4 commit 5): the two-factor setup step with the QR code. The setup call is
+// answered here with a synthetic secret; the QR code is drawn by the page itself.
+const SYNTHETIC_SECRET = "SYNTHETIC".padEnd(32, "A");
+for (const theme of ["light", "dark"] as const) {
+  test(`security settings, two-factor setup with QR code, ${theme}`, async ({ page }) => {
+    const errors = await signedIn(page, theme);
+    await page.route("**/auth/2fa/setup", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          otpauth_uri: `otpauth://totp/NeuroScanAI:clinician%40example.com?secret=${SYNTHETIC_SECRET}&issuer=NeuroScanAI`,
+          secret: SYNTHETIC_SECRET,
+        }),
+      }),
+    );
+    await page.goto("/settings/security");
+    await settle(page);
+    await page.getByRole("button", { name: "Turn on" }).click();
+    await page.getByLabel("Current password").fill("glacier-violin-tundra-41");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `security-2fa-setup-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
+}
+
+test("account menu open, light", async ({ page }) => {
+  const errors = await signedIn(page, "light");
+  await page.goto("/");
+  await settle(page);
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, "account-menu-light.png") });
+
+  // The confirmation dialog uses the same scroll lock; open it, then cancel (nothing is sent).
+  await page.getByRole("menuitem", { name: "Sign out of all devices" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign out of all devices?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+});

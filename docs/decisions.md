@@ -519,7 +519,8 @@ without a volume, a different model's answer) fails the scan with the new failur
 PostgreSQL's `jsonb` does not keep key order, so `GET /scans/{id}` returns it through the model,
 in the order of CLAUDE.md and with a typed schema for the frontend.
 
-**D70. How the CLAUDE.md rules are read (owner to confirm the first two).**
+**D70. How the CLAUDE.md rules are read.** (The first point was settled by the owner on 2026-12-14,
+see "M4 start" below.)
 - 2D: `hemisphere` is `cannot_verify` for every 2D image, also a single DICOM slice. CLAUDE.md
   names JPG/PNG only; a single slice does have an orientation, but one slice is a weak basis for
   a side, and one rule is simpler to check. `regions` stay allowed on 2D images (CLAUDE.md does
@@ -555,3 +556,255 @@ image, mask, card and the end of the scan are committed in one transaction.
 `ml/README.md` planned the mock wrappers in `ml/`. The worker has to import the analyzer, and the
 backend is its own uv project; importing from a folder outside it would need path tricks or a
 second package. `ml/` keeps training notes and export steps for Phase 3; weights stay out of git.
+
+## M4 start — owner's answer on D70 (2026-12-14)
+
+**D74. No location claims on any 2D image.**
+For every 2D image, a single DICOM slice included, `hemisphere` is `cannot_verify` and `regions` is
+`[]`. A single slice does have an orientation, but one slice is a weak basis for a side or a lobe, and
+the report check (CGVM) could not verify such a claim against it. `build_facts_card` drops whatever the
+model reported, the card refuses a 2D card with a side or a region, and the mock no longer reports
+them for 2D. CLAUDE.md and `docs/api.md` updated. The report-writing LLM will therefore see no
+location at all for 2D images, so the report says nothing about where the tumor is.
+
+## M4 commit 1 — one address, page security, design tokens (2026-12-15)
+
+**D75. Frontend and API on one address through Caddy (owner's answer).**
+Before, the frontend ran on `http://localhost:3000` and the API on `https://localhost:8443`.
+Browsers that count the scheme as part of the site (Chrome does) treat those as two sites, so the
+SameSite=Strict session cookies would not have been sent from the page to the API. Now Caddy serves
+both on `https://localhost:8443`: `/auth`, `/auth/*`, `/scans`, `/scans/*`, `/health`, `/docs`,
+`/docs/*` and `/openapi.json` go to the API, everything else to Next.js on `127.0.0.1:3000` (the
+dev server listens there only). No CORS is involved, the page uses relative URLs, and
+`NEXT_PUBLIC_API_URL` is removed. `FRONTEND_ORIGIN` becomes `https://localhost:8443`, so email links
+and Google's return pages arrive at the frontend; the Google redirect URI does not change. Rule:
+frontend pages never start with those prefixes (results pages in M5 will be `/analyses/<id>`).
+Checked live through Caddy: page 200 with its headers, `/health` and `/auth/csrf` from the API.
+
+**D76. Content-Security-Policy with a nonce per request; every page rendered per request.**
+`proxy.ts` makes 128 random bits per page request and sends `script-src 'self' 'nonce-...'
+'strict-dynamic'`, `style-src 'self' 'nonce-...'`, `connect-src 'self'`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri 'none'`, no other site anywhere. Next.js puts the nonce on its own
+scripts (checked live: 9 of 9). Nonces need per-request rendering, which Cache Components and
+Partial Prerendering cannot do (Next.js's own CSP guide), so `cacheComponents` and
+`partialPrefetching` are turned off. Two allowances: `style-src-attr 'unsafe-inline'`, because
+`style=""` attributes cannot carry a nonce (they cannot run code, and React escapes their values;
+needed for things like a confidence bar's width); and in `next dev` only, `'unsafe-eval'` and inline
+styles, which the development server needs. The other SECURITY.md section 7 headers (nosniff,
+X-Frame-Options DENY, Referrer-Policy no-referrer, Permissions-Policy, COOP, CORP) come from
+`next.config.ts`. Still no HSTS on localhost (D35).
+
+**D77. Theme without a script: a cookie and CSS.**
+Light, dark or follow the system. The choice is kept in `__Host-ns_theme` ("light" or "dark",
+Secure, SameSite=Strict; no cookie = system), which the root layout reads to render
+`<html data-theme>`. Following the system is done in CSS (`prefers-color-scheme`). The usual
+approach (the `next-themes` package) needs an inline script before the page paints, which the
+strict policy would have to allow; so `next-themes` is not used, unlike the M4 plan said. All
+colours are CSS variables; a test keeps the two copies of the dark values equal.
+
+**D78. Base components written in the shadcn/ui style by hand.**
+Button, input, label, checkbox, radio group, alert, dropdown menu, dialog and separator, on the
+`radix-ui` primitives with `class-variance-authority`, `clsx` and `tailwind-merge`, styled to
+DESIGN.md (1px borders, 6px and 4px corners, one accent, shadows only on menus and dialogs).
+Written by hand instead of with the shadcn command line, which installs the newest releases and
+would skip the 7-day wait (D10). Inter comes from `@fontsource-variable/inter` (upright weights only,
+served from our own address). Packages installed with `npm install --before=<7 days ago>`.
+
+## M4 commit 2 — API client and session (2026-12-15)
+
+**D79. Single-flight refresh: a lock across tabs plus "refreshed since I sent?".**
+Every call goes through `lib/api/client.ts`. A request that gets 401 takes the browser lock
+`ns-auth-refresh` (navigator.locks, shared by every tab of the site). Holding it, it reads the time
+of the last successful refresh from localStorage (a time only, never a token). If that is later
+than the moment the request was sent, another request or tab has already refreshed: the request
+is simply sent again. Otherwise it sends the one refresh and records the time. Refreshes therefore
+never overlap, each carries the newest refresh cookie, and a burst of 401s costs one refresh.
+The request is retried once; a second 401 means the session ended. Without navigator.locks
+(old browsers) the lock is per tab, and the time check still prevents most repeats. Calls where
+401 means a wrong password or code or an expired step (sign-in, code step, Google link and sign-up,
+register, links, reset) never refresh. Tested against a fake API that ends the session on reuse
+like the real one: five parallel requests, and four across two tabs, send exactly one refresh; a
+control test without the shared lock shows the fake does catch the double refresh.
+
+**D80. CSRF token in memory, fetched once.**
+The token comes from `GET /auth/csrf` on the first unsafe call and is kept in memory (not read
+from the cookie). It goes on every POST, PUT, PATCH and DELETE, the refresh included. If the API
+refuses it with its CSRF message, a new one is fetched and the call is sent once more.
+
+**D81. Session state in the browser, shared between tabs.**
+`SessionProvider` asks `GET /auth/me` on load: signed in, signed out, or "unavailable" (server
+unreachable or 503, shown with a retry instead of a sign-in redirect, so an outage does not look
+like a sign-out). When a signed-in call finds the session ended, the page goes to
+`/sign-in?next=<page>&reason=session_ended`. Signing out (here or everywhere) calls the API first,
+then tells the other tabs over a BroadcastChannel; signing in tells them to reload. `next` is
+accepted only as a path on this site that is not an API path (`lib/navigation/safe-next.ts`), so
+the sign-in page cannot be used to send people elsewhere.
+
+## M4 commit 3 — app frame (2026-12-15)
+
+**D82. One route group for signed-in pages; role checks in one frontend file.**
+Every signed-in page lives in `app/(app)/`, whose layout wraps it in `RequireSession` and the app
+frame (sidebar, top bar with breadcrumb and account menu, the medical disclaimer at the bottom of
+every page). Sign-in and the email-link pages (commit 4) stay outside it. Pages: `/` (dashboard),
+`/analyses/new`, `/history`, `/benchmarks`, `/settings`, `/admin`; the sidebar and the breadcrumb
+come from one list (`lib/navigation/nav.ts`). Like the backend's permission module (D49), the only
+frontend file that looks at a role is `lib/session/access.ts`; today it only decides whether Admin is
+shown. Someone who types `/admin` without being an admin sees "This page is for administrators.";
+the admin API (M7) refuses them on the server either way. The breadcrumb starts at Dashboard
+("Dashboard / History"). Signing out of all devices asks first, since it also ends sessions on other
+computers. The dashboard shows only facts the app has: the account (email, role, whether a password
+is set, two-factor on or off) and "Recent analyses", which stays empty until the list endpoint (M7).
+A line says the analyses use a mock model, so nobody reads meaning into its results.
+
+**D83. Menus and dialogs get the page's nonce for their scroll-lock style.**
+Found by the screenshot run's console check: opening a Radix menu or dialog adds a `<style>` tag
+(react-remove-scroll) without a nonce, which the CSP (D76) refused, so the page behind did not stop
+scrolling. That library asks the small `get-nonce` package for a nonce; `StyleNonce` in the root
+layout reads the nonce from one of Next.js's own scripts (browsers keep the `nonce` property readable
+while hiding the attribute) and passes it on. The nonce is not added to the page data, and the CSP is
+unchanged. `get-nonce` 1.0.1 is now a direct dependency at the version Radix already used, so there is
+one copy. The browser check opens the menu and the dialog and fails on any console error.
+
+**D84. Playwright arrives now, for the design-review screenshots.**
+`@playwright/test` 1.65.2 (7-day cooldown, D10) and its Chromium, downloaded to the user's
+Playwright cache (`%LOCALAPPDATA%\ms-playwright`), not the repository. `npm run screenshots` runs
+`e2e/screenshots.spec.ts` against the app through Caddy at 1440 x 900 and writes `docs/screenshots/`.
+Only `GET /auth/me` is answered by the test, with a synthetic clinician, so no account in the
+development database is needed; pages, headers and the CSP are the real ones. Not in CI yet: the
+Playwright suite against a fake API is commit 5.
+
+## M4 design review of commit 3 — owner's changes (2026-12-15)
+
+**D85. The test-model notice follows the API, not the build.**
+Every analyzer class says whether it is a mock (`is_mock`, true for `mock-1`), and the signed-in
+endpoint `GET /scans/analyzer` reports the analyzer new uploads go to (the worker's default) as
+`{"name", "mock"}`. The dashboard shows "Analyses currently use a test model (mock-1). Its results
+have no medical meaning." only while `mock` is true, so the notice disappears by itself when Phase 3
+makes a real model the default. If the API cannot be asked, no notice is shown rather than a guess;
+the results pages (M5) carry the disclaimer either way. It is under `/scans` because Caddy already
+sends that prefix to the API (D75), and it is declared before `/scans/{id}`.
+
+**D86. Breadcrumb and placeholder wording.**
+Changes D82: a sidebar page shows only its own name in the breadcrumb ("History"); a page below one
+shows the trail with the parent as a link ("Settings / Security"), from a list of nested page names
+in `lib/navigation/nav.ts` that later milestones fill. Placeholder pages say what will be there in
+user words ("Your past analyses will appear here."), without milestone names.
+
+## M4 commit 4 — sign-in pages (2026-12-15)
+
+**D87. The sign-in pages and how they behave.**
+They live in `app/(auth)/`: a centred column on the plain page background with the product name as
+a text logo (DESIGN.md), and a link to the privacy notice under every page. Sign-in, sign-up and
+the code step send someone already signed in on to their `next` page; forgot password, reset,
+verify email, check email and privacy are open to everyone (a signed-in user may still reset).
+- Email links (D23): the page takes the token from after `#`, removes it from the address bar at
+  once (so it is not left in the history or copied with the address), accepts only the token's
+  shape (URL-safe, 20 to 200 characters), and sends it once; React's double effect in development
+  cannot send a single-use link twice.
+- Password fields have a show/hide button instead of a second "repeat password" field.
+- After several failed sign-ins the API answers slowly on purpose (D21); after 3 seconds the page
+  says so. A lock shows the API's text plus how long to wait, from `Retry-After`.
+- "Confirm your email first" at sign-in offers a new link. The check-email page shows the address
+  just used at sign-up; it is kept in memory only, never in storage, so after a reload the resend
+  form is simply empty. None of these pages says whether an account exists, like the API.
+- The code step accepts the 6-digit code or a recovery code; when the API says the sign-in has
+  expired, the form is closed and points back to the password step.
+- Sign in with Google is a plain link to `/auth/google/start`, styled to Google's guidelines for
+  the standard button (their colours for light and dark, the four-colour G, Roboto Medium 14px,
+  served from our own address by `@fontsource/roboto`, Latin, weight 500 only). The pages Google
+  can return to for linking an account or finishing sign-up (`/sign-in/google/link`,
+  `/sign-up/google`) come with commit 5; until then those two cases end on a "not found" page.
+  The button is always shown; the frontend cannot tell whether Google is configured without
+  starting a sign-in.
+- The privacy notice (SECURITY.md section 11) says only what the system does: the account data,
+  de-identification and encryption of scans, the security log (with the IP address of sign-in
+  events, kept after an account is deleted), sessions with the browser name, no outside AI
+  service, no trackers, only necessary cookies. Export and deletion are described as coming to
+  Settings (M7). Sign-up links to it and needs the consent box ticked.
+
+**D88. Password strength meter: zxcvbn 4.4.2, loaded on demand, checked against the server.**
+The original `zxcvbn` package, which the backend's Python check is a port of, with the same rule
+(12 to 128 characters, score 3 or more on the first 72 characters) and the same context words
+(product name, the email, its local part and the parts of that). 822 KB unminified (about 400 KB
+compressed, as agreed), loaded with `import()` only when a password page opens, so the rest of the
+app does not carry it. A test runs 12 passwords through the meter and compares with the backend's
+own verdicts (taken from `password_problems` on 2026-12-15): all 12 agree. The meter only advises;
+the server's 422 message is shown under the field. On the reset page the meter does not know the
+account's email, so it can accept a password the server then refuses for containing it.
+
+**D89. Shared test setup and a live browser check.**
+`vitest.setup.ts` supplies the browser parts jsdom lacks and Radix needs (ResizeObserver and three
+element methods), once for every test file. `e2e/live-auth.spec.ts` runs the whole account flow in
+Chromium against the real API and Mailpit (sign up, confirm from the email, sign in, sign out,
+forgot password, reset from the email, sign in with the new password). It creates a synthetic
+account (`e2e-<time>@example.com`) in the development database, so it runs only with `E2E_LIVE=1`.
+
+## M4 commit 4 fix — Semgrep (2026-12-15)
+
+The live check built its email-link pattern with `new RegExp` from the path, which Semgrep's
+`detect-non-literal-regexp` refuses (CI failed on `d732c63`). It now picks one fixed regex literal per
+link type; no `nosemgrep`. Checked with Semgrep 1.189.0 in Docker and the CI rule sets before the push.
+
+## M4 commit 5 — security settings, Google pages, browser suite (2026-12-15)
+
+**D90. A 401 from the two-factor settings is not always an expired session.**
+Found while building the security page: `/auth/2fa/setup`, `/disable` and `/recovery-codes` answer a
+wrong password (and a wrong code) with 401, the same status as an expired access token. The client
+(D79) treated every 401 on a signed-in call as "refresh, send again, and if 401 again the session
+has ended". For a wrong password that meant: one refresh, the password sent a second time (counted
+twice toward the lockout, D42), and then the user signed out. These calls now use the client's
+`refresh: "session"` mode: they refresh only when the 401 says `Sign in to continue.` (the API's
+answer for a missing or expired session), and any other 401 is shown as the call's answer. A second
+401 after a refresh counts as "session ended" only if it is that same text. Tested in Vitest
+(counted once, no refresh, not signed out; expired token still refreshed once) and in the browser.
+The backend is unchanged; `docs/api.md` notes the two meanings.
+
+**D91. Playwright in CI: the production server and a fake API inside the tests (owner's answer 3).**
+`playwright.ci.config.ts` starts `next start` on `127.0.0.1:3100` and runs `e2e/app/`. The fake API
+(`e2e/support/fake-api.ts`) is installed with `context.route` on the API paths of the page's own
+address (D75), so every tab of a test shares one server state, which the two-tab refresh check
+needs. It follows `docs/api.md` where the pages depend on it: CSRF header required on every POST,
+401 `Sign in to continue.` until one refresh, a second refresh ends the session (reuse), unknown
+body fields refused, the two-factor and Google answers. Plain HTTP on loopback works with the real
+CSP (browsers count 127.0.0.1 as secure: `__Host-` cookies, the clipboard and
+`upgrade-insecure-requests` behave as on HTTPS; checked before choosing it), so CI needs no
+certificate, Caddy, database or Redis. Every test fails on a console error (CSP refusals show up
+there), with the expected 401s allowed only where a test says so. 13 tests: two-factor on, off and
+new codes; a wrong password not resent; an expired token refreshed once; sign out of all devices;
+Google link (with and without two-factor), finish sign-up, expired step, wrong page; sign-in with the
+code step; and the M4 requirement in a real browser: two tabs with an expired access token send
+exactly one refresh, with a control test that hides the shared lock and shows the fake does catch
+two refreshes. New CI job "Browser tests" (Chromium installed by the pinned Playwright). The live
+check (D89) also turns two-factor on with a real code computed from the shown key, signs in through
+the code step with a recovery code and turns it off again, against the real API.
+
+**D92. Security settings page; the QR code drawn in the page.**
+`/settings` lists the settings pages; `/settings/security` ("Settings / Security" in the breadcrumb,
+D86) has two panels. Two-factor authentication: Turn on asks for the password again (accounts
+without one skip it and, if their sign-in is older than 10 minutes, are offered "Sign in again"),
+then shows the QR code with the key in groups of four (copy button) and a 6-digit code field; the
+recovery codes then appear once, with "Copy codes" and "Download as text file", and can only be
+closed after ticking "I have saved these codes somewhere safe" (until then, leaving the page asks
+first). When it is on: New recovery codes and Turn off, each in a dialog asking for the password
+and a code from the app or a recovery code (D42; the dialog says wrong answers count toward the
+lockout). Admins see that they must keep it on instead of Turn off (`lib/session/access.ts`).
+Sessions: Sign out of all devices, with the same confirmation as the account menu (one shared dialog).
+The QR code: the `otpauth://` link holds the secret, so it is drawn in the page and never sent
+anywhere. `qrcode-generator` 2.0.4 (MIT, no dependencies, 7-day cooldown met) computes the modules;
+`components/security/qr-code.tsx` draws them as one SVG path in React (no SVG string, no
+`dangerouslySetInnerHTML`), error correction M, 4-module quiet zone, always black on white (scanners
+read inverted codes poorly), so in dark mode it sits in a white square. A Vitest test draws the
+modules to pixels and decodes them with `jsqr` 1.4.0 (dev only, Apache-2.0, no dependencies): the
+scanner reads back exactly the link. The encoder keeps 8 bits per character, so non-ASCII text is
+refused (otpauth links are percent-encoded ASCII). The dashboard's "Turn on" link goes to this page.
+
+**D93. The pages after Google.**
+`/sign-in/google/link` and `/sign-up/google` ask `GET /auth/google/pending` which step this browser
+is in and show its email; the wrong page for the step forwards to the right one. Link: the email
+read-only (so password managers fill the right password), the account's password, "Link and sign in";
+a wrong password stays on the page (it counts toward the lockout); with two-factor on, the code step
+follows; "Forgot the password? Reset it, then sign in with Google again." Finish sign-up: the same
+role choice and privacy consent as sign-up (now one shared component); 409 (the address was
+registered meanwhile) says so and points to sign-in. An expired step, on load or on submit, shows the
+API's "start again" text with the Google button. Both are open only to signed-out visitors, like
+sign-in.

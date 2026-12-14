@@ -7,6 +7,9 @@ For whoever builds the frontend (M4) or tests the API by hand. The reasons behin
 
 - Base URL in development: `https://localhost:8443` (Caddy, HTTPS). The API itself listens on
   `127.0.0.1:8000` and is not meant to be called directly.
+- The frontend is served from the same address (D75): Caddy sends `/auth/*`, `/scans*`, `/health`,
+  `/docs*` and `/openapi.json` to the API and everything else to Next.js. The page calls the API
+  with relative URLs (`fetch("/auth/me")`); frontend pages never use those path prefixes.
 - Request and response bodies are JSON. Unknown fields in a request are refused with 422.
 - Emails are stored lowercase; `Sana@Example.com` and `sana@example.com` are the same account.
 - Every `fetch` must use `credentials: "include"`: the session lives in cookies, never in JS.
@@ -129,10 +132,15 @@ commit 4) leave it out and must have signed in within the last 10 minutes, other
 in `/confirm`). Limit: 20 calls per 15 minutes per account. 409 when the state does not fit (already on,
 not on, setup not started).
 
+These endpoints answer 401 for two different things: `Sign in to continue.` (the access token has
+expired: refresh, then send again) and a wrong password or code (`Password is incorrect.`, `The code is
+incorrect...`: show it, never send it again, or a wrong password would count twice). The frontend
+refreshes only on the first (D90).
+
 ### `POST /auth/2fa/setup`
 Body: `{"password"}`. 200 `{"otpauth_uri", "secret"}`. Draw the QR code from `otpauth_uri` in the page
-(M4); show `secret` for typing in by hand. Nothing is switched on yet; calling it again makes a new
-secret.
+(done in M4, D92: never sent to another service to be drawn); show `secret` for typing in by hand.
+Nothing is switched on yet; calling it again makes a new secret.
 
 ### `POST /auth/2fa/confirm`
 Body: `{"code"}` from the app. 200 `{"recovery_codes": [10 codes], "detail"}`: the app is on, the
@@ -212,6 +220,11 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
+### `GET /scans/analyzer`
+Signed in. 200 `{"name": "mock-1", "mock": true}`: the analyzer new uploads are analysed with,
+and whether it is a test model whose results mean nothing medically. The interface shows a notice
+while `mock` is true (D85); it disappears by itself when Phase 3 makes a real model the default.
+
 ### `GET /scans/{id}`
 200:
 ```json
@@ -250,7 +263,7 @@ brain MRI. Every key is always present (D69):
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
-| 2D image | `hemisphere` is `cannot_verify` and `volume_ml` is null when there is a tumor |
+| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 

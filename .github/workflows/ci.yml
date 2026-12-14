@@ -107,6 +107,33 @@ jobs:
       - name: Known vulnerabilities in npm packages
         run: npm audit --audit-level=moderate
 
+  e2e:
+    name: Browser tests (Playwright against a fake API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install exact packages from the lock file
+        run: npm ci
+      - name: Chromium for Playwright (the version the lock file pins)
+        run: npx playwright install --with-deps chromium
+      - name: Production build
+        run: npm run build
+      - name: Playwright (Next.js production server, fake API in the tests; see docs/decisions.md D91)
+        run: npm run e2e
+
   semgrep:
     name: Semgrep (static security analysis)
     runs-on: ubuntu-latest

@@ -1,12 +1,16 @@
-# Local HTTPS in front of the API (development).
-#   browser --HTTPS--> https://localhost:8443 (Caddy, Docker) --HTTP--> API on this machine, 127.0.0.1:8000
+# Local HTTPS in front of the API and the frontend (development). One address for both (D75):
+#   browser --HTTPS--> https://localhost:8443 (Caddy, Docker)
+#     /auth/*, /scans*, /health, /docs*, /openapi.json  --HTTP-->  API, 127.0.0.1:8000
+#     everything else                                   --HTTP-->  Next.js, 127.0.0.1:3000
+# Frontend pages must therefore never start with /auth, /scans, /health, /docs or /openapi.json.
 #
 # Certificate: made by mkcert (steps in README.md) and kept in certs/, which is never committed.
 # Caddy throws away any X-Forwarded-For the browser sends and writes its own, so the API can trust it.
 # The API sees Caddy's connections as coming from 127.0.0.1, hence TRUSTED_PROXIES=127.0.0.1 in .env.
 #
 # No HSTS here on purpose: HSTS covers the whole host name "localhost", every port, so it would force
-# the Next.js dev server (http://localhost:3000) onto HTTPS too. It belongs in the production config.
+# other local tools (for example the Mailpit inbox, http://localhost:8025) onto HTTPS too. It belongs
+# in the production config.
 {
 	admin off
 	auto_https disable_redirects
@@ -34,8 +38,20 @@ https://localhost:8443 {
 		max_size 510MiB
 	}
 
-	reverse_proxy host.docker.internal:8000 {
-		header_down -Server
-		header_down -Via
+	@api path /auth /auth/* /scans /scans/* /health /docs /docs/* /openapi.json
+	handle @api {
+		reverse_proxy host.docker.internal:8000 {
+			header_down -Server
+			header_down -Via
+		}
+	}
+
+	# The frontend. In development this is `npm run dev`, which listens on 127.0.0.1:3000 only.
+	handle {
+		reverse_proxy host.docker.internal:3000 {
+			header_down -Server
+			header_down -Via
+			header_down -X-Powered-By
+		}
 	}
 }

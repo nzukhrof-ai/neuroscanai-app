@@ -1,0 +1,296 @@
+import type { BrowserContext, Request, Route } from "@playwright/test";
+
+// A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
+// the page's own address (D75), for every tab of a browser context, from one in-memory state,
+// following docs/api.md where the frontend depends on it:
+// - the CSRF header is required on every POST, as the API does (403 with the API's text);
+// - signed-in calls answer 401 "Sign in to continue." while the access token is expired, until
+//   one POST /auth/refresh; a second refresh with no sign-in in between would be a reused token,
+//   so the fake ends the session then, like the real one;
+// - the two-factor endpoints answer a wrong password or code with their own 401;
+// - unknown fields in a body are refused with 422.
+// Pages, scripts, the CSP and headers come from the real Next.js production server.
+
+export const PASSWORD = ["glacier", "violin", "tundra", "41"].join("-");
+/** The only code the fake's "authenticator app" shows. */
+export const APP_CODE = "123456";
+// Synthetic values of the real shape (gitleaks: nothing key-shaped in the source).
+export const SECRET = "SYNTHETIC".padEnd(32, "A");
+export const CSRF = "csrf-e2e";
+
+const SIGN_IN_REQUIRED = "Sign in to continue.";
+const CSRF_FAILED = "Missing or invalid security token. Reload the page and try again.";
+const START_AGAIN = "This step has expired. Start again with Sign in with Google.";
+const WRONG_CODE = "The code is incorrect. Check the time on your phone and try again.";
+const SAVE_CODES =
+  "Save these recovery codes somewhere safe. Each works once if you lose your phone. They are shown only now.";
+
+export interface FakeUser {
+  id: string;
+  email: string;
+  role: "clinician" | "researcher" | "admin";
+  two_factor_enabled: boolean;
+  has_password: boolean;
+}
+
+type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+
+const json = (status: number, body?: unknown): Reply => ({ status, body });
+
+function recoveryCodes(round: number): string[] {
+  return Array.from({ length: 10 }, (_, i) => `R${round}AA-BBBB-CCCC-${String(i).padStart(4, "0")}`);
+}
+
+export class FakeApi {
+  user: FakeUser = {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "clinician@example.com",
+    role: "clinician",
+    two_factor_enabled: false,
+    has_password: true,
+  };
+  signedIn = false;
+  accessValid = true;
+  /** Set when the Google callback would have sent the browser to a link or sign-up step. */
+  googlePending: { kind: "link" | "sign_up"; email: string } | null = null;
+  /** Where GET /auth/google/start sends the browser (standing in for the trip to Google). */
+  googleLandsOn = "/sign-in/google/link";
+  /** Milliseconds every refresh takes, so refreshes from two tabs would overlap. */
+  refreshDelay = 0;
+  /** Every API call, "METHOD /path", in order. */
+  readonly calls: string[] = [];
+  readonly bodies: { call: string; body: unknown }[] = [];
+
+  private setupStarted = false;
+  private codes: string[] = [];
+  private codeRound = 0;
+  private challenge = false;
+  private refreshedSinceSignIn = false;
+
+  /** Signed in already, as after an earlier visit. */
+  signIn(overrides: Partial<FakeUser> = {}): this {
+    this.user = { ...this.user, ...overrides };
+    this.signedIn = true;
+    this.accessValid = true;
+    this.refreshedSinceSignIn = false;
+    if (this.user.two_factor_enabled && this.codes.length === 0) this.codes = recoveryCodes(++this.codeRound);
+    return this;
+  }
+
+  /** The 15-minute access token runs out; the refresh token still works (once). */
+  expireAccessToken(): void {
+    this.accessValid = false;
+    this.refreshedSinceSignIn = false;
+  }
+
+  count(call: string): number {
+    return this.calls.filter((entry) => entry === call).length;
+  }
+
+  async install(context: BrowserContext): Promise<void> {
+    await context.route(
+      (url) => /^\/(auth|scans)(\/|$)|^\/health$/.test(url.pathname),
+      (route) => this.handle(route),
+    );
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const call = `${request.method()} ${path}`;
+    this.calls.push(call);
+    const reply = await this.answer(call, request);
+    await route.fulfill({
+      status: reply.status,
+      headers: reply.headers,
+      contentType: reply.body === undefined ? undefined : "application/json",
+      body: reply.body === undefined ? "" : JSON.stringify(reply.body),
+    });
+  }
+
+  private body(request: Request, allowed: string[]): Record<string, unknown> | Reply {
+    const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+    this.bodies.push({ call: `${request.method()} ${new URL(request.url()).pathname}`, body });
+    const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
+    if (unknown.length > 0) {
+      return json(422, { detail: unknown.map((key) => ({ loc: ["body", key], msg: "Extra inputs are not permitted" })) });
+    }
+    return body;
+  }
+
+  private session(): Reply | null {
+    if (!this.signedIn || !this.accessValid) return json(401, { detail: SIGN_IN_REQUIRED });
+    return null;
+  }
+
+  private startSession(): Reply {
+    this.signedIn = true;
+    this.accessValid = true;
+    this.challenge = false;
+    this.refreshedSinceSignIn = false;
+    return json(200, this.user);
+  }
+
+  private codeMatches(code: unknown, allowRecovery: boolean): boolean {
+    const typed = String(code ?? "").replace(/[\s-]/g, "").toUpperCase();
+    if (typed === APP_CODE) return true;
+    if (!allowRecovery) return false;
+    const index = this.codes.findIndex((stored) => stored.replace(/-/g, "") === typed);
+    if (index < 0) return false;
+    this.codes.splice(index, 1); // single use
+    return true;
+  }
+
+  private async answer(call: string, request: Request): Promise<Reply> {
+    if (call === "GET /auth/csrf") return json(200, { csrf_token: CSRF });
+    if (call === "GET /health") return json(200, { status: "ok" });
+    if (request.method() !== "GET" && request.headers()["x-csrf-token"] !== CSRF) {
+      return json(403, { detail: CSRF_FAILED });
+    }
+
+    switch (call) {
+      case "GET /auth/me":
+        return this.session() ?? json(200, this.user);
+
+      case "GET /scans/analyzer":
+        return this.session() ?? json(200, { name: "mock-1", mock: true });
+
+      case "POST /auth/refresh": {
+        await new Promise((resolve) => setTimeout(resolve, this.refreshDelay));
+        if (!this.signedIn) return json(401, { detail: "Your session has ended. Sign in again." });
+        if (this.accessValid && this.refreshedSinceSignIn) {
+          this.signedIn = false; // the same refresh token twice: the whole session ends (D27)
+          return json(401, { detail: "Your session has ended. Sign in again." });
+        }
+        this.accessValid = true;
+        this.refreshedSinceSignIn = true;
+        return { status: 204 };
+      }
+
+      case "POST /auth/login": {
+        const body = this.body(request, ["email", "password"]);
+        if ("status" in body) return body as Reply;
+        if (body.email !== this.user.email || body.password !== PASSWORD) {
+          return json(401, { detail: "Email or password is incorrect." });
+        }
+        if (this.user.two_factor_enabled) {
+          this.challenge = true;
+          return json(202, { code_required: true, detail: "Enter the 6-digit code." });
+        }
+        return this.startSession();
+      }
+
+      case "POST /auth/login/2fa": {
+        const body = this.body(request, ["code"]);
+        if ("status" in body) return body as Reply;
+        if (!this.challenge) {
+          return json(401, { detail: "The sign-in has expired. Sign in again with your email and password." });
+        }
+        if (!this.codeMatches(body.code, true)) return json(401, { detail: WRONG_CODE });
+        return this.startSession();
+      }
+
+      case "POST /auth/logout":
+        this.signedIn = false;
+        return { status: 204 };
+
+      case "POST /auth/logout-all": {
+        const refused = this.session();
+        if (refused) return refused;
+        this.signedIn = false;
+        return { status: 204 };
+      }
+
+      case "POST /auth/2fa/setup": {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["password"]);
+        if ("status" in body) return body as Reply;
+        if (this.user.has_password && body.password !== PASSWORD) {
+          return json(401, { detail: "Password is incorrect." });
+        }
+        if (this.user.two_factor_enabled) return json(409, { detail: "Two-factor authentication is already on." });
+        this.setupStarted = true;
+        const label = encodeURIComponent(`NeuroScanAI:${this.user.email}`);
+        return json(200, {
+          otpauth_uri: `otpauth://totp/${label}?secret=${SECRET}&issuer=NeuroScanAI`,
+          secret: SECRET,
+        });
+      }
+
+      case "POST /auth/2fa/confirm": {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["code"]);
+        if ("status" in body) return body as Reply;
+        if (!this.setupStarted) return json(409, { detail: "Start the setup first, then enter a code from the app." });
+        if (!this.codeMatches(body.code, false)) return json(401, { detail: WRONG_CODE });
+        this.setupStarted = false;
+        this.user = { ...this.user, two_factor_enabled: true };
+        this.codes = recoveryCodes(++this.codeRound);
+        return json(200, { recovery_codes: [...this.codes], detail: SAVE_CODES });
+      }
+
+      case "POST /auth/2fa/disable":
+      case "POST /auth/2fa/recovery-codes": {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["password", "code"]);
+        if ("status" in body) return body as Reply;
+        if (!this.user.two_factor_enabled) return json(409, { detail: "Two-factor authentication is not on." });
+        if (this.user.has_password && body.password !== PASSWORD) {
+          return json(401, { detail: "Password is incorrect." });
+        }
+        if (!this.codeMatches(body.code, true)) return json(401, { detail: WRONG_CODE });
+        if (call === "POST /auth/2fa/disable") {
+          this.user = { ...this.user, two_factor_enabled: false };
+          this.codes = [];
+          return json(200, { message: "Two-factor authentication is off." });
+        }
+        this.codes = recoveryCodes(++this.codeRound);
+        return json(200, { recovery_codes: [...this.codes], detail: SAVE_CODES });
+      }
+
+      case "GET /auth/google/start":
+        // Stands in for the trip to Google and back through the callback (docs/api.md).
+        return { status: 303, headers: { location: this.googleLandsOn } };
+
+      case "GET /auth/google/pending":
+        return this.googlePending ? json(200, this.googlePending) : json(401, { detail: START_AGAIN });
+
+      case "POST /auth/google/link": {
+        const body = this.body(request, ["password"]);
+        if ("status" in body) return body as Reply;
+        if (this.googlePending?.kind !== "link") return json(401, { detail: START_AGAIN });
+        if (body.password !== PASSWORD) return json(401, { detail: "Password is incorrect." });
+        this.googlePending = null;
+        if (this.user.two_factor_enabled) {
+          this.challenge = true;
+          return json(202, { code_required: true, detail: "Enter the 6-digit code." });
+        }
+        return this.startSession();
+      }
+
+      case "POST /auth/google/sign-up": {
+        const body = this.body(request, ["role", "consent"]);
+        if ("status" in body) return body as Reply;
+        if (this.googlePending?.kind !== "sign_up") return json(401, { detail: START_AGAIN });
+        if (body.consent !== true || !["clinician", "researcher"].includes(String(body.role))) {
+          return json(422, { detail: [{ loc: ["body", "role"], msg: "Input should be 'clinician' or 'researcher'" }] });
+        }
+        this.user = {
+          ...this.user,
+          email: this.googlePending.email,
+          role: body.role as FakeUser["role"],
+          has_password: false,
+          two_factor_enabled: false,
+        };
+        this.googlePending = null;
+        return this.startSession();
+      }
+
+      default:
+        return json(404, { detail: "Not found." });
+    }
+  }
+}

@@ -66,6 +66,7 @@ def hemisphere_of(mask: MaskArray) -> Hemisphere:
 
 class MockAnalyzer(Analyzer):
     name = "mock-1"
+    is_mock = True
 
     def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
         pixels = image.pixels
@@ -79,6 +80,7 @@ class MockAnalyzer(Analyzer):
             finding = Finding(is_brain_mri=True, label=label, confidence=confidence)
             return AnalyzerOutput(finding, None)
 
+        regions: tuple[Region, ...]
         if label is TumorLabel.PITUITARY:
             side, regions = Hemisphere.MIDLINE, (Region.SELLAR_REGION,)
         else:
@@ -87,7 +89,8 @@ class MockAnalyzer(Analyzer):
         mask = _blob(pixels.shape, side)
 
         if image.input_type is InputType.IMAGE_2D:
-            hemisphere, volume_ml = Hemisphere.CANNOT_VERIFY, None
+            # No side or lobe on a 2D image (D70); the facts card would drop them anyway.
+            hemisphere, regions, volume_ml = Hemisphere.CANNOT_VERIFY, (), None
         else:
             if image.voxel_volume_mm3 is None:
                 raise ValueError("a volume without voxel size")

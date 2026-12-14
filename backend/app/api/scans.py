@@ -29,10 +29,12 @@ from app.api.deps import (
     RedisDep,
 )
 from app.core.permissions import Action
+from app.inference.registry import active_analyzer
 from app.models import ScanStatus
 from app.schemas.scans import (
     BURNED_IN_NOTICE,
     UNCERTAIN_NOTICE,
+    AnalyzerOut,
     ScanOut,
     ScanUploadedOut,
     error_message,
@@ -157,6 +159,15 @@ async def upload_scan(
 
     response.headers["Location"] = f"/scans/{accepted.scan_id}"
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
+
+
+@router.get("/analyzer", response_model=AnalyzerOut)
+def get_analyzer_info(current: CurrentSessionDep) -> AnalyzerOut:
+    """The analyzer new uploads are analysed with, and whether it is a mock whose results mean
+    nothing medically. The interface shows a notice while it is (D85). Declared before
+    /{scan_id}, which would otherwise take the path."""
+    analyzer = active_analyzer()
+    return AnalyzerOut(name=analyzer.name, mock=analyzer.is_mock)
 
 
 @router.get("/{scan_id}", response_model=ScanOut, responses={403: {}, 404: {}})

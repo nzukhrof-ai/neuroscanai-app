@@ -118,11 +118,14 @@ def test_not_a_brain_mri_nulls_every_field_after_the_gate() -> None:
     assert dropped.tumor_type is None
 
 
-def test_2d_hemisphere_cannot_be_verified_and_has_no_volume() -> None:
+def test_2d_claims_no_side_no_regions_and_no_volume() -> None:
+    # Whatever the model reported: a location on one 2D image cannot be verified (D70).
     card = _build(GLIOMA, two_d=True)
     assert card.hemisphere is Hemisphere.CANNOT_VERIFY
+    assert card.regions == []
     assert card.volume_ml is None
-    assert card.regions == [Region.FRONTAL_LOBE]
+    assert card.tumor_present is True
+    assert card.mask_file is not None
 
 
 @pytest.mark.parametrize(
@@ -179,6 +182,12 @@ def test_a_valid_card_round_trips_through_json() -> None:
         _card_with(mask_file=None),  # a tumor needs a mask
         _card_with(input_type="2d_image"),  # 2D: hemisphere cannot be "left", no volume
         _card_with(input_type="2d_image", hemisphere="cannot_verify"),  # still has a volume
+        _card_with(
+            input_type="2d_image", hemisphere="cannot_verify", volume_ml=None
+        ),  # 2D still claims a region
+        _card_with(
+            input_type="2d_image", hemisphere="left", volume_ml=None, regions=[]
+        ),  # 2D claims a side
         _card_with(is_brain_mri=False),  # every later field must then be null
         _card_with(
             tumor_present=False,
@@ -283,6 +292,7 @@ def test_mock_on_a_2d_image_never_claims_a_side_or_volume() -> None:
             seen_tumor = True
             assert output.mask.shape == (12, 16, 1)
             assert output.finding.hemisphere is Hemisphere.CANNOT_VERIFY
+            assert output.finding.regions == ()
             assert output.finding.volume_ml is None
     assert seen_tumor
 

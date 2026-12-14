@@ -1,0 +1,121 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+export const metadata: Metadata = { title: "Privacy notice" };
+
+// SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
+// must match what the system does (docs/decisions.md); change this page when that changes.
+const UPDATED = "15 December 2026";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-2">
+      <h2 className="text-base font-medium text-text">{title}</h2>
+      <div className="grid gap-2 text-sm text-muted">{children}</div>
+    </section>
+  );
+}
+
+function List({ items }: { items: ReactNode[] }) {
+  return (
+    <ul className="grid list-disc gap-1 pl-5">
+      {items.map((item, index) => (
+        <li key={index}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
+export default function PrivacyPage() {
+  return (
+    <article className="mx-auto grid w-full max-w-160 gap-6 rounded-md border border-border bg-surface p-8">
+      <header>
+        <h1 className="text-xl font-semibold text-text">Privacy notice</h1>
+        <p className="mt-1 text-13 text-subtle">Last updated {UPDATED}</p>
+      </header>
+
+      <Section title="About NeuroScanAI">
+        <p>
+          NeuroScanAI is a final-year project at the University of Central Punjab. It analyses brain
+          MRI scans to support clinicians. It is not a medical device, and its results are not a
+          diagnosis: a qualified specialist must review them.
+        </p>
+      </Section>
+
+      <Section title="What we keep about you">
+        <List
+          items={[
+            "Your email address and the role you chose (clinician or researcher).",
+            "Your password, only as a one-way hash that cannot be turned back into the password.",
+            "Two-factor settings: the authenticator secret, encrypted, and your recovery codes as one-way hashes.",
+            "If you sign in with Google: your Google account number and the email address Google gives us.",
+            "Your sessions, with the name of the browser they were started in.",
+            "A security log of important events, described below.",
+          ]}
+        />
+      </Section>
+
+      <Section title="Scans and results">
+        <p>
+          Before an uploaded scan is stored, patient details are removed: names, identifiers, dates,
+          the institution and other text fields, and the metadata of PNG and JPEG images. File names
+          are never stored. Scans, outlines of findings and reports are stored encrypted, and only
+          you can open your own.
+        </p>
+        <p>
+          Some images have patient details printed into the picture itself, which cannot be removed
+          automatically. You are warned when an image type often has them. Upload only scans you are
+          allowed to use.
+        </p>
+      </Section>
+
+      <Section title="Security log">
+        <p>
+          Sign-ins, failed sign-ins, changes to two-factor settings, uploads, analyses, report views,
+          downloads, deletions and administrator actions are recorded with the time and, for
+          sign-in events, the network (IP) address. The log helps find misuse. It cannot be changed,
+          and it is kept after an account is deleted. It never holds passwords, codes, scan content
+          or patient details.
+        </p>
+      </Section>
+
+      <Section title="Where your data goes">
+        <List
+          items={[
+            "Everything stays on the NeuroScanAI server. The model that writes reports runs on that server too; no scan, result or report is sent to an outside AI service.",
+            "There are no analytics, trackers or advertising.",
+            "We send you emails only about your account: confirming your address, password resets and security notices.",
+            "Google is involved only if you choose Sign in with Google.",
+          ]}
+        />
+      </Section>
+
+      <Section title="Cookies">
+        <p>
+          Only cookies the service needs: to keep you signed in, to protect forms against forged
+          requests, to finish a Google or two-factor sign-in, and to remember your light or dark
+          theme. None of them track you across other sites.
+        </p>
+      </Section>
+
+      <Section title="Your choices">
+        <p>
+          Downloading a copy of your data and deleting your account and all its data permanently
+          will be available in Settings. Until then, ask the project team. Your data is kept until
+          you delete your account; the security log is kept as described above.
+        </p>
+      </Section>
+
+      <Section title="Contact">
+        <p>The NeuroScanAI project team, group S26CS005, University of Central Punjab.</p>
+      </Section>
+
+      <footer className="border-t border-border pt-4 text-13">
+        <Link href="/sign-up" className="font-medium text-accent-text hover:underline">
+          Back to create an account
+        </Link>
+      </footer>
+    </article>
+  );
+}
