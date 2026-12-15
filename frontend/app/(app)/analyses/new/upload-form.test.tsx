@@ -125,6 +125,11 @@ describe("upload page", () => {
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.reject(new ApiError(429, "Too many uploads.", { retryAfter: 120 })));
     expect(screen.getByRole("alert").textContent).toBe("Too many uploads. Try again in 2 minutes.");
+    click("Upload scan");
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    const down = "The service is temporarily unavailable. Try again in a minute."; // says the wait itself
+    await act(async () => uploads[1]!.reject(new ApiError(503, down, { retryAfter: 60 })));
+    expect(screen.getByRole("alert").textContent).toBe(down);
     expect(screen.getByRole("button", { name: "Upload scan" })).toBeDefined();
   });
 

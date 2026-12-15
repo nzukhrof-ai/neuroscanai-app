@@ -22,7 +22,8 @@ export type ScanImageState =
 function problemText(error: unknown): string {
   if (error instanceof ImageError) return error.message;
   if (!(error instanceof ApiError)) return UNEXPECTED_ERROR;
-  return error.retryAfter === null ? error.message : `${error.message} ${waitText(error.retryAfter)}`;
+  if (error.status !== 429 || error.retryAfter === null) return error.message;
+  return `${error.message} ${waitText(error.retryAfter)}`;
 }
 
 /** The image or volume of a finished scan and, if a tumor was found, its mask. */

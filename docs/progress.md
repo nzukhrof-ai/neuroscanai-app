@@ -193,7 +193,7 @@ Known limits, recorded for later:
   127.0.0.1:8000 directly with a made-up X-Forwarded-For (D34). Revisit for any deployment.
 - HSTS is not sent in development; add it in the production configuration (D35, M8).
 
-## M2 — two-factor authentication and Sign in with Google (in progress)
+## M2 — two-factor authentication and Sign in with Google (done, on main)
 
 Goal in simple words: people can turn on 6-digit codes from an authenticator app (with 10 backup
 codes), admins must; and people can sign in with Google. Branch `m2-2fa-google`, pull request at the end.
@@ -434,7 +434,7 @@ What commit 5 delivered (D90 to D93):
 - Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
   console errors).
 
-## M5 — upload page and results viewer (in progress)
+## M5 — upload page and results viewer (done, pull request and merge pending)
 
 Goal in simple words: pick a scan, watch it upload, then see its result on its own page next to a
 dark viewer (2D image, or slices of a 3D volume with the tumor outline). Branch `m5-upload-viewer`,
@@ -455,8 +455,8 @@ Agreed answers (owner, 2026-12-15):
 | Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI green (checked by the owner). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
 | Commit 3: results page and 2D viewer (D98 to D100) | Done: `4e17d7b`; CI green, design approved (owner) |
 | Commit 4: 3D slice viewer (D101 to D103) | Done: `d86899e`; CI green, design approved (owner) |
-| NIfTI files without a recorded orientation (D104) | Done (this commit). Waiting for the owner's review |
-| Commit 5: browser suite, live check, screenshots, docs | Planned |
+| NIfTI files without a recorded orientation (D104) | Done: `b435db5`; CI green, approved (owner) |
+| Commit 5: browser suite, live check, screenshots, docs (D105) | Done (this commit). Waiting for the owner's review |
 
 What commit 2 delivered (D96, D97):
 - `/analyses/new`: one file, several DICOM files or a folder, by button or drag and drop. Type (first bytes)
@@ -497,6 +497,32 @@ What the orientation change delivered (D104):
 - Migration 0005 (`scans.orientation_missing`). After pulling: run the migrations and restart the API and the worker.
 - Tests: card rules, both codes in both NIfTI versions, the real child with and without codes, the API text, the page,
   one browser test and one live check.
+
+What commit 5 delivered (D105):
+- 6 more browser tests: rejected and failed scans, a wrong address, damaged image and outline files (2D and 3D), a
+  phone-sized window, and the 3D viewer without a mouse.
+- Live check: a picture without contrast is rejected, and another account gets "Scan not found" for the page, the image
+  and the mask. The live upload tests share one account.
+- Fixed: a limit message said the wait twice.
+- `backend/tests/make_samples.py` and "Try it" steps in the README.
+- Screenshots: `new-analysis-*.png`, `analysis-result-3d-no-tumor-*.png`, `analysis-rejected-*.png`.
+
+M5 results on the owner's machine: backend 651 passed, 1 skipped (the memory limit test is Linux only and runs in CI,
+D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm audit and pip-audit: 0 findings.
+
+### Open points carried into M6
+
+1. **Report page and PDF** must show the disclaimer next to the result (below), and also the "uncertain" label and the
+   test-model notice: a PDF leaves the app, so it has to say these things itself.
+2. **Reports without a location.** For 2D images (D74) and files without a recorded orientation (D104) the report must not
+   name a side or a region, and gives the reason instead.
+3. **The sequence label `t1c` is an assumption** (D94). The report must not state it as a fact.
+4. **Report files** are encrypted at rest, rate limited, and views and downloads are in the audit log (SECURITY.md,
+   "At rest", rate limits and audit log).
+5. **No list of scans until M7.** A result, and in M6 its report, is reached by its address or right after the upload.
+6. **Not tested:** browsers other than Chromium, touch screens, and volumes near the limit (640 MB unpacked). The largest
+   opened so far is 160 MB unpacked.
+7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
 
 ## Requirements for later milestones
 

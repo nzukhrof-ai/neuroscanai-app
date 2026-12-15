@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { newSignedInAccount } from "./support/live";
+import { newSignedInAccount, signedInSharedAccount } from "./support/live";
 import { dicomSlice, writeSeriesFolder } from "./support/synthetic-dicom";
 import { greyPng, headPixels, headVolume, niftiGz } from "./support/synthetic-images";
 
 // Uploading for real: browser, Caddy, API, encryption, worker. A synthetic series of about 80 MB in
 // a folder, over a connection slowed down enough to see the progress bar move and to cancel.
-// Creates a synthetic account and scans in the development database, so only when asked:
+// Creates two synthetic accounts and scans in the development database, so only when asked:
 //   $env:E2E_LIVE="1"; npx playwright test e2e/live-upload.spec.ts
 // (with the API, the worker, Caddy, Next.js and Mailpit running).
 
@@ -29,7 +29,7 @@ test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async
   test.setTimeout(240_000);
   const errors: string[] = [];
   const folder = writeSeriesFolder(info.outputPath("cd"), 40, 1024);
-  await newSignedInAccount(page);
+  await signedInSharedAccount(page);
   page.on("console", (message) => /Content Security Policy/i.test(message.text()) && errors.push(message.text()));
 
   await page.goto("/analyses/new");
@@ -80,7 +80,7 @@ test("a small DICOM series from upload to the slice viewer: the right way round"
   // A size whose series the mock model gives a tumor on one side.
   const side = 32;
   const slices = 14;
-  await newSignedInAccount(page);
+  await signedInSharedAccount(page);
   await page.goto("/analyses/new");
   await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), slices, side));
   await page.getByRole("button", { name: "Upload scan" }).click();
@@ -124,7 +124,7 @@ test("a NIfTI file without a recorded orientation claims no side", async ({ page
   // niftiGz writes both orientation codes as 0. A size the mock model gives a tumor.
   const dims = [40, 48, 20] as const;
   const spacing = [1, 1, 2.5] as const;
-  await newSignedInAccount(page);
+  await signedInSharedAccount(page);
   await page.goto("/analyses/new");
   const buffer = niftiGz(headVolume({ dims, spacing }).image, dims, spacing);
   await page.getByLabel("Scan files").setInputFiles({ name: "head.nii.gz", mimeType: "", buffer });
@@ -141,10 +141,35 @@ test("a NIfTI file without a recorded orientation claims no side", async ({ page
   await expect(page.getByTestId(/^letter-/)).toHaveCount(0);
 });
 
+test("a picture without contrast is rejected; another account cannot open the scan", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await signedInSharedAccount(page);
+  await page.goto("/analyses/new");
+  const buffer = greyPng(new Uint8Array(64 * 64), 64, 64);
+  await page.getByLabel("Scan files").setInputFiles({ name: "blank.png", mimeType: "", buffer });
+  await page.getByRole("button", { name: "Upload scan" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("This does not look like a brain MRI.", { exact: false })).toBeVisible();
+  const { pathname } = new URL(page.url());
+  const id = pathname.split("/").pop()!;
+
+  const context = await browser.newContext();
+  const stranger = await context.newPage();
+  await newSignedInAccount(stranger);
+  await stranger.goto(pathname);
+  await expect(stranger.getByRole("heading", { level: 1, name: "Scan not found" })).toBeVisible();
+  const statuses = await stranger.evaluate(
+    async (scan) => Promise.all(["", "/image", "/mask"].map(async (end) => (await fetch(`/scans/${scan}${end}`)).status)),
+    id,
+  );
+  expect(statuses).toEqual([404, 404, 404]);
+  await context.close();
+});
+
 test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
-  await newSignedInAccount(page);
+  await signedInSharedAccount(page);
   // The development server logs one notice on every page about rendering per request, which is on
   // purpose here (D76). Anything else counts.
   page.on("console", (message) => {

@@ -85,6 +85,44 @@ backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pr
 
 Test emails arrive in Mailpit: http://localhost:8025
 
+## Try it: upload a scan and look at the result
+
+Everything from the setup must be running: Docker services, API, **worker** and frontend. After pulling changes, run
+`uv run alembic upgrade head` in `backend/` and restart the API and the worker.
+
+Never use scans of real patients. This writes four sample files (a drawn head) to a folder of your choice outside
+the repository:
+
+```
+cd backend
+uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
+```
+
+1. Open https://localhost:8443, create an account, confirm it from the email in Mailpit (http://localhost:8025) and
+   sign in.
+2. Choose "New analysis" and upload one of the files:
+
+| File | What you should see |
+|---|---|
+| `head-series.zip` | 3D viewer at the slice where the tumor is largest, letters at the edges. Hemisphere says left or right, and the outline is on that side: the patient's **left is on the screen's right** |
+| `head-no-orientation.nii.gz` | The same head without letters. Hemisphere and regions say "Cannot verify", with the reason |
+| `head.png` | 2D viewer, no letters, "Cannot verify", "Cannot measure" |
+| `blank.png` | "Scan not accepted" |
+
+3. In the viewer:
+
+| To do this | Use |
+|---|---|
+| Change the slice (3D) | Wheel, slider, arrow keys; Page Up / Page Down for ten, Home / End for the ends |
+| Zoom | + and -, the buttons; the wheel in 2D, Ctrl and the wheel in 3D |
+| Brightness and contrast | Drag on the image, or the Window and Level sliders |
+| Move the image | "Move" and drag; arrow keys in 2D, Shift and the arrow keys in 3D |
+| Back to the start | "Reset view" or 0; "Jump to tumor" for the slice |
+
+Results come from a test model: they show how the app works and mean nothing medically. The address of a result
+(`/analyses/<id>`) keeps working; a list of your scans comes with M7.
+A single folder of DICOM files works too. Accepted: DICOM, DICOM zip, NIfTI, PNG and JPEG; compressed DICOM is not yet.
+
 ## Sign in with Google (optional)
 
 Without these settings everything else works; `/auth/google/*` answers 404. To turn it on:
@@ -110,7 +148,7 @@ The API endpoints are described in `docs/api.md`.
 Backend tests need the Docker services running. They use a separate database
 (`neuroscan_test`, created automatically and rebuilt on every run); your development data is never touched.
 In Redis, each test writes only under its own random key prefix and deletes exactly those keys afterwards.
-The full backend run takes about a minute, mostly real Argon2 password hashing.
+The full backend run takes two to three minutes, mostly real Argon2 password hashing.
 
 ```
 cd backend
@@ -134,7 +172,8 @@ $env:E2E_LIVE="1"; npx playwright test e2e/live-auth.spec.ts
                                   # live check against the real API and Mailpit (API, Caddy, frontend running);
                                   # creates a synthetic e2e-<time>@example.com account in the development database
 $env:E2E_LIVE="1"; npx playwright test e2e/live-upload.spec.ts
-                                  # live uploads (also needs the worker): an 80 MB series, and 2D scans up to the viewer
+                                  # live uploads (also needs the worker): an 80 MB series, 2D and 3D scans up to the viewer,
+                                  # a rejected scan. Creates two accounts; the API allows 10 sign-ups an hour per address
 ```
 
 The same checks run in GitHub Actions on every push (the browser suite included), plus Semgrep and Gitleaks.

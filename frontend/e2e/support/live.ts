@@ -68,3 +68,14 @@ export async function newSignedInAccount(page: Page): Promise<string> {
   await signIn(page, email, PASSWORD);
   return email;
 }
+
+let shared: string | null = null;
+
+/**
+ * Signs in with one account for all tests of a run. The API allows 10 new accounts an hour from one
+ * address, so an account per test would soon stop the live checks.
+ */
+export async function signedInSharedAccount(page: Page): Promise<void> {
+  if (shared) await signIn(page, shared, PASSWORD);
+  else shared = await newSignedInAccount(page);
+}

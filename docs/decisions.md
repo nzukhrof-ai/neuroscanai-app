@@ -939,3 +939,17 @@ then marks no edge, and says that the plane names are assumed too. A DICOM serie
 Limits: scans analysed before this change keep their side, because the upload is deleted and cannot be checked again.
 The stored clean file always states an orientation in its own header, also here; the export (M7) must not pass it on
 as known.
+
+## M5 commit 5: last checks (2026-12-15)
+
+**D105. Sample files are made by a script, not stored.**
+`backend/tests/make_samples.py` draws a head and writes a PNG, a DICOM series, a NIfTI file without an orientation and
+a blank picture, to a folder outside the repository. Nobody needs a real scan to try or show the app. A test checks
+that the mock model finds a tumor in them, with a side in the series.
+
+**Live checks share one account.** Each test used to sign up its own, and the limit of 10 sign-ups an hour per address
+(D20) stopped the last of them. The limit was right; the tests now use two accounts in all.
+
+**The wait is said once.** "Too many requests" carried the seconds in its text, and the page added the wait from
+`Retry-After`: "Try again in 1566 seconds. Try again in 27 minutes." The API's text is now "Too many requests."; the page
+adds the wait for a 429 only, because the 503 text says it itself.

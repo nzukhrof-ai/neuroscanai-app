@@ -26,7 +26,8 @@ export type UploadState =
 function problemText(error: unknown): string {
   if (error instanceof SelectionError) return error.message;
   if (!(error instanceof ApiError)) return UNEXPECTED_ERROR;
-  return error.retryAfter === null ? error.message : `${error.message} ${waitText(error.retryAfter)}`;
+  if (error.status !== 429 || error.retryAfter === null) return error.message;
+  return `${error.message} ${waitText(error.retryAfter)}`;
 }
 
 /** Tests replace the background thread, which jsdom does not have. */

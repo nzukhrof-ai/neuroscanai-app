@@ -45,7 +45,7 @@ it does not change at login. Without it the reply is 403
 | 413 | Upload too large | `{"detail": "..."}` |
 | 415 | Upload type not accepted | `{"detail": "..."}` |
 | 422 | Input refused (validation, weak password) | `{"detail": [{"loc": [...], "msg": "...", ...}]}` |
-| 429 | Too many requests, or account locked; see `Retry-After` header (seconds) | `{"detail": "..."}` |
+| 429 | Too many requests, or account locked. The text does not say how long: add it from the `Retry-After` header (seconds) | `{"detail": "..."}` |
 | 503 | Rate-limit store (Redis) unreachable; try again later | `{"detail": "..."}` |
 
 `detail` strings are written for users and can be shown as they are.

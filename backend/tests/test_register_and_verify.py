@@ -132,6 +132,8 @@ def test_register_is_rate_limited_per_ip(api: TestClient) -> None:
     refused = api.post("/auth/register", json=register_body("u10@example.com"))
     assert refused.status_code == 429
     assert int(refused.headers["retry-after"]) > 0
+    # The page adds the wait from the header, so the text must not say it as well.
+    assert refused.json() == {"detail": "Too many requests."}
 
 
 def test_redis_down_refuses_registration(make_api: ApiFactory, db: Session) -> None:

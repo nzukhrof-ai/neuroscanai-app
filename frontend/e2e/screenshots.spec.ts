@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
 import { FakeApi, SCAN_ID } from "./support/fake-api";
+import { writeSeriesFolder } from "./support/synthetic-dicom";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
@@ -190,6 +191,14 @@ for (const theme of ["light", "dark"] as const) {
       api.scan.burned_in_text_warning = null;
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoOrientation();
     },
+    "analysis-result-3d-no-tumor": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoTumor();
+    },
+    "analysis-rejected": ({ scan }) => {
+      Object.assign(scan, { status: "rejected", error: "This does not look like a brain MRI. Upload a brain MRI scan." });
+      Object.assign(scan, { facts: null });
+    },
     "analysis-waiting": ({ scan }) => {
       scan.status = "processing";
       scan.created_at = new Date(Date.now() - 8000).toISOString();
@@ -209,10 +218,27 @@ for (const theme of ["light", "dark"] as const) {
       await api.install(page.context());
       await page.goto(`/analyses/${SCAN_ID}`);
       await settle(page);
-      if (api.scan.status === "done") await expect(page.getByTestId("mask-layer")).toBeVisible();
-      else await expect(page.getByRole("timer")).toBeVisible();
+      if (api.scan.status === "rejected") await expect(page.getByText("Scan not accepted").last()).toBeVisible();
+      else if (api.scan.status === "processing") await expect(page.getByRole("timer")).toBeVisible();
+      else await expect(page.getByTestId(api.scanMask ? "mask-layer" : "image-layer")).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`), fullPage: true });
       expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
     });
   }
+}
+
+// The upload page with a chosen series (M5 commit 5). Nothing is sent.
+for (const theme of ["light", "dark"] as const) {
+  test(`upload page, ${theme}`, async ({ page }, info) => {
+    const errors = watchErrors(page);
+    await chooseTheme(page, theme);
+    await new FakeApi().signIn().install(page.context());
+    await page.goto("/analyses/new");
+    await settle(page);
+    await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 24, 256));
+    await expect(page.getByText(/^24 files, /)).toBeVisible();
+    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `new-analysis-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
 }
