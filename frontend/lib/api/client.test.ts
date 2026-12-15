@@ -79,6 +79,7 @@ function fakeServer() {
       }
       return json(200, { message: "Two-factor authentication is off." });
     }
+    if (path === "/auth/google/link") return json(401, { detail: "Password is incorrect." });
     if (path === "/auth/login") return json(401, { detail: "Email or password is incorrect." });
     return json(404, { detail: "Not found." });
   };
@@ -231,6 +232,18 @@ describe("refresh after the access token expired", () => {
     );
 
     expect(server.refreshCalls).toBe(0);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it("never refreshes for a wrong password when linking Google, and sends it once", async () => {
+    const { server, fetch } = fakeServer();
+    const ended = vi.fn();
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+    client.onSessionEnded(ended);
+
+    await expect(authApi(client).googleLink("wrong password!")).rejects.toThrow("Password is incorrect.");
+
+    expect(server.log.map((entry) => entry.path)).toEqual(["/auth/csrf", "/auth/google/link"]);
     expect(ended).not.toHaveBeenCalled();
   });
 });

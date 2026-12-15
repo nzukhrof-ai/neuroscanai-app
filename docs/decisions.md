@@ -865,3 +865,14 @@ was started counts toward the 20 an hour (D59), also when cancelled.
 Leaving during an upload asks first: closing or reloading (the browser's own question), links in the
 app, and Back and Forward. The last needs the browser's Navigation API; a browser without it leaves
 without asking, and the upload stops. Signing out does not ask.
+
+## M5 commit 2 fix: timing in the Google link test (2026-12-15)
+
+CI failed on `f5dd5ff` in "link to an existing account with its password": one refresh more than counted before
+the wrong password. The app was right and the test was not: a page opened while signed out asks `/auth/me` and, on
+its 401, tries one refresh in the background (D79). The test could count before that refresh was sent. A call
+log shows it leaving before "Link and sign in" is clicked, and only the link call after it. The test had this race since
+M4 (the request code did not change in commit 2); under load it failed here 1 time in 25.
+Now the test waits for each page's own check and then demands more: after a wrong password the link call is
+the only API call. A Vitest test checks the same on the client. Both fail when `googleLink` is
+changed on purpose to allow a refresh.

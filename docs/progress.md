@@ -451,7 +451,8 @@ Agreed answers (owner, 2026-12-15):
 | Step | State |
 |---|---|
 | Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done: `9c32990`; CI green (checked by the owner) |
-| Commit 2: upload page (D96, D97) | Done (this commit). CI result not yet checked |
+| Commit 2: upload page (D96, D97) | Done: `f5dd5ff`. CI failed in Browser tests (next row) |
+| Fix for commit 2: timing in the Google link test | Done (this commit). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
 | Commit 3: results page and 2D viewer | Next |
 | Commit 4: 3D slice viewer | Planned |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
