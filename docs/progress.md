@@ -434,6 +434,28 @@ What commit 5 delivered (D90 to D93):
 - Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
   console errors).
 
+## M5 — upload page and results viewer (in progress)
+
+Goal in simple words: pick a scan, watch it upload, then see its result on its own page next to a
+dark viewer (2D image, or slices of a 3D volume with the tumor outline). Branch `m5-upload-viewer`,
+pull request at the end. The work stops after each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-15):
+1. Radiological convention: the patient's left is on the right of the screen, L and R always marked
+   (never on 2D images, where a side cannot be verified, D74).
+2. A folder or zip with several series is refused in M5; a series picker is a later improvement.
+3. `frontend/AGENTS.md` (written by Next.js) is committed.
+4. The data model must be able to hold several labelled MRI sequences per analysis later; uploading
+   them is not built now (see "Phase 3 — real models" below).
+
+| Step | State |
+|---|---|
+| Commit 1: image and mask endpoints, model name in the result, sequence label | Next |
+| Commit 2: upload page | Planned |
+| Commit 3: results page and 2D viewer | Planned |
+| Commit 4: 3D slice viewer | Planned |
+| Commit 5: browser suite, live check, screenshots, docs | Planned |
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -471,6 +493,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   is never held in memory twice), or the user may pick a zip they made themselves. Both paths need a
   test. The file name is not sent.
 
+### Phase 3 — real models
+
+- **Multi-sequence upload (T1c, T2, FLAIR; matched by patient and study)** (owner, 2026-12-15): the
+  real 3D model is trained on BraTS and needs several MRI sequences per scan, not one volume.
+  Patient and study identifiers are removed before anything is stored, so the matching has to
+  happen in the sandboxed child, before the files are cleaned.
+
 ### M3 onwards — one place for permissions (D49)
 
 - Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
@@ -502,13 +531,16 @@ Not scheduled yet; picked up once M0 to M8 work.
     admin approval and have demo access until then.
   - Replaces the "finish sign-up" step of D47 and D93 (`/sign-up/google`,
     `POST /auth/google/sign-up`).
-  - To settle first: SECURITY.md section 11 asks for a consent checkbox at sign-up; a line under the
-    button is weaker, so that rule has to be changed or the checkbox moved to the welcome step.
+  - Consent checkbox (owner's answer, 2026-12-15): SECURITY.md section 11 asks for one, and a line
+    under the button is weaker, so the checkbox moves to the welcome step.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
+- **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as
+  hospital CDs often do, let the user choose one. Today such an upload is refused with "The zip
+  holds more than one series. Upload one series at a time."
 - **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
   (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
   compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).
