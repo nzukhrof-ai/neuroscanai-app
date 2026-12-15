@@ -328,7 +328,7 @@ What commit 4 delivered (D68 to D73):
 Open points for the owner (D70), settled at the start of M4 (D74): every 2D image, a single DICOM
 slice included, gets hemisphere `cannot_verify` and `regions` `[]`.
 
-## M4 — frontend shell, design system, auth pages (in progress)
+## M4 — frontend shell, design system, auth pages (done, on main)
 
 Goal in simple words: real screens. People can sign up, confirm their email, sign in (with the
 code step when 2FA is on), sign in with Google, reset a forgotten password and turn on 2FA with a
@@ -352,7 +352,8 @@ Agreed answers (owner, 2026-12-14):
 | Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
 | Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done: `d732c63`; sign-in and sign-up design approved by the owner. CI failed in Semgrep (next row) |
 | Semgrep fix for commit 4 | Done: `8ef5a12`, pushed. `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
-| Commit 5: security settings, Google pages, Playwright in CI, docs | Done (this commit). Waiting for the owner's review of the security settings screenshots; then the pull request (the owner opens it) |
+| Commit 5: security settings, Google pages, Playwright in CI, docs | Done: `e3d3072` |
+| Pull request | Merged by the owner: PR #9, merge commit `2371169` on `main` |
 
 What commit 1 delivered (D75 to D78):
 - Caddy serves the frontend and the API on https://localhost:8443; `FRONTEND_ORIGIN` changed,
@@ -492,6 +493,17 @@ Not scheduled yet; picked up once M0 to M8 work.
     real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
     the event.
   - Where the PMDC number is kept and who can see it (it identifies a person).
+- **One-click Google sign-in** (owner's request, 2026-12-15; part of "Account tiers" above, because it
+  needs the demo account): like other apps, with no "Create account / finish sign-up" page.
+  - The first Google sign-in creates the account immediately, as a demo account.
+  - Consent is given by a line under the Google button: "By continuing, you agree to the Privacy
+    notice", with a link to the notice.
+  - The role is chosen afterwards, in a one-time welcome step inside the app. Clinicians wait for
+    admin approval and have demo access until then.
+  - Replaces the "finish sign-up" step of D47 and D93 (`/sign-up/google`,
+    `POST /auth/google/sign-up`).
+  - To settle first: SECURITY.md section 11 asks for a consent checkbox at sign-up; a line under the
+    button is weaker, so that rule has to be changed or the checkbox moved to the welcome step.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
