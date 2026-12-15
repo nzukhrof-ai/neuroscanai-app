@@ -1,8 +1,10 @@
+import { gzipSync } from "node:zlib";
+
 import { describe, expect, it } from "vitest";
 
 import { nifti, niftiGz, pngMask } from "@/e2e/support/synthetic-images";
 
-import { greyImage, maskPixels, slicePixels } from "./image-2d";
+import { greyImage, maskPixels, singleSlice } from "./image-2d";
 import { ImageError, parseNifti, readNiftiGz, type Volume } from "./nifti";
 import { drawGrey, drawMask, fitSize, limitView, limitWindow, MASK_COLOUR, windowLimits, zoomAt } from "./render";
 
@@ -43,26 +45,28 @@ describe("reading the API's NIfTI files", () => {
     const packed = niftiGz(new Uint8Array(1000), [10, 100, 1]);
     await expect(readNiftiGz(buffer(packed.subarray(0, packed.length - 12)))).rejects.toThrow(ImageError);
     await expect(readNiftiGz(buffer(Buffer.from("not gzip")))).rejects.toThrow(ImageError);
+    // More or fewer voxels than the header says, found while unpacking.
+    for (const file of bad) await expect(readNiftiGz(buffer(gzipSync(file)))).rejects.toThrow(ImageError);
   });
 });
 
 describe("a slice as radiology shows it", () => {
   // Voxel values say where they are; x runs to the patient's right, y to the front, z up.
   it("axial: the patient's right on the left of the screen, front at the top", () => {
-    const picture = slicePixels(volume([1, 2, 3, 4, 5, 6], [3, 2, 1], [2, 3, 9]));
+    const picture = singleSlice(volume([1, 2, 3, 4, 5, 6], [3, 2, 1], [2, 3, 9]));
     expect(picture).toMatchObject({ width: 3, height: 2, pixelRatio: 1.5 });
     expect([...picture.pixels]).toEqual([6, 5, 4, 3, 2, 1]);
   });
 
   it("coronal: head at the top; sagittal: face to the left", () => {
-    expect(slicePixels(volume([1, 2, 3, 4], [2, 1, 2])).pixels).toEqual(new Uint8Array([4, 3, 2, 1]));
-    const sagittal = slicePixels(volume([1, 2, 3, 4, 5, 6], [1, 3, 2], [9, 1, 2]));
+    expect(singleSlice(volume([1, 2, 3, 4], [2, 1, 2])).pixels).toEqual(new Uint8Array([4, 3, 2, 1]));
+    const sagittal = singleSlice(volume([1, 2, 3, 4, 5, 6], [1, 3, 2], [9, 1, 2]));
     expect(sagittal).toMatchObject({ width: 3, height: 2, pixelRatio: 2 });
     expect([...sagittal.pixels]).toEqual([6, 5, 4, 3, 2, 1]);
   });
 
   it("refuses a volume with more than one slice", () => {
-    expect(() => slicePixels(volume([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]))).toThrow(ImageError);
+    expect(() => singleSlice(volume([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]))).toThrow(ImageError);
   });
 });
 

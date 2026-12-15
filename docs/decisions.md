@@ -901,3 +901,27 @@ Every control also works from the keyboard. On a touch screen a drag over the im
 **D100. A DICOM slice without position data is stored as a plain axial slice.**
 It used to get an identity orientation, which the viewer would show turned by 180 degrees. Found before the
 viewer was built on it. Such slices analysed before this change (development data only) are still shown turned.
+
+## M5 commit 4: 3D slice viewer (2026-12-15)
+
+**D101. The slice viewer is the 2D viewer plus a stack of slices.**
+Window and level, zoom, move and the outline are the same code for both. A 3D scan adds three planes (axial,
+coronal, sagittal), a slice slider, the tumor's slices marked under it, and "Jump to tumor", which goes to the slice
+where the tumor is largest. The viewer opens there; without a tumor it opens in the middle. Each plane keeps
+its slice. Window and level are set for the whole volume, so slices can be compared, and stay when the plane changes;
+zoom and position do not. Pixels are drawn with their real size in mm, so thick slices are not squashed.
+The wheel goes through the slices (up: towards the head, the front or the patient's right), and Ctrl with the wheel zooms.
+Arrow keys change the slice, Page Up and Page Down go ten, Home and End go to the ends, Shift with the arrows
+moves the image. On a 2D image the wheel still zooms.
+
+**D102. The edges are marked in 3D, with the patient's left on the right of the screen.**
+R, L, A, P, S and I stay at the edges of the viewer whatever the zoom, with a line explaining them. They rely on stored
+volumes being in the closest RAS+ orientation (D51). An outline that is empty or of another size than the image
+is reported as missing, never shown as "no tumor".
+Known gap: a NIfTI file may not say how it is oriented (sform and qform codes 0). It is accepted, and its sides are
+then assumed, in the letters and in the hemisphere fact (since M3). DICOM series always carry their orientation.
+Open, see `docs/progress.md`.
+
+**D103. A volume is unpacked into one buffer of the announced size.**
+Up to 640 MB, so it is never held twice, and a damaged file cannot unpack to more than its header says. If the browser
+has no room, the page says so; the result itself stays visible.

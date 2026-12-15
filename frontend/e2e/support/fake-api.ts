@@ -1,5 +1,7 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
+import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
 // following docs/api.md where the frontend depends on it:
@@ -44,10 +46,10 @@ function finishedScan() {
       is_brain_mri: true,
       tumor_present: true,
       tumor_type: { label: "glioma", confidence: 0.93, uncertain: false },
-      hemisphere: "cannot_verify",
-      regions: [],
-      volume_ml: null,
-      mask_file: "masks/00000000-0000-4000-8000-0000000000bb.nii.gz",
+      hemisphere: "cannot_verify" as string | null,
+      regions: [] as string[],
+      volume_ml: null as number | null,
+      mask_file: "masks/00000000-0000-4000-8000-0000000000bb.nii.gz" as string | null,
     },
     uncertain: null as string | null,
     analyzer: { name: "mock-1", mock: true },
@@ -96,6 +98,37 @@ export class FakeApi {
   scan = finishedScan();
   scanImage: Buffer | null = null;
   scanMask: Buffer | null = null;
+
+  /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
+  use3dScan(size: HeadSize): this {
+    const { image, mask } = headVolume(size);
+    this.scanImage = niftiGz(image, size.dims, size.spacing);
+    this.scanMask = niftiGz(mask, size.dims, size.spacing);
+    Object.assign(this.scan, { upload_format: "dicom_zip", input_type: "3d_volume" });
+    const millilitres = (mask.reduce((a, b) => a + b, 0) * size.spacing[0] * size.spacing[1] * size.spacing[2]) / 1000;
+    Object.assign(this.scan.facts, {
+      input_type: "3d_volume",
+      hemisphere: "left",
+      regions: ["frontal lobe"],
+      volume_ml: Math.round(millilitres * 10) / 10,
+    });
+    return this;
+  }
+
+  /** The analysis found nothing (docs/api.md): no type, side, volume or mask. */
+  useNoTumor(): this {
+    this.scanMask = null;
+    Object.assign(this.scan.facts, {
+      tumor_present: false,
+      tumor_type: { label: "no_tumor", confidence: 0.88, uncertain: false },
+      hemisphere: null,
+      regions: [],
+      volume_ml: null,
+      mask_file: null,
+    });
+    return this;
+  }
+
   /** Every API call, "METHOD /path", in order. */
   readonly calls: string[] = [];
   readonly bodies: { call: string; body: unknown }[] = [];

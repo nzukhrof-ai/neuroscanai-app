@@ -2,6 +2,7 @@
 // grid. From a PNG (PNG and JPEG uploads) or from a NIfTI with one slice (a single DICOM slice).
 
 import { ImageError, readNiftiGz, type Volume } from "./nifti";
+import { sliceCount, slicePixels } from "./volume-3d";
 
 export interface GreyImage {
   width: number;
@@ -28,33 +29,21 @@ export type MaskImage = Uint8Array;
 const MASK_MISMATCH = "The tumor outline does not fit the image.";
 
 /**
- * The picture of a volume with one slice, as radiology shows it: for axial and coronal slices the
- * patient's left on the right of the screen, front or head at the top; for sagittal ones the face
- * to the left. This gives a DICOM slice back exactly as its own viewer shows it.
+ * The picture of a volume with one slice, the way the 3D viewer shows that plane. This gives a
+ * DICOM slice back exactly as its own viewer shows it.
  */
-export function slicePixels<T extends Float32Array | Uint8Array>(volume: Volume & { data: T }) {
-  const { dims, spacing } = volume;
-  const through = dims[2] === 1 ? 2 : dims[1] === 1 ? 1 : 0;
-  if (dims[through] !== 1) throw new ImageError("This scan is not a 2D image.");
-  const [across, down] = through === 2 ? ([0, 1] as const) : through === 1 ? ([0, 2] as const) : ([1, 2] as const);
-  const stride = [1, dims[0], dims[0] * dims[1]] as const;
-  const width = dims[across];
-  const height = dims[down];
-  // Both screen axes run against the voxel axes, so this is the array read backwards.
-  const pixels = volume.data.slice() as T;
-  let next = 0;
-  for (let row = height - 1; row >= 0; row -= 1) {
-    for (let column = width - 1; column >= 0; column -= 1) {
-      pixels[next] = volume.data[column * stride[across] + row * stride[down]]!;
-      next += 1;
-    }
-  }
-  return { width, height, pixels, pixelRatio: spacing[down] / spacing[across] };
+export function singleSlice<T extends Float32Array | Uint8Array>(volume: Omit<Volume, "data"> & { data: T }) {
+  const { dims } = volume;
+  const plane = dims[2] === 1 ? "axial" : dims[1] === 1 ? "coronal" : "sagittal";
+  if (sliceCount(dims, plane) !== 1) throw new ImageError("This scan is not a 2D image.");
+  return slicePixels(volume, plane, 0);
 }
 
 /** The range from the 1st to the 99th percentile: a few very bright pixels do not darken the rest. */
 function usefulRange(pixels: Float32Array | Uint8Array): [number, number] {
-  const step = Math.max(1, Math.floor(pixels.length / 100_000));
+  let step = Math.max(1, Math.floor(pixels.length / 100_000));
+  // A step that shares a factor with the image's width would look at the same few columns only.
+  while (step > 1 && [2, 3, 5, 7, 11, 13].some((factor) => step % factor === 0)) step += 1;
   const sample = new Float32Array(Math.ceil(pixels.length / step));
   for (let i = 0; i < sample.length; i += 1) sample[i] = pixels[i * step]!;
   sample.sort();
@@ -62,20 +51,29 @@ function usefulRange(pixels: Float32Array | Uint8Array): [number, number] {
   return [at(0.01), at(0.99)];
 }
 
+/** The lowest and highest value, and the first window (`shown`, or the useful range). */
+export function greyRange(
+  pixels: Float32Array | Uint8Array,
+  shown?: readonly [number, number],
+): Pick<GreyImage, "min" | "max" | "initial"> {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < pixels.length; i += 1) {
+    const value = pixels[i]!;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  let [low, high] = shown ?? usefulRange(pixels);
+  if (high <= low) [low, high] = [min, max];
+  if (high <= low) high = low + 1;
+  return { min, max, initial: { width: high - low, level: (low + high) / 2 } };
+}
+
 export function greyImage(
   picture: Pick<GreyImage, "width" | "height" | "pixels" | "pixelRatio">,
   shown?: readonly [number, number],
 ): GreyImage {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const value of picture.pixels) {
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-  let [low, high] = shown ?? usefulRange(picture.pixels);
-  if (high <= low) [low, high] = [min, max];
-  if (high <= low) high = low + 1;
-  return { ...picture, min, max, initial: { width: high - low, level: (low + high) / 2 } };
+  return { ...picture, ...greyRange(picture.pixels, shown) };
 }
 
 /** PNG pixels through the browser's own decoder. The stored PNG is 8-bit grey, so R = G = B. */
@@ -103,7 +101,7 @@ async function pngPixels(file: ArrayBuffer) {
 export async function readImage(file: ArrayBuffer, isPng: boolean): Promise<GreyImage> {
   // An exported PNG or JPEG already has its greys chosen: show all of them.
   if (isPng) return greyImage(await pngPixels(file), [0, 255]);
-  return greyImage(slicePixels(await readNiftiGz(file)));
+  return greyImage(singleSlice(await readNiftiGz(file)));
 }
 
 /** A PNG's mask has its axes as (row, column, 1) of the PNG (D72); any other lies like its image. */
@@ -111,7 +109,7 @@ export function maskPixels(volume: Volume, isPng: boolean, image: Pick<GreyImage
   if (!(volume.data instanceof Uint8Array)) throw new ImageError(MASK_MISMATCH);
   const { width, height } = image;
   if (!isPng) {
-    const picture = slicePixels({ ...volume, data: volume.data });
+    const picture = singleSlice({ ...volume, data: volume.data });
     if (picture.width !== width || picture.height !== height) throw new ImageError(MASK_MISMATCH);
     return picture.pixels;
   }

@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ImageViewer } from "@/components/viewer/image-viewer";
+import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
 import type { Scan } from "@/lib/api/scans";
@@ -90,7 +91,7 @@ function TestModelNotice({ scan }: { scan: Scan }) {
   );
 }
 
-function Viewer2D({ client, scan }: { client: ApiClient; scan: Scan }) {
+function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
   if (state.state === "loading") {
     return (
@@ -98,6 +99,7 @@ function Viewer2D({ client, scan }: { client: ApiClient; scan: Scan }) {
         <p role="status" className="text-muted">
           Loading the image
         </p>
+        {scan.input_type === "3d_volume" ? <p className="text-muted">A 3D scan can take a while.</p> : null}
       </ViewerMessage>
     );
   }
@@ -124,7 +126,15 @@ function Viewer2D({ client, scan }: { client: ApiClient; scan: Scan }) {
           </Button>
         </Alert>
       ) : null}
-      <ImageViewer image={state.image} mask={state.mask} />
+      {state.picture.kind === "3d" ? (
+        <SliceViewer
+          volume={state.picture.volume}
+          mask={state.picture.mask}
+          noTumor={scan.facts?.tumor_present === false}
+        />
+      ) : (
+        <ImageViewer image={state.picture.image} mask={state.picture.mask} />
+      )}
     </>
   );
 }
@@ -151,13 +161,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-4">
-          {scan.input_type === "2d_image" ? (
-            <Viewer2D client={client} scan={scan} />
-          ) : (
-            <ViewerMessage>
-              <p>The viewer for 3D scans is not available yet.</p>
-            </ViewerMessage>
-          )}
+          <Viewer client={client} scan={scan} />
         </div>
         <div className="grid gap-4">
           {scan.facts ? <FactsPanel facts={scan.facts} disclaimer={scan.disclaimer} /> : null}

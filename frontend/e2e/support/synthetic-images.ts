@@ -44,6 +44,50 @@ export function tumorPixels(size: number): Uint8Array {
   );
 }
 
+/** Size and voxel size of the drawn 3D head: thick slices, so wrong proportions would show. */
+export interface HeadSize {
+  dims: readonly [number, number, number];
+  spacing: readonly [number, number, number];
+}
+
+/** Where the 3D head's tumor is, as shares from the patient's right, the front and the top. */
+export const TUMOR_3D = [0.65, 0.38, 0.4] as const;
+
+/** A head in 3D, stored as the worker stores it (x to the right, y to the front, z up), and its mask. */
+export function headVolume({ dims: [nx, ny, nz] }: HeadSize): { image: Float32Array; mask: Uint8Array } {
+  const image = new Float32Array(nx * ny * nz);
+  const mask = new Uint8Array(image.length);
+  const ball = (x: number, y: number, z: number, at: readonly number[], r: readonly number[]) =>
+    ((x - at[0]!) / r[0]!) ** 2 + ((y - at[1]!) / r[1]!) ** 2 + ((z - at[2]!) / r[2]!) ** 2;
+  const middle = [0.5, 0.5, 0.52];
+  let i = 0;
+  for (let k = 0; k < nz; k += 1) {
+    for (let j = 0; j < ny; j += 1) {
+      for (let h = 0; h < nx; h += 1, i += 1) {
+        const [x, y, z] = [1 - (h + 0.5) / nx, 1 - (j + 0.5) / ny, 1 - (k + 0.5) / nz];
+        let grey = 8;
+        if (ball(x, y, z, middle, [0.42, 0.46, 0.47]) <= 1) grey = 820; // scalp
+        if (ball(x, y, z, middle, [0.395, 0.437, 0.445]) <= 1) grey = 110; // skull
+        const depth = ball(x, y, z, middle, [0.36, 0.405, 0.41]);
+        if (depth <= 1) {
+          const folds = Math.sin(x * 46 + 3 * Math.sin(z * 17)) * Math.cos(y * 42 + 3 * Math.sin(x * 15)) * Math.cos(z * 38);
+          grey = depth > 0.62 ? 400 + 110 * folds : 530 + 22 * folds;
+          if (Math.abs(x - 0.5) < 0.006 && z < 0.5) grey = 240; // between the halves
+        }
+        const side = Math.abs(x - 0.5);
+        if (ball(side, y, z, [0.045, 0.48, 0.47], [0.03, 0.13, 0.07]) <= 1) grey = 150; // ventricles
+        const tumor = ball(x, y, z, TUMOR_3D, [0.085, 0.085, 0.095]);
+        if (tumor <= 1) {
+          grey = tumor < 0.2 ? 360 : 730;
+          mask[i] = 1;
+        }
+        image[i] = grey + ((h * 13 + j * 7 + k * 5) % 11) * 2;
+      }
+    }
+  }
+  return { image, mask };
+}
+
 export function greyPng(pixels: Uint8Array, width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, "latin1"), data]);

@@ -7,12 +7,17 @@ import { ApiError, UNEXPECTED_ERROR, waitText } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
 import { readImage, readMask, type GreyImage, type MaskImage } from "@/lib/viewer/image-2d";
 import { ImageError } from "@/lib/viewer/nifti";
+import { readVolume, readVolumeMask, type GreyVolume, type VolumeMask } from "@/lib/viewer/volume-3d";
+
+export type ScanPicture =
+  | { kind: "2d"; image: GreyImage; mask: MaskImage | null }
+  | { kind: "3d"; volume: GreyVolume; mask: VolumeMask | null };
 
 export type ScanImageState =
   | { state: "loading" }
   | { state: "failed"; message: string }
   /** `maskProblem`: there should be an outline, but it could not be shown. Never left unsaid. */
-  | { state: "ready"; image: GreyImage; mask: MaskImage | null; maskProblem: string | null };
+  | { state: "ready"; picture: ScanPicture; maskProblem: string | null };
 
 function problemText(error: unknown): string {
   if (error instanceof ImageError) return error.message;
@@ -20,13 +25,14 @@ function problemText(error: unknown): string {
   return error.retryAfter === null ? error.message : `${error.message} ${waitText(error.retryAfter)}`;
 }
 
-/** The image of a finished 2D scan and, if a tumor was found, its mask. */
+/** The image or volume of a finished scan and, if a tumor was found, its mask. */
 export function useScanImage(client: ApiClient, scan: Scan): [ScanImageState, () => void] {
   const scans = useMemo(() => scansApi(client), [client]);
   const [state, setState] = useState<ScanImageState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const { id } = scan;
   const isPng = scan.upload_format === "png" || scan.upload_format === "jpeg";
+  const is3d = scan.input_type === "3d_volume";
   const hasMask = Boolean(scan.facts?.mask_file);
 
   useEffect(() => {
@@ -36,21 +42,31 @@ export function useScanImage(client: ApiClient, scan: Scan): [ScanImageState, ()
       // Both at once; the mask's own failure is looked at only after the image is there.
       const maskFile = hasMask ? scans.mask(id, signal) : null;
       maskFile?.catch(() => undefined);
-      const image = await readImage(await scans.image(id, signal), isPng);
-      let mask: MaskImage | null = null;
+      const file = await scans.image(id, signal);
       let maskProblem: string | null = null;
-      try {
-        if (maskFile) mask = await readMask(await maskFile, isPng, image);
-      } catch (error) {
-        maskProblem = problemText(error);
+      const maskOrProblem = async <T>(read: (file: ArrayBuffer) => Promise<T>): Promise<T | null> => {
+        try {
+          return maskFile ? await read(await maskFile) : null;
+        } catch (error) {
+          maskProblem = problemText(error);
+          return null;
+        }
+      };
+      let picture: ScanPicture;
+      if (is3d) {
+        const volume = await readVolume(file);
+        picture = { kind: "3d", volume, mask: await maskOrProblem((mask) => readVolumeMask(mask, volume)) };
+      } else {
+        const image = await readImage(file, isPng);
+        picture = { kind: "2d", image, mask: await maskOrProblem((mask) => readMask(mask, isPng, image)) };
       }
-      if (!signal.aborted) setState({ state: "ready", image, mask, maskProblem });
+      if (!signal.aborted) setState({ state: "ready", picture, maskProblem });
     };
     load().catch((error: unknown) => {
       if (!signal.aborted) setState({ state: "failed", message: problemText(error) });
     });
     return () => leaving.abort();
-  }, [scans, id, isPng, hasMask, attempt]);
+  }, [scans, id, isPng, is3d, hasMask, attempt]);
 
   const retry = useCallback(() => {
     setState({ state: "loading" });

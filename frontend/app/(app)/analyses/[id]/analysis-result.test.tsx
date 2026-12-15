@@ -155,7 +155,12 @@ describe("a finished 2D scan", () => {
   });
 });
 
-it("a 3D result shows its location and volume, and fetches no image yet", async () => {
+describe("a finished 3D scan", () => {
+  // 4 x 3 x 6 voxels; the tumor covers axial slices 2 to 4 (largest on 3), x 0 to 1, y 1 to 2.
+  const dims = [4, 3, 6] as const;
+  const voxel = ([x, y, z]: readonly [number, number, number]) => x + dims[0] * (y + dims[1] * z);
+  const tumor = new Uint8Array(72);
+  for (const at of [[0, 1, 1], [0, 1, 2], [1, 1, 2], [0, 2, 2], [0, 1, 3]] as const) tumor[voxel(at)] = 1;
   const facts: FactsCard = {
     ...FACTS,
     input_type: "3d_volume",
@@ -163,11 +168,107 @@ it("a 3D result shows its location and volume, and fetches no image yet", async 
     regions: ["frontal lobe", "insula"],
     volume_ml: 24.1,
   };
-  const { calls } = open({ [CALL]: () => scan({ input_type: "3d_volume", upload_format: "dicom_zip", facts }) });
-  expect(await screen.findByText("Left")).toBeDefined();
-  expect(screen.getByText("Frontal lobe, insula")).toBeDefined();
-  expect(screen.getByText("24.1 ml")).toBeDefined();
-  expect(calls.some(({ call }) => call.endsWith("/image"))).toBe(false);
+  const scan3d = (changes: Partial<FactsCard> = {}) =>
+    scan({ input_type: "3d_volume", upload_format: "dicom_zip", facts: { ...facts, ...changes } as FactsCard });
+  const files: Record<string, Handler> = {
+    [`${CALL}/image`]: () => file(niftiGz(Float32Array.from(tumor, (_, i) => i), dims)),
+    [`${CALL}/mask`]: () => file(niftiGz(tumor, dims)),
+  };
+  const slice = () => screen.getByTestId("slice").textContent;
+  const letters = () => ["left", "right", "top", "bottom"].map((e) => screen.getByTestId(`letter-${e}`).textContent);
+
+  it("shows its location and volume, and opens where the tumor is largest", async () => {
+    open({ [CALL]: () => scan3d(), ...files });
+    expect(await screen.findByRole("img", { name: "Axial slice 3 of 6, with the tumor outline" })).toBeDefined();
+    expect(screen.getByText("Left")).toBeDefined();
+    expect(screen.getByText("Frontal lobe, insula")).toBeDefined();
+    expect(screen.getByText("24.1 ml")).toBeDefined();
+    expect(screen.getByText("Tumor on slices 2 to 4")).toBeDefined();
+    expect(letters()).toEqual(["R", "L", "A", "P"]);
+  });
+
+  it("goes through the slices with slider, keys and wheel, never past the ends, and jumps back", async () => {
+    open({ [CALL]: () => scan3d(), ...files });
+    const viewport = await screen.findByTestId("viewport");
+    fireEvent.change(screen.getByRole("slider", { name: "Slice" }), { target: { value: "6" } });
+    expect(slice()).toBe("6 of 6");
+    expect(screen.getByRole("img", { name: "Axial slice 6 of 6" })).toBeDefined(); // no tumor on this one
+    const press = (key: string, more = {}) => fireEvent.keyDown(viewport, { key, ...more });
+    press("ArrowUp");
+    expect(slice()).toBe("6 of 6");
+    press("ArrowDown");
+    expect(slice()).toBe("5 of 6");
+    press("ArrowDown", { shiftKey: true }); // moves the image
+    expect(slice()).toBe("5 of 6");
+    press("Home");
+    expect(slice()).toBe("1 of 6");
+    press("PageUp");
+    expect(slice()).toBe("6 of 6");
+    fireEvent.wheel(viewport, { deltaY: 100 });
+    expect(slice()).toBe("5 of 6");
+    fireEvent.wheel(viewport, { deltaY: -30 }); // a touchpad: small steps add up
+    expect(slice()).toBe("5 of 6");
+    fireEvent.wheel(viewport, { deltaY: -30 });
+    expect(slice()).toBe("6 of 6");
+    fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true }); // zooms
+    expect(slice()).toBe("6 of 6");
+    expect(screen.getByTestId("zoom").textContent).not.toBe("100%");
+    fireEvent.click(screen.getByRole("button", { name: "Jump to tumor" }));
+    expect(slice()).toBe("3 of 6");
+  });
+
+  it("each plane has its letters and keeps its slice; window and level stay", async () => {
+    open({ [CALL]: () => scan3d(), ...files });
+    await screen.findByTestId("viewport");
+    fireEvent.change(screen.getByRole("slider", { name: "Level" }), { target: { value: "20" } });
+    fireEvent.keyDown(screen.getByTestId("viewport"), { key: "End" });
+    fireEvent.click(screen.getByRole("button", { name: "Coronal" }));
+    expect(slice()).toBe("2 of 3");
+    expect(letters()).toEqual(["R", "L", "S", "I"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sagittal" }));
+    expect(slice()).toBe("1 of 4");
+    expect(letters()).toEqual(["A", "P", "S", "I"]);
+    expect(screen.getByRole<HTMLInputElement>("slider", { name: "Level" }).value).toBe("20");
+    fireEvent.click(screen.getByRole("button", { name: "Axial" }));
+    expect(slice()).toBe("6 of 6");
+  });
+
+  it("no tumor: opens in the middle, says so, and has nothing to jump to", async () => {
+    const none = scan3d({
+      tumor_present: false,
+      tumor_type: { label: "no_tumor", confidence: 0.88, uncertain: false },
+      hemisphere: null,
+      regions: [],
+      volume_ml: null,
+      mask_file: null,
+    });
+    const { sent } = open({ [CALL]: () => none, [`${CALL}/image`]: files[`${CALL}/image`]! });
+    expect(await screen.findByRole("img", { name: "Axial slice 4 of 6" })).toBeDefined();
+    expect(screen.getByText("No tumor found, so there is no outline.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Jump to tumor" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(sent(`${CALL}/mask`)).toHaveLength(0);
+  });
+
+  it.each([
+    ["an empty outline", () => file(niftiGz(new Uint8Array(72), dims)), "The tumor outline is empty."],
+    ["an outline of another size", () => file(niftiGz(tumor, [3, 4, 6])), "The tumor outline does not fit the image."],
+  ])("%s is reported, and never called no tumor", async (_, answer, text) => {
+    open({ [CALL]: () => scan3d(), ...files, [`${CALL}/mask`]: answer });
+    expect((await screen.findByRole("alert")).textContent).toContain(text);
+    expect(screen.getByRole("img", { name: "Axial slice 4 of 6" })).toBeDefined();
+    expect(screen.queryByText(/No tumor found/)).toBeNull();
+  });
+
+  it("an image that is not available says so and can be tried again; the result stays", async () => {
+    let answer: Handler = refuse(404, "There is no image for this scan.");
+    open({ [CALL]: () => scan3d(), ...files, [`${CALL}/image`]: (body) => answer(body) });
+    expect((await screen.findByRole("alert")).textContent).toContain("There is no image for this scan.");
+    expect(screen.getByText("24.1 ml")).toBeDefined();
+    answer = files[`${CALL}/image`]!;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("img", { name: /Axial slice/ })).toBeDefined();
+  });
 });
 
 describe("before and instead of a result", () => {

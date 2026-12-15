@@ -182,6 +182,10 @@ for (const theme of ["light", "dark"] as const) {
       scan.facts.tumor_type = { label: "meningioma", confidence: 0.61, uncertain: true };
       scan.uncertain = "Uncertain \u2014 specialist review recommended";
     },
+    "analysis-result-3d": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+    },
     "analysis-waiting": ({ scan }) => {
       scan.status = "processing";
       scan.created_at = new Date(Date.now() - 8000).toISOString();

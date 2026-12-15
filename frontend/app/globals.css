@@ -173,6 +173,7 @@
   --color-unverifiable-bg: var(--unverifiable-bg);
   --color-unverifiable-border: var(--unverifiable-border);
   --color-viewer: #0b0d10;
+  --color-tumor: #22d3ee; /* the outline, MASK_COLOUR in lib/viewer/render.ts */
 
   --shadow-float: var(--shadow-float);
 }

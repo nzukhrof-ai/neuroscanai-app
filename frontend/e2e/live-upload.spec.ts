@@ -69,7 +69,54 @@ test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async
     page.evaluate(async (url) => (await (await fetch(url)).json()) as Record<string, unknown>, address);
   await expect.poll(async () => (await scan()).status, { timeout: 120_000 }).toBe("done");
   expect(await scan()).toMatchObject({ upload_format: "dicom_zip", input_type: "3d_volume", error: null });
+
+  // The whole volume (160 MB unpacked) opens in the slice viewer.
+  await expect(page.getByTestId("slice")).toHaveText(/^\d+ of 40$/, { timeout: 60_000 });
   expect(errors, "nothing refused by the CSP (the CI suite checks every console error)").toEqual([]);
+});
+
+test("a small DICOM series from upload to the slice viewer: the right way round", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  // A size whose series the mock model gives a tumor on one side.
+  const side = 32;
+  const slices = 14;
+  await newSignedInAccount(page);
+  await page.goto("/analyses/new");
+  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), slices, side));
+  await page.getByRole("button", { name: "Upload scan" }).click();
+  await expect(page.getByTestId("slice")).toHaveText(new RegExp(`^\\d+ of ${slices}$`), { timeout: 60_000 });
+
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+  const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
+  expect(["left", "right"], "no tumor on one side any more: choose another size").toContain(facts.hemisphere);
+
+  // The outline is on the side the result names: the patient's left is on the screen's right.
+  const across = await page.getByTestId("mask-layer").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    let [sum, count] = [0, 0];
+    for (let i = 0; i < canvas.width * canvas.height; i += 1) {
+      if (data[i * 4 + 3] === 0) continue;
+      sum += ((i % canvas.width) + 0.5) / canvas.width;
+      count += 1;
+    }
+    return sum / count;
+  });
+  expect(across > 0.5 ? "left" : "right").toBe(facts.hemisphere);
+
+  // The files are axial, with rows towards the patient's left and columns towards the back, so the
+  // viewer must show them exactly as they are: the first slice rises along its rows from the top left.
+  await page.getByTestId("viewport").focus();
+  await page.keyboard.press("Home");
+  await expect(page.getByTestId("slice")).toHaveText(`1 of ${slices}`);
+  const greys = await page.getByTestId("image-layer").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return Array.from({ length: canvas.width * canvas.height }, (_, i) => data[i * 4]!);
+  });
+  const rising = greys.slice(0, side * 10);
+  expect(rising).toEqual([...rising].sort((x, y) => x - y));
+  expect(rising.at(-1)!).toBeGreaterThan(rising[0]!);
 });
 
 test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {

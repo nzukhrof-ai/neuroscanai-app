@@ -21,6 +21,9 @@ export function ViewerFrame({ children }: { children: ReactNode }) {
 /** Tall enough to read an image, short enough to leave the controls on the screen. */
 export const VIEWPORT_HEIGHT = "h-[clamp(18rem,calc(100dvh-25rem),56rem)]";
 
+/** The slice viewer has two more rows of controls. */
+export const STACK_VIEWPORT_HEIGHT = "h-[clamp(18rem,calc(100dvh-31.5rem),56rem)]";
+
 /** A viewer without an image: loading, failed, or nothing to show yet. */
 export function ViewerMessage({ children }: { children: ReactNode }) {
   return (

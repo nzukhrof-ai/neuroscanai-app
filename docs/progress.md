@@ -452,9 +452,9 @@ Agreed answers (owner, 2026-12-15):
 |---|---|
 | Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done: `9c32990`; CI green (checked by the owner) |
 | Commit 2: upload page (D96, D97) | Done: `f5dd5ff`. CI failed in Browser tests (next row) |
-| Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI result not yet checked. A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
-| Commit 3: results page and 2D viewer (D98 to D100) | Done (this commit). Waiting for the owner's design review |
-| Commit 4: 3D slice viewer | Next, after the review |
+| Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI green (checked by the owner). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
+| Commit 3: results page and 2D viewer (D98 to D100) | Done: `4e17d7b`; CI green, design approved (owner) |
+| Commit 4: 3D slice viewer (D101 to D103) | Done (this commit). Waiting for the owner's design review |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
 
 What commit 2 delivered (D96, D97):
@@ -480,6 +480,19 @@ What commit 3 delivered (D98 to D100):
   upload to viewer, including where the outline lands.
 - Screenshots: `analysis-result-*.png`, `analysis-result-uncertain-*.png`, `analysis-waiting-*.png` (light and dark;
   a drawn head and a made-up result).
+
+What commit 4 delivered (D101 to D103):
+- 3D scans open in the dark viewer: axial, coronal and sagittal, in real proportions, by slider, wheel and keyboard.
+- Letters at the edges (patient's left on the right of the screen), tumor slices marked, "Jump to tumor".
+- Window/level, zoom, move, reset, outline on/off and opacity as in 2D.
+- Messages for no tumor, an outline that is missing, empty or does not fit, and an image that is not available.
+- Tests: unit and page tests, 3 new browser tests in the CI suite, and a live check that a DICOM series comes out the right
+  way round, with the outline on the side the result names. The 80 MB series also opens in the viewer.
+- Screenshots: `analysis-result-3d-light.png` and `analysis-result-3d-dark.png` (a drawn head, a made-up result).
+
+Open point, for the owner to decide: **NIfTI files that do not state their orientation.** They are accepted today and left and
+right are assumed, so the letters and the hemisphere can be wrong. Recommended: for such files the hemisphere
+becomes "cannot verify" and the viewer marks no sides. This changes the facts-card rules, so it was not done unasked.
 
 ## Requirements for later milestones
 

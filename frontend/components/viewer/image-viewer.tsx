@@ -22,10 +22,14 @@ import {
   type View,
 } from "@/lib/viewer/render";
 
-import { VIEWPORT_HEIGHT, ViewerFrame } from "./viewer-frame";
+import { OrientationLetters, PlaneBar, sliceLabel, SliceSlider, type Stack } from "./stack-controls";
+import { STACK_VIEWPORT_HEIGHT, VIEWPORT_HEIGHT, ViewerFrame } from "./viewer-frame";
 
 const ZOOM_STEP = 1.25;
 const MOVE_KEY_PIXELS = 40;
+const SLICES_PER_PAGE = 10;
+/** A mouse wheel sends 50 or more per notch: one slice. A touchpad sends less, which adds up. */
+const WHEEL_PER_SLICE = 50;
 /** Dragging this far takes the window or level through the image's whole range. */
 const DRAG_FULL_RANGE = 500;
 
@@ -103,11 +107,22 @@ function MaskLayer({ image, mask, opacity }: { image: GreyImage; mask: MaskImage
 }
 
 /**
- * One 2D image with the tumor outline over it. Dragging changes window and level (or moves the
- * image), the wheel zooms where the pointer is, and everything also works from the keyboard. Left
- * and right are never marked: a side cannot be verified on a 2D image (D74).
+ * One image with the tumor outline over it. Dragging changes window and level (or moves the
+ * image), the wheel zooms where the pointer is, and everything also works from the keyboard.
+ * Left and right are never marked on a 2D image: a side cannot be verified there (D74).
+ *
+ * With `stack` the image is one slice of a 3D scan (SliceViewer): the wheel and the arrow keys go
+ * through the slices instead, Ctrl and the wheel zoom, and the edges are marked.
  */
-export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage | null }) {
+export function ImageViewer({
+  image,
+  mask,
+  stack,
+}: {
+  image: GreyImage;
+  mask: MaskImage | null;
+  stack?: Stack;
+}) {
   const viewport = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
   const [wanted, setWanted] = useState<View>(FIT);
@@ -119,6 +134,12 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
   const maskToggle = useId();
 
   const fit = useMemo(() => fitSize(image, room), [image, room]);
+  const onSlice = useRef(stack?.onSlice);
+  const turned = useRef(0);
+  const isStack = stack !== undefined;
+  useEffect(() => {
+    onSlice.current = stack?.onSlice;
+  });
   const view = limitView(wanted, fit, room);
   const range = windowLimits(image);
 
@@ -154,8 +175,17 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
     const element = viewport.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey) return; // the browser's own page zoom
+      if (event.ctrlKey && !isStack) return; // the browser's own page zoom
       event.preventDefault();
+      if (isStack && !event.ctrlKey) {
+        if (Math.sign(event.deltaY) !== Math.sign(turned.current)) turned.current = 0;
+        turned.current += event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY : event.deltaY * 40;
+        if (Math.abs(turned.current) < WHEEL_PER_SLICE) return;
+        const step = turned.current < 0 ? 1 : -1; // up: towards the head, the front, the right
+        turned.current = 0;
+        onSlice.current?.((now) => now + step);
+        return;
+      }
       const box = element.getBoundingClientRect();
       zoom(Math.exp(-event.deltaY * 0.0015), {
         x: event.clientX - box.left - box.width / 2,
@@ -164,7 +194,7 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [zoom]);
+  }, [zoom, isStack]);
 
   const paint = useCallback((pixels: Uint8ClampedArray) => drawGrey(image, grey, pixels), [image, grey]);
   const canvas = usePainted(image, paint);
@@ -207,6 +237,19 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
       ArrowUp: () => move(0, MOVE_KEY_PIXELS),
       ArrowDown: () => move(0, -MOVE_KEY_PIXELS),
     };
+    if (stack && !event.shiftKey) {
+      const go = (change: (now: number) => number) => () => stack.onSlice(change);
+      Object.assign(keys, {
+        ArrowUp: go((now) => now + 1),
+        ArrowRight: go((now) => now + 1),
+        ArrowDown: go((now) => now - 1),
+        ArrowLeft: go((now) => now - 1),
+        PageUp: go((now) => now + SLICES_PER_PAGE),
+        PageDown: go((now) => now - SLICES_PER_PAGE),
+        Home: go(() => 0),
+        End: go(() => stack.count - 1),
+      });
+    }
     const act = keys[event.key];
     if (!act) return;
     event.preventDefault();
@@ -214,6 +257,10 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
   }
 
   const number = (value: number) => value.toLocaleString("en", { maximumFractionDigits: range.step >= 1 ? 0 : 2 });
+  const outlined = mask !== null && showMask && (!stack?.tumor || mask.includes(1));
+  const picture = `${stack ? sliceLabel(stack) : "The uploaded scan"}${
+    outlined ? (stack ? ", with the tumor outline" : " with the tumor outline") : ""
+  }`;
   const width = fit.width * view.zoom;
   const height = fit.height * view.zoom;
 
@@ -279,12 +326,28 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
         ) : null}
       </div>
 
+      {stack ? (
+        <PlaneBar
+          stack={{
+            ...stack,
+            onPlane: (plane) => {
+              setWanted(FIT); // another shape: the old position means nothing there
+              stack.onPlane(plane);
+            },
+          }}
+        />
+      ) : null}
+
       <div
         ref={viewport}
         data-testid="viewport"
         tabIndex={0}
         role="group"
-        aria-label="Image. Plus and minus zoom, the arrow keys move it, 0 resets the view."
+        aria-label={
+          stack
+            ? "Image. Arrow keys change the slice, Shift and the arrow keys move the image, plus and minus zoom, 0 resets the view."
+            : "Image. Plus and minus zoom, the arrow keys move it, 0 resets the view."
+        }
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -292,7 +355,7 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
         onKeyDown={onKeyDown}
         className={cn(
           "relative touch-none overflow-hidden select-none focus-visible:-outline-offset-2",
-          VIEWPORT_HEIGHT,
+          stack ? STACK_VIEWPORT_HEIGHT : VIEWPORT_HEIGHT,
           tool === "move" ? "cursor-move" : "cursor-crosshair",
         )}
       >
@@ -311,12 +374,14 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
             width={image.width}
             height={image.height}
             role="img"
-            aria-label={mask && showMask ? "The uploaded scan with the tumor outline" : "The uploaded scan"}
+            aria-label={picture}
             className="absolute inset-0 size-full"
           />
           {mask && showMask ? <MaskLayer image={image} mask={mask} opacity={opacity} /> : null}
         </div>
+        {stack ? <OrientationLetters plane={stack.plane} /> : null}
       </div>
+      {stack ? <SliceSlider stack={stack} /> : null}
 
       <div className="grid gap-x-6 gap-y-3 border-t border-border px-4 py-3 sm:grid-cols-3">
         <Slider
@@ -351,7 +416,9 @@ export function ImageViewer({ image, mask }: { image: GreyImage; mask: MaskImage
         ) : null}
       </div>
       <p className="border-t border-border px-4 py-2 text-xs text-muted">
-        Left and right are not marked: they cannot be verified on a 2D image.
+        {stack
+          ? "L and R: the patient's left and right, with left on the right of the screen. A front, P back, S head, I feet."
+          : "Left and right are not marked: they cannot be verified on a 2D image."}
       </p>
     </ViewerFrame>
   );
