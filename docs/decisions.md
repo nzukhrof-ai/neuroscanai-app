@@ -838,3 +838,30 @@ The mask served is the one the newest facts card names, so a scan analysed again
 `GET /scans/{id}` now also says which analyzer made the result and whether it is a mock. D85's
 `/scans/analyzer` describes the current model only: once a real model is the default, old mock results
 would otherwise lose their notice. A model name the code no longer knows counts as a mock.
+
+## M5 commit 2 — upload page (2026-12-15)
+
+**D96. A series is zipped in the browser, in a background thread, stored and renamed.**
+`POST /scans` takes one file (D58), so several DICOM files or a folder become one zip. fflate 0.8.4 (MIT, no
+dependencies, past the 7-day wait) writes it with compression off: quick, and the size is known before
+starting, so the 500 MB limit is checked first. Files are renamed `000001.dcm`, `000002.dcm`, ... with one fixed
+date, because names and folders often hold the patient's name; a `DICOMDIR` (a disc's index, which
+lists patients) and files that are not DICOM are left out, and the page says how many. A zip the user made
+themselves is sent as it is, names inside included; the worker never stores them (D51).
+Files are read one at a time and finished pieces are handed to a Blob, so a series is not held twice.
+The thread works under the CSP of D76 as it was: its script comes from our own address
+(`worker-src 'self'`). Checked before building on it, in the production build and the development server.
+The type and size checks repeat the backend's (`lib/upload/formats.ts`); the backend still has the last word.
+Several series in one folder cannot be seen without reading the files properly, so the worker refuses them.
+
+**D97. Sending, cancelling and leaving.**
+The file goes out with XMLHttpRequest, because `fetch` cannot report upload progress. Before sending, the
+session is refreshed unless any tab did so in the last 5 minutes, through the same cross-tab lock as
+every refresh (D79): the API checks the session when an upload starts, and a 401 would mean sending
+everything again. Cancel stops the thread or the connection and keeps the choice; the API deletes the partial
+file. It is not offered once every byte is sent, when the scan may already be accepted. The API used to log
+a cancel as a server error with a traceback; it now treats it as an ordinary event. An upload that
+was started counts toward the 20 an hour (D59), also when cancelled.
+Leaving during an upload asks first: closing or reloading (the browser's own question), links in the
+app, and Back and Forward. The last needs the browser's Navigation API; a browser without it leaves
+without asking, and the upload stops. Signing out does not ask.

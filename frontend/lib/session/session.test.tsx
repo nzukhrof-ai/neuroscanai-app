@@ -32,6 +32,7 @@ function fakeClient(me: () => Promise<unknown>) {
       ended.add(listener);
       return () => ended.delete(listener);
     },
+    upload: () => Promise.reject(new Error("no uploads here")),
     resetCsrf() {},
   };
   return { client, calls, endSession: () => ended.forEach((listener) => listener()) };

@@ -30,6 +30,10 @@ export function fakeApi(handlers: Record<string, Handler>) {
       }
       return { status: 200, data: value as T };
     },
+    /** Like any other call: handler "POST /path", whose body is the file. */
+    async upload<T>(path: string, file: Blob) {
+      return client.request<T>("POST", path, { body: file });
+    },
     onSessionEnded: () => () => undefined,
     resetCsrf() {},
   };

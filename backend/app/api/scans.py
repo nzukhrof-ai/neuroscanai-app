@@ -21,6 +21,7 @@ import anyio.to_thread
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect
 
 from app.api.deps import (
     ClientIpDep,
@@ -62,6 +63,7 @@ NO_MASK = "There is no tumor outline for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
 BAD_LENGTH = "The Content-Length header is not a valid number."
+UPLOAD_CUT_OFF = "The upload was cancelled or the connection was lost."
 
 
 def _refusal_text(reason: Refusal) -> tuple[int, str]:
@@ -167,6 +169,11 @@ async def upload_scan(
         )
     except UploadRefusedError as exc:
         return _refuse(*_refusal_text(exc.reason))
+    except ClientDisconnect:
+        # The user pressed Cancel, closed the page or lost the connection. An ordinary event, not a
+        # server error: the partial file is already deleted, and nobody is left to read this reply.
+        logger.info("an upload was cut off before its end; nothing was kept")
+        return _refuse(status.HTTP_400_BAD_REQUEST, UPLOAD_CUT_OFF)
 
     response.headers["Location"] = f"/scans/{accepted.scan_id}"
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)

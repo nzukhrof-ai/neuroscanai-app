@@ -133,6 +133,8 @@ npm run screenshots               # design screenshots into docs/screenshots (ap
 $env:E2E_LIVE="1"; npx playwright test e2e/live-auth.spec.ts
                                   # live check against the real API and Mailpit (API, Caddy, frontend running);
                                   # creates a synthetic e2e-<time>@example.com account in the development database
+$env:E2E_LIVE="1"; npx playwright test e2e/live-upload.spec.ts
+                                  # live upload of a synthetic 80 MB series (also needs the worker); same kind of account
 ```
 
 The same checks run in GitHub Actions on every push (the browser suite included), plus Semgrep and Gitleaks.

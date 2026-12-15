@@ -218,6 +218,7 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 403 | CSRF token missing, or the account may not upload |
 | 413 | PNG/JPEG over 20 MB, any other file over 500 MB (checked from `Content-Length` and while streaming) |
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
+| (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
 ### `GET /scans/analyzer`

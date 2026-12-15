@@ -450,11 +450,23 @@ Agreed answers (owner, 2026-12-15):
 
 | Step | State |
 |---|---|
-| Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done (this commit). CI result not yet checked |
-| Commit 2: upload page | Next |
-| Commit 3: results page and 2D viewer | Planned |
+| Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done: `9c32990`; CI green (checked by the owner) |
+| Commit 2: upload page (D96, D97) | Done (this commit). CI result not yet checked |
+| Commit 3: results page and 2D viewer | Next |
 | Commit 4: 3D slice viewer | Planned |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
+
+What commit 2 delivered (D96, D97):
+- `/analyses/new`: one file, several DICOM files or a folder, by button or drag and drop. Type (first bytes)
+  and size are checked before anything is sent, with the API's own wording.
+- A series is zipped in a background thread (fflate 0.8.4), uncompressed, files renamed `000001.dcm`, ...
+  No change to the CSP was needed.
+- Progress bar for both steps, Cancel, "Leave and stop the upload?", session refreshed before sending.
+- After an upload the page only says that the scan is waiting to be analysed. The results page comes with
+  commit 3; the upload should then go straight to it.
+- Backend: a cancelled upload is no longer logged as a server error (1 new test).
+- Tests: 36 new Vitest tests, 5 new browser tests in the CI suite, and `e2e/live-upload.spec.ts`, which sends an
+  80 MB synthetic series through Caddy, the API and the worker, with a cancel on the way.
 
 ## Requirements for later milestones
 
@@ -491,7 +503,8 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **One file per upload** (D58): `POST /scans` takes exactly one file. A DICOM series of many files must
   be zipped in the browser before upload (for example with a streaming zip library, so a 500 MB series
   is never held in memory twice), or the user may pick a zip they made themselves. Both paths need a
-  test. The file name is not sent.
+  test. The file name is not sent. Met in commit 2 (D96): a folder in the browser suite and the live
+  check, one file in the browser suite.
 
 ### Phase 3 — real models
 

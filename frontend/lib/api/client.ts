@@ -17,12 +17,15 @@
 // Refreshes therefore never overlap, and each one carries the newest refresh cookie.
 
 import { ApiError, errorFromResponse, NETWORK_ERROR } from "./errors";
+import { postFile, type PostFileOptions } from "./post-file";
 
 export const CSRF_FAILED_DETAIL = "Missing or invalid security token. Reload the page and try again.";
 /** The API's 401 when the access token is missing, expired or its session has ended. */
 export const SIGN_IN_REQUIRED_DETAIL = "Sign in to continue.";
 const REFRESH_LOCK = "ns-auth-refresh";
 const LAST_REFRESH_KEY = "ns-auth-last-refresh";
+/** An upload starts with a session refreshed at most this long ago (the access token lasts 15 min). */
+const FRESH_FOR_UPLOAD_MS = 5 * 60 * 1000;
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -51,10 +54,17 @@ export interface ClientEnvironment {
   /** Shared between tabs (localStorage). Undefined or failing storage is tolerated. */
   storage?: Pick<Storage, "getItem" | "setItem">;
   now: () => number;
+  /** For uploads, which need progress. Default: the browser's own. */
+  createXhr?: () => XMLHttpRequest;
 }
 
 export interface ApiClient {
   request<T>(method: Method, path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
+  /**
+   * POST a file as the raw body, with progress and cancel. The session is refreshed first: a 401
+   * after sending 500 MB would mean sending it all again.
+   */
+  upload<T>(path: string, file: Blob, options?: PostFileOptions): Promise<ApiResponse<T>>;
   /** Called when a signed-in call finds the session has ended (refresh refused). */
   onSessionEnded(listener: () => void): () => void;
   /** Forget the cached CSRF token (it does not change at sign-in, D29, so this is rarely needed). */
@@ -172,6 +182,39 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
       }
     }
 
+    return answerOf<T>(response);
+  }
+
+  async function upload<T>(
+    path: string,
+    file: Blob,
+    options: PostFileOptions = {},
+  ): Promise<ApiResponse<T>> {
+    if (!(await ensureRefreshed(env.now() - FRESH_FOR_UPLOAD_MS))) {
+      // Not always the end of the session (the API may have been unreachable for a moment). This
+      // call finds out: it reports an ended session as usual, and throws when the API is down.
+      await request("GET", "/auth/me");
+    }
+    const send = async () => {
+      const headers = {
+        "Content-Type": "application/octet-stream",
+        "X-CSRF-Token": await getCsrf(),
+      };
+      const xhr = env.createXhr?.() ?? new XMLHttpRequest();
+      return postFile(xhr, path, headers, file, options);
+    };
+    let response = await send();
+    if (response.status === 403 && (await isCsrfRefusal(response))) {
+      csrfToken = null;
+      response = await send();
+    }
+    if (response.status === 401) {
+      for (const listener of sessionEndedListeners) listener();
+    }
+    return answerOf<T>(response);
+  }
+
+  async function answerOf<T>(response: Response): Promise<ApiResponse<T>> {
     if (!response.ok) throw await errorFromResponse(response);
     if (response.status === 204) return { status: 204, data: undefined as T };
     try {
@@ -183,6 +226,7 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
 
   return {
     request,
+    upload,
     onSessionEnded(listener) {
       sessionEndedListeners.add(listener);
       return () => sessionEndedListeners.delete(listener);

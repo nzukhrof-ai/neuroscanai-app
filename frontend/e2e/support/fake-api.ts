@@ -8,7 +8,9 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 //   one POST /auth/refresh; a second refresh with no sign-in in between would be a reused token,
 //   so the fake ends the session then, like the real one;
 // - the two-factor endpoints answer a wrong password or code with their own 401;
-// - unknown fields in a body are refused with 422.
+// - unknown fields in a body are refused with 422;
+// - POST /scans takes only a raw application/octet-stream body (the content is checked in the
+//   upload tests and by the live check, because Chromium does not show a Blob body to a route).
 // Pages, scripts, the CSP and headers come from the real Next.js production server.
 
 export const PASSWORD = ["glacier", "violin", "tundra", "41"].join("-");
@@ -57,6 +59,10 @@ export class FakeApi {
   googleLandsOn = "/sign-in/google/link";
   /** Milliseconds every refresh takes, so refreshes from two tabs would overlap. */
   refreshDelay = 0;
+  /** While set, uploads get no answer until it resolves. */
+  holdUploads: Promise<void> | null = null;
+  /** Set to refuse uploads, as the API does (for example 429). */
+  refuseUpload: { status: number; detail: string } | null = null;
   /** Every API call, "METHOD /path", in order. */
   readonly calls: string[] = [];
   readonly bodies: { call: string; body: unknown }[] = [];
@@ -154,6 +160,17 @@ export class FakeApi {
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });
+
+      case "POST /scans": {
+        const refused = this.session();
+        if (refused) return refused;
+        if (request.headers()["content-type"] !== "application/octet-stream") {
+          return json(415, { detail: "Send the file itself as the request body (application/octet-stream)." });
+        }
+        await this.holdUploads;
+        if (this.refuseUpload) return json(this.refuseUpload.status, { detail: this.refuseUpload.detail });
+        return json(202, { scan_id: "00000000-0000-4000-8000-0000000000aa", status: "queued" });
+      }
 
       case "POST /auth/refresh": {
         await new Promise((resolve) => setTimeout(resolve, this.refreshDelay));

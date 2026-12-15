@@ -3,7 +3,7 @@
 import json
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import httpx2
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect, Request
 
 from app.api.cookies import CSRF_HEADER
 from app.core.rate_limit import Limit, RateLimiter, RedisContext
@@ -499,3 +500,30 @@ def test_audit_details_hold_no_file_content_or_names(client: TestClient, db: Ses
     text = json.dumps([e.details for e in audit_events(db)])
     assert "Doe" not in text
     assert "SYNTHETIC" not in text
+
+
+# ---------------------------------------------------------------- cancelled upload
+
+
+def test_a_cancelled_upload_leaves_nothing_behind(
+    client: TestClient,
+    db: Session,
+    storage: Path,
+    redis: RedisContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The browser's Cancel button closes the connection in the middle of the file. The test client
+    raises unhandled errors, so this also shows that a cancel is not one."""
+    sign_in(client, db)
+    files_while_reading: list[int] = []
+
+    async def cut_off(_: Request) -> AsyncIterator[bytes]:
+        yield DICOM
+        yield bytes(2 * uploads.MB)
+        files_while_reading.append(len(files_on_disk(storage)))
+        raise ClientDisconnect
+
+    monkeypatch.setattr(Request, "stream", cut_off)
+    assert upload(client, DICOM).status_code == 400
+    assert files_while_reading == [1]  # it really was half written
+    assert nothing_kept(db, storage, redis)

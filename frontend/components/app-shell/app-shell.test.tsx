@@ -44,6 +44,7 @@ function fakeClient(
       return { status: 204, data: undefined as T };
     },
     onSessionEnded: () => () => undefined,
+    upload: () => Promise.reject(new Error("no uploads here")),
     resetCsrf() {},
   };
   return { client, calls };
