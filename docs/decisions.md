@@ -994,3 +994,27 @@ The API says why a report names no location; the writer sees only the facts card
 **D111. "We could not confirm this is a brain MRI"** (owner's decision).
 The real gatekeeper refuses about 0.8% of real brain scans, so the message does not claim that the scan is something else, and
 says what to try: "Check the file, or try another series from the same examination." Changed now, for the mock too.
+
+## M6 commit 2: PDF export and the report schema (2026-12-15)
+
+**D112. The PDF says everything itself.**
+It leaves the app, so the disclaimer and the test-model notice are on every page, with "Page 1 of 3" so that a lost page is
+noticed. At the top: "uncertain", a warning with the number of contradicted sentences, the notice about a deliberate test
+mistake, and why no location is named. Contradicted sentences stay, marked by a word and a background, with the evidence.
+It holds no patient name, account or scan image. The only link to the scan is its random id ("Scan reference"), so whoever
+files the PDF has to note the patient themselves. It is made in memory for each request and never stored, so there is no second
+copy to encrypt or delete. Permission `download_report`, 60 an hour per account, audited as `report.downloaded`.
+The texts come from `GET /scans/{id}/report`, so page and PDF cannot differ; `test_model` was added there.
+
+**D113. All text in the PDF is escaped in one place.**
+ReportLab reads paragraphs as markup, in which an `<img>` tag opens a file or an address. Text gets into a paragraph
+only through one function that escapes it. Tested with tags that name a file and an address: they are printed as text.
+IBM Plex Sans is embedded (DESIGN.md allows it; SIL Open Font License, files from IBM/plex commit `ba3013d`), because the
+standard PDF fonts lack characters such as "≥". A character the font lacks is printed as its code, `[U+8166]`, never as an
+empty box that could hide part of a sentence.
+New packages: reportlab; for development only jsonschema, pypdf and two type packages.
+
+**D114. The report format as a JSON Schema, with a script that works alone** (owner's request).
+`report.schema.json` and `check_report.py` in `backend/app/reports/` need only Python and `jsonschema`, so a writer can be
+checked without the app. The contract in code stays the one that decides; a test runs the same valid and broken reports
+through both, and compares them on every assigned Unicode character. Only the app refuses characters that Unicode has not assigned.

@@ -4,15 +4,17 @@ limited, audited. Real database and Redis; synthetic data only."""
 import json
 import uuid
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.reports import NO_REPORT, NO_RESULT, REPORT_UNREADABLE
+from app.api.reports import NO_REPORT, NO_RESULT, NOT_READY, REPORT_UNREADABLE
 from app.api.scans import SCAN_NOT_FOUND
 from app.core import permissions
 from app.core.config import Settings
@@ -352,6 +354,95 @@ def test_a_damaged_report_is_an_error_not_a_report(
     content[-1] ^= 1
     path.write_bytes(bytes(content))
     response = client.get(f"/scans/{scan.id}/report")
+    assert (response.status_code, response.json()) == (500, {"detail": REPORT_UNREADABLE})
+
+
+# ---------------------------------------------------------------- the PDF
+
+
+def test_the_pdf_of_a_finished_report(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, fault_card())
+    ask_and_write(client, db, store, scan)
+    files = sorted(store.root.rglob("*"))
+    response = client.get(f"/scans/{scan.id}/report/pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="neuroscanai-report-{scan.id.hex[:8]}.pdf"'
+    )
+    assert response.headers["cache-control"] == "no-store"
+    text = " ".join(
+        " ".join(page.extract_text().split()) for page in PdfReader(BytesIO(response.content)).pages
+    )
+    assert DISCLAIMER in text
+    assert "contradicted by the tumor outline" in text
+    assert str(scan.id) in text
+    assert user.email not in text
+    assert sorted(store.root.rglob("*")) == files  # nothing is stored
+    assert report_events(db)[-1][0] == "report.downloaded"
+
+
+def test_no_pdf_before_the_report_is_finished(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    path = f"/scans/{scan.id}/report/pdf"
+    response = client.get(path)
+    assert (response.status_code, response.json()["detail"]) == (404, NO_REPORT)
+    report_id = queued(client, db, scan)
+    response = client.get(path)
+    assert (response.status_code, response.json()["detail"]) == (409, NOT_READY)
+    process_report(db, store, report_id, writer=CrashingWriter())
+    assert client.get(path).status_code == 409
+    assert "report.downloaded" not in [name for name, _ in report_events(db)]
+
+
+def test_the_pdf_is_for_the_owner_only(
+    client: TestClient,
+    make_api: ApiFactory,
+    db: Session,
+    store: FileStore,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scan = finished_scan(db, store, user)
+    ask_and_write(client, db, store, scan)
+    path = f"/scans/{scan.id}/report/pdf"
+    other = make_api(storage_dir=store.root)
+    assert other.get(path).status_code == 401
+    sign_in(other, db, "other@example.com")
+    theirs, missing = other.get(path), other.get(f"/scans/{uuid.uuid4()}/report/pdf")
+    assert theirs.status_code == missing.status_code == 404
+    assert theirs.json() == missing.json() == {"detail": SCAN_NOT_FOUND}
+    monkeypatch.setitem(permissions._RULES, Action.DOWNLOAD_REPORT, frozenset())
+    assert client.get(path).status_code == 403
+
+
+def test_pdfs_are_limited_per_account(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(report_service, "PDFS_PER_USER", Limit("report-pdf-user", 1, 3600))
+    scan = finished_scan(db, store, user)
+    ask_and_write(client, db, store, scan)
+    assert client.get(f"/scans/{scan.id}/report/pdf").status_code == 200
+    assert client.get(f"/scans/{scan.id}/report/pdf").status_code == 429
+
+
+def test_a_damaged_report_gives_no_pdf(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    record = ask_and_write(client, db, store, scan)
+    assert record.file_id is not None
+    path = store.path_for(record.file_id)
+    path.write_bytes(path.read_bytes()[:-1])
+    response = client.get(f"/scans/{scan.id}/report/pdf")
     assert (response.status_code, response.json()) == (500, {"detail": REPORT_UNREADABLE})
 
 

@@ -539,9 +539,9 @@ Agreed answers (owner, 2026-12-15):
 
 | Step | State |
 |---|---|
-| Commit 1: report backend (D106 to D111) | Done (this commit). Waiting for the owner's review |
-| Commit 2: PDF export | Next |
-| Commit 3: report page, with screenshots for the design review | |
+| Commit 1: report backend (D106 to D111) | Done: `8ff3b2e`; CI green, approved (owner) |
+| Commit 2: PDF export, report schema (D112 to D114) | Done (this commit). Waiting for the owner's review |
+| Commit 3: report page, with screenshots for the design review | Next |
 | Commit 4: browser tests, live check, docs | |
 
 What commit 1 delivered (D106 to D111):
@@ -551,6 +551,13 @@ What commit 1 delivered (D106 to D111):
   hour per account, audited.
 - The open points carried over from M5: 2, 3 and 4 are met for the backend.
 - After pulling: run the migrations and restart the API and the worker.
+
+What commit 2 delivered (D112 to D114):
+- `GET /scans/{id}/report/pdf`: own finished reports only, limited, audited, never stored.
+- Disclaimer and test-model notice on every page; "uncertain" and the warning about contradicted sentences at the top.
+- `report.schema.json` and `check_report.py`, to check a report file without the app (`docs/api.md`).
+- Sample PDFs from made-up results: `uv run python -m tests.make_report_samples ..\out` from `backend/` (`out/` is not in git).
+- After pulling: `uv sync` in `backend/` and restart the API. No migration.
 
 Plan for the open points carried over from M5 (list above): 1 with the PDF and the page; 5 by a link on the result page;
 6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for

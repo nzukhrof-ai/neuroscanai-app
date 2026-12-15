@@ -335,6 +335,17 @@ Rules for the text:
 - Do not name an MRI sequence (T1, T2, FLAIR, contrast): nobody has said which one the scan is (D94).
 - The text is untrusted and always shown as plain text.
 
+**Checking a file before plugging a writer in.** The same rules are a JSON Schema,
+`backend/app/reports/report.schema.json`. Copy it and `check_report.py` (same folder) anywhere, then:
+```
+pip install jsonschema
+python check_report.py my_report.json
+```
+It prints `valid`, or every problem with its place (`$.findings[0]: one sentence per item: ...`). Exit code 0 valid, 1 not
+valid, 2 not readable. From `backend/` in this repository: `uv run python -m app.reports.check_report my_report.json`.
+"Valid" is about the format only. The app also refuses a side or region when `hemisphere` is `cannot_verify`, and a `model`
+that is not the writer's own name, because those depend on the scan and the writer.
+
 A writer implements `ReportWriter` and a checker `ReportChecker` (`backend/app/reports/interfaces.py`), and is listed in
 `backend/app/reports/registry.py`.
 
@@ -363,6 +374,7 @@ answers with the present status, and starts over only after `failed`.
   "checker": {"name": "mock-check-1", "mock": true},
   "test_fault": "text to show, or null",
   "analyzer": {"name": "mock-1", "mock": true},
+  "test_model": "which parts a test model made, or null when none",
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
@@ -385,6 +397,19 @@ side, always the same ones). It is not a real error, and must not be counted as 
 
 404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
 report is in the audit log (`report.viewed`); polling an unfinished one is not.
+
+### `GET /scans/{id}/report/pdf`
+200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
+request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
+`test_fault` and `location_warning` at the top. Every sentence is kept, with its status and evidence. No patient name, no
+account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
+
+| Status | When |
+|---|---|
+| 404 | `Scan not found.` (missing, or not yours); `There is no report for this scan.` |
+| 409 | `The report is not finished.` (queued, processing or failed) |
+| 429 | More than 60 downloads an hour per account (`Retry-After`) |
+| 500 | The stored report is damaged |
 
 ## Owner command line (no endpoint)
 

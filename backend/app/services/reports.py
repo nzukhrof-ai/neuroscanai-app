@@ -29,6 +29,7 @@ from app.services.storage import FileStore
 logger = logging.getLogger(__name__)
 
 REPORTS_PER_USER = Limit("report-user", 20, 60 * 60)
+PDFS_PER_USER = Limit("report-pdf-user", 60, 60 * 60)
 MAX_REPORT_BYTES = 1024 * 1024  # far above the largest report the contract allows
 
 
@@ -38,6 +39,10 @@ class NoResultError(Exception):
 
 class ReportNotFoundError(Exception):
     """Nobody has asked for a report about this result."""
+
+
+class ReportNotReadyError(Exception):
+    """The report is not written yet, or writing it failed."""
 
 
 @dataclass(frozen=True)
@@ -110,7 +115,35 @@ def open_own_report(
     """The report about the scan's newest result. Reading a finished one is audited; asking for
     the state of an unfinished one is not. Raises DecryptionError, OSError or ValueError if the
     stored file is damaged."""
-    scan = get_own_scan(db, user, scan_id, Action.VIEW_REPORT)
+    return _open(
+        db, store, user, scan_id, action=Action.VIEW_REPORT, event=AuditEvent.REPORT_VIEWED
+    )
+
+
+def open_own_report_for_pdf(
+    db: Session, store: FileStore, limiter: RateLimiter, *, user: User, scan_id: uuid.UUID
+) -> OpenedReport:
+    """Like open_own_report, but only a finished report, limited, and audited as a download."""
+    permissions.require(user, Action.DOWNLOAD_REPORT)
+    limiter.hit(PDFS_PER_USER, str(user.id))
+    opened = _open(
+        db, store, user, scan_id, action=Action.DOWNLOAD_REPORT, event=AuditEvent.REPORT_DOWNLOADED
+    )
+    if opened.content is None:
+        raise ReportNotReadyError
+    return opened
+
+
+def _open(
+    db: Session,
+    store: FileStore,
+    user: User,
+    scan_id: uuid.UUID,
+    *,
+    action: Action,
+    event: AuditEvent,
+) -> OpenedReport:
+    scan = get_own_scan(db, user, scan_id, action)
     analysis = latest_analysis(db, scan)
     record = report_of(db, analysis)
     if analysis is None or record is None:
@@ -129,7 +162,7 @@ def open_own_report(
     content = StoredReport.model_validate_json(store.read_all(stored, max_bytes=MAX_REPORT_BYTES))
     record_event(
         db,
-        AuditEvent.REPORT_VIEWED,
+        event,
         actor_user_id=user.id,
         details={"scan_id": str(scan.id), "report_id": str(record.id)},
     )

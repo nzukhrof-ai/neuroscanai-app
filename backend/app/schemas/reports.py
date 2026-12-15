@@ -58,6 +58,7 @@ class ReportOut(BaseModel):
     checker: ModelOut | None
     test_fault: str | None
     analyzer: ModelOut
+    test_model: str | None
     clinical_information: list[str]
     location_warning: str | None
     uncertain: str | None
@@ -86,6 +87,14 @@ def _location_warning(facts: FactsCard | None, orientation_missing: bool) -> str
     return ORIENTATION_NOTICE if orientation_missing else None
 
 
+def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
+    """Names every part that a test model did; null once all of them are real models."""
+    mocks = [f"{part} ({model.name})" for part, model in parts if model and model.mock]
+    if not mocks:
+        return None
+    return f"Made with a test model: {', '.join(mocks)}. It has no medical meaning."
+
+
 def report_out(opened: OpenedReport) -> ReportOut:
     scan, analysis, record = opened.scan, opened.analysis, opened.record
     facts = stored_card(analysis.facts)
@@ -99,6 +108,7 @@ def report_out(opened: OpenedReport) -> ReportOut:
         checker=None,
         test_fault=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
+        test_model=None,
         clinical_information=_clinical_information(scan.input_type, analysis.created_at),
         location_warning=_location_warning(facts, scan.orientation_missing),
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
@@ -112,4 +122,7 @@ def report_out(opened: OpenedReport) -> ReportOut:
         out.writer = ModelOut(name=writer, mock=writer_is_mock(writer))
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
         out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
+    out.test_model = _test_model_notice(
+        [("result", out.analyzer), ("report text", out.writer), ("sentence check", out.checker)]
+    )
     return out
