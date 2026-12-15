@@ -46,6 +46,8 @@ class Cleaned:
     # Voxel -> millimetres for masks. A PNG/JPEG has no physical grid: identity, and the mask's
     # axes are (row, column, 1) of the stored PNG.
     affine: npt.NDArray[np.float64]
+    # True for a NIfTI file that does not record its orientation (D104).
+    orientation_missing: bool = False
 
 
 def _volume(upload_format: UploadFormat, data: bytes) -> Volume:
@@ -89,4 +91,5 @@ def clean_upload(upload_format: UploadFormat, data: bytes) -> Cleaned:
                 input_type, voxels, float(abs(np.linalg.det(affine[:3, :3])))
             ),
             affine=affine,
+            orientation_missing=volume.orientation_missing,
         )

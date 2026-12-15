@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { newSignedInAccount } from "./support/live";
 import { dicomSlice, writeSeriesFolder } from "./support/synthetic-dicom";
-import { greyPng, headPixels } from "./support/synthetic-images";
+import { greyPng, headPixels, headVolume, niftiGz } from "./support/synthetic-images";
 
 // Uploading for real: browser, Caddy, API, encryption, worker. A synthetic series of about 80 MB in
 // a folder, over a connection slowed down enough to see the progress bar move and to cancel.
@@ -117,6 +117,28 @@ test("a small DICOM series from upload to the slice viewer: the right way round"
   const rising = greys.slice(0, side * 10);
   expect(rising).toEqual([...rising].sort((x, y) => x - y));
   expect(rising.at(-1)!).toBeGreaterThan(rising[0]!);
+});
+
+test("a NIfTI file without a recorded orientation claims no side", async ({ page }) => {
+  test.setTimeout(120_000);
+  // niftiGz writes both orientation codes as 0. A size the mock model gives a tumor.
+  const dims = [40, 48, 20] as const;
+  const spacing = [1, 1, 2.5] as const;
+  await newSignedInAccount(page);
+  await page.goto("/analyses/new");
+  const buffer = niftiGz(headVolume({ dims, spacing }).image, dims, spacing);
+  await page.getByLabel("Scan files").setInputFiles({ name: "head.nii.gz", mimeType: "", buffer });
+  await page.getByRole("button", { name: "Upload scan" }).click();
+  await expect(page.getByTestId("slice")).toHaveText(/^\d+ of 20$/, { timeout: 60_000 });
+
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+  const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
+  expect(facts.mask_file, "no tumor any more: choose another size").not.toBeNull();
+  expect(facts).toMatchObject({ hemisphere: "cannot_verify", regions: [] });
+  expect(facts.volume_ml).toBeGreaterThan(0);
+  await expect(page.getByText("This file does not record its orientation, so location cannot be verified.")).toBeVisible();
+  await expect(page.getByTestId("mask-layer")).toBeVisible();
+  await expect(page.getByTestId(/^letter-/)).toHaveCount(0);
 });
 
 test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {

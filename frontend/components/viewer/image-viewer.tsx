@@ -112,7 +112,8 @@ function MaskLayer({ image, mask, opacity }: { image: GreyImage; mask: MaskImage
  * Left and right are never marked on a 2D image: a side cannot be verified there (D74).
  *
  * With `stack` the image is one slice of a 3D scan (SliceViewer): the wheel and the arrow keys go
- * through the slices instead, Ctrl and the wheel zoom, and the edges are marked.
+ * through the slices instead, Ctrl and the wheel zoom, and the edges are marked if the file records
+ * its orientation (D104).
  */
 export function ImageViewer({
   image,
@@ -379,7 +380,7 @@ export function ImageViewer({
           />
           {mask && showMask ? <MaskLayer image={image} mask={mask} opacity={opacity} /> : null}
         </div>
-        {stack ? <OrientationLetters plane={stack.plane} /> : null}
+        {stack?.oriented ? <OrientationLetters plane={stack.plane} /> : null}
       </div>
       {stack ? <SliceSlider stack={stack} /> : null}
 
@@ -417,7 +418,9 @@ export function ImageViewer({
       </div>
       <p className="border-t border-border px-4 py-2 text-xs text-muted">
         {stack
-          ? "L and R: the patient's left and right, with left on the right of the screen. A front, P back, S head, I feet."
+          ? stack.oriented
+            ? "L and R: the patient's left and right, with left on the right of the screen. A front, P back, S head, I feet."
+            : "Directions are not marked and the plane names are assumed: this file does not record its orientation."
           : "Left and right are not marked: they cannot be verified on a 2D image."}
       </p>
     </ViewerFrame>

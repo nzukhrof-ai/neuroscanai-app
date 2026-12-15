@@ -461,6 +461,13 @@ def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session
     assert body["facts"] == facts
     assert body["uncertain"] == UNCERTAIN_NOTICE
     assert body["burned_in_text_warning"] == BURNED_IN_NOTICE
+    assert body["orientation_warning"] is None
+    done.orientation_missing = True
+    db.commit()
+    body = client.get(f"/scans/{done.id}").json()
+    assert body["orientation_warning"] == (
+        "This file does not record its orientation, so location cannot be verified."
+    )
     assert body["disclaimer"] == DISCLAIMER
 
 

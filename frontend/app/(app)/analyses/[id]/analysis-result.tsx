@@ -131,6 +131,7 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
           volume={state.picture.volume}
           mask={state.picture.mask}
           noTumor={scan.facts?.tumor_present === false}
+          oriented={scan.orientation_warning === null}
         />
       ) : (
         <ImageViewer image={state.picture.image} mask={state.picture.mask} />
@@ -164,7 +165,13 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
           <Viewer client={client} scan={scan} />
         </div>
         <div className="grid gap-4">
-          {scan.facts ? <FactsPanel facts={scan.facts} disclaimer={scan.disclaimer} /> : null}
+          {scan.facts ? (
+            <FactsPanel
+              facts={scan.facts}
+              disclaimer={scan.disclaimer}
+              orientationWarning={scan.orientation_warning}
+            />
+          ) : null}
           <TestModelNotice scan={scan} />
           {scan.burned_in_text_warning ? (
             <Alert tone="info">

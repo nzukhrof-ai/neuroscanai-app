@@ -39,6 +39,7 @@ from app.inference.registry import active_analyzer, is_mock
 from app.models import FileKind, ScanStatus
 from app.schemas.scans import (
     BURNED_IN_NOTICE,
+    ORIENTATION_NOTICE,
     UNCERTAIN_NOTICE,
     AnalyzerOut,
     ScanOut,
@@ -209,6 +210,7 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         upload_format=scan.upload_format,
         input_type=scan.input_type,
         burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
+        orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
         error=error_message(scan.error_code),
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,

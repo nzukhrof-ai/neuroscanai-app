@@ -163,10 +163,15 @@ def nifti(
     affine: npt.NDArray[np.float64] | None = None,
     version: int = 1,
     secrets: bool = True,
+    codes: tuple[int, int] | None = None,
 ) -> bytes:
+    """`codes` are the qform and sform codes; (0, 0): the orientation is not recorded."""
     data = np.arange(int(np.prod(shape)), dtype=np.float32).reshape(shape)
     matrix = np.diag([1.0, 1.0, 2.0, 1.0]) if affine is None else affine
     image = nib.Nifti1Image(data, matrix) if version == 1 else nib.Nifti2Image(data, matrix)
+    if codes is not None:
+        image.set_qform(matrix, code=codes[0])
+        image.set_sform(matrix, code=codes[1])
     if secrets:
         image.header["descrip"] = b"SYNTHETIC^PATIENT descrip"
         image.header["aux_file"] = b"SYN-ID-4711"

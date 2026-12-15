@@ -12,6 +12,8 @@ export interface Stack {
   count: number;
   tumor: TumorSlices | null;
   noTumor: boolean;
+  /** Whether the directions are known, so the edges can be marked. */
+  oriented: boolean;
   onPlane: (plane: Plane) => void;
   onSlice: (change: (now: number) => number) => void;
 }

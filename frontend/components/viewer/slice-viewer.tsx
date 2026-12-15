@@ -22,11 +22,14 @@ export function SliceViewer({
   volume,
   mask,
   noTumor,
+  oriented,
 }: {
   volume: GreyVolume;
   mask: VolumeMask | null;
   /** The analysis found none (and not: the outline could not be loaded). */
   noTumor: boolean;
+  /** The file records its orientation; otherwise no edge is marked (D104). */
+  oriented: boolean;
 }) {
   const [plane, setPlane] = useState<Plane>("axial");
   const [slices, setSlices] = useState(
@@ -54,6 +57,7 @@ export function SliceViewer({
         count,
         tumor: mask?.tumor[plane] ?? null,
         noTumor,
+        oriented,
         onPlane: setPlane,
         onSlice: (change) =>
           setSlices((now) => ({ ...now, [plane]: Math.min(Math.max(change(now[plane]), 0), count - 1) })),

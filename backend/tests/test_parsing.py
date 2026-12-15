@@ -253,6 +253,26 @@ def test_nifti_is_turned_to_ras() -> None:
     assert np.allclose(cleaned.affine, image.affine)
 
 
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize(
+    ("codes", "missing"), [((0, 0), True), ((1, 0), False), ((0, 1), False), ((1, 1), False)]
+)
+def test_a_nifti_without_orientation_codes_is_marked(
+    codes: tuple[int, int], missing: bool, version: int
+) -> None:
+    upload = synthetic.nifti(codes=codes, version=version)
+    assert clean_upload(UploadFormat.NIFTI, upload).orientation_missing is missing
+    assert clean_upload(UploadFormat.NIFTI_GZ, synthetic.gz(upload)).orientation_missing is missing
+
+
+def test_only_the_qform_also_turns_the_volume() -> None:
+    flipped = np.diag([-1.0, 1.0, 2.0, 1.0])
+    upload = synthetic.nifti(affine=flipped, codes=(1, 0), secrets=False)
+    expected = np.arange(6 * 7 * 5, dtype=np.float32).reshape(6, 7, 5)[::-1]
+    cleaned = clean_upload(UploadFormat.NIFTI, upload)
+    assert np.array_equal(cleaned.analysis_input.pixels, expected)
+
+
 def test_nifti_gz_and_2d_and_4d_with_one_time_point() -> None:
     assert clean_upload(UploadFormat.NIFTI_GZ, synthetic.gz(synthetic.nifti())).input_type is (
         InputType.VOLUME_3D

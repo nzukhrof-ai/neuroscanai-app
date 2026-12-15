@@ -36,6 +36,7 @@ function scan(changes: Partial<Scan> = {}): Scan {
     upload_format: "dicom",
     input_type: "2d_image",
     burned_in_text_warning: null,
+    orientation_warning: null,
     error: null,
     uncertain: null,
     disclaimer: DISCLAIMER,
@@ -231,6 +232,23 @@ describe("a finished 3D scan", () => {
     expect(screen.getByRole<HTMLInputElement>("slider", { name: "Level" }).value).toBe("20");
     fireEvent.click(screen.getByRole("button", { name: "Axial" }));
     expect(slice()).toBe("6 of 6");
+  });
+
+  it("a file without a recorded orientation: no side, no regions, no letters, and the reason", async () => {
+    const warning = "This file does not record its orientation, so location cannot be verified.";
+    const unknown = { ...scan3d({ hemisphere: "cannot_verify", regions: [] }), orientation_warning: warning };
+    open({ [CALL]: () => unknown, ...files });
+    expect(await screen.findByRole("img", { name: "Axial slice 3 of 6, with the tumor outline" })).toBeDefined();
+    const result = screen.getByRole("region", { name: "Result" });
+    expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
+    expect(within(result).getByText("24.1 ml")).toBeDefined();
+    expect(within(result).getByText(warning)).toBeDefined();
+    for (const plane of ["Axial", "Coronal", "Sagittal"]) {
+      fireEvent.click(screen.getByRole("button", { name: plane }));
+      expect(screen.queryByTestId(/^letter-/)).toBeNull();
+    }
+    expect(screen.queryByText(/patient's left/)).toBeNull();
+    expect(screen.getByText(/Directions are not marked/)).toBeDefined();
   });
 
   it("no tumor: opens in the middle, says so, and has nothing to jump to", async () => {

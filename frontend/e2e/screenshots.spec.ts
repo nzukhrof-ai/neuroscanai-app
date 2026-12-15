@@ -186,6 +186,10 @@ for (const theme of ["light", "dark"] as const) {
       api.scan.burned_in_text_warning = null;
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
     },
+    "analysis-result-3d-no-orientation": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoOrientation();
+    },
     "analysis-waiting": ({ scan }) => {
       scan.status = "processing";
       scan.created_at = new Date(Date.now() - 8000).toISOString();

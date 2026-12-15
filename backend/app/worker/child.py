@@ -50,6 +50,7 @@ def run(upload_format: UploadFormat, analyzer: Analyzer, data: bytes) -> bytes:
         ok=True,
         input_type=cleaned.input_type,
         burned_in_text=cleaned.burned_in_text,
+        orientation_missing=cleaned.orientation_missing,
         image_format=cleaned.image_format,
         model_name=analyzer.name,
         finding=output.finding,

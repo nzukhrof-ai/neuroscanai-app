@@ -18,6 +18,7 @@ BURNED_IN_NOTICE = (
     "Images of this type often have names or dates burned into the pixels. "
     "Check the image before sharing it."
 )
+ORIENTATION_NOTICE = "This file does not record its orientation, so location cannot be verified."
 
 # Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
 # from the file itself is ever shown. A test checks every code has a text.
@@ -78,6 +79,7 @@ class ScanOut(BaseModel):
     upload_format: UploadFormat
     input_type: InputType | None
     burned_in_text_warning: str | None
+    orientation_warning: str | None
     error: str | None
     facts: FactsCard | None
     uncertain: str | None

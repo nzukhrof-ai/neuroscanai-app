@@ -313,6 +313,7 @@ def test_the_result_names_its_own_model_not_the_current_one(
         Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9),
         mask_id=None,
         uncertain_threshold=0.7,
+        orientation_missing=False,
     ).model_dump(mode="json")
     for name, mock in (("mock-1", True), ("real-1", False), ("no-longer-listed", True)):
         scan = Scan(

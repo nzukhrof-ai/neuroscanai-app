@@ -5,7 +5,8 @@ Two models:
   it is strict (no type coercion, unknown fields refused, closed lists of values).
 - FactsCard: what is stored and returned. Built only by `build_facts_card`, which applies the rules
   that do not depend on the model: the "uncertain" threshold, 2D images (hemisphere cannot be
-  verified, no regions, no volume), "no tumor" and "not a brain MRI". The card checks the same
+  verified, no regions, no volume), files without a recorded orientation (no side, no regions;
+  the volume stays), "no tumor" and "not a brain MRI". The card checks the same
   rules itself, so an inconsistent card cannot be made by any route.
 
 Everything the report-writing LLM will later see (SECURITY.md section 13) comes from here, so no
@@ -139,6 +140,8 @@ class FactsCard(BaseModel):
                 raise ValueError("2D image: regions must be empty")
         elif self.volume_ml is None:
             raise ValueError("a tumor in a 3D volume needs volume_ml")
+        elif self.hemisphere is Hemisphere.CANNOT_VERIFY and self.regions:
+            raise ValueError("hemisphere is cannot_verify: regions must be empty")
         return self
 
 
@@ -154,9 +157,11 @@ def build_facts_card(
     *,
     mask_id: uuid.UUID | None,
     uncertain_threshold: float,
+    orientation_missing: bool,
 ) -> FactsCard:
     """Apply the contract's rules to a finding. `mask_id` must be given exactly when a tumor was
-    found. Raises InvalidFindingError if the finding cannot make a valid card."""
+    found; `orientation_missing` says that the file does not record its orientation. Raises
+    InvalidFindingError if the finding cannot make a valid card."""
     if not finding.is_brain_mri:
         if mask_id is not None:
             raise InvalidFindingError("a mask for a scan that is not a brain MRI")
@@ -191,6 +196,10 @@ def build_facts_card(
             # Any 2D image, a single DICOM slice included (D70): a side or a lobe cannot be
             # checked against one slice, so neither is claimed; no volume either.
             hemisphere, regions, volume_ml = Hemisphere.CANNOT_VERIFY, [], None
+        elif orientation_missing:
+            # Left/right, front/back and up/down are all a guess (D104); a size is not.
+            hemisphere, regions = Hemisphere.CANNOT_VERIFY, []
+            volume_ml = finding.volume_ml
         else:
             hemisphere, regions = finding.hemisphere, list(finding.regions)
             volume_ml = finding.volume_ml

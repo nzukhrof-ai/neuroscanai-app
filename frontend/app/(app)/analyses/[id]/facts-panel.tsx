@@ -4,7 +4,16 @@ import { locationFacts, percent, TUMOR_NAMES } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
 /** The facts card, with the disclaimer inside it: nobody sees the result without it. */
-export function FactsPanel({ facts, disclaimer }: { facts: FactsCard; disclaimer: string }) {
+export function FactsPanel({
+  facts,
+  disclaimer,
+  orientationWarning,
+}: {
+  facts: FactsCard;
+  disclaimer: string;
+  /** Why the location of a 3D scan cannot be verified, or null when it can. */
+  orientationWarning: string | null;
+}) {
   const type = facts.tumor_type;
   if (!type) return null;
   const confidence = percent(type.confidence);
@@ -65,6 +74,8 @@ export function FactsPanel({ facts, disclaimer }: { facts: FactsCard; disclaimer
         <p className="border-t border-border px-4 py-3 text-13 text-muted">
           Location and volume need a 3D scan. A single 2D image cannot confirm them.
         </p>
+      ) : facts.tumor_present && orientationWarning ? (
+        <p className="border-t border-border px-4 py-3 text-13 text-muted">{orientationWarning}</p>
       ) : null}
     </Panel>
   );

@@ -49,13 +49,19 @@ TUMOR_CARD: dict[str, Any] = {
 
 
 def _build(
-    finding: Finding, *, mask: bool = True, two_d: bool = False, threshold: float = 0.7
+    finding: Finding,
+    *,
+    mask: bool = True,
+    two_d: bool = False,
+    threshold: float = 0.7,
+    orientation_missing: bool = False,
 ) -> FactsCard:
     return build_facts_card(
         InputType.IMAGE_2D if two_d else InputType.VOLUME_3D,
         finding,
         mask_id=MASK_ID if mask else None,
         uncertain_threshold=threshold,
+        orientation_missing=orientation_missing,
     )
 
 
@@ -128,6 +134,27 @@ def test_2d_claims_no_side_no_regions_and_no_volume() -> None:
     assert card.mask_file is not None
 
 
+def test_without_a_recorded_orientation_no_side_and_no_regions_but_the_volume_stays() -> None:
+    # Whatever the model reported (D104).
+    card = _build(GLIOMA, orientation_missing=True)
+    assert card.model_dump(mode="json") == {
+        **TUMOR_CARD,
+        "hemisphere": "cannot_verify",
+        "regions": [],
+    }
+
+
+def test_a_missing_orientation_changes_nothing_else() -> None:
+    no_tumor = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.6)
+    for finding, mask, two_d in (
+        (GLIOMA, True, True),
+        (no_tumor, False, False),
+        (Finding(is_brain_mri=False), False, False),
+    ):
+        card = _build(finding, mask=mask, two_d=two_d, orientation_missing=True)
+        assert card == _build(finding, mask=mask, two_d=two_d)
+
+
 @pytest.mark.parametrize(
     ("finding", "mask"),
     [
@@ -188,6 +215,7 @@ def test_a_valid_card_round_trips_through_json() -> None:
         _card_with(
             input_type="2d_image", hemisphere="left", volume_ml=None, regions=[]
         ),  # 2D claims a side
+        _card_with(hemisphere="cannot_verify"),  # no side, but still a region
         _card_with(is_brain_mri=False),  # every later field must then be null
         _card_with(
             tumor_present=False,
@@ -260,7 +288,11 @@ def test_mock_outputs_always_make_valid_cards_and_cover_every_case() -> None:
         check_output(image, output)  # mask exactly with a tumor, same shape, 0/1, not empty
         mask_id = uuid.uuid4() if output.mask is not None else None
         card = build_facts_card(
-            InputType.VOLUME_3D, output.finding, mask_id=mask_id, uncertain_threshold=0.7
+            InputType.VOLUME_3D,
+            output.finding,
+            mask_id=mask_id,
+            uncertain_threshold=0.7,
+            orientation_missing=False,
         )
         assert card.tumor_type is not None
         labels.add(card.tumor_type.label)

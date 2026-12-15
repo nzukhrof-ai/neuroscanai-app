@@ -55,12 +55,13 @@ export function scanSummary(scan: Scan): string {
 export function locationFacts(facts: FactsCard): { term: string; value: string }[] {
   if (!facts.tumor_present) return [];
   const flat = facts.input_type === "2d_image";
+  const unverified = facts.hemisphere === "cannot_verify";
   const regions = (facts.regions ?? []).join(", ");
   return [
     { term: "Hemisphere", value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported" },
     {
       term: "Regions",
-      value: regions ? regions[0]!.toUpperCase() + regions.slice(1) : flat ? "Cannot verify" : "Not reported",
+      value: regions ? regions[0]!.toUpperCase() + regions.slice(1) : unverified ? "Cannot verify" : "Not reported",
     },
     {
       term: "Volume",

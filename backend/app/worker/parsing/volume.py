@@ -25,6 +25,8 @@ class Volume:
     data: FloatArray  # 3D; a 2D image is a volume with one slice
     affine: npt.NDArray[np.float64]  # voxel -> RAS millimetres
     burned_in_text: bool = False
+    # The file does not say which way round it is, so the affine's directions are a guess (D104).
+    orientation_missing: bool = False
 
     @property
     def is_2d(self) -> bool:

@@ -40,6 +40,7 @@ function finishedScan() {
     upload_format: "png",
     input_type: "2d_image",
     burned_in_text_warning: null as string | null,
+    orientation_warning: null as string | null,
     error: null as string | null,
     facts: {
       input_type: "2d_image",
@@ -112,6 +113,14 @@ export class FakeApi {
       regions: ["frontal lobe"],
       volume_ml: Math.round(millilitres * 10) / 10,
     });
+    return this;
+  }
+
+  /** The 3D file does not record its orientation (D104): no side, no regions, the volume stays. */
+  useNoOrientation(): this {
+    this.scan.upload_format = "nifti_gz";
+    this.scan.orientation_warning = "This file does not record its orientation, so location cannot be verified.";
+    Object.assign(this.scan.facts, { hemisphere: "cannot_verify", regions: [] });
     return this;
   }
 

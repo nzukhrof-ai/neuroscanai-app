@@ -920,8 +920,22 @@ volumes being in the closest RAS+ orientation (D51). An outline that is empty or
 is reported as missing, never shown as "no tumor".
 Known gap: a NIfTI file may not say how it is oriented (sform and qform codes 0). It is accepted, and its sides are
 then assumed, in the letters and in the hemisphere fact (since M3). DICOM series always carry their orientation.
-Open, see `docs/progress.md`.
+Closed by D104.
 
 **D103. A volume is unpacked into one buffer of the announced size.**
 Up to 640 MB, so it is never held twice, and a damaged file cannot unpack to more than its header says. If the browser
 has no room, the page says so; the result itself stays visible.
+
+## M5, before commit 5: files without a recorded orientation (2026-12-15)
+
+**D104. No location claims for a file that does not record its orientation** (owner's decision).
+A NIfTI file with qform and sform codes both 0 does not say which way round it is; the reading library then assumes one.
+Left/right, front/back and up/down are all a guess, so with a tumor `hemisphere` is `cannot_verify` and
+`regions` is `[]`. `volume_ml` stays: the size does not depend on the direction. `build_facts_card` drops whatever
+the model reported, and the card refuses regions beside `cannot_verify`. One code that is not 0 is enough.
+The worker stores the fact on the scan (`scans.orientation_missing`, migration 0005), because the facts card alone
+does not show it when there is no tumor. `GET /scans/{id}` returns the reason as `orientation_warning`. The viewer
+then marks no edge, and says that the plane names are assumed too. A DICOM series always records its orientation.
+Limits: scans analysed before this change keep their side, because the upload is deleted and cannot be checked again.
+The stored clean file always states an orientation in its own header, also here; the export (M7) must not pass it on
+as known.

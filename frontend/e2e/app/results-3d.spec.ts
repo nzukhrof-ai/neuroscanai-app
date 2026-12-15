@@ -97,6 +97,20 @@ test("slider, wheel and keyboard go through the slices; jump to tumor comes back
   await expect(page.getByTestId("mask-layer")).toHaveCount(0);
 });
 
+test("a file without a recorded orientation: no letters and no side, but the outline and volume", async ({
+  page,
+  api,
+}) => {
+  api.useNoOrientation();
+  await page.goto(PAGE);
+  await expect(page.getByTestId("mask-layer")).toBeVisible();
+  await expect(page.getByTestId(/^letter-/)).toHaveCount(0);
+  await expect(page.getByText("This file does not record its orientation, so location cannot be verified.")).toBeVisible();
+  const result = page.getByRole("region", { name: "Result" });
+  await expect(result.getByText("Cannot verify")).toHaveCount(2);
+  await expect(result.getByText(/ ml$/)).toBeVisible();
+});
+
 test("no tumor: the middle slice, and no outline controls", async ({ page, api }) => {
   api.useNoTumor();
   await page.goto(PAGE);

@@ -454,7 +454,8 @@ Agreed answers (owner, 2026-12-15):
 | Commit 2: upload page (D96, D97) | Done: `f5dd5ff`. CI failed in Browser tests (next row) |
 | Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI green (checked by the owner). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
 | Commit 3: results page and 2D viewer (D98 to D100) | Done: `4e17d7b`; CI green, design approved (owner) |
-| Commit 4: 3D slice viewer (D101 to D103) | Done (this commit). Waiting for the owner's design review |
+| Commit 4: 3D slice viewer (D101 to D103) | Done: `d86899e`; CI green, design approved (owner) |
+| NIfTI files without a recorded orientation (D104) | Done (this commit). Waiting for the owner's review |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
 
 What commit 2 delivered (D96, D97):
@@ -490,9 +491,12 @@ What commit 4 delivered (D101 to D103):
   way round, with the outline on the side the result names. The 80 MB series also opens in the viewer.
 - Screenshots: `analysis-result-3d-light.png` and `analysis-result-3d-dark.png` (a drawn head, a made-up result).
 
-Open point, for the owner to decide: **NIfTI files that do not state their orientation.** They are accepted today and left and
-right are assumed, so the letters and the hemisphere can be wrong. Recommended: for such files the hemisphere
-becomes "cannot verify" and the viewer marks no sides. This changes the facts-card rules, so it was not done unasked.
+What the orientation change delivered (D104):
+- A NIfTI file that does not record its orientation gets hemisphere `cannot_verify` and no regions; the volume stays.
+- The result gives the reason, and the viewer marks no directions.
+- Migration 0005 (`scans.orientation_missing`). After pulling: run the migrations and restart the API and the worker.
+- Tests: card rules, both codes in both NIfTI versions, the real child with and without codes, the API text, the page,
+  one browser test and one live check.
 
 ## Requirements for later milestones
 
@@ -518,6 +522,11 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   the disclaimer, and the results page (M5) and the report page (M6) also show it prominently next
   to the result itself, not only in the footer. Use the `disclaimer` text from `GET /scans/{id}`.
   Results page: met in M5 commit 3 (D98).
+
+### M7 — export my data
+
+- **Orientation in exported scans** (D104): the stored clean file always states an orientation. When
+  `scans.orientation_missing` is true, the export must not present it as known (codes 0, or a note).
 
 ### M7 — dashboard
 

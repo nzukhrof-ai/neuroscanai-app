@@ -35,8 +35,10 @@ export interface Scan {
   status: "queued" | "processing" | "done" | "failed" | "rejected";
   upload_format: "dicom" | "dicom_zip" | "nifti" | "nifti_gz" | "png" | "jpeg";
   input_type: InputType | null;
-  /** These four are texts written for the user, or null. */
+  /** These five are texts written for the user, or null. */
   burned_in_text_warning: string | null;
+  /** Set when the file does not record its orientation: then no side may be shown (D104). */
+  orientation_warning: string | null;
   error: string | null;
   uncertain: string | null;
   disclaimer: string;

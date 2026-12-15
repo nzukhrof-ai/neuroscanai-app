@@ -234,6 +234,7 @@ while `mock` is true (D85); it disappears by itself when Phase 3 makes a real mo
   "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg",
   "input_type": "3d_volume | 2d_image | null",
   "burned_in_text_warning": "text to show, or null",
+  "orientation_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",
   "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
@@ -243,7 +244,9 @@ while `mock` is true (D85); it disappears by itself when Phase 3 makes a real mo
 }
 ```
 Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
-they are not null. Polling is not written to the audit log.
+they are not null. `orientation_warning` is set when the file does not record its orientation; then
+show it as the reason, and never mark left, right or any other direction on the image (D104).
+Polling is not written to the audit log.
 
 `analyzer` is the model that made this result (null until there is one), not the one new uploads go
 to; say that the result has no medical meaning while its `mock` is true (D95).
@@ -269,6 +272,7 @@ brain MRI. Every key is always present (D69):
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
 | 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor |
+| 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 
