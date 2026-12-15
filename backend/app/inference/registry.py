@@ -13,6 +13,13 @@ def get_analyzer(name: str) -> Analyzer:
     return ANALYZERS[name]()
 
 
+def is_mock(name: str) -> bool:
+    """Whether results stored under this name came from a mock. A name that is no longer listed
+    counts as one: better a needless warning than a mock result shown without it."""
+    analyzer = ANALYZERS.get(name)
+    return analyzer is None or analyzer.is_mock
+
+
 def active_analyzer() -> type[Analyzer]:
     """The analyzer new uploads are analysed with (the worker's default)."""
     return ANALYZERS[DEFAULT_ANALYZER]

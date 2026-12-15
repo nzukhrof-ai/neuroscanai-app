@@ -79,6 +79,7 @@ function fakeServer() {
       }
       return json(200, { message: "Two-factor authentication is off." });
     }
+    if (path === "/auth/google/link") return json(401, { detail: "Password is incorrect." });
     if (path === "/auth/login") return json(401, { detail: "Email or password is incorrect." });
     return json(404, { detail: "Not found." });
   };
@@ -233,6 +234,18 @@ describe("refresh after the access token expired", () => {
     expect(server.refreshCalls).toBe(0);
     expect(ended).not.toHaveBeenCalled();
   });
+
+  it("never refreshes for a wrong password when linking Google, and sends it once", async () => {
+    const { server, fetch } = fakeServer();
+    const ended = vi.fn();
+    const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
+    client.onSessionEnded(ended);
+
+    await expect(authApi(client).googleLink("wrong password!")).rejects.toThrow("Password is incorrect.");
+
+    expect(server.log.map((entry) => entry.path)).toEqual(["/auth/csrf", "/auth/google/link"]);
+    expect(ended).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------- 401 that is the call's answer
@@ -336,6 +349,36 @@ describe("CSRF token", () => {
     const client = tab(fetch, { locks: fakeLocks(), storage: fakeStorage() });
     await client.request("GET", "/auth/me");
     expect(server.log.find((entry) => entry.path === "/auth/refresh")?.csrf).toBe("csrf-1");
+  });
+});
+
+// ---------------------------------------------------------------- files
+
+describe("downloading a file", () => {
+  const withFile = (answer: () => Response) => {
+    const { server, fetch } = fakeServer();
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const reply = await fetch(input, init);
+      return String(input) === "/scans/x" && reply.ok ? answer() : reply;
+    }) as typeof globalThis.fetch;
+    return { server, client: tab(fetchImpl, { locks: fakeLocks(), storage: fakeStorage() }) };
+  };
+
+  it("refreshes an expired session like any other call, and returns the bytes", async () => {
+    const { server, client } = withFile(() => new Response(new Uint8Array([1, 2, 3])));
+    expect([...new Uint8Array(await client.download("/scans/x"))]).toEqual([1, 2, 3]);
+    expect(server.refreshCalls).toBe(1);
+  });
+
+  it("refuses a file that is shorter than announced", async () => {
+    const { client } = withFile(() => new Response(new Uint8Array(3), { headers: { "Content-Length": "9" } }));
+    await expect(client.download("/scans/x")).rejects.toThrow("The file did not arrive complete.");
+  });
+
+  it("passes on the API's reason", async () => {
+    const { server, client } = withFile(() => new Response());
+    server.accessValid = true;
+    await expect(client.download("/scans/other")).rejects.toMatchObject({ status: 404, message: "Not found." });
   });
 });
 

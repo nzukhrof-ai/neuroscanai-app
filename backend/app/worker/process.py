@@ -4,8 +4,8 @@
 2. Decrypt the quarantine file into memory (never to disk) and hand it to the sandboxed child,
    which cleans it and runs the analyzer on the clean pixels.
 3. Build the facts card from the analyzer's finding (app/inference/contract.py: the uncertain
-   threshold, 2D, "no tumor" and "not a brain MRI" rules). A finding that breaks the contract
-   fails the scan before anything is stored.
+   threshold, 2D, missing orientation, "no tumor" and "not a brain MRI" rules). A finding that
+   breaks the contract fails the scan before anything is stored.
 4. Not a brain MRI: the scan is rejected; only the facts card is kept, no image. Otherwise store
    the clean image and the mask encrypted (kinds "image" and "mask") and the facts card.
 5. Delete the quarantine file and its key, and record the result, in the same transaction.
@@ -183,6 +183,7 @@ def process_scan(
             report.finding,
             mask_id=mask_id,
             uncertain_threshold=uncertain_threshold,
+            orientation_missing=report.orientation_missing,
         )
     except InvalidFindingError:
         logger.warning("scan %s: the analyzer's finding broke the facts card contract", scan_id)
@@ -191,6 +192,7 @@ def process_scan(
 
     scan.input_type = report.input_type
     scan.burned_in_text_warning = report.burned_in_text
+    scan.orientation_missing = report.orientation_missing
     db.add(Analysis(scan_id=scan.id, facts=card.model_dump(mode="json"), model_name=analyzer))
     if not card.is_brain_mri:
         _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI)  # the card is kept, the image is not

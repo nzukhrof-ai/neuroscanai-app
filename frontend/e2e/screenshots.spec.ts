@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
+import { FakeApi, SCAN_ID } from "./support/fake-api";
+import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
+
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
 // placeholder page (commit 3), sign-in and sign-up (commit 4); light and dark, desktop width.
 // Run with the app up through Caddy:  npm run screenshots
@@ -35,6 +39,12 @@ function watchErrors(page: Page, { expect401 = false } = {}) {
 }
 
 async function chooseTheme(page: Page, theme: "light" | "dark") {
+  // Without HTTPS (a production server on 127.0.0.1, E2E_BASE_URL) the Secure cookie cannot be set
+  // from here; the page then follows the system's choice, which has the same colours (D77).
+  if (test.info().project.use.baseURL!.startsWith("http:")) {
+    await page.emulateMedia({ colorScheme: theme });
+    return;
+  }
   await page.context().addCookies([
     {
       name: "__Host-ns_theme",
@@ -163,3 +173,72 @@ test("account menu open, light", async ({ page }) => {
   await expect(dialog).toBeHidden();
   expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
 });
+
+// Results page (M5 commit 3): a drawn head and a synthetic result, answered by the fake API of the
+// browser suite. Full page, because the facts can be taller than the window.
+for (const theme of ["light", "dark"] as const) {
+  const pictures: Record<string, (api: FakeApi) => void> = {
+    "analysis-result": () => undefined,
+    "analysis-result-uncertain": ({ scan }) => {
+      scan.facts.tumor_type = { label: "meningioma", confidence: 0.61, uncertain: true };
+      scan.uncertain = "Uncertain \u2014 specialist review recommended";
+    },
+    "analysis-result-3d": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+    },
+    "analysis-result-3d-no-orientation": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoOrientation();
+    },
+    "analysis-result-3d-no-tumor": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoTumor();
+    },
+    "analysis-rejected": ({ scan }) => {
+      Object.assign(scan, { status: "rejected", error: "This does not look like a brain MRI. Upload a brain MRI scan." });
+      Object.assign(scan, { facts: null });
+    },
+    "analysis-waiting": ({ scan }) => {
+      scan.status = "processing";
+      scan.created_at = new Date(Date.now() - 8000).toISOString();
+    },
+  };
+  for (const [name, change] of Object.entries(pictures)) {
+    test(`results page: ${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const size = 512;
+      const api = new FakeApi().signIn();
+      api.scan.burned_in_text_warning =
+        "Images of this type often have names or dates burned into the pixels. Check the image before sharing it.";
+      api.scanImage = greyPng(headPixels(size), size, size);
+      api.scanMask = pngMask(tumorPixels(size), size, size);
+      change(api);
+      await api.install(page.context());
+      await page.goto(`/analyses/${SCAN_ID}`);
+      await settle(page);
+      if (api.scan.status === "rejected") await expect(page.getByText("Scan not accepted").last()).toBeVisible();
+      else if (api.scan.status === "processing") await expect(page.getByRole("timer")).toBeVisible();
+      else await expect(page.getByTestId(api.scanMask ? "mask-layer" : "image-layer")).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`), fullPage: true });
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
+}
+
+// The upload page with a chosen series (M5 commit 5). Nothing is sent.
+for (const theme of ["light", "dark"] as const) {
+  test(`upload page, ${theme}`, async ({ page }, info) => {
+    const errors = watchErrors(page);
+    await chooseTheme(page, theme);
+    await new FakeApi().signIn().install(page.context());
+    await page.goto("/analyses/new");
+    await settle(page);
+    await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 24, 256));
+    await expect(page.getByText(/^24 files, /)).toBeVisible();
+    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `new-analysis-${theme}.png`), fullPage: true });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
+}

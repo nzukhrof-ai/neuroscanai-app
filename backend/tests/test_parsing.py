@@ -81,7 +81,12 @@ def test_single_dicom_file_is_a_2d_image_without_identifying_data() -> None:
 def test_dicom_without_geometry_is_still_read_as_2d() -> None:
     cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice(geometry=False))
     assert cleaned.input_type is InputType.IMAGE_2D
-    _load(cleaned)
+    # Stored the same way round as a plain axial slice, so a viewer does not show it turned by
+    # 180 degrees (the marker is in the first row and column of the original picture).
+    with_geometry = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice())
+    pixels = np.asarray(_load(cleaned).dataobj)
+    assert np.array_equal(pixels, np.asarray(_load(with_geometry).dataobj))
+    assert len(np.argwhere(pixels == pixels.max())) == 1
 
 
 @pytest.mark.parametrize(
@@ -246,6 +251,26 @@ def test_nifti_is_turned_to_ras() -> None:
     assert cleaned.analysis_input.input_type is InputType.VOLUME_3D
     assert cleaned.analysis_input.voxel_volume_mm3 == pytest.approx(2.0)
     assert np.allclose(cleaned.affine, image.affine)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize(
+    ("codes", "missing"), [((0, 0), True), ((1, 0), False), ((0, 1), False), ((1, 1), False)]
+)
+def test_a_nifti_without_orientation_codes_is_marked(
+    codes: tuple[int, int], missing: bool, version: int
+) -> None:
+    upload = synthetic.nifti(codes=codes, version=version)
+    assert clean_upload(UploadFormat.NIFTI, upload).orientation_missing is missing
+    assert clean_upload(UploadFormat.NIFTI_GZ, synthetic.gz(upload)).orientation_missing is missing
+
+
+def test_only_the_qform_also_turns_the_volume() -> None:
+    flipped = np.diag([-1.0, 1.0, 2.0, 1.0])
+    upload = synthetic.nifti(affine=flipped, codes=(1, 0), secrets=False)
+    expected = np.arange(6 * 7 * 5, dtype=np.float32).reshape(6, 7, 5)[::-1]
+    cleaned = clean_upload(UploadFormat.NIFTI, upload)
+    assert np.array_equal(cleaned.analysis_input.pixels, expected)
 
 
 def test_nifti_gz_and_2d_and_4d_with_one_time_point() -> None:

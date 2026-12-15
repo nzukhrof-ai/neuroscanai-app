@@ -10,6 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import nibabel as nib
+import numpy as np
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -389,6 +390,41 @@ def test_a_real_3d_scan_gets_a_mask_on_its_own_grid(
     voxels = int((segmentation.get_fdata() > 0).sum())
     assert card.volume_ml == round(voxels * 2.0 / 1000, 2)  # synthetic voxels are 1 x 1 x 2 mm
     assert card.hemisphere in (Hemisphere.LEFT, Hemisphere.RIGHT, Hemisphere.MIDLINE)
+
+
+def test_location_needs_a_recorded_orientation(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    """The real child and the real mock, on the same voxels with and without orientation codes
+    (D104): the qform alone is enough for a side; without codes there is no side and no region."""
+
+    def analysed(size: int, codes: tuple[int, int]) -> tuple[Scan, FactsCard]:
+        voxel = np.diag([10.0, 10.0, 10.0, 1.0])  # 1 ml, so no tumor rounds to 0.0 ml
+        upload = synthetic.gz(synthetic.nifti((size, 7, 5), affine=voxel, codes=codes))
+        scan = _upload(db, store, redis, user, upload)
+        process.process_scan(db, store, scan.id)
+        db.refresh(scan)
+        assert scan.status is ScanStatus.DONE
+        return scan, FactsCard.model_validate_json(json.dumps(_card(db, scan)))
+
+    def tumor_in(codes: tuple[int, int]) -> tuple[Scan, FactsCard]:
+        for size in range(6, 40):
+            scan, card = analysed(size, codes)
+            if card.tumor_present:
+                return scan, card
+        pytest.fail("the mock found no tumor in 34 volumes")
+
+    scan, card = tumor_in((1, 0))
+    assert scan.orientation_missing is False
+    assert card.hemisphere in (Hemisphere.LEFT, Hemisphere.RIGHT, Hemisphere.MIDLINE)
+    assert len(card.regions or []) == 1
+
+    scan, card = tumor_in((0, 0))
+    assert scan.orientation_missing is True
+    assert (card.hemisphere, card.regions) == (Hemisphere.CANNOT_VERIFY, [])
+    assert card.volume_ml is not None
+    assert card.volume_ml > 0
+    assert len(_files(db, scan, FileKind.MASK)) == 1
 
 
 def test_the_child_gets_the_plaintext_and_the_agreed_limits(

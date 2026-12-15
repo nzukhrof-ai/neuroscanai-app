@@ -35,6 +35,7 @@ class ChildReport(BaseModel):
     error_code: ErrorCode | None = None
     input_type: InputType | None = None
     burned_in_text: bool = False
+    orientation_missing: bool = False
     image_format: ImageFormat | None = None
     model_name: str | None = Field(default=None, max_length=64)
     finding: Finding | None = None

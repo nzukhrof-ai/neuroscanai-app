@@ -1,0 +1,140 @@
+import { unzipSync } from "fflate";
+import type { Page } from "@playwright/test";
+
+import { dicomSlice, writeSeriesFolder } from "../support/synthetic-dicom";
+import { expect, test } from "./fixtures";
+
+// The upload page in a real browser: the background thread really runs, under the real CSP (every
+// test fails on a refusal in the console). The API is fake (D91); live-upload.spec.ts covers the
+// real one.
+
+/** Keeps the body of the last upload, which Playwright cannot see when it is a Blob. */
+async function keepUploads(page: Page) {
+  await page.addInitScript(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      (window as unknown as { lastUpload: unknown }).lastUpload = body;
+      return send.call(this, body);
+    };
+  });
+}
+
+async function lastUpload(page: Page): Promise<Buffer> {
+  const bytes = await page.evaluate(async () => {
+    const blob = (window as unknown as { lastUpload: Blob }).lastUpload;
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  return Buffer.from(bytes);
+}
+
+async function open(page: Page) {
+  await page.goto("/analyses/new");
+  await expect(page.getByRole("heading", { level: 1, name: "New analysis" })).toBeVisible();
+}
+
+const scan = { name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) };
+/** A finished upload opens the scan's own page. */
+const onResultsPage = (page: Page) => expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
+const uploadButton = (page: Page) => page.getByRole("button", { name: "Upload scan" });
+
+test("a folder is zipped in a background thread, without names, and sent as one file", async ({
+  page,
+  api,
+}, info) => {
+  api.signIn();
+  api.scan.status = "queued";
+  await keepUploads(page);
+  await open(page);
+  let threads = 0;
+  page.on("worker", () => (threads += 1));
+
+  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 5));
+  await expect(page.getByText("DICOM series", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^5 files, /)).toBeVisible();
+  await expect(page.getByText("1 other file will not be sent.")).toBeVisible();
+  await uploadButton(page).click();
+  await onResultsPage(page);
+
+  expect(threads).toBe(1);
+  const zip = await lastUpload(page);
+  const entries = unzipSync(zip);
+  expect(Object.keys(entries)).toEqual([1, 2, 3, 4, 5].map((n) => `00000${n}.dcm`));
+  for (const name of ["SYNTHETIC PATIENT", "SYNTHETIC_IM", "README"]) expect(zip.includes(name)).toBe(false);
+  expect(api.count("POST /auth/refresh")).toBe(1); // refreshed before sending
+  expect(api.calls.indexOf("POST /auth/refresh")).toBeLessThan(api.calls.indexOf("POST /scans"));
+});
+
+test("one file is dropped on the page and sent unchanged", async ({ page, api }) => {
+  api.signIn();
+  api.scan.status = "queued";
+  await keepUploads(page);
+  await open(page);
+  const data = await page.evaluateHandle((bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "scan.dcm"));
+    return transfer;
+  }, [...scan.buffer]);
+  await page.getByTestId("drop-zone").dispatchEvent("drop", { dataTransfer: data });
+  await expect(page.getByText("scan.dcm")).toBeVisible();
+  await uploadButton(page).click();
+  await onResultsPage(page);
+  expect((await lastUpload(page)).equals(scan.buffer)).toBe(true);
+});
+
+test("a wrong file is refused before anything is sent", async ({ page, api }) => {
+  api.signIn();
+  api.scan.status = "queued";
+  await open(page);
+  await page.getByLabel("Scan files").setInputFiles({ ...scan, buffer: Buffer.from("not a scan") });
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This file type is not supported.");
+  expect(api.count("POST /scans")).toBe(0);
+});
+
+test("leaving during an upload asks first: link, Back and closing the tab", async ({ page, api }) => {
+  api.signIn();
+  api.scan.status = "queued";
+  let answer = () => {};
+  api.holdUploads = new Promise((resolve) => (answer = resolve));
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New analysis" }).click();
+  await page.getByLabel("Scan files").setInputFiles(scan);
+  await uploadButton(page).click();
+  await expect.poll(() => api.count("POST /scans")).toBe(1);
+
+  const dialog = page.getByRole("dialog", { name: "Leave and stop the upload?" });
+  const stay = dialog.getByRole("button", { name: "Stay on this page" });
+  await page.getByRole("link", { name: "History" }).click();
+  await stay.click();
+  await page.evaluate(() => history.back());
+  await stay.click();
+  await expect(page).toHaveURL(/\/analyses\/new$/);
+
+  const question = page.waitForEvent("dialog");
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  const native = await question;
+  expect(native.type()).toBe("beforeunload");
+  await native.dismiss();
+
+  // Still running after all that: the answer arrives.
+  answer();
+  await onResultsPage(page);
+  await page.getByRole("link", { name: "History" }).click(); // nothing to lose any more
+  await expect(page).toHaveURL(/\/history$/);
+});
+
+test("Leave goes where the user was going, by link and by Back", async ({ page, api }) => {
+  api.signIn();
+  api.scan.status = "queued";
+  api.holdUploads = new Promise(() => {});
+  await page.goto("/benchmarks");
+  for (const way of ["link", "back"]) {
+    await page.getByRole("link", { name: "New analysis" }).click();
+    await page.getByLabel("Scan files").setInputFiles(scan);
+    await uploadButton(page).click();
+    await expect(page.getByText("Uploading").or(page.getByText(/Waiting for the server/))).toBeVisible();
+    if (way === "link") await page.getByRole("link", { name: "Benchmarks" }).click();
+    else await page.evaluate(() => history.back());
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect(page).toHaveURL(/\/benchmarks$/);
+  }
+});

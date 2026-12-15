@@ -29,7 +29,7 @@ async def _rate_limited(_request: Request, exc: Exception) -> JSONResponse:
     retry_after = exc.retry_after if isinstance(exc, RateLimitedError) else 60
     return JSONResponse(
         status_code=429,
-        content={"detail": f"Too many requests. Try again in {retry_after} seconds."},
+        content={"detail": "Too many requests."},
         headers={"Retry-After": str(retry_after)},
     )
 

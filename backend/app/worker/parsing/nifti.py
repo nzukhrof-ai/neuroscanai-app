@@ -3,6 +3,9 @@
 Only the voxels and the geometry are taken; every text field and extension of the upload is left
 behind (the clean file is written from scratch by volume.to_clean_nifti_gz). The shape is checked
 from the header before any voxel is read.
+
+A file whose sform and qform codes are both 0 does not record its orientation. nibabel then assumes
+one; the volume is marked so that no location is claimed from it (D104).
 """
 
 import struct
@@ -34,6 +37,7 @@ def read_nifti(data: bytes) -> Volume:
         image = image_class.from_bytes(data)
         shape = check_shape(tuple(image.header.get_data_shape()))
         affine = check_affine(image.affine)
+        codes = (int(image.header["sform_code"]), int(image.header["qform_code"]))
         voxels = np.asarray(image.get_fdata(dtype=np.float32), dtype=np.float32)
     except ParseError:
         raise
@@ -41,4 +45,4 @@ def read_nifti(data: bytes) -> Volume:
         raise ParseError(ErrorCode.UNREADABLE) from exc
     if voxels.size != shape[0] * shape[1] * shape[2]:
         raise ParseError(ErrorCode.UNREADABLE)
-    return Volume(data=voxels.reshape(shape), affine=affine)
+    return Volume(data=voxels.reshape(shape), affine=affine, orientation_missing=codes == (0, 0))

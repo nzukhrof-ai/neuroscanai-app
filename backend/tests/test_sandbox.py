@@ -222,6 +222,7 @@ def test_protocol_round_trip() -> None:
         ok=True,
         input_type=InputType.VOLUME_3D,
         burned_in_text=True,
+        orientation_missing=True,
         image_format=ImageFormat.NIFTI_GZ,
     )
     assert decode(encode(report, {"image": b"\x00" * 100})) == (report, {"image": b"\x00" * 100})

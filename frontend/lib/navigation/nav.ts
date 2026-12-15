@@ -54,6 +54,9 @@ export const SUBPAGES: Readonly<Record<string, string>> = {
   "/settings/security": "Security",
 };
 
+/** One analysis's results page. Its place under History comes with the list (M7). */
+const RESULT_PAGE = /^\/analyses\/(?!new(?:\/|$))[^/]+$/;
+
 /**
  * A sidebar page shows only its own name ("History"). A page below one shows the trail
  * ("Settings / Security"), with the parent as a link (owner's review of commit 3).
@@ -62,6 +65,7 @@ export function breadcrumbFor(
   pathname: string,
   subpages: Readonly<Record<string, string>> = SUBPAGES,
 ): Crumb[] {
+  if (RESULT_PAGE.test(pathname)) return [{ label: "Analysis result" }];
   const item = activeItem(pathname);
   if (!item) return [];
   const sub = pathname === item.href ? undefined : subpages[pathname];

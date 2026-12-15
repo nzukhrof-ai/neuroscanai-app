@@ -1,4 +1,4 @@
-# API reference — accounts, sessions, two-factor authentication, Google, scans (M1 to M3)
+# API reference — accounts, sessions, two-factor authentication, Google, scans (M1 to M5)
 
 For whoever builds the frontend (M4) or tests the API by hand. The reasons behind each rule are in
 `docs/decisions.md` (D-numbers below). Interactive docs, development only: https://localhost:8443/docs
@@ -45,7 +45,7 @@ it does not change at login. Without it the reply is 403
 | 413 | Upload too large | `{"detail": "..."}` |
 | 415 | Upload type not accepted | `{"detail": "..."}` |
 | 422 | Input refused (validation, weak password) | `{"detail": [{"loc": [...], "msg": "...", ...}]}` |
-| 429 | Too many requests, or account locked; see `Retry-After` header (seconds) | `{"detail": "..."}` |
+| 429 | Too many requests, or account locked. The text does not say how long: add it from the `Retry-After` header (seconds) | `{"detail": "..."}` |
 | 503 | Rate-limit store (Redis) unreachable; try again later | `{"detail": "..."}` |
 
 `detail` strings are written for users and can be shown as they are.
@@ -218,6 +218,7 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 403 | CSRF token missing, or the account may not upload |
 | 413 | PNG/JPEG over 20 MB, any other file over 500 MB (checked from `Content-Length` and while streaming) |
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
+| (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
 ### `GET /scans/analyzer`
@@ -233,15 +234,22 @@ while `mock` is true (D85); it disappears by itself when Phase 3 makes a real mo
   "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg",
   "input_type": "3d_volume | 2d_image | null",
   "burned_in_text_warning": "text to show, or null",
+  "orientation_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",
   "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
+  "analyzer": {"name": "mock-1", "mock": true},
   "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
   "created_at": "...", "finished_at": "... or null"
 }
 ```
 Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
-they are not null. Polling is not written to the audit log.
+they are not null. `orientation_warning` is set when the file does not record its orientation; then
+show it as the reason, and never mark left, right or any other direction on the image (D104).
+Polling is not written to the audit log.
+
+`analyzer` is the model that made this result (null until there is one), not the one new uploads go
+to; say that the result has no medical meaning while its `mock` is true (D95).
 
 `facts` is set when the status is `done`, and also when it is `rejected` because the scan is not a
 brain MRI. Every key is always present (D69):
@@ -264,14 +272,35 @@ brain MRI. Every key is always present (D69):
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
 | 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor |
+| 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 
-`mask_file` names the segmentation mask; it is not a URL or a path, and the endpoint that serves it
-comes in M5. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
+`mask_file` names the segmentation mask; it is not a URL or a path. Fetch the mask with
+`GET /scans/{id}/mask`. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
 for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
 column, 1) of the stored PNG (D72). Results now come from the mock analyzer `mock-1` (D71): they
 show the format, not a diagnosis.
+
+### `GET /scans/{id}/image` and `GET /scans/{id}/mask`
+The cleaned image and the tumor mask of one of your own finished scans (D95). 200 with the file itself:
+
+| File | `Content-Type` | Format |
+|---|---|---|
+| Image, PNG or JPEG upload | `image/png` | greyscale PNG |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it counts as axial, D100) |
+| Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, 0 and 1, uint8, on the image's grid |
+
+`Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip
+itself. If the connection breaks off before that size, the file is incomplete: show an error.
+
+| Status | When |
+|---|---|
+| 404 | `Scan not found.` (missing, or not yours); `There is no image for this scan.` (not finished, failed or rejected); `There is no tumor outline for this scan.` (no tumor found) |
+| 429 | More than 300 files an hour per account (`Retry-After`) |
+| 500 | The stored file is missing or failed its integrity check |
+
+The raw upload is never served. Every file sent is in the audit log (`scan.file_viewed`).
 
 ## Owner command line (no endpoint)
 

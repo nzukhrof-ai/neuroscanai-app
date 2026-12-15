@@ -808,3 +808,148 @@ role choice and privacy consent as sign-up (now one shared component); 409 (the 
 registered meanwhile) says so and points to sign-in. An expired step, on load or on submit, shows the
 API's "start again" text with the Google button. Both are open only to signed-out visitors, like
 sign-in.
+
+## M5 commit 1 — scan files and MRI sequences (2026-12-15)
+
+**D94. A scan can hold several labelled MRI sequences (owner's request).**
+The real 3D model (Phase 3) is trained on BraTS and needs several sequences per scan (T1c, T2, FLAIR),
+not one volume. Uploading them is not built now, but the tables allow it: `stored_files.sequence` is
+`t1`, `t1c`, `t2` or `flair` (migration 0004). The database requires a label on every image, refuses
+one on a mask (one mask covers all sequences of a scan) and allows one image per sequence per scan.
+A quarantine file may carry a label, for uploads that name their sequence. A scan is thus "one
+examination", and an analysis belongs to the scan, so neither table changes.
+The default is `t1c`. It is an assumption, not something read from the scan: today nobody says which
+sequence an upload is, and it may be another one. The interface must not show it as a fact, and images
+stored before Phase 3 must not be treated as known T1c.
+Still to do in Phase 3: the upload itself; matching by patient and study inside the sandboxed child,
+because those identifiers are removed before anything is stored (D51); putting all sequences on one
+grid, which one shared mask needs; `scans.upload_format`, which describes a single uploaded file; and
+a way to ask `/scans/{id}/image` for a sequence.
+
+**D95. Serving the cleaned image and the mask.**
+`GET /scans/{id}/image` and `/mask`: own scans only, through the permission module
+(`download_scan_file`), finished scans only, 300 files an hour per account, each one in the audit log
+(`scan.file_viewed`, SECURITY.md section 12). The service refuses to open any other kind of file, so
+the raw upload cannot be served. Files are decrypted 1 MiB at a time while they are sent, never held
+whole. The first chunk is checked before the reply starts, so a damaged file is a clear error; damage
+further on breaks the reply off short of its `Content-Length`, which the browser reports as a failed
+download. The audit entry is committed before sending, so a long download holds no database lock.
+The mask served is the one the newest facts card names, so a scan analysed again never shows an old mask.
+`GET /scans/{id}` now also says which analyzer made the result and whether it is a mock. D85's
+`/scans/analyzer` describes the current model only: once a real model is the default, old mock results
+would otherwise lose their notice. A model name the code no longer knows counts as a mock.
+
+## M5 commit 2 — upload page (2026-12-15)
+
+**D96. A series is zipped in the browser, in a background thread, stored and renamed.**
+`POST /scans` takes one file (D58), so several DICOM files or a folder become one zip. fflate 0.8.4 (MIT, no
+dependencies, past the 7-day wait) writes it with compression off: quick, and the size is known before
+starting, so the 500 MB limit is checked first. Files are renamed `000001.dcm`, `000002.dcm`, ... with one fixed
+date, because names and folders often hold the patient's name; a `DICOMDIR` (a disc's index, which
+lists patients) and files that are not DICOM are left out, and the page says how many. A zip the user made
+themselves is sent as it is, names inside included; the worker never stores them (D51).
+Files are read one at a time and finished pieces are handed to a Blob, so a series is not held twice.
+The thread works under the CSP of D76 as it was: its script comes from our own address
+(`worker-src 'self'`). Checked before building on it, in the production build and the development server.
+The type and size checks repeat the backend's (`lib/upload/formats.ts`); the backend still has the last word.
+Several series in one folder cannot be seen without reading the files properly, so the worker refuses them.
+
+**D97. Sending, cancelling and leaving.**
+The file goes out with XMLHttpRequest, because `fetch` cannot report upload progress. Before sending, the
+session is refreshed unless any tab did so in the last 5 minutes, through the same cross-tab lock as
+every refresh (D79): the API checks the session when an upload starts, and a 401 would mean sending
+everything again. Cancel stops the thread or the connection and keeps the choice; the API deletes the partial
+file. It is not offered once every byte is sent, when the scan may already be accepted. The API used to log
+a cancel as a server error with a traceback; it now treats it as an ordinary event. An upload that
+was started counts toward the 20 an hour (D59), also when cancelled.
+Leaving during an upload asks first: closing or reloading (the browser's own question), links in the
+app, and Back and Forward. The last needs the browser's Navigation API; a browser without it leaves
+without asking, and the upload stops. Signing out does not ask.
+
+## M5 commit 2 fix: timing in the Google link test (2026-12-15)
+
+CI failed on `f5dd5ff` in "link to an existing account with its password": one refresh more than counted before
+the wrong password. The app was right and the test was not: a page opened while signed out asks `/auth/me` and, on
+its 401, tries one refresh in the background (D79). The test could count before that refresh was sent. A call
+log shows it leaving before "Link and sign in" is clicked, and only the link call after it. The test had this race since
+M4 (the request code did not change in commit 2); under load it failed here 1 time in 25.
+Now the test waits for each page's own check and then demands more: after a wrong password the link call is
+the only API call. A Vitest test checks the same on the client. Both fail when `googleLink` is
+changed on purpose to allow a refresh.
+
+## M5 commit 3: results page and 2D viewer (2026-12-15)
+
+**D98. One page per scan, from upload to result.**
+`/analyses/<id>` asks `GET /scans/{id}` every 1.5 seconds (every 4 after half a minute) until the scan is
+finished. The elapsed time counts from the server's `created_at`, so a reload does not restart it. If a check
+fails, the page says so and keeps checking. After an upload the browser goes straight there. The id from the address is
+checked to be a UUID before it becomes part of an API path, so `/analyses/..%2Fauth%2Fme` reaches nothing.
+The disclaimer is inside the result panel, between the confidence and the location. Confidence is rounded down: 69.9 %
+must not read as 70 % beside "Uncertain". An outline that cannot be loaded is reported; an image
+without it would look like "no tumor". 3D scans show their result and "The viewer for 3D scans is not
+available yet." until commit 4.
+
+**D99. The 2D viewer draws in the page, without a viewer library.**
+Two canvases: the image through window and level, and the mask over it. Our own small reader takes only the NIfTI files
+our worker writes and refuses anything else; the browser unpacks the gzip and decodes the PNG. No new package.
+Single slices follow the agreed convention (patient's left on the right of the screen), which shows a
+DICOM slice as its own viewer does; no side is marked (D74). The first window is the full range for PNG and JPEG
+and the 1st to 99th percentile for DICOM and NIfTI, so a few bright pixels do not darken the rest. The
+tumor is cyan, which no status uses. Dragging changes window and level, or moves the image; the wheel zooms.
+Every control also works from the keyboard. On a touch screen a drag over the image does not scroll the page.
+
+**D100. A DICOM slice without position data is stored as a plain axial slice.**
+It used to get an identity orientation, which the viewer would show turned by 180 degrees. Found before the
+viewer was built on it. Such slices analysed before this change (development data only) are still shown turned.
+
+## M5 commit 4: 3D slice viewer (2026-12-15)
+
+**D101. The slice viewer is the 2D viewer plus a stack of slices.**
+Window and level, zoom, move and the outline are the same code for both. A 3D scan adds three planes (axial,
+coronal, sagittal), a slice slider, the tumor's slices marked under it, and "Jump to tumor", which goes to the slice
+where the tumor is largest. The viewer opens there; without a tumor it opens in the middle. Each plane keeps
+its slice. Window and level are set for the whole volume, so slices can be compared, and stay when the plane changes;
+zoom and position do not. Pixels are drawn with their real size in mm, so thick slices are not squashed.
+The wheel goes through the slices (up: towards the head, the front or the patient's right), and Ctrl with the wheel zooms.
+Arrow keys change the slice, Page Up and Page Down go ten, Home and End go to the ends, Shift with the arrows
+moves the image. On a 2D image the wheel still zooms.
+
+**D102. The edges are marked in 3D, with the patient's left on the right of the screen.**
+R, L, A, P, S and I stay at the edges of the viewer whatever the zoom, with a line explaining them. They rely on stored
+volumes being in the closest RAS+ orientation (D51). An outline that is empty or of another size than the image
+is reported as missing, never shown as "no tumor".
+Known gap: a NIfTI file may not say how it is oriented (sform and qform codes 0). It is accepted, and its sides are
+then assumed, in the letters and in the hemisphere fact (since M3). DICOM series always carry their orientation.
+Closed by D104.
+
+**D103. A volume is unpacked into one buffer of the announced size.**
+Up to 640 MB, so it is never held twice, and a damaged file cannot unpack to more than its header says. If the browser
+has no room, the page says so; the result itself stays visible.
+
+## M5, before commit 5: files without a recorded orientation (2026-12-15)
+
+**D104. No location claims for a file that does not record its orientation** (owner's decision).
+A NIfTI file with qform and sform codes both 0 does not say which way round it is; the reading library then assumes one.
+Left/right, front/back and up/down are all a guess, so with a tumor `hemisphere` is `cannot_verify` and
+`regions` is `[]`. `volume_ml` stays: the size does not depend on the direction. `build_facts_card` drops whatever
+the model reported, and the card refuses regions beside `cannot_verify`. One code that is not 0 is enough.
+The worker stores the fact on the scan (`scans.orientation_missing`, migration 0005), because the facts card alone
+does not show it when there is no tumor. `GET /scans/{id}` returns the reason as `orientation_warning`. The viewer
+then marks no edge, and says that the plane names are assumed too. A DICOM series always records its orientation.
+Limits: scans analysed before this change keep their side, because the upload is deleted and cannot be checked again.
+The stored clean file always states an orientation in its own header, also here; the export (M7) must not pass it on
+as known.
+
+## M5 commit 5: last checks (2026-12-15)
+
+**D105. Sample files are made by a script, not stored.**
+`backend/tests/make_samples.py` draws a head and writes a PNG, a DICOM series, a NIfTI file without an orientation and
+a blank picture, to a folder outside the repository. Nobody needs a real scan to try or show the app. A test checks
+that the mock model finds a tumor in them, with a side in the series.
+
+**Live checks share one account.** Each test used to sign up its own, and the limit of 10 sign-ups an hour per address
+(D20) stopped the last of them. The limit was right; the tests now use two accounts in all.
+
+**The wait is said once.** "Too many requests" carried the seconds in its text, and the page added the wait from
+`Retry-After`: "Try again in 1566 seconds. Try again in 27 minutes." The API's text is now "Too many requests."; the page
+adds the wait for a 429 only, because the 503 text says it itself.

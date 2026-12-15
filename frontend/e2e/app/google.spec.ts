@@ -10,8 +10,16 @@ test.describe("after Google", () => {
 
   test("link to an existing account with its password, then the dashboard", async ({ page, api }) => {
     api.googlePending = { kind: "link", email: api.user.email };
+    // Every page load asks who is signed in; signed out, that check itself tries one refresh, in the
+    // background. Wait for it on both pages, so it is not mistaken for an answer to the password.
+    const sessionChecked = () =>
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/auth/refresh");
+    let checked = sessionChecked();
     await page.goto("/sign-in");
+    await checked;
+    checked = sessionChecked();
     await page.getByRole("link", { name: "Sign in with Google" }).click();
+    await checked;
 
     await expect(page).toHaveURL(/\/sign-in\/google\/link$/);
     await expect(page.getByRole("heading", { name: "Link your Google account" })).toBeVisible();
@@ -19,11 +27,12 @@ test.describe("after Google", () => {
 
     // A wrong password is the answer, not an expired session: no refresh, nothing sent again.
     const refreshesBefore = api.count("POST /auth/refresh");
+    const callsBefore = api.calls.length;
     await page.getByLabel("Password", { exact: true }).fill("not the password at all");
     await page.getByRole("button", { name: "Link and sign in" }).click();
     await expect(page.getByText("Password is incorrect.")).toBeVisible();
     expect(api.count("POST /auth/refresh")).toBe(refreshesBefore);
-    expect(api.count("POST /auth/google/link")).toBe(1);
+    expect(api.calls.slice(callsBefore)).toEqual(["POST /auth/google/link"]); // and nothing else
 
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Link and sign in" }).click();

@@ -193,7 +193,7 @@ Known limits, recorded for later:
   127.0.0.1:8000 directly with a made-up X-Forwarded-For (D34). Revisit for any deployment.
 - HSTS is not sent in development; add it in the production configuration (D35, M8).
 
-## M2 — two-factor authentication and Sign in with Google (in progress)
+## M2 — two-factor authentication and Sign in with Google (done, on main)
 
 Goal in simple words: people can turn on 6-digit codes from an authenticator app (with 10 backup
 codes), admins must; and people can sign in with Google. Branch `m2-2fa-google`, pull request at the end.
@@ -328,7 +328,7 @@ What commit 4 delivered (D68 to D73):
 Open points for the owner (D70), settled at the start of M4 (D74): every 2D image, a single DICOM
 slice included, gets hemisphere `cannot_verify` and `regions` `[]`.
 
-## M4 — frontend shell, design system, auth pages (in progress)
+## M4 — frontend shell, design system, auth pages (done, on main)
 
 Goal in simple words: real screens. People can sign up, confirm their email, sign in (with the
 code step when 2FA is on), sign in with Google, reset a forgotten password and turn on 2FA with a
@@ -352,7 +352,8 @@ Agreed answers (owner, 2026-12-14):
 | Design review changes (D85, D86) | Done: `3e6928e`, pushed; CI result not yet checked. Placeholder text in user words; test-model notice from `GET /scans/analyzer`; breadcrumb shows the trail only for nested pages; screenshots retaken |
 | Commit 4: sign-up, check email, verify email, sign-in, code step, forgot and reset password, privacy notice | Done: `d732c63`; sign-in and sign-up design approved by the owner. CI failed in Semgrep (next row) |
 | Semgrep fix for commit 4 | Done: `8ef5a12`, pushed. `detect-non-literal-regexp` in `e2e/live-auth.spec.ts`: the email-link pattern was built from a variable. Now one fixed regex literal per link type, no `nosemgrep`. Semgrep 1.189.0 in Docker with the CI rule sets: 1 finding on `d732c63`, 0 after the fix |
-| Commit 5: security settings, Google pages, Playwright in CI, docs | Done (this commit). Waiting for the owner's review of the security settings screenshots; then the pull request (the owner opens it) |
+| Commit 5: security settings, Google pages, Playwright in CI, docs | Done: `e3d3072` |
+| Pull request | Merged by the owner: PR #9, merge commit `2371169` on `main` |
 
 What commit 1 delivered (D75 to D78):
 - Caddy serves the frontend and the API on https://localhost:8443; `FRONTEND_ORIGIN` changed,
@@ -433,6 +434,96 @@ What commit 5 delivered (D90 to D93):
 - Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
   console errors).
 
+## M5 — upload page and results viewer (done, pull request and merge pending)
+
+Goal in simple words: pick a scan, watch it upload, then see its result on its own page next to a
+dark viewer (2D image, or slices of a 3D volume with the tumor outline). Branch `m5-upload-viewer`,
+pull request at the end. The work stops after each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-15):
+1. Radiological convention: the patient's left is on the right of the screen, L and R always marked
+   (never on 2D images, where a side cannot be verified, D74).
+2. A folder or zip with several series is refused in M5; a series picker is a later improvement.
+3. `frontend/AGENTS.md` (written by Next.js) is committed.
+4. The data model must be able to hold several labelled MRI sequences per analysis later; uploading
+   them is not built now (see "Phase 3 — real models" below).
+
+| Step | State |
+|---|---|
+| Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done: `9c32990`; CI green (checked by the owner) |
+| Commit 2: upload page (D96, D97) | Done: `f5dd5ff`. CI failed in Browser tests (next row) |
+| Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI green (checked by the owner). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
+| Commit 3: results page and 2D viewer (D98 to D100) | Done: `4e17d7b`; CI green, design approved (owner) |
+| Commit 4: 3D slice viewer (D101 to D103) | Done: `d86899e`; CI green, design approved (owner) |
+| NIfTI files without a recorded orientation (D104) | Done: `b435db5`; CI green, approved (owner) |
+| Commit 5: browser suite, live check, screenshots, docs (D105) | Done (this commit). Waiting for the owner's review |
+
+What commit 2 delivered (D96, D97):
+- `/analyses/new`: one file, several DICOM files or a folder, by button or drag and drop. Type (first bytes)
+  and size are checked before anything is sent, with the API's own wording.
+- A series is zipped in a background thread (fflate 0.8.4), uncompressed, files renamed `000001.dcm`, ...
+  No change to the CSP was needed.
+- Progress bar for both steps, Cancel, "Leave and stop the upload?", session refreshed before sending.
+- After an upload the page only says that the scan is waiting to be analysed. The results page comes with
+  commit 3; the upload should then go straight to it.
+- Backend: a cancelled upload is no longer logged as a server error (1 new test).
+- Tests: 36 new Vitest tests, 5 new browser tests in the CI suite, and `e2e/live-upload.spec.ts`, which sends an
+  80 MB synthetic series through Caddy, the API and the worker, with a cancel on the way.
+
+What commit 3 delivered (D98 to D100):
+- `/analyses/<id>`: waiting and analysing with the elapsed time, then the result; an upload goes straight to it.
+- Facts panel: type, confidence bar, the disclaimer directly under it, hemisphere, regions, volume. Amber banner for
+  uncertain results; notices for the test model and for text burned into the image.
+- Clear messages for failed, rejected, no tumor, not found, and an image or outline that cannot be loaded.
+- 2D viewer, always dark: window/level, zoom, move, outline on/off and opacity, mouse and keyboard, no L/R.
+- Backend: a DICOM slice without position data is no longer stored turned by 180 degrees.
+- Tests: 34 new Vitest tests, 5 new browser tests in the CI suite, and a live check of a PNG and a DICOM slice from
+  upload to viewer, including where the outline lands.
+- Screenshots: `analysis-result-*.png`, `analysis-result-uncertain-*.png`, `analysis-waiting-*.png` (light and dark;
+  a drawn head and a made-up result).
+
+What commit 4 delivered (D101 to D103):
+- 3D scans open in the dark viewer: axial, coronal and sagittal, in real proportions, by slider, wheel and keyboard.
+- Letters at the edges (patient's left on the right of the screen), tumor slices marked, "Jump to tumor".
+- Window/level, zoom, move, reset, outline on/off and opacity as in 2D.
+- Messages for no tumor, an outline that is missing, empty or does not fit, and an image that is not available.
+- Tests: unit and page tests, 3 new browser tests in the CI suite, and a live check that a DICOM series comes out the right
+  way round, with the outline on the side the result names. The 80 MB series also opens in the viewer.
+- Screenshots: `analysis-result-3d-light.png` and `analysis-result-3d-dark.png` (a drawn head, a made-up result).
+
+What the orientation change delivered (D104):
+- A NIfTI file that does not record its orientation gets hemisphere `cannot_verify` and no regions; the volume stays.
+- The result gives the reason, and the viewer marks no directions.
+- Migration 0005 (`scans.orientation_missing`). After pulling: run the migrations and restart the API and the worker.
+- Tests: card rules, both codes in both NIfTI versions, the real child with and without codes, the API text, the page,
+  one browser test and one live check.
+
+What commit 5 delivered (D105):
+- 6 more browser tests: rejected and failed scans, a wrong address, damaged image and outline files (2D and 3D), a
+  phone-sized window, and the 3D viewer without a mouse.
+- Live check: a picture without contrast is rejected, and another account gets "Scan not found" for the page, the image
+  and the mask. The live upload tests share one account.
+- Fixed: a limit message said the wait twice.
+- `backend/tests/make_samples.py` and "Try it" steps in the README.
+- Screenshots: `new-analysis-*.png`, `analysis-result-3d-no-tumor-*.png`, `analysis-rejected-*.png`.
+
+M5 results on the owner's machine: backend 651 passed, 1 skipped (the memory limit test is Linux only and runs in CI,
+D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm audit and pip-audit: 0 findings.
+
+### Open points carried into M6
+
+1. **Report page and PDF** must show the disclaimer next to the result (below), and also the "uncertain" label and the
+   test-model notice: a PDF leaves the app, so it has to say these things itself.
+2. **Reports without a location.** For 2D images (D74) and files without a recorded orientation (D104) the report must not
+   name a side or a region, and gives the reason instead.
+3. **The sequence label `t1c` is an assumption** (D94). The report must not state it as a fact.
+4. **Report files** are encrypted at rest, rate limited, and views and downloads are in the audit log (SECURITY.md,
+   "At rest", rate limits and audit log).
+5. **No list of scans until M7.** A result, and in M6 its report, is reached by its address or right after the upload.
+6. **Not tested:** browsers other than Chromium, touch screens, and volumes near the limit (640 MB unpacked). The largest
+   opened so far is 160 MB unpacked.
+7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -456,6 +547,12 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **Disclaimer near the result** (owner's design review, 2026-12-15): the footer on every page keeps
   the disclaimer, and the results page (M5) and the report page (M6) also show it prominently next
   to the result itself, not only in the footer. Use the `disclaimer` text from `GET /scans/{id}`.
+  Results page: met in M5 commit 3 (D98).
+
+### M7 — export my data
+
+- **Orientation in exported scans** (D104): the stored clean file always states an orientation. When
+  `scans.orientation_missing` is true, the export must not present it as known (codes 0, or a note).
 
 ### M7 — dashboard
 
@@ -468,7 +565,16 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **One file per upload** (D58): `POST /scans` takes exactly one file. A DICOM series of many files must
   be zipped in the browser before upload (for example with a streaming zip library, so a 500 MB series
   is never held in memory twice), or the user may pick a zip they made themselves. Both paths need a
-  test. The file name is not sent.
+  test. The file name is not sent. Met in commit 2 (D96): a folder in the browser suite and the live
+  check, one file in the browser suite.
+
+### Phase 3 — real models
+
+- **Multi-sequence upload (T1c, T2, FLAIR; matched by patient and study)** (owner, 2026-12-15): the
+  real 3D model is trained on BraTS and needs several MRI sequences per scan, not one volume.
+  Patient and study identifiers are removed before anything is stored, so the matching has to
+  happen in the sandboxed child, before the files are cleaned. The tables already allow it (D94,
+  which also lists what is left to do).
 
 ### M3 onwards — one place for permissions (D49)
 
@@ -492,11 +598,25 @@ Not scheduled yet; picked up once M0 to M8 work.
     real scans, and everyone with the password would see them. Sample scans only, or its data wiped after
     the event.
   - Where the PMDC number is kept and who can see it (it identifies a person).
+- **One-click Google sign-in** (owner's request, 2026-12-15; part of "Account tiers" above, because it
+  needs the demo account): like other apps, with no "Create account / finish sign-up" page.
+  - The first Google sign-in creates the account immediately, as a demo account.
+  - Consent is given by a line under the Google button: "By continuing, you agree to the Privacy
+    notice", with a link to the notice.
+  - The role is chosen afterwards, in a one-time welcome step inside the app. Clinicians wait for
+    admin approval and have demo access until then.
+  - Replaces the "finish sign-up" step of D47 and D93 (`/sign-up/google`,
+    `POST /auth/google/sign-up`).
+  - Consent checkbox (owner's answer, 2026-12-15): SECURITY.md section 11 asks for one, and a line
+    under the button is weaker, so the checkbox moves to the welcome step.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
+- **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as
+  hospital CDs often do, let the user choose one. Today such an upload is refused with "The zip
+  holds more than one series. Upload one series at a time."
 - **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
   (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
   compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).

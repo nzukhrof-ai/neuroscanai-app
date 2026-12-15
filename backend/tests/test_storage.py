@@ -15,6 +15,7 @@ from app.core.time import utcnow
 from app.models import (
     Analysis,
     FileKind,
+    MriSequence,
     Scan,
     ScanStatus,
     StoredFile,
@@ -49,8 +50,16 @@ def scan(db: Session, owner: User) -> Scan:
     return row
 
 
-def _write(store: FileStore, db: Session, scan: Scan, data: bytes) -> StoredFile:
-    with store.create(db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE) as w:
+def _write(
+    store: FileStore,
+    db: Session,
+    scan: Scan,
+    data: bytes,
+    sequence: MriSequence | None = None,
+) -> StoredFile:
+    with store.create(
+        db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE, sequence=sequence
+    ) as w:
         for start in range(0, len(data), 100_000):
             w.write(data[start : start + 100_000])
     assert w.stored is not None
@@ -128,7 +137,7 @@ def test_a_changed_file_on_disk_is_refused(store: FileStore, db: Session, scan: 
 
 def test_files_swapped_on_disk_are_refused(store: FileStore, db: Session, scan: Scan) -> None:
     first = _write(store, db, scan, b"first" * 100)
-    second = _write(store, db, scan, b"second" * 100)
+    second = _write(store, db, scan, b"second" * 100, MriSequence.T2)
     store.path_for(first.id).write_bytes(store.path_for(second.id).read_bytes())
     with pytest.raises(DecryptionError):
         store.read_all(first, max_bytes=10_000)

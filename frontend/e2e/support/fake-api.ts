@@ -1,5 +1,7 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
+import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
 // following docs/api.md where the frontend depends on it:
@@ -8,7 +10,9 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 //   one POST /auth/refresh; a second refresh with no sign-in in between would be a reused token,
 //   so the fake ends the session then, like the real one;
 // - the two-factor endpoints answer a wrong password or code with their own 401;
-// - unknown fields in a body are refused with 422.
+// - unknown fields in a body are refused with 422;
+// - POST /scans takes only a raw application/octet-stream body (the content is checked in the
+//   upload tests and by the live check, because Chromium does not show a Blob body to a route).
 // Pages, scripts, the CSP and headers come from the real Next.js production server.
 
 export const PASSWORD = ["glacier", "violin", "tundra", "41"].join("-");
@@ -25,6 +29,37 @@ const WRONG_CODE = "The code is incorrect. Check the time on your phone and try 
 const SAVE_CODES =
   "Save these recovery codes somewhere safe. Each works once if you lose your phone. They are shown only now.";
 
+/** The scan every upload becomes. */
+export const SCAN_ID = "00000000-0000-4000-8000-0000000000aa";
+
+/** GET /scans/{id} of a finished 2D scan (docs/api.md); tests change what they need. */
+function finishedScan() {
+  return {
+    id: SCAN_ID,
+    status: "done",
+    upload_format: "png",
+    input_type: "2d_image",
+    burned_in_text_warning: null as string | null,
+    orientation_warning: null as string | null,
+    error: null as string | null,
+    facts: {
+      input_type: "2d_image",
+      is_brain_mri: true,
+      tumor_present: true,
+      tumor_type: { label: "glioma", confidence: 0.93, uncertain: false },
+      hemisphere: "cannot_verify" as string | null,
+      regions: [] as string[],
+      volume_ml: null as number | null,
+      mask_file: "masks/00000000-0000-4000-8000-0000000000bb.nii.gz" as string | null,
+    },
+    uncertain: null as string | null,
+    analyzer: { name: "mock-1", mock: true },
+    disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
+    created_at: new Date().toISOString(),
+    finished_at: new Date().toISOString(),
+  };
+}
+
 export interface FakeUser {
   id: string;
   email: string;
@@ -33,7 +68,7 @@ export interface FakeUser {
   has_password: boolean;
 }
 
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+type Reply = { status: number; body?: unknown; file?: Buffer; headers?: Record<string, string> };
 
 const json = (status: number, body?: unknown): Reply => ({ status, body });
 
@@ -57,6 +92,52 @@ export class FakeApi {
   googleLandsOn = "/sign-in/google/link";
   /** Milliseconds every refresh takes, so refreshes from two tabs would overlap. */
   refreshDelay = 0;
+  /** While set, uploads get no answer until it resolves. */
+  holdUploads: Promise<void> | null = null;
+  /** Set to refuse uploads, as the API does (for example 429). */
+  refuseUpload: { status: number; detail: string } | null = null;
+  scan = finishedScan();
+  scanImage: Buffer | null = null;
+  scanMask: Buffer | null = null;
+
+  /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
+  use3dScan(size: HeadSize): this {
+    const { image, mask } = headVolume(size);
+    this.scanImage = niftiGz(image, size.dims, size.spacing);
+    this.scanMask = niftiGz(mask, size.dims, size.spacing);
+    Object.assign(this.scan, { upload_format: "dicom_zip", input_type: "3d_volume" });
+    const millilitres = (mask.reduce((a, b) => a + b, 0) * size.spacing[0] * size.spacing[1] * size.spacing[2]) / 1000;
+    Object.assign(this.scan.facts, {
+      input_type: "3d_volume",
+      hemisphere: "left",
+      regions: ["frontal lobe"],
+      volume_ml: Math.round(millilitres * 10) / 10,
+    });
+    return this;
+  }
+
+  /** The 3D file does not record its orientation (D104): no side, no regions, the volume stays. */
+  useNoOrientation(): this {
+    this.scan.upload_format = "nifti_gz";
+    this.scan.orientation_warning = "This file does not record its orientation, so location cannot be verified.";
+    Object.assign(this.scan.facts, { hemisphere: "cannot_verify", regions: [] });
+    return this;
+  }
+
+  /** The analysis found nothing (docs/api.md): no type, side, volume or mask. */
+  useNoTumor(): this {
+    this.scanMask = null;
+    Object.assign(this.scan.facts, {
+      tumor_present: false,
+      tumor_type: { label: "no_tumor", confidence: 0.88, uncertain: false },
+      hemisphere: null,
+      regions: [],
+      volume_ml: null,
+      mask_file: null,
+    });
+    return this;
+  }
+
   /** Every API call, "METHOD /path", in order. */
   readonly calls: string[] = [];
   readonly bodies: { call: string; body: unknown }[] = [];
@@ -103,8 +184,8 @@ export class FakeApi {
     await route.fulfill({
       status: reply.status,
       headers: reply.headers,
-      contentType: reply.body === undefined ? undefined : "application/json",
-      body: reply.body === undefined ? "" : JSON.stringify(reply.body),
+      contentType: reply.file ? "application/octet-stream" : reply.body === undefined ? undefined : "application/json",
+      body: reply.file ?? (reply.body === undefined ? "" : JSON.stringify(reply.body)),
     });
   }
 
@@ -154,6 +235,29 @@ export class FakeApi {
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });
+
+      case `GET /scans/${SCAN_ID}`: {
+        const running = this.scan.status === "queued" || this.scan.status === "processing";
+        const nothingYet = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
+        return this.session() ?? json(200, running ? { ...this.scan, ...nothingYet } : this.scan);
+      }
+
+      case `GET /scans/${SCAN_ID}/image`:
+      case `GET /scans/${SCAN_ID}/mask`: {
+        const file = call.endsWith("/image") ? this.scanImage : this.scanMask;
+        return this.session() ?? (file ? { status: 200, file } : json(404, { detail: "There is no image for this scan." }));
+      }
+
+      case "POST /scans": {
+        const refused = this.session();
+        if (refused) return refused;
+        if (request.headers()["content-type"] !== "application/octet-stream") {
+          return json(415, { detail: "Send the file itself as the request body (application/octet-stream)." });
+        }
+        await this.holdUploads;
+        if (this.refuseUpload) return json(this.refuseUpload.status, { detail: this.refuseUpload.detail });
+        return json(202, { scan_id: SCAN_ID, status: "queued" });
+      }
 
       case "POST /auth/refresh": {
         await new Promise((resolve) => setTimeout(resolve, this.refreshDelay));

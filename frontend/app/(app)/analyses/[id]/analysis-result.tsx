@@ -1,0 +1,259 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { ImageViewer } from "@/components/viewer/image-viewer";
+import { SliceViewer } from "@/components/viewer/slice-viewer";
+import { ViewerMessage } from "@/components/viewer/viewer-frame";
+import type { ApiClient } from "@/lib/api/client";
+import type { Scan } from "@/lib/api/scans";
+import { elapsedText, scanSummary } from "@/lib/results/texts";
+import { isRunning, useScan } from "@/lib/results/use-scan";
+import { useScanImage } from "@/lib/results/use-scan-image";
+import { useSession } from "@/lib/session/session-provider";
+
+import { FactsPanel } from "./facts-panel";
+
+const SLOW_AFTER_MS = 2 * 60 * 1000;
+
+function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
+  return (
+    <Button asChild variant={primary ? "primary" : "secondary"}>
+      <Link href="/analyses/new">New analysis</Link>
+    </Button>
+  );
+}
+
+/** A page with only a message and what to do next. */
+function Message({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="grid max-w-160 justify-items-start gap-4">
+      <h1 className="text-xl font-semibold text-text">{title}</h1>
+      {children}
+    </div>
+  );
+}
+
+function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const elapsed = now - Date.parse(scan.created_at); // from the server, so a reload does not restart it
+  const queued = scan.status === "queued";
+
+  return (
+    <Message title="Analysis in progress">
+      <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
+        <div className="flex items-center gap-2">
+          <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
+          <p className="text-sm font-medium text-text">{queued ? "Waiting to be analysed" : "Analysing the scan"}</p>
+          {/* A timer is not read out every second; each step is announced by the page. */}
+          <p role="timer" className="ml-auto text-13 text-muted">
+            Elapsed time {elapsedText(elapsed)}
+          </p>
+        </div>
+        <p className="text-13 text-muted">
+          The result appears here by itself. You can also leave and come back to this address later.
+        </p>
+        {elapsed > SLOW_AFTER_MS ? (
+          <p className="text-13 text-text">
+            {queued
+              ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
+              : "This is taking longer than usual. Large scans need more time."}
+          </p>
+        ) : null}
+      </div>
+      {problem ? (
+        <Alert tone="warning" className="w-full">
+          <AlertDescription className="text-text">{problem} This page keeps checking.</AlertDescription>
+        </Alert>
+      ) : null}
+    </Message>
+  );
+}
+
+/** Says so when the result came from a stand-in model (D85, D95). */
+function TestModelNotice({ scan }: { scan: Scan }) {
+  if (!scan.analyzer?.mock) return null;
+  return (
+    <Alert tone="info">
+      <AlertTitle>Test model</AlertTitle>
+      <AlertDescription className="text-text">
+        This result was made by a test model ({scan.analyzer.name}). It has no medical meaning.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
+  const [state, retry] = useScanImage(client, scan);
+  if (state.state === "loading") {
+    return (
+      <ViewerMessage>
+        <p role="status" className="text-muted">
+          Loading the image
+        </p>
+        {scan.input_type === "3d_volume" ? <p className="text-muted">A 3D scan can take a while.</p> : null}
+      </ViewerMessage>
+    );
+  }
+  if (state.state === "failed") {
+    return (
+      <ViewerMessage>
+        <p role="alert">The image could not be shown. {state.message}</p>
+        <Button variant="secondary" onClick={retry}>
+          Try again
+        </Button>
+      </ViewerMessage>
+    );
+  }
+  return (
+    <>
+      {state.maskProblem ? (
+        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <AlertTitle>The tumor outline is missing from this image</AlertTitle>
+            <AlertDescription className="text-text">{state.maskProblem}</AlertDescription>
+          </div>
+          <Button variant="secondary" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </Alert>
+      ) : null}
+      {state.picture.kind === "3d" ? (
+        <SliceViewer
+          volume={state.picture.volume}
+          mask={state.picture.mask}
+          noTumor={scan.facts?.tumor_present === false}
+          oriented={scan.orientation_warning === null}
+        />
+      ) : (
+        <ImageViewer image={state.picture.image} mask={state.picture.mask} />
+      )}
+    </>
+  );
+}
+
+function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-text">Analysis result</h1>
+          <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
+        </div>
+        <NewAnalysisButton />
+      </div>
+
+      {scan.uncertain ? (
+        <Alert tone="warning">
+          <AlertTitle>{scan.uncertain}</AlertTitle>
+          <AlertDescription className="text-text">
+            The model is not confident enough for this result to stand on its own.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-4">
+          <Viewer client={client} scan={scan} />
+        </div>
+        <div className="grid gap-4">
+          {scan.facts ? (
+            <FactsPanel
+              facts={scan.facts}
+              disclaimer={scan.disclaimer}
+              orientationWarning={scan.orientation_warning}
+            />
+          ) : null}
+          <TestModelNotice scan={scan} />
+          {scan.burned_in_text_warning ? (
+            <Alert tone="info">
+              <AlertTitle>Text in the image</AlertTitle>
+              <AlertDescription className="text-text">{scan.burned_in_text_warning}</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Stopped({ scan }: { scan: Scan }) {
+  const rejected = scan.status === "rejected";
+  return (
+    <Message title={rejected ? "Scan not accepted" : "Analysis failed"}>
+      <p className="-mt-3 text-13 text-muted">{scanSummary(scan)}</p>
+      <Alert tone="error" className="w-full">
+        <AlertDescription className="text-text">
+          {scan.error ?? "The scan could not be processed. Check the file and upload it again."}
+        </AlertDescription>
+      </Alert>
+      <p className="text-13 text-muted">There is no result for this scan.</p>
+      <TestModelNotice scan={scan} />
+      {scan.facts ? <p className="text-13 text-text">{scan.disclaimer}</p> : null}
+      <NewAnalysisButton primary />
+    </Message>
+  );
+}
+
+const ANNOUNCED: Record<Scan["status"], string> = {
+  queued: "Waiting to be analysed",
+  processing: "Analysing the scan",
+  done: "Analysis finished",
+  failed: "Analysis failed",
+  rejected: "Scan not accepted",
+};
+
+/** One scan from upload to result (DESIGN.md: viewer on the left, facts on the right). */
+export function AnalysisResult({ id }: { id: string }) {
+  const { client } = useSession();
+  const [state, retry] = useScan(client, id);
+
+  let content: ReactNode;
+  if (state.state === "loading") {
+    content = <p className="text-13 text-muted">Loading the analysis</p>;
+  } else if (state.state === "missing") {
+    content = (
+      <Message title="Scan not found">
+        <p className="text-sm text-muted">
+          There is no scan at this address, or it belongs to another account. Check the address, or upload the
+          scan again.
+        </p>
+        <NewAnalysisButton primary />
+      </Message>
+    );
+  } else if (state.state === "problem") {
+    content = (
+      <Message title="Analysis result">
+        <Alert tone="error" className="w-full">
+          <AlertTitle>The analysis could not be loaded</AlertTitle>
+          <AlertDescription className="text-text">{state.message}</AlertDescription>
+        </Alert>
+        <Button onClick={retry}>Try again</Button>
+      </Message>
+    );
+  } else if (isRunning(state.scan)) {
+    content = <Waiting scan={state.scan} problem={state.problem} />;
+  } else if (state.scan.status === "done") {
+    content = <Result client={client} scan={state.scan} />;
+  } else {
+    content = <Stopped scan={state.scan} />;
+  }
+
+  return (
+    <>
+      {/* Stays in the page while its content changes, so screen readers hear each step once. */}
+      <p role="status" className="sr-only">
+        {state.state === "ready" ? ANNOUNCED[state.scan.status] : ""}
+      </p>
+      {content}
+    </>
+  );
+}

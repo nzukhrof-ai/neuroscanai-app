@@ -1,4 +1,4 @@
-"""/scans: upload a scan, and read its status and facts card.
+"""/scans: upload a scan, read its status and facts card, fetch its image and mask.
 
 POST /scans takes the file itself as the request body (Content-Type: application/octet-stream),
 not a multipart form: a form upload is spooled by the framework to a plaintext temp file, while
@@ -10,6 +10,7 @@ would otherwise block every other request); each chunk is fetched from the reque
 event loop as the thread needs it.
 """
 
+import logging
 import uuid
 from collections.abc import Iterator
 from functools import partial
@@ -18,21 +19,27 @@ import anyio
 import anyio.from_thread
 import anyio.to_thread
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect
 
 from app.api.deps import (
     ClientIpDep,
+    CurrentSession,
     CurrentSessionDep,
     DbDep,
     FileStoreDep,
     LimiterDep,
     RedisDep,
 )
+from app.core.crypto import DecryptionError
 from app.core.permissions import Action
-from app.inference.registry import active_analyzer
-from app.models import ScanStatus
+from app.core.rate_limit import RateLimiter
+from app.inference.registry import active_analyzer, is_mock
+from app.models import FileKind, ScanStatus
 from app.schemas.scans import (
     BURNED_IN_NOTICE,
+    ORIENTATION_NOTICE,
     UNCERTAIN_NOTICE,
     AnalyzerOut,
     ScanOut,
@@ -43,14 +50,21 @@ from app.schemas.scans import (
 )
 from app.services import scans as scan_service
 from app.services import uploads
+from app.services.storage import FileStore
 from app.services.uploads import MB, Refusal, UploadRefusedError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/scans", tags=["scans"])
 
 UPLOAD_CONTENT_TYPE = "application/octet-stream"
 SCAN_NOT_FOUND = "Scan not found."
+NO_IMAGE = "There is no image for this scan."
+NO_MASK = "There is no tumor outline for this scan."
+FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
 BAD_LENGTH = "The Content-Length header is not a valid number."
+UPLOAD_CUT_OFF = "The upload was cancelled or the connection was lost."
 
 
 def _refusal_text(reason: Refusal) -> tuple[int, str]:
@@ -156,6 +170,11 @@ async def upload_scan(
         )
     except UploadRefusedError as exc:
         return _refuse(*_refusal_text(exc.reason))
+    except ClientDisconnect:
+        # The user pressed Cancel, closed the page or lost the connection. An ordinary event, not a
+        # server error: the partial file is already deleted, and nobody is left to read this reply.
+        logger.info("an upload was cut off before its end; nothing was kept")
+        return _refuse(status.HTTP_400_BAD_REQUEST, UPLOAD_CUT_OFF)
 
     response.headers["Location"] = f"/scans/{accepted.scan_id}"
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
@@ -178,16 +197,84 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         scan = scan_service.get_own_scan(db, current.user, scan_id, Action.VIEW_SCAN)
     except scan_service.ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
-    facts = stored_card(scan_service.latest_facts(db, scan))
+    analysis = scan_service.latest_analysis(db, scan)
+    facts = stored_card(analysis.facts if analysis else None)
+    analyzer = (
+        AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
+        if analysis
+        else None
+    )
     return ScanOut(
         id=scan.id,
         status=scan.status,
         upload_format=scan.upload_format,
         input_type=scan.input_type,
         burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
+        orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
         error=error_message(scan.error_code),
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
+        analyzer=analyzer,
         created_at=scan.created_at,
         finished_at=scan.finished_at,
     )
+
+
+def _send_file(
+    scan_id: uuid.UUID,
+    kind: FileKind,
+    missing: str,
+    current: CurrentSession,
+    db: Session,
+    limiter: RateLimiter,
+    store: FileStore,
+) -> Response:
+    try:
+        opened = scan_service.open_own_file(
+            db, store, limiter, user=current.user, scan_id=scan_id, kind=kind
+        )
+    except scan_service.ScanNotFoundError:
+        return _refuse(status.HTTP_404_NOT_FOUND, SCAN_NOT_FOUND)
+    except scan_service.FileNotAvailableError:
+        return _refuse(status.HTTP_404_NOT_FOUND, missing)
+    except (DecryptionError, OSError):
+        logger.error("scan %s: stored %s missing or failed its check", scan_id, kind.value)
+        return _refuse(status.HTTP_500_INTERNAL_SERVER_ERROR, FILE_UNREADABLE)
+    return StreamingResponse(
+        opened.chunks,
+        media_type=opened.media_type,
+        headers={"Content-Length": str(opened.size), "Content-Disposition": "attachment"},
+    )
+
+
+@router.get(
+    "/{scan_id}/image",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_image(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """The cleaned image of one of your own finished scans: PNG for a PNG or JPEG upload,
+    otherwise NIfTI (.nii.gz). The raw upload is never served."""
+    return _send_file(scan_id, FileKind.IMAGE, NO_IMAGE, current, db, limiter, store)
+
+
+@router.get(
+    "/{scan_id}/mask",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_mask(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """The tumor mask (.nii.gz) of one of your own finished scans, on the image's own grid."""
+    return _send_file(scan_id, FileKind.MASK, NO_MASK, current, db, limiter, store)
