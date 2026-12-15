@@ -24,7 +24,7 @@ Colour
 - Neutral grey scale (slate) for text, borders and backgrounds. White surfaces, very light grey page background.
 - One accent colour: clinical blue (#1F5FBF), used for primary buttons, links and focus.
 - Status colours only for meaning, always with a text label (never colour alone):
-  verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey.
+  verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
 - Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software.
 
 Shape and depth
@@ -44,7 +44,8 @@ Key screens
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
 - Report: looks like a real radiology report document (Clinical information, Findings, Impression).
-  Each sentence has a small status label (Verified / Contradicted / Cannot verify) and, on hover,
+  Each sentence has a small status label (Location verified / Location contradicted /
+  Cannot verify, or a plain dash for no location claim) and, on hover,
   the segmentation evidence. Disclaimer at the bottom, always visible.
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
 

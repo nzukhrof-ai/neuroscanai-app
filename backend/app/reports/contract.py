@@ -56,9 +56,13 @@ class Report(BaseModel):
 
 
 class SentenceStatus(StrEnum):
-    VERIFIED = "verified"  # matches the tumor outline; not the same as medically correct
-    CONTRADICTED = "contradicted"
-    CANNOT_VERIFY = "cannot_verify"
+    """About the location claims in a sentence: side, region and volume, nothing else. With several
+    claims the worst status wins: contradicted, then cannot verify, then verified (D115)."""
+
+    VERIFIED = "verified"  # "Location verified": matches the tumor outline
+    CONTRADICTED = "contradicted"  # "Location contradicted"
+    CANNOT_VERIFY = "cannot_verify"  # there is a claim, but nothing to compare it with
+    NO_LOCATION_CLAIM = "no_location_claim"  # no side, region or volume; shown as a dash
 
 
 class SentenceCheck(BaseModel):

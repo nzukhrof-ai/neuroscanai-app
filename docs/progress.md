@@ -540,7 +540,8 @@ Agreed answers (owner, 2026-12-15):
 | Step | State |
 |---|---|
 | Commit 1: report backend (D106 to D111) | Done: `8ff3b2e`; CI green, approved (owner) |
-| Commit 2: PDF export, report schema (D112 to D114) | Done (this commit). Waiting for the owner's review |
+| Commit 2: PDF export, report schema (D112 to D114) | Done: `8c468a3`; CI green, approved (owner) |
+| Four sentence statuses (owner's review of commit 2, D115) | Done: the commit before commit 3 |
 | Commit 3: report page, with screenshots for the design review | Next |
 | Commit 4: browser tests, live check, docs | |
 

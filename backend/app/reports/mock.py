@@ -106,7 +106,7 @@ _SIDE_NAMES = {
     Hemisphere.MIDLINE: "midline",
 }
 NO_TUMOR = "No tumor was outlined, so there is nothing to compare this sentence with."
-NOTHING_TO_CHECK = "This sentence says nothing that the tumor outline can confirm."
+NO_CLAIM = "This sentence names no side, region or volume."
 NO_LOCATION = "The location cannot be verified for this scan."
 NO_VOLUME = "The volume cannot be measured for this scan."
 NEGATED = "This sentence says what is absent, which the tumor outline cannot confirm."
@@ -124,16 +124,17 @@ class MockReportChecker(ReportChecker):
         )
 
     def _check(self, sentence: str, facts: FactsCard) -> SentenceCheck:
-        """Contradicted if anything in it is wrong; verified only if everything in it that can be
-        right or wrong was compared and matches."""
-        if not facts.tumor_present:
-            return SentenceCheck(status=SentenceStatus.CANNOT_VERIFY, evidence=NO_TUMOR)
+        """The worst of its location claims (D115)."""
         unknown: list[str] = []
         wrong: list[str] = []
         right: list[str] = []
         sides, regions = claims.sides_in(sentence), claims.regions_in(sentence)
         volumes = claims.volumes_in(sentence)
-        if claims.is_negated(sentence) and (sides or regions or volumes):
+        if not (sides or regions or volumes):
+            return SentenceCheck(status=SentenceStatus.NO_LOCATION_CLAIM, evidence=NO_CLAIM)
+        if not facts.tumor_present:
+            return SentenceCheck(status=SentenceStatus.CANNOT_VERIFY, evidence=NO_TUMOR)
+        if claims.is_negated(sentence):
             return SentenceCheck(status=SentenceStatus.CANNOT_VERIFY, evidence=NEGATED)
 
         if sides or regions:
@@ -156,12 +157,12 @@ class MockReportChecker(ReportChecker):
                 close = all(abs(v - facts.volume_ml) <= allowed for v in volumes)
                 text = f"The tumor outline measures {_volume(facts.volume_ml)}."
                 (right if close else wrong).append(text)
-        if claims.names_tumor_type(sentence):
-            unknown.append(TYPE_UNCHECKED)
 
         if wrong:
             return SentenceCheck(status=SentenceStatus.CONTRADICTED, evidence=" ".join(wrong))
-        if unknown or not right:
-            evidence = " ".join([*unknown, *right]) or NOTHING_TO_CHECK
+        if unknown:
+            evidence = " ".join([*unknown, *right])
             return SentenceCheck(status=SentenceStatus.CANNOT_VERIFY, evidence=evidence)
+        if claims.names_tumor_type(sentence):
+            right.append(TYPE_UNCHECKED)
         return SentenceCheck(status=SentenceStatus.VERIFIED, evidence=" ".join(right))

@@ -93,7 +93,7 @@ def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> Non
     assert check.status == "contradicted"
     after = text[text.index(sentence) :]
     assert after.index(check.evidence) < after.index(content.report.findings[1])
-    assert "Contradicted" in after[: after.index(content.report.findings[1])]
+    assert "Location contradicted" in after[: after.index(content.report.findings[1])]
 
 
 def test_no_warning_without_a_contradiction() -> None:
@@ -113,11 +113,17 @@ def test_every_sentence_is_there_with_its_check() -> None:
     for sentence in content.report.sentences():
         assert sentence in text
     everything = [*content.checks.findings, *content.checks.impression]
-    for status, label in (("verified", "Verified"), ("cannot_verify", "Cannot verify")):
+    for status, label in (
+        ("verified", "Location verified"),
+        ("contradicted", "Location contradicted"),
+        ("cannot_verify", "Cannot verify"),
+        ("no_location_claim", "–"),  # noqa: RUF001
+    ):
         wanted = sum(check.status == status for check in everything)
         assert wanted > 0
-        # "Verified means ..." explains the label.
-        assert len(re.findall(rf"\b{label}\b(?! means)", text)) == wanted
+        # The notes at the top and the bottom explain two of the labels.
+        assert len(re.findall(rf"(?<!\"){label}(?! means)", text)) == wanted
+    assert text.count("Check: ") == sum(c.status != "no_location_claim" for c in everything)
     assert all(source in text for source in content.report.sources)
     assert schemas.VERIFIED_NOTE in text
 
@@ -166,7 +172,7 @@ def test_markup_is_printed_not_obeyed(sentence: str, tmp_path: Path) -> None:
 
 
 def test_markup_in_the_other_texts_is_printed_too() -> None:
-    out = report_with("A tumor is outlined.", model="<b>m</b>")
+    out = report_with("A tumor is outlined on the left.", model="<b>m</b>")
     out.test_model = "Test <b>model</b>"
     assert out.checks is not None
     evidence = out.checks.findings[0].model_copy(update={"evidence": "<i>why</i>"})

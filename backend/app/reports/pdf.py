@@ -48,15 +48,16 @@ _RED = ("#b91c1c", "#fef2f2", "#fecaca")
 _AMBER = ("#a16207", "#fffbeb", "#fde68a")
 _GREY = ("#475569", "#f1f5f9", "#e2e8f0")
 _STATUS = {
-    SentenceStatus.VERIFIED: ("Verified", "#15803d"),
-    SentenceStatus.CONTRADICTED: ("Contradicted", _RED[0]),
+    SentenceStatus.VERIFIED: ("Location verified", "#15803d"),
+    SentenceStatus.CONTRADICTED: ("Location contradicted", _RED[0]),
     SentenceStatus.CANNOT_VERIFY: ("Cannot verify", _GREY[0]),
+    SentenceStatus.NO_LOCATION_CLAIM: ("\N{EN DASH}", _INK),
 }
 
 _PAGE_WIDTH, _PAGE_HEIGHT = A4
 _MARGIN = 56.0
 _WIDTH = _PAGE_WIDTH - 2 * _MARGIN
-_STATUS_WIDTH = 88.0
+_STATUS_WIDTH = 124.0
 
 
 def _style(size: float, color: str = _INK, font: str = REGULAR) -> ParagraphStyle:
@@ -120,12 +121,11 @@ def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
     ]
     for row, (sentence, check) in enumerate(zip(sentences, checks, strict=True)):
         label, color = _STATUS[check.status]
-        rows.append(
-            [
-                [_text(sentence), _text(f"Check: {check.evidence}", _SMALL)],
-                _text(label, _style(10, color, BOLD)),
-            ]
-        )
+        content = [_text(sentence)]
+        # Without a claim nothing was checked; the dash is explained under the report.
+        if check.status is not SentenceStatus.NO_LOCATION_CLAIM:
+            content.append(_text(f"Check: {check.evidence}", _SMALL))
+        rows.append([content, _text(label, _style(10, color, BOLD))])
         if check.status is SentenceStatus.CONTRADICTED:
             style.append(("BACKGROUND", (0, row), (-1, row), HexColor(_RED[1])))
     table = Table(rows, colWidths=[_WIDTH - _STATUS_WIDTH, _STATUS_WIDTH])
@@ -139,7 +139,7 @@ def contradicted_warning(count: int) -> str:
     return f"{count} sentences in this report are contradicted by the tumor outline"
 
 
-CONTRADICTED_HINT = 'Do not rely on what is marked "Contradicted" below.'
+CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
 
 
 def _day(moment: datetime) -> str:

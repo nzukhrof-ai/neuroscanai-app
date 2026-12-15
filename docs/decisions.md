@@ -968,6 +968,7 @@ The real check (CGVM) compares sentences with the mask itself; the mock uses onl
 `MaskFile` with the `path` and a `read()`. The file at that path is encrypted (D52), so a path alone would be of no use, and a
 decrypted copy on disk would break D62. `read()` gives the decrypted mask in memory. A result that names a mask which is
 not stored gets no report.
+(The next paragraph was replaced by D115.)
 "Verified" means that everything comparable in the sentence matches the outline. The outline does not show the tumor
 type, so "a glioma in the left frontal lobe" is "cannot verify" even when the place is right; otherwise the label would
 seem to confirm the type.
@@ -1018,3 +1019,16 @@ New packages: reportlab; for development only jsonschema, pypdf and two type pac
 `report.schema.json` and `check_report.py` in `backend/app/reports/` need only Python and `jsonschema`, so a writer can be
 checked without the app. The contract in code stays the one that decides; a test runs the same valid and broken reports
 through both, and compares them on every assigned Unicode character. Only the app refuses characters that Unicode has not assigned.
+
+## After M6 commit 2: four sentence statuses (2026-12-15)
+
+**D115. A status is about the location claim only** (owner's decision; replaces the meaning of "verified" in D107).
+"Verified" read like a judgement on the whole sentence, and "Cannot verify" stood beside sentences with nothing to verify.
+Now: "Location verified" (green), "Location contradicted" (red), "Cannot verify" (grey: a location claim exists, but there is
+nothing to compare it with) and "No location claim" (a plain dash, no colour: tumor type, "the result is uncertain", "review is
+required"). Side, region and volume count as location claims. With several claims the worst status wins: contradicted, cannot
+verify, verified. So "a glioma in the left frontal lobe" is now "Location verified", and its evidence adds that the outline does not show
+the type. "There is no extension into the right hemisphere" names a side the outline cannot rule out: "Cannot verify".
+In the API the new value is `no_location_claim`; the other three keep their names, so stored reports still open. Reports written before this
+change (development data only) keep their old statuses. `report.schema.json` does not change: it describes what a writer returns,
+and statuses are never part of that (D106).

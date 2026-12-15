@@ -21,8 +21,9 @@ from app.services.reports import OpenedReport
 from app.worker.report_job import ReportError
 
 VERIFIED_NOTE = (
-    "Verified means the sentence matches the tumor outline. "
-    "It does not mean the finding is correct."
+    "Location verified means the side, region or volume in the sentence matches the tumor outline. "
+    "It does not mean the finding is correct. "
+    "A dash marks a sentence without a side, region or volume."
 )
 TEST_FAULT_NOTICE = (
     "The test model named the wrong side in this report on purpose, to show how a contradicted "

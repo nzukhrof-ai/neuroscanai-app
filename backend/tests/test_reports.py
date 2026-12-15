@@ -24,6 +24,7 @@ MASK = "masks/00000000-0000-4000-8000-000000000001.nii.gz"
 VERIFIED = SentenceStatus.VERIFIED
 CONTRADICTED = SentenceStatus.CONTRADICTED
 CANNOT = SentenceStatus.CANNOT_VERIFY
+NO_CLAIM = SentenceStatus.NO_LOCATION_CLAIM
 
 
 def card(
@@ -157,16 +158,33 @@ def test_the_writer_and_the_checker_agree_on_every_region() -> None:
         ("The left frontal mass measures 24.1 ml.", VERIFIED),
         ("The left frontal mass measures 30 ml.", CONTRADICTED),
         ("The volume is 24.5 ml.", VERIFIED),
-        # The outline does not show the type, so a right place must not make it "verified".
-        ("There is a glioma in the left frontal lobe.", CANNOT),
+        # The status is about the place only (D115); the evidence says the type was not checked.
+        ("There is a glioma in the left frontal lobe.", VERIFIED),
         ("There is a glioma in the right frontal lobe.", CONTRADICTED),
-        ("The appearance suggests a glioma.", CANNOT),
+        ("The appearance suggests a glioma.", NO_CLAIM),
         ("There is no extension into the right hemisphere.", CANNOT),
-        ("Review by a qualified specialist is required.", CANNOT),
+        ("Review by a qualified specialist is required.", NO_CLAIM),
+        ("The result is uncertain.", NO_CLAIM),
+        ("There is no midline shift, and the volume is 24.1 ml.", CANNOT),
     ],
 )
 def test_statuses_against_a_left_frontal_tumor(sentence: str, status: SentenceStatus) -> None:
     assert check_one(sentence, card()).status is status
+
+
+def test_the_worst_claim_decides() -> None:
+    """Contradicted, then cannot verify, then verified."""
+    no_region = card(regions=())
+    assert check_one("It is in the left frontal lobe.", no_region).status is CANNOT
+    assert check_one("It is in the right frontal lobe.", no_region).status is CONTRADICTED
+    assert check_one("It is in the left frontal lobe and measures 90 ml.", card()).status is (
+        CONTRADICTED
+    )
+
+
+def test_a_verified_place_does_not_confirm_the_type() -> None:
+    check = check_one("There is a glioma in the left frontal lobe.", card())
+    assert check.evidence.endswith(mock.TYPE_UNCHECKED)
 
 
 def test_evidence_says_what_the_outline_shows() -> None:
@@ -185,6 +203,7 @@ def test_evidence_says_what_the_outline_shows() -> None:
 )
 def test_a_location_that_cannot_be_checked_is_never_verified(facts: FactsCard) -> None:
     assert check_one("The tumor is in the left frontal lobe.", facts).status is CANNOT
+    assert check_one("Review by a qualified specialist is required.", facts).status is NO_CLAIM
 
 
 # ---------------------------------------------------------------- the mock writer
@@ -193,7 +212,7 @@ def test_a_location_that_cannot_be_checked_is_never_verified(facts: FactsCard) -
 def test_a_sound_report_is_never_contradicted() -> None:
     stored = build_report(MockReportWriter(), MockReportChecker(), sound_card(), unused_mask())
     statuses = {c.status for c in (*stored.checks.findings, *stored.checks.impression)}
-    assert statuses == {VERIFIED, CANNOT}
+    assert statuses == {VERIFIED, NO_CLAIM}
     assert stored.test_fault is False
 
 

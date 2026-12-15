@@ -368,7 +368,7 @@ answers with the present status, and starts over only after `failed`.
   "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1"},
   "checks": {
     "findings": [{"status": "verified", "evidence": "The tumor outline is in: left hemisphere."}],
-    "impression": [{"status": "cannot_verify", "evidence": "..."}]
+    "impression": [{"status": "no_location_claim", "evidence": "..."}]
   },
   "writer": {"name": "mock-report-1", "mock": true},
   "checker": {"name": "mock-check-1", "mock": true},
@@ -378,7 +378,7 @@ answers with the present status, and starts over only after `failed`.
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
-  "verified_note": "Verified means the sentence matches the tumor outline. It does not mean the finding is correct.",
+  "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
   "disclaimer": "...",
   "created_at": "...", "finished_at": "... or null"
 }
@@ -386,11 +386,15 @@ answers with the present status, and starts over only after `failed`.
 `report`, `checks`, `writer` and `checker` are null until the status is `done`. `checks` has one entry per sentence,
 in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always.
 
-| Check status | Meaning |
-|---|---|
-| `verified` | everything in the sentence that can be compared was compared with the tumor outline and matches. Not the same as medically correct |
-| `contradicted` | the outline shows another side, region or volume |
-| `cannot_verify` | nothing to compare, or something that the outline cannot show: the tumor type, what is absent, a location on a 2D image |
+The status is about the location claims of a sentence only: side, region and volume. With several claims the worst one wins:
+contradicted, then cannot verify, then verified (D115).
+
+| Check status | Label | Meaning |
+|---|---|---|
+| `verified` | Location verified (green) | every location claim matches the tumor outline. Says nothing about the rest of the sentence |
+| `contradicted` | Location contradicted (red) | the outline shows another side, region or volume |
+| `cannot_verify` | Cannot verify (grey) | there is a location claim, but nothing to compare it with: a 2D image, no recorded orientation, no outline, or a sentence about what is absent |
+| `no_location_claim` | a plain dash, no colour | no side, region or volume in it, such as the tumor type or "Review by a qualified specialist is required." |
 
 `test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
 side, always the same ones). It is not a real error, and must not be counted as one (D109).
