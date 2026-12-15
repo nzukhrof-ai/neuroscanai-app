@@ -145,7 +145,9 @@ def _single(slice_: _Slice) -> Volume:
             slice_.orientation, slice_.spacing, slice_.thickness or 1.0, slice_.position
         )
     else:
-        affine = np.eye(4)  # no geometry: 1 mm pixels, orientation unknown (2D anyway)
+        # No geometry: 1 mm pixels, treated as a plain axial slice, so a viewer shows the picture
+        # the way it was stored and not turned by 180 degrees. 2D, so no side is ever claimed.
+        affine = _LPS_TO_RAS.copy()
     return Volume(data=np.ascontiguousarray(data), affine=affine, burned_in_text=slice_.burned_in)
 
 

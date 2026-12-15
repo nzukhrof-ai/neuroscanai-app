@@ -16,7 +16,7 @@
 //   4. The request is retried once. A second 401 means the session really ended.
 // Refreshes therefore never overlap, and each one carries the newest refresh cookie.
 
-import { ApiError, errorFromResponse, NETWORK_ERROR } from "./errors";
+import { ApiError, DOWNLOAD_CUT_OFF, errorFromResponse, NETWORK_ERROR } from "./errors";
 import { postFile, type PostFileOptions } from "./post-file";
 
 export const CSRF_FAILED_DETAIL = "Missing or invalid security token. Reload the page and try again.";
@@ -39,6 +39,8 @@ export interface RequestOptions {
    * the call's result and is never sent again (a resent password would count twice, D90).
    */
   refresh?: boolean | "session";
+  /** Stops the call, for example when the user leaves the page. */
+  signal?: AbortSignal;
 }
 
 export interface ApiResponse<T> {
@@ -65,6 +67,8 @@ export interface ApiClient {
    * after sending 500 MB would mean sending it all again.
    */
   upload<T>(path: string, file: Blob, options?: PostFileOptions): Promise<ApiResponse<T>>;
+  /** GET a file (a scan's image or mask), complete or not at all. */
+  download(path: string, signal?: AbortSignal): Promise<ArrayBuffer>;
   /** Called when a signed-in call finds the session has ended (refresh refused). */
   onSessionEnded(listener: () => void): () => void;
   /** Forget the cached CSRF token (it does not change at sign-in, D29, so this is rarely needed). */
@@ -101,9 +105,14 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     return csrfToken;
   }
 
-  async function sendWithCsrf(method: Method, path: string, body: unknown): Promise<Response> {
+  async function sendWithCsrf(
+    method: Method,
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<Response> {
     const headers: Record<string, string> = {};
-    const init: RequestInit = { method, headers };
+    const init: RequestInit = { method, headers, signal };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -161,13 +170,10 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     });
   }
 
-  async function request<T>(
-    method: Method,
-    path: string,
-    options: RequestOptions = {},
-  ): Promise<ApiResponse<T>> {
+  /** Sends a call and refreshes an expired session once. The answer may still be an error. */
+  async function exchange(method: Method, path: string, options: RequestOptions): Promise<Response> {
     const sentAt = env.now();
-    let response = await sendWithCsrf(method, path, options.body);
+    let response = await sendWithCsrf(method, path, options.body, options.signal);
 
     const onlySession = options.refresh === "session";
     /** A 401 that means "not signed in" (for "session" calls, only the API's own text). */
@@ -176,13 +182,39 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
 
     if (options.refresh !== false && (await signedOut(response))) {
       const refreshed = await ensureRefreshed(sentAt);
-      if (refreshed) response = await sendWithCsrf(method, path, options.body);
+      if (refreshed) response = await sendWithCsrf(method, path, options.body, options.signal);
       if (!refreshed || (await signedOut(response))) {
         for (const listener of sessionEndedListeners) listener();
       }
     }
 
-    return answerOf<T>(response);
+    return response;
+  }
+
+  async function request<T>(
+    method: Method,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<ApiResponse<T>> {
+    return answerOf<T>(await exchange(method, path, options));
+  }
+
+  async function download(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await exchange("GET", path, { signal });
+    if (!response.ok) throw await errorFromResponse(response);
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await response.arrayBuffer();
+    } catch {
+      throw new ApiError(0, DOWNLOAD_CUT_OFF);
+    }
+    // The API breaks the reply off when a stored file turns out to be damaged (D95). Browsers
+    // report that themselves; this also covers a proxy that would hide it.
+    const expected = response.headers.get("Content-Length");
+    if (expected !== null && Number(expected) !== bytes.byteLength) {
+      throw new ApiError(0, DOWNLOAD_CUT_OFF);
+    }
+    return bytes;
   }
 
   async function upload<T>(
@@ -227,6 +259,7 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
   return {
     request,
     upload,
+    download,
     onSessionEnded(listener) {
       sessionEndedListeners.add(listener);
       return () => sessionEndedListeners.delete(listener);

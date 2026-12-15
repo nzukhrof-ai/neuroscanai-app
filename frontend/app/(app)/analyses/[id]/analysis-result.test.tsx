@@ -1,0 +1,254 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { niftiGz } from "@/e2e/support/synthetic-images";
+import type { FactsCard, Scan } from "@/lib/api/scans";
+import { elapsedText, percent } from "@/lib/results/texts";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
+
+import { AnalysisResult } from "./analysis-result";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+}));
+
+const ID = "00000000-0000-4000-8000-0000000000aa";
+const CALL = `GET /scans/${ID}`;
+const DISCLAIMER = "Decision support only. Not a diagnosis. Review by a qualified specialist is required.";
+
+const FACTS: FactsCard = {
+  input_type: "2d_image",
+  is_brain_mri: true,
+  tumor_present: true,
+  tumor_type: { label: "glioma", confidence: 0.93, uncertain: false },
+  hemisphere: "cannot_verify",
+  regions: [],
+  volume_ml: null,
+  mask_file: `masks/${ID}.nii.gz`,
+};
+
+function scan(changes: Partial<Scan> = {}): Scan {
+  return {
+    id: ID,
+    status: "done",
+    upload_format: "dicom",
+    input_type: "2d_image",
+    burned_in_text_warning: null,
+    error: null,
+    uncertain: null,
+    disclaimer: DISCLAIMER,
+    facts: FACTS,
+    analyzer: { name: "mock-1", mock: true },
+    created_at: "2026-12-15T10:00:00Z",
+    finished_at: "2026-12-15T10:00:05Z",
+    ...changes,
+  };
+}
+const waiting = (status: "queued" | "processing") =>
+  scan({ status, input_type: null, facts: null, analyzer: null, finished_at: null });
+
+const file = (bytes: Buffer) => new Uint8Array(bytes).buffer;
+const image = file(niftiGz(new Float32Array([0, 10, 20, 30, 40, 50]), [3, 2, 1]));
+const mask = file(niftiGz(new Uint8Array([0, 1, 0, 0, 0, 0]), [3, 2, 1]));
+const FILES: Record<string, Handler> = { [`${CALL}/image`]: () => image, [`${CALL}/mask`]: () => mask };
+
+function open(handlers: Record<string, Handler>, id = ID) {
+  const api = fakeApi(handlers);
+  const view = render(
+    <SessionProvider client={api.client}>
+      <AnalysisResult id={id} />
+    </SessionProvider>,
+  );
+  return { ...api, view };
+}
+
+beforeEach(() => {
+  // jsdom has no canvas; the drawing is tested in lib/viewer and in the browser suite.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("a finished 2D scan", () => {
+  it("shows the facts, with the disclaimer inside the result itself", async () => {
+    open({ [CALL]: () => scan(), ...FILES });
+    const result = await screen.findByRole("region", { name: "Result" });
+    expect(within(result).getByText("Glioma")).toBeDefined();
+    expect(within(result).getByRole("meter", { name: "Model confidence" }).getAttribute("aria-valuenow")).toBe("93");
+    expect(within(result).getByText("93%")).toBeDefined();
+    expect(within(result).getByText(DISCLAIMER)).toBeDefined();
+    expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
+    expect(within(result).getByText("Cannot measure")).toBeDefined();
+    expect(within(result).queryByText("Uncertain")).toBeNull();
+    expect(screen.getByText(/made by a test model \(mock-1\)/)).toBeDefined();
+    expect(screen.queryByText("Text in the image")).toBeNull();
+  });
+
+  it("shows the viewer with the outline, which can be turned off, and marks no sides", async () => {
+    open({ [CALL]: () => scan(), ...FILES });
+    expect(await screen.findByRole("img", { name: "The uploaded scan with the tumor outline" })).toBeDefined();
+    expect(screen.getByTestId("mask-layer").style.opacity).toBe("0.8");
+    fireEvent.change(screen.getByRole("slider", { name: "Outline opacity" }), { target: { value: "20" } });
+    expect(screen.getByTestId("mask-layer").style.opacity).toBe("0.2");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show tumor outline" }));
+    expect(screen.queryByTestId("mask-layer")).toBeNull();
+    expect(screen.getByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(screen.queryByText(/^(L|R)$/)).toBeNull();
+    expect(screen.getByText(/Left and right are not marked/)).toBeDefined();
+  });
+
+  it("an uncertain result has the banner and says so beside the type", async () => {
+    const notice = "Uncertain — specialist review recommended";
+    const facts = { ...FACTS, tumor_type: { label: "glioma", confidence: 0.699, uncertain: true } } as FactsCard;
+    open({ [CALL]: () => scan({ facts, uncertain: notice }), ...FILES });
+    expect((await screen.findByRole("alert")).textContent).toContain(notice);
+    const result = screen.getByRole("region", { name: "Result" });
+    expect(within(result).getByText("Uncertain")).toBeDefined();
+    expect(within(result).getByText("69%")).toBeDefined(); // never rounded up to the threshold
+  });
+
+  it("no tumor: says so, asks for no mask and shows no outline controls", async () => {
+    const facts: FactsCard = {
+      ...FACTS,
+      tumor_present: false,
+      tumor_type: { label: "no_tumor", confidence: 0.88, uncertain: false },
+      hemisphere: null,
+      mask_file: null,
+    };
+    const { sent } = open({ [CALL]: () => scan({ facts }), [`${CALL}/image`]: FILES[`${CALL}/image`]! });
+    expect(await screen.findByText("No tumor found")).toBeDefined();
+    expect(screen.getByText(/It can miss one/)).toBeDefined();
+    expect(screen.queryByText("Hemisphere")).toBeNull();
+    await screen.findByRole("img", { name: "The uploaded scan" });
+    expect(sent(`${CALL}/mask`)).toHaveLength(0);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("passes on the burned-in text warning; a real model gets no test notice", async () => {
+    const warning = "Check the image before sharing it.";
+    open({ [CALL]: () => scan({ burned_in_text_warning: warning, analyzer: { name: "real", mock: false } }), ...FILES });
+    expect(await screen.findByText(warning)).toBeDefined();
+    expect(screen.queryByText("Test model")).toBeNull();
+  });
+
+  it("a missing outline is said out loud, not hidden", async () => {
+    open({ [CALL]: () => scan(), ...FILES, [`${CALL}/mask`]: refuse(500, "The stored file could not be read.") });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The tumor outline is missing from this image");
+    expect(screen.getByRole("img", { name: "The uploaded scan" })).toBeDefined();
+  });
+
+  it("an image that cannot be loaded can be tried again; the result stays", async () => {
+    let fails = true;
+    const answer: Handler = (body) => (fails ? refuse(500, "The stored file could not be read.")(body) : image);
+    open({ [CALL]: () => scan(), ...FILES, [`${CALL}/image`]: answer });
+    expect((await screen.findByRole("alert")).textContent).toContain("The stored file could not be read.");
+    expect(screen.getByText("Glioma")).toBeDefined();
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("img", { name: /The uploaded scan/ })).toBeDefined();
+  });
+});
+
+it("a 3D result shows its location and volume, and fetches no image yet", async () => {
+  const facts: FactsCard = {
+    ...FACTS,
+    input_type: "3d_volume",
+    hemisphere: "left",
+    regions: ["frontal lobe", "insula"],
+    volume_ml: 24.1,
+  };
+  const { calls } = open({ [CALL]: () => scan({ input_type: "3d_volume", upload_format: "dicom_zip", facts }) });
+  expect(await screen.findByText("Left")).toBeDefined();
+  expect(screen.getByText("Frontal lobe, insula")).toBeDefined();
+  expect(screen.getByText("24.1 ml")).toBeDefined();
+  expect(calls.some(({ call }) => call.endsWith("/image"))).toBe(false);
+});
+
+describe("before and instead of a result", () => {
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("waits, counts from the upload, and shows the result when it is there", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:00:07Z") });
+    let current = waiting("queued");
+    const { sent } = open({ [CALL]: () => current, ...FILES });
+    await tick(0);
+    expect(screen.getByRole("timer").textContent).toBe("Elapsed time 0:07");
+    expect(screen.getByRole("status").textContent).toBe("Waiting to be analysed");
+    current = waiting("processing");
+    await tick(2000);
+    expect(screen.getByRole("status").textContent).toBe("Analysing the scan");
+    expect(screen.getByRole("timer").textContent).toBe("Elapsed time 0:09");
+    current = scan();
+    await tick(2000);
+    expect(screen.getByText("Glioma")).toBeDefined();
+    const asked = sent(CALL).length;
+    await tick(60_000);
+    expect(sent(CALL)).toHaveLength(asked); // finished: no more questions
+  });
+
+  it("keeps checking when the connection drops, and stops when the page is left", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:00:07Z") });
+    let answer: Handler = () => waiting("processing");
+    const { sent, view } = open({ [CALL]: (body) => answer(body), ...FILES });
+    await tick(0);
+    answer = refuse(0, "Cannot reach the server.");
+    await tick(2000);
+    expect(screen.getByRole("alert").textContent).toContain("Cannot reach the server.");
+    expect(screen.getByRole("timer")).toBeDefined();
+    answer = () => waiting("processing");
+    await tick(2000);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const asked = sent(CALL).length;
+    view.unmount();
+    await tick(60_000);
+    expect(sent(CALL)).toHaveLength(asked);
+  });
+
+  it("says when it takes unusually long", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:05:00Z") });
+    open({ [CALL]: () => waiting("queued") });
+    await tick(0);
+    expect(screen.getByText(/waited for an hour is deleted/)).toBeDefined();
+  });
+
+  it("rejected and failed scans show the API's reason and the way on", async () => {
+    const reason = "This does not look like a brain MRI. Upload a brain MRI scan.";
+    open({ [CALL]: () => scan({ status: "rejected", error: reason, facts: null, analyzer: null }) });
+    expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(reason);
+    expect(screen.getByRole("link", { name: "New analysis" }).getAttribute("href")).toBe("/analyses/new");
+    cleanup();
+    open({ [CALL]: () => scan({ status: "failed", error: "Reading the file took too long.", facts: null }) });
+    expect(await screen.findByRole("heading", { name: "Analysis failed" })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe("Reading the file took too long.");
+  });
+
+  it("an unknown scan is not found; a strange address never reaches the API", async () => {
+    open({ [CALL]: refuse(404, "Scan not found.") });
+    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    cleanup();
+    const { calls } = open({}, "../auth/me");
+    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    expect(calls.filter(({ call }) => call !== "GET /auth/me")).toEqual([]);
+  });
+
+  it("a first load that fails can be tried again", async () => {
+    let answer = refuse(0, "Cannot reach the server.");
+    open({ [CALL]: (body) => answer(body), ...FILES });
+    expect((await screen.findByRole("alert")).textContent).toContain("Cannot reach the server.");
+    answer = () => scan();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Glioma")).toBeDefined();
+  });
+});
+
+it("writes percentages and times plainly", () => {
+  expect([0.57, 0.29, 0.6999, 0.7, 0.999, 1].map(percent)).toEqual([57, 29, 69, 70, 99, 100]);
+  expect([-5000, 7900, 750_000, 3_723_000].map(elapsedText)).toEqual(["0:00", "0:07", "12:30", "1:02:03"]);
+});

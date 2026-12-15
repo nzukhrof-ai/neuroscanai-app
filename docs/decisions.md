@@ -876,3 +876,28 @@ M4 (the request code did not change in commit 2); under load it failed here 1 ti
 Now the test waits for each page's own check and then demands more: after a wrong password the link call is
 the only API call. A Vitest test checks the same on the client. Both fail when `googleLink` is
 changed on purpose to allow a refresh.
+
+## M5 commit 3: results page and 2D viewer (2026-12-15)
+
+**D98. One page per scan, from upload to result.**
+`/analyses/<id>` asks `GET /scans/{id}` every 1.5 seconds (every 4 after half a minute) until the scan is
+finished. The elapsed time counts from the server's `created_at`, so a reload does not restart it. If a check
+fails, the page says so and keeps checking. After an upload the browser goes straight there. The id from the address is
+checked to be a UUID before it becomes part of an API path, so `/analyses/..%2Fauth%2Fme` reaches nothing.
+The disclaimer is inside the result panel, between the confidence and the location. Confidence is rounded down: 69.9 %
+must not read as 70 % beside "Uncertain". An outline that cannot be loaded is reported; an image
+without it would look like "no tumor". 3D scans show their result and "The viewer for 3D scans is not
+available yet." until commit 4.
+
+**D99. The 2D viewer draws in the page, without a viewer library.**
+Two canvases: the image through window and level, and the mask over it. Our own small reader takes only the NIfTI files
+our worker writes and refuses anything else; the browser unpacks the gzip and decodes the PNG. No new package.
+Single slices follow the agreed convention (patient's left on the right of the screen), which shows a
+DICOM slice as its own viewer does; no side is marked (D74). The first window is the full range for PNG and JPEG
+and the 1st to 99th percentile for DICOM and NIfTI, so a few bright pixels do not darken the rest. The
+tumor is cyan, which no status uses. Dragging changes window and level, or moves the image; the wheel zooms.
+Every control also works from the keyboard. On a touch screen a drag over the image does not scroll the page.
+
+**D100. A DICOM slice without position data is stored as a plain axial slice.**
+It used to get an identity orientation, which the viewer would show turned by 180 degrees. Found before the
+viewer was built on it. Such slices analysed before this change (development data only) are still shown turned.

@@ -4,6 +4,7 @@
 
 export const NETWORK_ERROR = "Cannot reach the server. Check your connection and try again.";
 export const UNEXPECTED_ERROR = "Something went wrong. Try again in a moment.";
+export const DOWNLOAD_CUT_OFF = "The file did not arrive complete. Try again.";
 export const SESSION_ENDED = "Your session has ended. Sign in again.";
 
 export class ApiError extends Error {

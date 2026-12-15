@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { newSignedInAccount } from "./support/live";
-import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { dicomSlice, writeSeriesFolder } from "./support/synthetic-dicom";
+import { greyPng, headPixels } from "./support/synthetic-images";
 
 // Uploading for real: browser, Caddy, API, encryption, worker. A synthetic series of about 80 MB in
 // a folder, over a connection slowed down enough to see the progress bar move and to cancel.
@@ -55,7 +56,7 @@ test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async
     .poll(
       async () => {
         if (await bar.isVisible()) seen.add(await percent().catch(() => 0));
-        return page.getByText("Scan uploaded").isVisible();
+        return /\/analyses\/[0-9a-f-]{36}$/.test(page.url());
       },
       { timeout: 120_000, intervals: [200] },
     )
@@ -69,4 +70,70 @@ test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async
   await expect.poll(async () => (await scan()).status, { timeout: 120_000 }).toBe("done");
   expect(await scan()).toMatchObject({ upload_format: "dicom_zip", input_type: "3d_volume", error: null });
   expect(errors, "nothing refused by the CSP (the CI suite checks every console error)").toEqual([]);
+});
+
+test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  await newSignedInAccount(page);
+  // The development server logs one notice on every page about rendering per request, which is on
+  // purpose here (D76). Anything else counts.
+  page.on("console", (message) => {
+    const notice = /encountered runtime data during prerendering/.test(message.text());
+    if (message.type() === "error" && !notice) errors.push(message.text());
+  });
+
+  // Sizes whose synthetic picture the mock model calls a tumor, so the outline is checked too.
+  const size = 288;
+  const slice = 32;
+  const uploads = [
+    { name: "head.png", buffer: greyPng(headPixels(size), size, size) },
+    { name: "slice.dcm", buffer: dicomSlice(0, slice) },
+  ];
+  for (const { name, buffer } of uploads) {
+    await page.goto("/analyses/new");
+    await page.getByLabel("Scan files").setInputFiles({ name, mimeType: "", buffer });
+    await page.getByRole("button", { name: "Upload scan" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("region", { name: "Result" })).toContainText("Not a diagnosis");
+    await expect(page.getByTestId("image-layer")).toBeVisible();
+
+    const id = new URL(page.url()).pathname.split("/").pop()!;
+    const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
+    expect(facts.mask_file, `${name} no longer gives a tumor: choose another size`).not.toBeNull();
+
+    // The mock puts its tumor at 30, 50 or 70 % of the first axis (rows of a PNG, left-right of a
+    // DICOM slice) and in the middle of the other. Swapped axes would show here.
+    const centre = await page.getByTestId("mask-layer").evaluate((canvas) => {
+      const { width, height } = canvas as HTMLCanvasElement;
+      const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
+      let [x, y, count] = [0, 0, 0];
+      for (let i = 0; i < width * height; i += 1) {
+        if (data[i * 4 + 3] === 0) continue;
+        x += (i % width) / (width - 1);
+        y += Math.floor(i / width) / (height - 1);
+        count += 1;
+      }
+      return { x: x / count, y: y / count };
+    });
+    const [first, other] = name === "head.png" ? [centre.y, centre.x] : [centre.x, centre.y];
+    expect(other).toBeCloseTo(0.5, 1);
+    expect(Math.abs(first - 0.5), "left or right of the middle: these two are no pituitary tumors").toBeCloseTo(0.2, 1);
+
+    const greys = await page.getByTestId("image-layer").evaluate((canvas) => {
+      const { width, height } = canvas as HTMLCanvasElement;
+      const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
+      return Array.from({ length: width * height }, (_, i) => data[i * 4]!);
+    });
+    if (name === "head.png") {
+      expect(greys).toEqual([...headPixels(size)]); // every pixel, unchanged
+    } else {
+      // Its values rise row by row and wrap once; the dark corner is the top left, as in the file.
+      const firstRow = greys.slice(0, slice);
+      expect(firstRow).toEqual([...firstRow].sort((a, b) => a - b));
+      expect(greys[0]).toBe(0);
+      expect(greys[slice * 4]!).toBeGreaterThan(firstRow.at(-1)!);
+    }
+  }
+  expect(errors).toEqual([]);
 });

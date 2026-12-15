@@ -452,9 +452,9 @@ Agreed answers (owner, 2026-12-15):
 |---|---|
 | Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done: `9c32990`; CI green (checked by the owner) |
 | Commit 2: upload page (D96, D97) | Done: `f5dd5ff`. CI failed in Browser tests (next row) |
-| Fix for commit 2: timing in the Google link test | Done (this commit). A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
-| Commit 3: results page and 2D viewer | Next |
-| Commit 4: 3D slice viewer | Planned |
+| Fix for commit 2: timing in the Google link test | Done: `1825ffa`; CI result not yet checked. A test race since M4, not an extra refresh by the app; see `docs/decisions.md` |
+| Commit 3: results page and 2D viewer (D98 to D100) | Done (this commit). Waiting for the owner's design review |
+| Commit 4: 3D slice viewer | Next, after the review |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
 
 What commit 2 delivered (D96, D97):
@@ -468,6 +468,18 @@ What commit 2 delivered (D96, D97):
 - Backend: a cancelled upload is no longer logged as a server error (1 new test).
 - Tests: 36 new Vitest tests, 5 new browser tests in the CI suite, and `e2e/live-upload.spec.ts`, which sends an
   80 MB synthetic series through Caddy, the API and the worker, with a cancel on the way.
+
+What commit 3 delivered (D98 to D100):
+- `/analyses/<id>`: waiting and analysing with the elapsed time, then the result; an upload goes straight to it.
+- Facts panel: type, confidence bar, the disclaimer directly under it, hemisphere, regions, volume. Amber banner for
+  uncertain results; notices for the test model and for text burned into the image.
+- Clear messages for failed, rejected, no tumor, not found, and an image or outline that cannot be loaded.
+- 2D viewer, always dark: window/level, zoom, move, outline on/off and opacity, mouse and keyboard, no L/R.
+- Backend: a DICOM slice without position data is no longer stored turned by 180 degrees.
+- Tests: 34 new Vitest tests, 5 new browser tests in the CI suite, and a live check of a PNG and a DICOM slice from
+  upload to viewer, including where the outline lands.
+- Screenshots: `analysis-result-*.png`, `analysis-result-uncertain-*.png`, `analysis-waiting-*.png` (light and dark;
+  a drawn head and a made-up result).
 
 ## Requirements for later milestones
 
@@ -492,6 +504,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **Disclaimer near the result** (owner's design review, 2026-12-15): the footer on every page keeps
   the disclaimer, and the results page (M5) and the report page (M6) also show it prominently next
   to the result itself, not only in the footer. Use the `disclaimer` text from `GET /scans/{id}`.
+  Results page: met in M5 commit 3 (D98).
 
 ### M7 — dashboard
 

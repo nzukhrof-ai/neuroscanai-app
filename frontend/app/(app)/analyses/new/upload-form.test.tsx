@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe("upload page", () => {
-  it("sends one file as it is, with progress, then confirms", async () => {
+  it("sends one file as it is, with progress, then opens its page", async () => {
     const { uploads, zips } = setup();
     const file = slice("scan.dcm");
     await choose([file]);
@@ -86,7 +86,7 @@ describe("upload page", () => {
     expect(screen.queryByRole("button", { name: "Cancel upload" })).toBeNull();
 
     await act(async () => uploads[0]!.resolve({ status: 202, data: { scan_id: "s1", status: "queued" } }));
-    expect(screen.getByText("Scan uploaded")).toBeDefined();
+    expect(push).toHaveBeenCalledExactlyOnceWith("/analyses/s1");
     expect(closingAsks()).toBe(false);
   });
 
@@ -113,7 +113,7 @@ describe("upload page", () => {
     expect(screen.getByText("Upload cancelled.")).toBeDefined();
     // A late answer from the cancelled upload changes nothing.
     await act(async () => uploads[0]!.resolve({ status: 202, data: { scan_id: "s1", status: "queued" } }));
-    expect(screen.queryByText("Scan uploaded")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
     click("Upload scan");
     await waitFor(() => expect(uploads).toHaveLength(2));
   });

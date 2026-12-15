@@ -32,6 +32,9 @@ describe("navigation", () => {
     expect(breadcrumbFor("/")).toEqual([{ label: "Dashboard" }]);
     expect(breadcrumbFor("/benchmarks")).toEqual([{ label: "Benchmarks" }]);
     expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
+    expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa")).toEqual([
+      { label: "Analysis result" },
+    ]);
     expect(breadcrumbFor("/unknown")).toEqual([]);
   });
 

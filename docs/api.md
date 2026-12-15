@@ -284,7 +284,7 @@ The cleaned image and the tumor mask of one of your own finished scans (D95). 20
 | File | `Content-Type` | Format |
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
-| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too) |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it counts as axial, D100) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, 0 and 1, uint8, on the image's grid |
 
 `Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip

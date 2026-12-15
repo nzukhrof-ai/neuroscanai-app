@@ -1,9 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { LeaveWarning } from "@/components/leave-warning";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useSession } from "@/lib/session/session-provider";
@@ -41,7 +42,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
   const { state, choose, send, cancel, clear } = useUpload(client, zipper);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const result = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const [over, setOver] = useState(false);
 
   const busy = state.step === "preparing" || state.step === "sending" || state.step === "finishing";
@@ -58,10 +59,11 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
     };
   }, []);
 
-  // The Cancel button is gone by then; keep keyboard users where the news is.
+  // The scan's own page shows it waiting, being analysed, and then its result.
+  const scanId = state.step === "done" ? state.scanId : null;
   useEffect(() => {
-    if (state.step === "done") result.current?.focus();
-  }, [state.step]);
+    if (scanId) router.push(`/analyses/${scanId}`);
+  }, [scanId, router]);
 
   function onPicked(event: ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
@@ -189,17 +191,9 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
       ) : null}
 
       {state.step === "done" ? (
-        <div ref={result} tabIndex={-1} className="grid gap-4 outline-none">
-          <Alert tone="success">
-            <AlertTitle>Scan uploaded</AlertTitle>
-            <AlertDescription className="text-text">It is now waiting to be analysed.</AlertDescription>
-          </Alert>
-          <div>
-            <Button variant="secondary" onClick={clear}>
-              Upload another scan
-            </Button>
-          </div>
-        </div>
+        <p role="status" className="text-13 text-text">
+          Scan uploaded. Opening its page.
+        </p>
       ) : null}
 
       {busy ? (

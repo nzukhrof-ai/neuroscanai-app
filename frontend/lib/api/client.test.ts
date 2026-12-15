@@ -352,6 +352,36 @@ describe("CSRF token", () => {
   });
 });
 
+// ---------------------------------------------------------------- files
+
+describe("downloading a file", () => {
+  const withFile = (answer: () => Response) => {
+    const { server, fetch } = fakeServer();
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const reply = await fetch(input, init);
+      return String(input) === "/scans/x" && reply.ok ? answer() : reply;
+    }) as typeof globalThis.fetch;
+    return { server, client: tab(fetchImpl, { locks: fakeLocks(), storage: fakeStorage() }) };
+  };
+
+  it("refreshes an expired session like any other call, and returns the bytes", async () => {
+    const { server, client } = withFile(() => new Response(new Uint8Array([1, 2, 3])));
+    expect([...new Uint8Array(await client.download("/scans/x"))]).toEqual([1, 2, 3]);
+    expect(server.refreshCalls).toBe(1);
+  });
+
+  it("refuses a file that is shorter than announced", async () => {
+    const { client } = withFile(() => new Response(new Uint8Array(3), { headers: { "Content-Length": "9" } }));
+    await expect(client.download("/scans/x")).rejects.toThrow("The file did not arrive complete.");
+  });
+
+  it("passes on the API's reason", async () => {
+    const { server, client } = withFile(() => new Response());
+    server.accessValid = true;
+    await expect(client.download("/scans/other")).rejects.toMatchObject({ status: 404, message: "Not found." });
+  });
+});
+
 // ---------------------------------------------------------------- errors
 
 describe("errors", () => {

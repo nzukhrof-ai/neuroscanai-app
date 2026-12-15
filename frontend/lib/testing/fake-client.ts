@@ -34,6 +34,10 @@ export function fakeApi(handlers: Record<string, Handler>) {
     async upload<T>(path: string, file: Blob) {
       return client.request<T>("POST", path, { body: file });
     },
+    /** Like any other call: handler "GET /path", whose answer is the file. */
+    async download(path: string) {
+      return (await client.request<ArrayBuffer>("GET", path)).data;
+    },
     onSessionEnded: () => () => undefined,
     resetCsrf() {},
   };

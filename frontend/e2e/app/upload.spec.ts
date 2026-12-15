@@ -33,6 +33,8 @@ async function open(page: Page) {
 }
 
 const scan = { name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) };
+/** A finished upload opens the scan's own page. */
+const onResultsPage = (page: Page) => expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
 const uploadButton = (page: Page) => page.getByRole("button", { name: "Upload scan" });
 
 test("a folder is zipped in a background thread, without names, and sent as one file", async ({
@@ -40,6 +42,7 @@ test("a folder is zipped in a background thread, without names, and sent as one 
   api,
 }, info) => {
   api.signIn();
+  api.scan.status = "queued";
   await keepUploads(page);
   await open(page);
   let threads = 0;
@@ -50,7 +53,7 @@ test("a folder is zipped in a background thread, without names, and sent as one 
   await expect(page.getByText(/^5 files, /)).toBeVisible();
   await expect(page.getByText("1 other file will not be sent.")).toBeVisible();
   await uploadButton(page).click();
-  await expect(page.getByText("Scan uploaded")).toBeVisible();
+  await onResultsPage(page);
 
   expect(threads).toBe(1);
   const zip = await lastUpload(page);
@@ -63,6 +66,7 @@ test("a folder is zipped in a background thread, without names, and sent as one 
 
 test("one file is dropped on the page and sent unchanged", async ({ page, api }) => {
   api.signIn();
+  api.scan.status = "queued";
   await keepUploads(page);
   await open(page);
   const data = await page.evaluateHandle((bytes) => {
@@ -73,12 +77,13 @@ test("one file is dropped on the page and sent unchanged", async ({ page, api })
   await page.getByTestId("drop-zone").dispatchEvent("drop", { dataTransfer: data });
   await expect(page.getByText("scan.dcm")).toBeVisible();
   await uploadButton(page).click();
-  await expect(page.getByText("Scan uploaded")).toBeVisible();
+  await onResultsPage(page);
   expect((await lastUpload(page)).equals(scan.buffer)).toBe(true);
 });
 
 test("a wrong file is refused before anything is sent", async ({ page, api }) => {
   api.signIn();
+  api.scan.status = "queued";
   await open(page);
   await page.getByLabel("Scan files").setInputFiles({ ...scan, buffer: Buffer.from("not a scan") });
   await expect(page.getByRole("main").getByRole("alert")).toContainText("This file type is not supported.");
@@ -87,6 +92,7 @@ test("a wrong file is refused before anything is sent", async ({ page, api }) =>
 
 test("leaving during an upload asks first: link, Back and closing the tab", async ({ page, api }) => {
   api.signIn();
+  api.scan.status = "queued";
   let answer = () => {};
   api.holdUploads = new Promise((resolve) => (answer = resolve));
   await page.goto("/");
@@ -111,13 +117,14 @@ test("leaving during an upload asks first: link, Back and closing the tab", asyn
 
   // Still running after all that: the answer arrives.
   answer();
-  await expect(page.getByText("Scan uploaded")).toBeVisible();
+  await onResultsPage(page);
   await page.getByRole("link", { name: "History" }).click(); // nothing to lose any more
   await expect(page).toHaveURL(/\/history$/);
 });
 
 test("Leave goes where the user was going, by link and by Back", async ({ page, api }) => {
   api.signIn();
+  api.scan.status = "queued";
   api.holdUploads = new Promise(() => {});
   await page.goto("/benchmarks");
   for (const way of ["link", "back"]) {

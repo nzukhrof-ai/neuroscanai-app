@@ -1,0 +1,71 @@
+import { Panel } from "@/components/ui/panel";
+import type { FactsCard } from "@/lib/api/scans";
+import { locationFacts, percent, TUMOR_NAMES } from "@/lib/results/texts";
+import { cn } from "@/lib/utils";
+
+/** The facts card, with the disclaimer inside it: nobody sees the result without it. */
+export function FactsPanel({ facts, disclaimer }: { facts: FactsCard; disclaimer: string }) {
+  const type = facts.tumor_type;
+  if (!type) return null;
+  const confidence = percent(type.confidence);
+  const location = locationFacts(facts);
+
+  return (
+    <Panel title="Result">
+      <div className="grid gap-3 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="text-xl font-medium text-text" data-testid="tumor-type">
+            {TUMOR_NAMES[type.label]}
+          </p>
+          {type.uncertain ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
+        </div>
+        <div className="grid gap-1.5">
+          <div className="flex justify-between text-13">
+            <span className="text-muted">Model confidence</span>
+            <span className="font-medium text-text">{confidence}%</span>
+          </div>
+          <div
+            role="meter"
+            aria-label="Model confidence"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={confidence}
+            aria-valuetext={`${confidence}%${type.uncertain ? ", uncertain" : ""}`}
+            className="h-1.5 overflow-hidden rounded-sm bg-border"
+          >
+            <div
+              className={cn("h-full", type.uncertain ? "bg-uncertain" : "bg-accent")}
+              style={{ width: `${confidence}%` }}
+            />
+          </div>
+        </div>
+        {facts.tumor_present ? null : (
+          <p className="text-13 text-muted">
+            The model found no tumor in this scan, so there is no outline, location or volume. It can miss one.
+          </p>
+        )}
+      </div>
+
+      <p className="border-t border-border bg-surface-muted px-4 py-3 text-13 font-medium text-text">{disclaimer}</p>
+
+      {location.length > 0 ? (
+        <dl className="border-t border-border">
+          {location.map(({ term, value }) => (
+            <div
+              key={term}
+              className="flex min-h-10 items-center justify-between gap-4 border-b border-border px-4 py-2 text-13 last:border-b-0"
+            >
+              <dt className="text-muted">{term}</dt>
+              <dd className="text-right text-text">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {facts.tumor_present && facts.input_type === "2d_image" ? (
+        <p className="border-t border-border px-4 py-3 text-13 text-muted">
+          Location and volume need a 3D scan. A single 2D image cannot confirm them.
+        </p>
+      ) : null}
+    </Panel>
+  );
+}

@@ -81,7 +81,12 @@ def test_single_dicom_file_is_a_2d_image_without_identifying_data() -> None:
 def test_dicom_without_geometry_is_still_read_as_2d() -> None:
     cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice(geometry=False))
     assert cleaned.input_type is InputType.IMAGE_2D
-    _load(cleaned)
+    # Stored the same way round as a plain axial slice, so a viewer does not show it turned by
+    # 180 degrees (the marker is in the first row and column of the original picture).
+    with_geometry = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice())
+    pixels = np.asarray(_load(cleaned).dataobj)
+    assert np.array_equal(pixels, np.asarray(_load(with_geometry).dataobj))
+    assert len(np.argwhere(pixels == pixels.max())) == 1
 
 
 @pytest.mark.parametrize(
