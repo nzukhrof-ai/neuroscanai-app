@@ -1,0 +1,115 @@
+"""Response bodies for reports. Everything a page or a PDF must say next to a report is decided
+here, so both say the same."""
+
+from datetime import UTC, datetime
+
+from pydantic import BaseModel
+
+from app.inference.contract import FactsCard
+from app.inference.registry import is_mock
+from app.models import InputType, ReportStatus
+from app.reports.contract import Checks, Report
+from app.reports.registry import checker_is_mock, writer_is_mock
+from app.schemas.scans import (
+    DISCLAIMER,
+    ORIENTATION_NOTICE,
+    UNCERTAIN_NOTICE,
+    is_uncertain,
+    stored_card,
+)
+from app.services.reports import OpenedReport
+from app.worker.report_job import ReportError
+
+VERIFIED_NOTE = (
+    "Verified means the sentence matches the tumor outline. "
+    "It does not mean the finding is correct."
+)
+TEST_FAULT_NOTICE = (
+    "The test model named the wrong side in this report on purpose, to show how a contradicted "
+    "sentence looks. It is not a real error."
+)
+IMAGE_2D_NOTICE = "This is a single 2D image, so location cannot be verified."
+NO_CLINICAL_INFORMATION = "No clinical information was provided."
+ERROR_MESSAGES: dict[str, str] = {
+    ReportError.WRITING_FAILED: "The report could not be written. Try again.",
+    ReportError.INVALID_REPORT: "The report did not pass its checks and was not kept. Try again.",
+    ReportError.INTERRUPTED: "Writing the report stopped before it finished. Try again.",
+}
+GENERIC_ERROR = "The report could not be written. Try again."
+
+
+class ModelOut(BaseModel):
+    name: str
+    mock: bool
+
+
+class ReportRequestedOut(BaseModel):
+    status: ReportStatus
+
+
+class ReportOut(BaseModel):
+    """`report`, `checks`, `writer` and `checker` are null until the status is done."""
+
+    status: ReportStatus
+    error: str | None
+    report: Report | None
+    checks: Checks | None
+    writer: ModelOut | None
+    checker: ModelOut | None
+    test_fault: str | None
+    analyzer: ModelOut
+    clinical_information: list[str]
+    location_warning: str | None
+    uncertain: str | None
+    verified_note: str = VERIFIED_NOTE
+    disclaimer: str = DISCLAIMER
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def _clinical_information(input_type: InputType | None, analysed_at: datetime) -> list[str]:
+    kind = "2D image" if input_type is InputType.IMAGE_2D else "3D scan"
+    day = analysed_at.astimezone(UTC)
+    return [
+        NO_CLINICAL_INFORMATION,
+        f"Scan type: {kind}.",
+        f"Analysed on {day.day} {day:%B %Y} (UTC).",
+    ]
+
+
+def _location_warning(facts: FactsCard | None, orientation_missing: bool) -> str | None:
+    """Why the report names no side or region. Only a matter when there is a tumor."""
+    if facts is None or not facts.tumor_present:
+        return None
+    if facts.input_type is InputType.IMAGE_2D:
+        return IMAGE_2D_NOTICE
+    return ORIENTATION_NOTICE if orientation_missing else None
+
+
+def report_out(opened: OpenedReport) -> ReportOut:
+    scan, analysis, record = opened.scan, opened.analysis, opened.record
+    facts = stored_card(analysis.facts)
+    code = record.error_code
+    out = ReportOut(
+        status=record.status,
+        error=None if code is None else ERROR_MESSAGES.get(code, GENERIC_ERROR),
+        report=None,
+        checks=None,
+        writer=None,
+        checker=None,
+        test_fault=None,
+        analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
+        clinical_information=_clinical_information(scan.input_type, analysis.created_at),
+        location_warning=_location_warning(facts, scan.orientation_missing),
+        uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
+        created_at=record.created_at,
+        finished_at=record.finished_at,
+    )
+    if content := opened.content:
+        writer = content.report.model
+        out.report = content.report
+        out.checks = content.checks
+        out.writer = ModelOut(name=writer, mock=writer_is_mock(writer))
+        out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
+        out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
+    return out

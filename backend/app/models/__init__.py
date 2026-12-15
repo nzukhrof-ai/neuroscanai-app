@@ -6,6 +6,7 @@ from app.models.email_token import EmailToken, EmailTokenPurpose
 from app.models.external_identity import ExternalIdentity, IdentityProvider
 from app.models.recovery_code import RecoveryCode
 from app.models.refresh_token import RefreshToken
+from app.models.report import ReportRecord, ReportStatus
 from app.models.scan import InputType, Scan, ScanStatus, UploadFormat
 from app.models.stored_file import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
 from app.models.user import User, UserRole
@@ -23,6 +24,8 @@ __all__ = [
     "MriSequence",
     "RecoveryCode",
     "RefreshToken",
+    "ReportRecord",
+    "ReportStatus",
     "Scan",
     "ScanStatus",
     "StoredFile",

@@ -48,6 +48,7 @@ from app.schemas.scans import (
     is_uncertain,
     stored_card,
 )
+from app.services import reports as report_service
 from app.services import scans as scan_service
 from app.services import uploads
 from app.services.storage import FileStore
@@ -204,6 +205,7 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         if analysis
         else None
     )
+    report = report_service.report_of(db, analysis)
     return ScanOut(
         id=scan.id,
         status=scan.status,
@@ -215,6 +217,7 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         analyzer=analyzer,
+        report=report.status if report else None,
         created_at=scan.created_at,
         finished_at=scan.finished_at,
     )

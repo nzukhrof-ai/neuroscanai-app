@@ -953,3 +953,44 @@ that the mock model finds a tumor in them, with a side in the series.
 **The wait is said once.** "Too many requests" carried the seconds in its text, and the page added the wait from
 `Retry-After`: "Try again in 1566 seconds. Try again in 27 minutes." The API's text is now "Too many requests."; the page
 adds the wait for a 429 only, because the 503 text says it itself.
+
+## M6 commit 1: report backend (2026-12-15)
+
+**D106. The report format is the one of the RAG work package** (owner's decision).
+`{"findings": [sentences], "impression": [sentences], "sources": [chunk ids], "model": "<name>"}`, one sentence per item, so
+the real report writer plugs in without a change. The rules are in `docs/api.md`, the code in
+`app/reports/contract.py`. Two sentences in one item are refused: one status would cover both, and a wrong half
+could hide behind a right one. Statuses are kept beside the report (`checks`), never inside it. Clinical
+information, the notices and the disclaimer are added by the app, so they do not depend on a writer.
+
+**D107. The checker gets the mask file as well as the facts card** (owner's decision).
+The real check (CGVM) compares sentences with the mask itself; the mock uses only the card. The checker gets a
+`MaskFile` with the `path` and a `read()`. The file at that path is encrypted (D52), so a path alone would be of no use, and a
+decrypted copy on disk would break D62. `read()` gives the decrypted mask in memory. A result that names a mask which is
+not stored gets no report.
+"Verified" means that everything comparable in the sentence matches the outline. The outline does not show the tumor
+type, so "a glioma in the left frontal lobe" is "cannot verify" even when the place is right; otherwise the label would
+seem to confirm the type.
+
+**D108. One list of regions.**
+`Region` in `app/inference/contract.py` has been the list since M3 (D69). The writer takes its names from it, and the words the
+checker looks for (`REGION_WORDS`, "cerebellar" for cerebellum) stand next to it. A test checks that every region has them and
+that writer and checker agree on each. It has 12 regions: the 10 of the owner's example, plus basal ganglia and thalamus.
+
+**D109. Deliberate mistakes of the mock are marked in the stored data** (owner's decision).
+A mock that is always right would never show "Contradicted". In about 1 in 4 results with a left or right side the mock
+writer names the wrong side in one sentence, always for the same results. Such a report has `test_fault` true in the `reports`
+table, in the encrypted file and in the audit entry, and the API sends a text that says so. The checker is not
+told; it finds the mistake itself. Only a mock may set the mark: from any other writer the report is refused, so a
+real error can never be passed off as a test.
+
+**D110. Reports are written by the worker and stored as one encrypted file.**
+The real writer will be slow, so a report is a job with its own queue; waiting scans go first. One row per analysis in `reports`
+(migration 0006), and the text with its checks in a stored file of the new kind `report`, with its own key. No database
+transaction is open while the writer runs. A failed report keeps nothing and can be asked for again. The worker does one
+job at a time, so in Phase 3 a slow report will hold up new scans unless a second worker runs.
+The API says why a report names no location; the writer sees only the facts card, which does not hold the reason.
+
+**D111. "We could not confirm this is a brain MRI"** (owner's decision).
+The real gatekeeper refuses about 0.8% of real brain scans, so the message does not claim that the scan is something else, and
+says what to try: "Check the file, or try another series from the same examination." Changed now, for the mock too.

@@ -434,7 +434,7 @@ What commit 5 delivered (D90 to D93):
 - Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
   console errors).
 
-## M5 — upload page and results viewer (done, pull request and merge pending)
+## M5 — upload page and results viewer (done, on main: PR #10, merge commit `6de138c`)
 
 Goal in simple words: pick a scan, watch it upload, then see its result on its own page next to a
 dark viewer (2D image, or slices of a 3D volume with the tumor outline). Branch `m5-upload-viewer`,
@@ -524,6 +524,38 @@ D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm aud
    opened so far is 160 MB unpacked.
 7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
 
+## M6 — report page and PDF export (in progress)
+
+Goal in simple words: a finished scan gets a "Write report" button; the report opens on its own page, with a status on
+every sentence, and can be downloaded as a PDF. Branch `m6-report-pdf`, pull request at the end. The work stops after
+each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-15):
+1. The mock writer names a wrong side on purpose in about 1 in 4 reports, marked as a test fault in the stored data.
+2. A report is started with a button, not by itself after each analysis.
+3. A contradicted sentence stays in the PDF, marked, with its evidence and a warning at the top.
+4. The gatekeeper message changes now: "We could not confirm this is a brain MRI."
+5. Report format of the RAG work package; the checker also gets the mask file; one list of regions.
+
+| Step | State |
+|---|---|
+| Commit 1: report backend (D106 to D111) | Done (this commit). Waiting for the owner's review |
+| Commit 2: PDF export | Next |
+| Commit 3: report page, with screenshots for the design review | |
+| Commit 4: browser tests, live check, docs | |
+
+What commit 1 delivered (D106 to D111):
+- `app/reports/`: the report format, the writer and checker interfaces, and the mock of each.
+- `reports` table (migration 0006), worker job with its own queue, and the sweep for stuck and lost reports.
+- `POST` and `GET /scans/{id}/report`; `GET /scans/{id}` also tells the report's status. Own reports only, encrypted, 20 an
+  hour per account, audited.
+- The open points carried over from M5: 2, 3 and 4 are met for the backend.
+- After pulling: run the migrations and restart the API and the worker.
+
+Plan for the open points carried over from M5 (list above): 1 with the PDF and the page; 5 by a link on the result page;
+6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for
+checks and demos.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -575,6 +607,12 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   Patient and study identifiers are removed before anything is stored, so the matching has to
   happen in the sandboxed child, before the files are cleaned. The tables already allow it (D94,
   which also lists what is left to do).
+- **Gatekeeper wording** (owner, 2026-12-15): when the real gatekeeper rejects a scan, the message says "We could
+  not confirm this is a brain MRI", never a hard "this is not a brain MRI", because the gatekeeper refuses about
+  0.8% of real brain scans. The text is `ErrorCode.NOT_BRAIN_MRI` in `backend/app/schemas/scans.py`.
+  Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
+- **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
+  format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 
 ### M3 onwards — one place for permissions (D49)
 

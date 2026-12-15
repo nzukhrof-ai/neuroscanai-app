@@ -1,0 +1,308 @@
+"""The report format, the mock writer and the mock checker (no database)."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from app.inference.contract import (
+    REGION_WORDS,
+    FactsCard,
+    Hemisphere,
+    Region,
+    TumorLabel,
+    TumorType,
+)
+from app.models import InputType, MriSequence
+from app.reports import claims, mock
+from app.reports.build import InvalidReportError, build_report
+from app.reports.contract import Checks, Report, SentenceCheck, SentenceStatus
+from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter, WrittenReport
+from app.reports.mock import MockReportChecker, MockReportWriter
+
+MASK = "masks/00000000-0000-4000-8000-000000000001.nii.gz"
+VERIFIED = SentenceStatus.VERIFIED
+CONTRADICTED = SentenceStatus.CONTRADICTED
+CANNOT = SentenceStatus.CANNOT_VERIFY
+
+
+def card(
+    *,
+    label: TumorLabel = TumorLabel.GLIOMA,
+    hemisphere: Hemisphere = Hemisphere.LEFT,
+    regions: tuple[Region, ...] = (Region.FRONTAL_LOBE,),
+    volume_ml: float = 24.1,
+    confidence: float = 0.93,
+    input_type: InputType = InputType.VOLUME_3D,
+) -> FactsCard:
+    """A facts card that follows the contract's rules whatever is asked for."""
+    tumor = label is not TumorLabel.NO_TUMOR
+    volume = tumor and input_type is InputType.VOLUME_3D
+    side = hemisphere if volume else Hemisphere.CANNOT_VERIFY
+    return FactsCard(
+        input_type=input_type,
+        is_brain_mri=True,
+        tumor_present=tumor,
+        tumor_type=TumorType(label=label, confidence=confidence, uncertain=confidence < 0.7),
+        hemisphere=side if tumor else None,
+        regions=[] if side is Hemisphere.CANNOT_VERIFY else list(regions),
+        volume_ml=volume_ml if volume else None,
+        mask_file=MASK if tumor else None,
+    )
+
+
+def cards_with_sides() -> list[FactsCard]:
+    return [
+        card(hemisphere=side, confidence=0.55 + step / 100)
+        for side in (Hemisphere.LEFT, Hemisphere.RIGHT)
+        for step in range(44)
+    ]
+
+
+def fault_card() -> FactsCard:
+    return next(c for c in cards_with_sides() if MockReportWriter().write(c).test_fault)
+
+
+def sound_card() -> FactsCard:
+    """With a high confidence, so it is not uncertain either."""
+    cards = reversed(cards_with_sides())
+    return next(c for c in cards if not MockReportWriter().write(c).test_fault)
+
+
+def unused_mask() -> MaskFile:
+    def read() -> bytes:
+        raise AssertionError("the mock checker must not need the mask")
+
+    return MaskFile(path=Path("unused.enc"), read=read)
+
+
+def check_one(sentence: str, facts: FactsCard) -> SentenceCheck:
+    report = Report(findings=[sentence], impression=["Review is required."], sources=[], model="m")
+    return MockReportChecker().check(report, facts, unused_mask()).findings[0]
+
+
+# ---------------------------------------------------------------- the format
+
+
+def test_the_format_is_exactly_the_agreed_four_keys() -> None:
+    report = MockReportWriter().write(card()).report
+    assert list(report.model_dump()) == ["findings", "impression", "sources", "model"]
+    assert report.sources == []
+    assert report.model == "mock-report-1"
+
+
+def test_a_report_from_the_rag_package_is_accepted() -> None:
+    text = (
+        '{"findings": ["A mass of approx. 24.1 ml lies in the left frontal lobe."],'
+        ' "impression": ["Findings suggest a glioma."],'
+        ' "sources": ["who-2021:gliomas#12"], "model": "llama3.1-8b-rag"}'
+    )
+    assert Report.model_validate_json(text).sources == ["who-2021:gliomas#12"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"findings": ["The tumor is on the left. It is on the right."]},
+        {"findings": ["First line\nsecond line"]},
+        {"findings": ["Hidden‮text"]},
+        {"findings": [""]},
+        {"findings": [" padded "]},
+        {"findings": ["x" * 501]},
+        {"findings": []},
+        {"impression": []},
+        {"findings": [{"text": "x", "status": "verified"}]},
+        {"sources": ["a chunk id with spaces"]},
+        {"model": ""},
+        {"status": "verified"},
+    ],
+)
+def test_a_broken_report_is_refused(change: dict[str, object]) -> None:
+    good = {"findings": ["One."], "impression": ["Two."], "sources": [], "model": "m"}
+    Report.model_validate(good)
+    with pytest.raises(ValidationError):
+        Report.model_validate({**good, **change})
+
+
+# ---------------------------------------------------------------- regions: one list
+
+
+def test_every_region_has_words_and_its_own_name_is_found() -> None:
+    assert set(REGION_WORDS) == set(Region)
+    for region in Region:
+        assert claims.regions_in(f"It involves the {region.value}.") == {region}
+
+
+def test_the_writer_and_the_checker_agree_on_every_region() -> None:
+    for region in Region:
+        facts = card(regions=(region,))
+        sentence = f"It involves the {region.value}."
+        assert sentence in MockReportWriter().write(facts).report.findings
+        assert check_one(sentence, facts).status is VERIFIED
+
+
+# ---------------------------------------------------------------- the mock checker
+
+
+@pytest.mark.parametrize(
+    ("sentence", "status"),
+    [
+        ("A tumor is outlined in the left hemisphere.", VERIFIED),
+        ("A tumor is outlined in the right hemisphere.", CONTRADICTED),
+        ("The lesion is bilateral.", CONTRADICTED),
+        ("It lies in the midline.", CONTRADICTED),
+        ("It involves the frontal lobe.", VERIFIED),
+        ("It involves the cerebellum.", CONTRADICTED),
+        ("It involves the frontal and parietal lobes.", CONTRADICTED),
+        ("The left frontal mass measures 24.1 ml.", VERIFIED),
+        ("The left frontal mass measures 30 ml.", CONTRADICTED),
+        ("The volume is 24.5 ml.", VERIFIED),
+        # The outline does not show the type, so a right place must not make it "verified".
+        ("There is a glioma in the left frontal lobe.", CANNOT),
+        ("There is a glioma in the right frontal lobe.", CONTRADICTED),
+        ("The appearance suggests a glioma.", CANNOT),
+        ("There is no extension into the right hemisphere.", CANNOT),
+        ("Review by a qualified specialist is required.", CANNOT),
+    ],
+)
+def test_statuses_against_a_left_frontal_tumor(sentence: str, status: SentenceStatus) -> None:
+    assert check_one(sentence, card()).status is status
+
+
+def test_evidence_says_what_the_outline_shows() -> None:
+    check = check_one("A tumor is outlined in the right hemisphere.", card())
+    assert check.evidence == "The tumor outline is in: left hemisphere."
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        card(label=TumorLabel.NO_TUMOR),
+        card(input_type=InputType.IMAGE_2D),
+        card(hemisphere=Hemisphere.CANNOT_VERIFY),
+    ],
+    ids=["no tumor", "2d", "no orientation"],
+)
+def test_a_location_that_cannot_be_checked_is_never_verified(facts: FactsCard) -> None:
+    assert check_one("The tumor is in the left frontal lobe.", facts).status is CANNOT
+
+
+# ---------------------------------------------------------------- the mock writer
+
+
+def test_a_sound_report_is_never_contradicted() -> None:
+    stored = build_report(MockReportWriter(), MockReportChecker(), sound_card(), unused_mask())
+    statuses = {c.status for c in (*stored.checks.findings, *stored.checks.impression)}
+    assert statuses == {VERIFIED, CANNOT}
+    assert stored.test_fault is False
+
+
+def test_a_deliberate_mistake_is_marked_and_found_by_the_checker() -> None:
+    stored = build_report(MockReportWriter(), MockReportChecker(), fault_card(), unused_mask())
+    assert stored.test_fault is True
+    assert stored.checks.findings[0].status is CONTRADICTED
+    assert CONTRADICTED not in [c.status for c in stored.checks.findings[1:]]
+    assert CONTRADICTED not in [c.status for c in stored.checks.impression]
+
+
+def test_about_one_in_four_reports_with_a_side_has_the_mistake() -> None:
+    cards = cards_with_sides()
+    faults = sum(MockReportWriter().write(c).test_fault for c in cards)
+    assert 0.12 < faults / len(cards) < 0.38
+
+
+def all_kinds_of_card() -> list[FactsCard]:
+    return [
+        card(
+            label=label,
+            hemisphere=side,
+            input_type=kind,
+            confidence=confidence,
+            volume_ml=volume,
+            regions=regions,
+        )
+        for label in TumorLabel
+        for side in Hemisphere
+        for kind in InputType
+        for confidence in (0.55, 0.699, 0.98)
+        for volume in (0.0, 0.04, 24.1)
+        for regions in ((), (Region.INSULA,), (Region.INSULA, Region.THALAMUS))
+    ]
+
+
+def test_every_kind_of_result_gives_a_valid_report() -> None:
+    sequences = claims._words(*(s.value for s in MriSequence), "contrast")
+    for facts in all_kinds_of_card():
+        assert facts.tumor_type is not None
+        mask = unused_mask() if facts.mask_file else None
+        stored = build_report(MockReportWriter(), MockReportChecker(), facts, mask)
+        report = stored.report
+        text = " ".join(report.sentences())
+        assert mock.SPECIALIST in report.impression
+        assert (mock.UNCERTAIN in report.impression) is facts.tumor_type.uncertain
+        # The stored label "t1c" is an assumption, so no report may name a sequence (D94).
+        assert not sequences.search(text)
+        if facts.hemisphere in (None, Hemisphere.CANNOT_VERIFY):
+            assert not claims.names_location(text)
+        # A contradiction in a mock report is always the deliberate one, and always marked.
+        checks = (*stored.checks.findings, *stored.checks.impression)
+        assert any(c.status is CONTRADICTED for c in checks) is stored.test_fault
+
+
+def test_the_same_result_always_gives_the_same_report() -> None:
+    other_mask = "masks/00000000-0000-4000-8000-000000000002.nii.gz"
+    first = fault_card()
+    again = first.model_copy(update={"mask_file": other_mask})
+    assert MockReportWriter().write(first) == MockReportWriter().write(again)
+
+
+def test_confidence_is_rounded_down() -> None:
+    report = MockReportWriter().write(card(confidence=0.699)).report
+    assert any("model confidence 69%" in s for s in report.findings)
+
+
+# ---------------------------------------------------------------- rules for any writer
+
+
+class FakeWriter(ReportWriter):
+    name = "fake"
+
+    def __init__(self, sentence: str, *, model: str = "fake", fault: bool = False) -> None:
+        report = Report(findings=[sentence], impression=["Two."], sources=[], model=model)
+        self._out = WrittenReport(report, fault)
+
+    def write(self, facts: FactsCard) -> WrittenReport:
+        return self._out
+
+
+class ShortChecker(ReportChecker):
+    name = "short"
+
+    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+        return Checks(findings=[], impression=[])
+
+
+@pytest.mark.parametrize("sentence", ["It is on the left.", "It is in the occipital lobe."])
+@pytest.mark.parametrize(
+    "facts",
+    [card(input_type=InputType.IMAGE_2D), card(hemisphere=Hemisphere.CANNOT_VERIFY)],
+    ids=["2d", "no orientation"],
+)
+def test_naming_a_place_that_cannot_be_verified_is_refused(facts: FactsCard, sentence: str) -> None:
+    with pytest.raises(InvalidReportError):
+        build_report(FakeWriter(sentence), MockReportChecker(), facts, unused_mask())
+
+
+def test_a_real_writer_cannot_mark_a_mistake_as_a_test() -> None:
+    with pytest.raises(InvalidReportError):
+        build_report(FakeWriter("One.", fault=True), MockReportChecker(), card(), unused_mask())
+
+
+def test_a_report_naming_another_model_is_refused() -> None:
+    with pytest.raises(InvalidReportError):
+        build_report(FakeWriter("One.", model="x"), MockReportChecker(), card(), unused_mask())
+
+
+def test_a_sentence_without_a_check_is_refused() -> None:
+    with pytest.raises(InvalidReportError):
+        build_report(FakeWriter("One."), ShortChecker(), card(), unused_mask())

@@ -337,7 +337,7 @@ describe("before and instead of a result", () => {
   });
 
   it("rejected and failed scans show the API's reason and the way on", async () => {
-    const reason = "This does not look like a brain MRI. Upload a brain MRI scan.";
+    const reason = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
     open({ [CALL]: () => scan({ status: "rejected", error: reason, facts: null, analyzer: null }) });
     expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
     expect(screen.getByRole("alert").textContent).toBe(reason);

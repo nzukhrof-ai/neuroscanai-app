@@ -19,7 +19,7 @@ test.beforeEach(({ api }) => {
 
 test("rejected and failed scans give the reason, no result and no image", async ({ page, api }) => {
   const cases = [
-    ["rejected", "Scan not accepted", "This does not look like a brain MRI. Upload a brain MRI scan."],
+    ["rejected", "Scan not accepted", "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination."],
     ["failed", "Analysis failed", "Reading the file took too long. Try again, or upload a smaller series."],
   ] as const;
   for (const [status, heading, error] of cases) {

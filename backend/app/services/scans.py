@@ -64,17 +64,32 @@ def _mask_id(analysis: Analysis | None) -> uuid.UUID | None:
     return uuid.UUID(reference.removeprefix("masks/").removesuffix(".nii.gz"))
 
 
-def _find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
-    query = select(StoredFile).where(
-        StoredFile.scan_id == scan.id,
-        StoredFile.owner_id == scan.owner_id,
-        StoredFile.kind == kind,
+def mask_of(db: Session, scan: Scan, analysis: Analysis | None) -> StoredFile | None:
+    """The mask that belongs to this result, also if the scan is analysed again later."""
+    mask_id = _mask_id(analysis)
+    if mask_id is None:
+        return None
+    return db.scalar(
+        select(StoredFile).where(
+            StoredFile.id == mask_id,
+            StoredFile.scan_id == scan.id,
+            StoredFile.owner_id == scan.owner_id,
+            StoredFile.kind == FileKind.MASK,
+        )
     )
-    if kind is FileKind.IMAGE:
-        return db.scalar(query.where(StoredFile.sequence == DEFAULT_SEQUENCE))
-    # The mask that belongs to the result being shown, also if a scan is analysed again later.
-    mask_id = _mask_id(latest_analysis(db, scan))
-    return None if mask_id is None else db.scalar(query.where(StoredFile.id == mask_id))
+
+
+def _find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
+    if kind is FileKind.MASK:
+        return mask_of(db, scan, latest_analysis(db, scan))
+    return db.scalar(
+        select(StoredFile).where(
+            StoredFile.scan_id == scan.id,
+            StoredFile.owner_id == scan.owner_id,
+            StoredFile.kind == kind,
+            StoredFile.sequence == DEFAULT_SEQUENCE,
+        )
+    )
 
 
 def open_own_file(

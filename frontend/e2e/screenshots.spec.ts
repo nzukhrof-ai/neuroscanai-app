@@ -196,7 +196,7 @@ for (const theme of ["light", "dark"] as const) {
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoTumor();
     },
     "analysis-rejected": ({ scan }) => {
-      Object.assign(scan, { status: "rejected", error: "This does not look like a brain MRI. Upload a brain MRI scan." });
+      Object.assign(scan, { status: "rejected", error: "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination." });
       Object.assign(scan, { facts: null });
     },
     "analysis-waiting": ({ scan }) => {

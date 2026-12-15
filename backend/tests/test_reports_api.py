@@ -1,0 +1,550 @@
+"""Asking for a report, the worker job that writes it, and reading it: owner only, encrypted,
+limited, audited. Real database and Redis; synthetic data only."""
+
+import json
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.reports import NO_REPORT, NO_RESULT, REPORT_UNREADABLE
+from app.api.scans import SCAN_NOT_FOUND
+from app.core import permissions
+from app.core.config import Settings
+from app.core.permissions import Action
+from app.core.rate_limit import Limit, RedisContext
+from app.core.time import utcnow
+from app.inference.contract import FactsCard, Hemisphere, TumorLabel
+from app.models import (
+    Analysis,
+    FileKind,
+    InputType,
+    ReportRecord,
+    ReportStatus,
+    Scan,
+    ScanStatus,
+    StoredFile,
+    UploadFormat,
+    User,
+)
+from app.reports.contract import Checks, Report
+from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
+from app.reports.mock import MockReportChecker, MockReportWriter
+from app.schemas import reports as schemas
+from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE, UNCERTAIN_NOTICE
+from app.services import job_queue
+from app.services import reports as report_service
+from app.services.storage import FileStore
+from app.worker import __main__ as worker_main
+from app.worker import sweep
+from app.worker.report_job import ReportError, process_report
+from tests.conftest import ApiFactory
+from tests.helpers import PASSWORD, add_user, audit_events
+from tests.test_reports import card, fault_card, sound_card
+
+MASTER = bytes(range(32))
+MASK = b"synthetic mask bytes"
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> FileStore:
+    return FileStore(tmp_path / "storage", MASTER)
+
+
+@pytest.fixture
+def client(make_api: ApiFactory, store: FileStore) -> TestClient:
+    return make_api(storage_dir=store.root)
+
+
+def sign_in(api: TestClient, db: Session, email: str = "clinician@example.com") -> User:
+    user = add_user(db, email)
+    assert api.post("/auth/login", json={"email": email, "password": PASSWORD}).status_code == 200
+    return user
+
+
+@pytest.fixture
+def user(client: TestClient, db: Session) -> User:
+    return sign_in(client, db)
+
+
+def finished_scan(
+    db: Session,
+    store: FileStore,
+    user: User,
+    facts: FactsCard | None = None,
+    *,
+    orientation_missing: bool = False,
+) -> Scan:
+    facts = facts or sound_card()
+    two_d = facts.input_type is InputType.IMAGE_2D
+    scan = Scan(
+        owner_id=user.id,
+        upload_format=UploadFormat.PNG if two_d else UploadFormat.NIFTI_GZ,
+        input_type=facts.input_type,
+        upload_bytes=1,
+        status=ScanStatus.DONE,
+        orientation_missing=orientation_missing,
+        finished_at=utcnow(),
+    )
+    db.add(scan)
+    db.flush()
+    if facts.mask_file is not None:
+        with store.create(db, owner_id=user.id, scan_id=scan.id, kind=FileKind.MASK) as writer:
+            writer.write(MASK)
+        assert writer.stored is not None
+        facts = facts.model_copy(update={"mask_file": f"masks/{writer.stored.id}.nii.gz"})
+    db.add(Analysis(scan_id=scan.id, facts=facts.model_dump(mode="json"), model_name="mock-1"))
+    db.commit()
+    return scan
+
+
+def only_report(db: Session) -> ReportRecord:
+    db.expire_all()
+    return db.scalars(select(ReportRecord)).one()
+
+
+def jobs(redis: RedisContext) -> list[str]:
+    return [str(job) for job in redis.client.lrange(job_queue.report_queue_key(redis), 0, -1)]
+
+
+def queued(client: TestClient, db: Session, scan: Scan) -> uuid.UUID:
+    assert client.post(f"/scans/{scan.id}/report").status_code == 202
+    return only_report(db).id
+
+
+def ask_and_write(client: TestClient, db: Session, store: FileStore, scan: Scan) -> ReportRecord:
+    process_report(db, store, queued(client, db, scan))
+    return only_report(db)
+
+
+def report_events(db: Session) -> list[tuple[str, dict[str, object]]]:
+    return [
+        (e.event_type, dict(e.details))
+        for e in audit_events(db)
+        if e.event_type.startswith("report.")
+    ]
+
+
+# ---------------------------------------------------------------- the whole way
+
+
+def test_from_request_to_report(
+    client: TestClient, db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    assert client.get(f"/scans/{scan.id}").json()["report"] is None
+
+    response = client.post(f"/scans/{scan.id}/report")
+    assert (response.status_code, response.json()) == (202, {"status": "queued"})
+    record = only_report(db)
+    assert jobs(redis) == [job_queue.encode_report_job(record.id)]
+    assert job_queue.decode_report_job(jobs(redis)[0]) == record.id
+    waiting = client.get(f"/scans/{scan.id}/report").json()
+    assert (waiting["status"], waiting["report"], waiting["checks"]) == ("queued", None, None)
+    assert client.get(f"/scans/{scan.id}").json()["report"] == "queued"
+
+    process_report(db, store, record.id)
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["status"] == "done"
+    assert list(body["report"]) == ["findings", "impression", "sources", "model"]
+    assert len(body["checks"]["findings"]) == len(body["report"]["findings"])
+    assert len(body["checks"]["impression"]) == len(body["report"]["impression"])
+    assert body["writer"] == {"name": "mock-report-1", "mock": True}
+    assert body["checker"] == {"name": "mock-check-1", "mock": True}
+    assert body["analyzer"] == {"name": "mock-1", "mock": True}
+    assert body["disclaimer"] == DISCLAIMER
+    assert body["verified_note"] == schemas.VERIFIED_NOTE
+    assert body["clinical_information"][:2] == [
+        schemas.NO_CLINICAL_INFORMATION,
+        "Scan type: 3D scan.",
+    ]
+    assert (body["test_fault"], body["error"], body["location_warning"]) == (None, None, None)
+    assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
+
+
+def test_a_deliberate_mistake_is_marked_in_the_stored_data(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, fault_card())
+    record = ask_and_write(client, db, store, scan)
+    assert record.test_fault is True
+    stored = db.get(StoredFile, record.file_id)
+    assert stored is not None
+    content = json.loads(store.read_all(stored, max_bytes=10**6))
+    assert content["test_fault"] is True
+
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["test_fault"] == schemas.TEST_FAULT_NOTICE
+    assert body["checks"]["findings"][0]["status"] == "contradicted"
+    finished = [details for name, details in report_events(db) if name == "report.finished"]
+    assert finished[0]["test_fault"] is True
+
+
+def test_the_report_is_encrypted_on_disk(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    record = ask_and_write(client, db, store, finished_scan(db, store, user))
+    assert record.file_id is not None
+    on_disk = store.path_for(record.file_id).read_bytes()
+    assert b"hemisphere" not in on_disk
+    assert b"findings" not in on_disk
+
+
+@pytest.mark.parametrize(
+    ("facts", "orientation_missing", "warning"),
+    [
+        (card(input_type=InputType.IMAGE_2D), False, schemas.IMAGE_2D_NOTICE),
+        (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
+        (card(label=TumorLabel.NO_TUMOR), True, None),
+    ],
+    ids=["2d", "no orientation", "no tumor"],
+)
+def test_the_reason_for_no_location_is_given(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    facts: FactsCard,
+    orientation_missing: bool,
+    warning: str | None,
+) -> None:
+    scan = finished_scan(db, store, user, facts, orientation_missing=orientation_missing)
+    assert ask_and_write(client, db, store, scan).status is ReportStatus.DONE
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["location_warning"] == warning
+    statuses = {check["status"] for part in body["checks"].values() for check in part}
+    assert "contradicted" not in statuses
+
+
+def test_an_uncertain_result_says_so(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, card(confidence=0.6))
+    ask_and_write(client, db, store, scan)
+    assert client.get(f"/scans/{scan.id}/report").json()["uncertain"] == UNCERTAIN_NOTICE
+
+
+# ---------------------------------------------------------------- asking
+
+
+def test_asking_twice_makes_one_report(
+    client: TestClient, db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    report_id = queued(client, db, scan)
+    assert client.post(f"/scans/{scan.id}/report").json() == {"status": "queued"}
+    process_report(db, store, report_id)
+    assert client.post(f"/scans/{scan.id}/report").json() == {"status": "done"}
+    assert len(jobs(redis)) == 1
+
+
+def test_no_report_without_a_result(client: TestClient, db: Session, user: User) -> None:
+    scan = Scan(owner_id=user.id, upload_format=UploadFormat.PNG, upload_bytes=1)
+    db.add(scan)
+    db.commit()
+    response = client.post(f"/scans/{scan.id}/report")
+    assert (response.status_code, response.json()["detail"]) == (409, NO_RESULT)
+    response = client.get(f"/scans/{scan.id}/report")
+    assert (response.status_code, response.json()["detail"]) == (404, NO_REPORT)
+
+
+def test_a_rejected_scan_gets_no_report(client: TestClient, db: Session, user: User) -> None:
+    """It has a facts card (D55), but no result."""
+    scan = Scan(
+        owner_id=user.id,
+        upload_format=UploadFormat.PNG,
+        upload_bytes=1,
+        status=ScanStatus.REJECTED,
+        error_code="not_brain_mri",
+        finished_at=utcnow(),
+    )
+    db.add(scan)
+    db.flush()
+    db.add(Analysis(scan_id=scan.id, facts={"is_brain_mri": False}, model_name="mock-1"))
+    db.commit()
+    assert client.post(f"/scans/{scan.id}/report").status_code == 409
+
+
+def test_another_users_report_looks_missing(
+    client: TestClient, make_api: ApiFactory, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    ask_and_write(client, db, store, scan)
+    other = make_api(storage_dir=store.root)
+    sign_in(other, db, "other@example.com")
+    for method in ("GET", "POST"):
+        theirs = other.request(method, f"/scans/{scan.id}/report")
+        missing = other.request(method, f"/scans/{uuid.uuid4()}/report")
+        assert theirs.status_code == missing.status_code == 404
+        assert theirs.json() == missing.json() == {"detail": SCAN_NOT_FOUND}
+
+
+def test_sign_in_and_csrf_are_required(make_api: ApiFactory, client: TestClient) -> None:
+    path = f"/scans/{uuid.uuid4()}/report"
+    assert client.get(path).status_code == 401
+    assert client.post(path).status_code == 401
+    assert make_api(csrf=False).post(path).status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("method", "action"), [("POST", Action.CREATE_REPORT), ("GET", Action.VIEW_REPORT)]
+)
+def test_the_permission_module_decides(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    action: Action,
+) -> None:
+    scan = finished_scan(db, store, user)
+    monkeypatch.setitem(permissions._RULES, action, frozenset())
+    assert client.request(method, f"/scans/{scan.id}/report").status_code == 403
+
+
+def test_reports_are_limited_per_account(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(report_service, "REPORTS_PER_USER", Limit("report-user", 1, 3600))
+    scan = finished_scan(db, store, user)
+    assert client.post(f"/scans/{scan.id}/report").status_code == 202
+    response = client.post(f"/scans/{scan.id}/report")
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+
+
+# ---------------------------------------------------------------- reading
+
+
+def test_views_are_audited_but_polling_is_not(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    report_id = queued(client, db, scan)
+    client.get(f"/scans/{scan.id}/report")
+    process_report(db, store, report_id)
+    client.get(f"/scans/{scan.id}/report")
+    assert [name for name, _ in report_events(db)] == [
+        "report.requested",
+        "report.finished",
+        "report.viewed",
+    ]
+
+
+def test_a_damaged_report_is_an_error_not_a_report(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    record = ask_and_write(client, db, store, scan)
+    assert record.file_id is not None
+    path = store.path_for(record.file_id)
+    content = bytearray(path.read_bytes())
+    content[-1] ^= 1
+    path.write_bytes(bytes(content))
+    response = client.get(f"/scans/{scan.id}/report")
+    assert (response.status_code, response.json()) == (500, {"detail": REPORT_UNREADABLE})
+
+
+# ---------------------------------------------------------------- the job
+
+
+class RecordingChecker(MockReportChecker):
+    def __init__(self) -> None:
+        self.masks: list[MaskFile | None] = []
+
+    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+        self.masks.append(mask)
+        return super().check(report, facts, mask)
+
+
+def test_the_checker_gets_the_mask_path_and_can_read_the_mask(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    """What the real check (CGVM) needs in Phase 3, without a change to the interface."""
+    checker = RecordingChecker()
+    process_report(db, store, queued(client, db, finished_scan(db, store, user)), checker=checker)
+    (mask,) = checker.masks
+    assert mask is not None
+    assert mask.path.is_file()
+    assert mask.path.read_bytes() != MASK  # encrypted on disk
+    assert mask.read() == MASK
+
+
+def test_no_mask_without_a_tumor(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    checker = RecordingChecker()
+    scan = finished_scan(db, store, user, card(label=TumorLabel.NO_TUMOR))
+    process_report(db, store, queued(client, db, scan), checker=checker)
+    assert checker.masks == [None]
+
+
+class CrashingWriter(ReportWriter):
+    name = "crash"
+
+    def write(self, facts: FactsCard) -> WrittenReport:
+        raise RuntimeError("the secret sentence")
+
+
+class WrongNameWriter(MockReportWriter):
+    def write(self, facts: FactsCard) -> WrittenReport:
+        written = super().write(facts)
+        return WrittenReport(written.report.model_copy(update={"model": "someone-else"}))
+
+
+@pytest.mark.parametrize(
+    ("writer", "code"),
+    [
+        (CrashingWriter(), ReportError.WRITING_FAILED),
+        (WrongNameWriter(), ReportError.INVALID_REPORT),
+    ],
+)
+def test_a_failed_report_keeps_nothing_and_can_be_asked_for_again(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    caplog: pytest.LogCaptureFixture,
+    writer: ReportWriter,
+    code: ReportError,
+) -> None:
+    scan = finished_scan(db, store, user)
+    process_report(db, store, queued(client, db, scan), writer=writer)
+    record = only_report(db)
+    assert (record.status, record.error_code) == (ReportStatus.FAILED, code)
+    assert db.scalars(select(StoredFile).where(StoredFile.kind == FileKind.REPORT)).all() == []
+    assert "secret sentence" not in caplog.text
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert (body["status"], body["error"]) == ("failed", schemas.ERROR_MESSAGES[code])
+
+    assert ask_and_write(client, db, store, scan).status is ReportStatus.DONE
+
+
+def test_a_missing_mask_fails_the_report(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    store.delete(db, db.scalars(select(StoredFile).where(StoredFile.kind == FileKind.MASK)).one())
+    db.commit()
+    process_report(db, store, queued(client, db, scan))
+    assert only_report(db).error_code == ReportError.INVALID_REPORT
+
+
+def test_a_report_is_written_only_once(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    record = ask_and_write(client, db, store, finished_scan(db, store, user))
+    file_id = record.file_id
+    process_report(db, store, record.id)  # a duplicate job
+    assert only_report(db).file_id == file_id
+    process_report(db, store, uuid.uuid4())  # a job for a report that is gone
+
+
+class GivingUpWriter(MockReportWriter):
+    """The sweep gives up on the report while it is being written."""
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+
+    def write(self, facts: FactsCard) -> WrittenReport:
+        record = only_report(self._db)
+        record.status = ReportStatus.FAILED
+        record.error_code = ReportError.INTERRUPTED.value
+        record.finished_at = utcnow()
+        self._db.commit()
+        return super().write(facts)
+
+
+def test_a_late_report_is_dropped(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    report_id = queued(client, db, finished_scan(db, store, user))
+    process_report(db, store, report_id, writer=GivingUpWriter(db))
+    assert only_report(db).error_code == ReportError.INTERRUPTED
+    assert db.scalars(select(StoredFile).where(StoredFile.kind == FileKind.REPORT)).all() == []
+
+
+def test_the_sweep_handles_lost_and_interrupted_reports(
+    client: TestClient, db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    report_id = queued(client, db, finished_scan(db, store, user))
+    redis.client.delete(job_queue.report_queue_key(redis))
+    assert sweep.sweep(db, store, redis).reports_requeued == 0  # too recent to count as lost
+    record = only_report(db)
+    record.updated_at = utcnow() - timedelta(minutes=3)
+    db.commit()
+    assert sweep.sweep(db, store, redis).reports_requeued == 1
+    assert sweep.sweep(db, store, redis).reports_requeued == 0
+    assert jobs(redis) == [job_queue.encode_report_job(report_id)]
+
+    record = only_report(db)
+    record.status = ReportStatus.PROCESSING
+    record.updated_at = utcnow() - timedelta(minutes=11)
+    db.commit()
+    assert sweep.sweep(db, store, redis).reports_interrupted == 1
+    assert only_report(db).error_code == ReportError.INTERRUPTED
+
+
+def test_every_report_error_has_a_text() -> None:
+    assert set(schemas.ERROR_MESSAGES) == set(ReportError)
+
+
+def test_the_worker_tells_the_two_queues_apart(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    settings: Settings,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scans: list[uuid.UUID] = []
+    monkeypatch.setattr(
+        worker_main, "process_scan", lambda _db, _store, id_, **_: scans.append(id_)
+    )
+    report_id, scan_id = queued(client, db, finished_scan(db, store, user)), uuid.uuid4()
+    scan_queue, report_queue = job_queue.queue_key(redis), job_queue.report_queue_key(redis)
+
+    def run(queue: str, raw: str) -> None:
+        worker_main.run_job(db, store, redis, settings, queue=queue, raw=raw)
+
+    run(scan_queue, job_queue.encode_job(scan_id))
+    run(scan_queue, job_queue.encode_report_job(report_id))  # wrong queue: dropped
+    run(report_queue, "not json")
+    assert scans == [scan_id]
+    assert only_report(db).status is ReportStatus.QUEUED
+    run(report_queue, job_queue.encode_report_job(report_id))
+    assert only_report(db).status is ReportStatus.DONE
+
+
+# ---------------------------------------------------------------- the database
+
+
+def test_the_database_keeps_one_report_per_result(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    queued(client, db, finished_scan(db, store, user))
+    first = only_report(db)
+    db.add(ReportRecord(owner_id=user.id, analysis_id=first.analysis_id))
+    with pytest.raises(IntegrityError, match="uq_reports_analysis_id"):
+        db.flush()
+
+
+def test_deleting_the_user_deletes_the_report_and_its_key(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    ask_and_write(client, db, store, finished_scan(db, store, user))
+    db.delete(user)
+    db.commit()
+    assert db.scalars(select(ReportRecord)).all() == []
+    assert db.scalars(select(StoredFile)).all() == []
