@@ -81,6 +81,8 @@ class ScanOut(BaseModel):
     error: str | None
     facts: FactsCard | None
     uncertain: str | None
+    # The analyzer that made this result; null until there is one.
+    analyzer: AnalyzerOut | None
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None

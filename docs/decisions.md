@@ -808,3 +808,33 @@ role choice and privacy consent as sign-up (now one shared component); 409 (the 
 registered meanwhile) says so and points to sign-in. An expired step, on load or on submit, shows the
 API's "start again" text with the Google button. Both are open only to signed-out visitors, like
 sign-in.
+
+## M5 commit 1 — scan files and MRI sequences (2026-12-15)
+
+**D94. A scan can hold several labelled MRI sequences (owner's request).**
+The real 3D model (Phase 3) is trained on BraTS and needs several sequences per scan (T1c, T2, FLAIR),
+not one volume. Uploading them is not built now, but the tables allow it: `stored_files.sequence` is
+`t1`, `t1c`, `t2` or `flair` (migration 0004). The database requires a label on every image, refuses
+one on a mask (one mask covers all sequences of a scan) and allows one image per sequence per scan.
+A quarantine file may carry a label, for uploads that name their sequence. A scan is thus "one
+examination", and an analysis belongs to the scan, so neither table changes.
+The default is `t1c`. It is an assumption, not something read from the scan: today nobody says which
+sequence an upload is, and it may be another one. The interface must not show it as a fact, and images
+stored before Phase 3 must not be treated as known T1c.
+Still to do in Phase 3: the upload itself; matching by patient and study inside the sandboxed child,
+because those identifiers are removed before anything is stored (D51); putting all sequences on one
+grid, which one shared mask needs; `scans.upload_format`, which describes a single uploaded file; and
+a way to ask `/scans/{id}/image` for a sequence.
+
+**D95. Serving the cleaned image and the mask.**
+`GET /scans/{id}/image` and `/mask`: own scans only, through the permission module
+(`download_scan_file`), finished scans only, 300 files an hour per account, each one in the audit log
+(`scan.file_viewed`, SECURITY.md section 12). The service refuses to open any other kind of file, so
+the raw upload cannot be served. Files are decrypted 1 MiB at a time while they are sent, never held
+whole. The first chunk is checked before the reply starts, so a damaged file is a clear error; damage
+further on breaks the reply off short of its `Content-Length`, which the browser reports as a failed
+download. The audit entry is committed before sending, so a long download holds no database lock.
+The mask served is the one the newest facts card names, so a scan analysed again never shows an old mask.
+`GET /scans/{id}` now also says which analyzer made the result and whether it is a mock. D85's
+`/scans/analyzer` describes the current model only: once a real model is the default, old mock results
+would otherwise lose their notice. A model name the code no longer knows counts as a mock.

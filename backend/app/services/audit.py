@@ -60,6 +60,7 @@ class AuditEvent(StrEnum):
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
+    SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
 
 
 class AuditDetailsError(ValueError):

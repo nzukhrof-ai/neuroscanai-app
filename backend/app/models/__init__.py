@@ -7,10 +7,11 @@ from app.models.external_identity import ExternalIdentity, IdentityProvider
 from app.models.recovery_code import RecoveryCode
 from app.models.refresh_token import RefreshToken
 from app.models.scan import InputType, Scan, ScanStatus, UploadFormat
-from app.models.stored_file import FileKind, StoredFile
+from app.models.stored_file import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
 from app.models.user import User, UserRole
 
 __all__ = [
+    "DEFAULT_SEQUENCE",
     "Analysis",
     "AuditLog",
     "EmailToken",
@@ -19,6 +20,7 @@ __all__ = [
     "FileKind",
     "IdentityProvider",
     "InputType",
+    "MriSequence",
     "RecoveryCode",
     "RefreshToken",
     "Scan",

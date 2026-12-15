@@ -9,7 +9,17 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, Enum, ForeignKey, LargeBinary, Uuid, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import utcnow
@@ -20,6 +30,20 @@ class FileKind(StrEnum):
     QUARANTINE = "quarantine"  # the raw upload; never served, deleted after processing
     IMAGE = "image"  # the cleaned scan (NIfTI volume or re-encoded image)
     MASK = "mask"  # the segmentation mask (NIfTI)
+
+
+class MriSequence(StrEnum):
+    """Which MRI sequence an image is. One scan can hold one image of each (D94)."""
+
+    T1 = "t1"
+    T1C = "t1c"  # T1 with contrast
+    T2 = "t2"
+    FLAIR = "flair"
+
+
+# Until Phase 3 an upload is one image and nobody says which sequence it is: this label is an
+# assumption that fills the slot, not something read from the scan. Do not show it as a fact.
+DEFAULT_SEQUENCE = MriSequence.T1C
 
 
 class StoredFile(Base):
@@ -42,8 +66,33 @@ class StoredFile(Base):
             values_callable=lambda kinds: [k.value for k in kinds],
         )
     )
+    # Set for every image, never for a mask (one mask covers all sequences of a scan). A quarantine
+    # file may carry one, for uploads that name their sequence (Phase 3).
+    sequence: Mapped[MriSequence | None] = mapped_column(
+        Enum(
+            MriSequence,
+            name="mri_sequence",
+            native_enum=False,
+            create_constraint=True,
+            length=32,
+            values_callable=lambda sequences: [s.value for s in sequences],
+        )
+    )
     wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
     plaintext_bytes: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
 
-    __table_args__ = (CheckConstraint("plaintext_bytes >= 0", name="plaintext_bytes_non_negative"),)
+    __table_args__ = (
+        CheckConstraint("plaintext_bytes >= 0", name="plaintext_bytes_non_negative"),
+        CheckConstraint(
+            "(kind <> 'image' OR sequence IS NOT NULL) AND (kind <> 'mask' OR sequence IS NULL)",
+            name="sequence_matches_kind",
+        ),
+        Index(
+            "uq_stored_files_scan_image_sequence",
+            "scan_id",
+            "sequence",
+            unique=True,
+            postgresql_where=text("kind = 'image'"),
+        ),
+    )

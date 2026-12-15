@@ -450,8 +450,8 @@ Agreed answers (owner, 2026-12-15):
 
 | Step | State |
 |---|---|
-| Commit 1: image and mask endpoints, model name in the result, sequence label | Next |
-| Commit 2: upload page | Planned |
+| Commit 1: image and mask endpoints, model name in the result, sequence label (D94, D95) | Done (this commit). CI result not yet checked |
+| Commit 2: upload page | Next |
 | Commit 3: results page and 2D viewer | Planned |
 | Commit 4: 3D slice viewer | Planned |
 | Commit 5: browser suite, live check, screenshots, docs | Planned |
@@ -498,7 +498,8 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **Multi-sequence upload (T1c, T2, FLAIR; matched by patient and study)** (owner, 2026-12-15): the
   real 3D model is trained on BraTS and needs several MRI sequences per scan, not one volume.
   Patient and study identifiers are removed before anything is stored, so the matching has to
-  happen in the sandboxed child, before the files are cleaned.
+  happen in the sandboxed child, before the files are cleaned. The tables already allow it (D94,
+  which also lists what is left to do).
 
 ### M3 onwards — one place for permissions (D49)
 
