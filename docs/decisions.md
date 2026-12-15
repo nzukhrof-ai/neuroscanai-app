@@ -1032,3 +1032,15 @@ the type. "There is no extension into the right hemisphere" names a side the out
 In the API the new value is `no_location_claim`; the other three keep their names, so stored reports still open. Reports written before this
 change (development data only) keep their old statuses. `report.schema.json` does not change: it describes what a writer returns,
 and statuses are never part of that (D106).
+
+## M6 commit 3: report page (2026-12-15)
+
+**D116. The report page shows what the PDF shows.**
+`/analyses/<id>/report`, opened with "Write report" or "Open report" on the result page. It waits for the report like the result page
+waits for a scan (one shared polling hook), then shows it with the notices, statuses and evidence of the PDF. Both take their
+notices from `GET /scans/{id}/report`; the warning about contradicted sentences moved there for that (`contradicted`).
+The evidence stands under each sentence. DESIGN.md says "on hover", but a touch screen has no hover, a keyboard user would miss it, and
+the PDF prints it too. The disclaimer is inside the report, after the impression, and in the footer of every page.
+The dash has the text "No location claim" for screen readers. A sentence that arrives without a check is shown as "Cannot verify", never
+as verified. The PDF is fetched through the API client, so an expired session is refreshed first and a refusal is
+shown on the page instead of being saved as a file.

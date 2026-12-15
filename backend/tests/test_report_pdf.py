@@ -87,7 +87,7 @@ def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> Non
     facts = fault_card()
     content = mock_report(facts)
     text = text_of(opened(facts, content))
-    warning = text.index(pdf.contradicted_warning(1))
+    warning = text.index("1 sentence in this report is contradicted by the tumor outline")
     assert warning < text.index(schemas.TEST_FAULT_NOTICE) < text.index("Clinical information")
     sentence, check = content.report.findings[0], content.checks.findings[0]
     assert check.status == "contradicted"
@@ -103,7 +103,9 @@ def test_no_warning_without_a_contradiction() -> None:
 
 
 def test_several_contradictions_are_counted() -> None:
-    assert pdf.contradicted_warning(2).startswith("2 sentences in this report are ")
+    out = report_with("", card(), findings=["It is on the right.", "It measures 90 ml."])
+    assert out.contradicted == "2 sentences in this report are contradicted by the tumor outline"
+    assert out.contradicted in text_of(out)
 
 
 def test_every_sentence_is_there_with_its_check() -> None:

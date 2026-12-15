@@ -541,9 +541,9 @@ Agreed answers (owner, 2026-12-15):
 |---|---|
 | Commit 1: report backend (D106 to D111) | Done: `8ff3b2e`; CI green, approved (owner) |
 | Commit 2: PDF export, report schema (D112 to D114) | Done: `8c468a3`; CI green, approved (owner) |
-| Four sentence statuses (owner's review of commit 2, D115) | Done: the commit before commit 3 |
-| Commit 3: report page, with screenshots for the design review | Next |
-| Commit 4: browser tests, live check, docs | |
+| Four sentence statuses (owner's review of commit 2, D115) | Done: `b09a996` |
+| Commit 3: report page, with screenshots for the design review (D116) | Done (this commit). Waiting for the owner's design review |
+| Commit 4: browser tests, live check, docs | Next, after the design review |
 
 What commit 1 delivered (D106 to D111):
 - `app/reports/`: the report format, the writer and checker interfaces, and the mock of each.
@@ -559,6 +559,13 @@ What commit 2 delivered (D112 to D114):
 - `report.schema.json` and `check_report.py`, to check a report file without the app (`docs/api.md`).
 - Sample PDFs from made-up results: `uv run python -m tests.make_report_samples ..\out` from `backend/` (`out/` is not in git).
 - After pulling: `uv sync` in `backend/` and restart the API. No migration.
+
+What commit 3 delivered (D116):
+- `/analyses/<id>/report`: write, wait, read, try again after a failure, download the PDF; light, dark and phone width.
+- "Write report" or "Open report" on the result page; breadcrumb "Analysis result / Report".
+- 17 new Vitest tests. Screenshots: `report-*.png`, `report-2d-*.png`, `report-waiting-*.png`, `report-phone-*.png`, and the
+  `analysis-result*.png` ones taken again because of the new button.
+- Left for commit 4: the report flow in the browser suite (also Firefox and touch) and against the real API and worker.
 
 Plan for the open points carried over from M5 (list above): 1 with the PDF and the page; 5 by a link on the result page;
 6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for

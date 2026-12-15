@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.inference.contract import FactsCard
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus
-from app.reports.contract import Checks, Report
+from app.reports.contract import Checks, Report, SentenceStatus
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.schemas.scans import (
     DISCLAIMER,
@@ -29,6 +29,7 @@ TEST_FAULT_NOTICE = (
     "The test model named the wrong side in this report on purpose, to show how a contradicted "
     "sentence looks. It is not a real error."
 )
+CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
 IMAGE_2D_NOTICE = "This is a single 2D image, so location cannot be verified."
 NO_CLINICAL_INFORMATION = "No clinical information was provided."
 ERROR_MESSAGES: dict[str, str] = {
@@ -57,6 +58,7 @@ class ReportOut(BaseModel):
     checks: Checks | None
     writer: ModelOut | None
     checker: ModelOut | None
+    contradicted: str | None
     test_fault: str | None
     analyzer: ModelOut
     test_model: str | None
@@ -96,6 +98,17 @@ def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
     return f"Made with a test model: {', '.join(mocks)}. It has no medical meaning."
 
 
+def _contradicted_warning(checks: Checks) -> str | None:
+    statuses = [check.status for check in (*checks.findings, *checks.impression)]
+    wrong = statuses.count(SentenceStatus.CONTRADICTED)
+    if wrong == 0:
+        return None
+    subject = (
+        "1 sentence in this report is" if wrong == 1 else f"{wrong} sentences in this report are"
+    )
+    return f"{subject} contradicted by the tumor outline"
+
+
 def report_out(opened: OpenedReport) -> ReportOut:
     scan, analysis, record = opened.scan, opened.analysis, opened.record
     facts = stored_card(analysis.facts)
@@ -107,6 +120,7 @@ def report_out(opened: OpenedReport) -> ReportOut:
         checks=None,
         writer=None,
         checker=None,
+        contradicted=None,
         test_fault=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
@@ -122,6 +136,7 @@ def report_out(opened: OpenedReport) -> ReportOut:
         out.checks = content.checks
         out.writer = ModelOut(name=writer, mock=writer_is_mock(writer))
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
+        out.contradicted = _contradicted_warning(content.checks)
         out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
     out.test_model = _test_model_notice(
         [("result", out.analyzer), ("report text", out.writer), ("sentence check", out.checker)]

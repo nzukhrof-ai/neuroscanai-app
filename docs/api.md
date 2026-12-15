@@ -372,6 +372,7 @@ answers with the present status, and starts over only after `failed`.
   },
   "writer": {"name": "mock-report-1", "mock": true},
   "checker": {"name": "mock-check-1", "mock": true},
+  "contradicted": "1 sentence in this report is contradicted by the tumor outline, or null",
   "test_fault": "text to show, or null",
   "analyzer": {"name": "mock-1", "mock": true},
   "test_model": "which parts a test model made, or null when none",

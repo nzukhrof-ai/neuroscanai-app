@@ -1,0 +1,169 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { reportOf } from "@/e2e/support/synthetic-report";
+import { ApiError } from "@/lib/api/errors";
+import { NO_REPORT_DETAIL, type ScanReport } from "@/lib/api/scans";
+import * as files from "@/lib/download";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
+
+import { ReportView } from "./report-view";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+}));
+
+const ID = "00000000-0000-4000-8000-0000000000aa";
+const CALL = `GET /scans/${ID}/report`;
+const WRITE = `POST /scans/${ID}/report`;
+const PDF = `GET /scans/${ID}/report/pdf`;
+
+function open(handlers: Record<string, Handler>, id = ID) {
+  const api = fakeApi(handlers);
+  render(
+    <SessionProvider client={api.client}>
+      <ReportView id={id} />
+    </SessionProvider>,
+  );
+  return api;
+}
+
+const theReport = () => screen.findByRole("article", { name: "Report" });
+const row = (sentence: string) => within(screen.getByText(sentence).closest("li")!);
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("a finished report", () => {
+  it("gives every sentence its own status and evidence", async () => {
+    open({ [CALL]: () => reportOf() });
+    await theReport();
+    const wrong = row("A tumor is outlined in the right hemisphere.");
+    expect(wrong.getByText("Location contradicted")).toBeDefined();
+    expect(wrong.getByText("Check: The tumor outline is in: left hemisphere.")).toBeDefined();
+    expect(row("It involves the frontal lobe.").getByText("Location verified")).toBeDefined();
+    expect(row("There is no extension into the midline.").getByText("Cannot verify")).toBeDefined();
+  });
+
+  it("shows a dash without evidence when there is no location claim", async () => {
+    open({ [CALL]: () => reportOf() });
+    await theReport();
+    const plain = row("The result suggests a glioma.");
+    expect(plain.getByText("–")).toBeDefined();
+    expect(plain.getByText("No location claim")).toBeDefined(); // for screen readers
+    expect(plain.queryByText(/^Check:/)).toBeNull();
+  });
+
+  it("shows every notice before the text, and the disclaimer in the report itself", async () => {
+    const data = reportOf({ location_warning: "Why there is no side." });
+    open({ [CALL]: () => data });
+    const text = (await theReport()).textContent!;
+    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.location_warning]) {
+      expect(text).toContain(notice!);
+      expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Findings"));
+    }
+    expect(text).toContain(data.disclaimer);
+    expect(text).toContain(data.verified_note);
+  });
+
+  it("shows no notice that does not apply", async () => {
+    open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null }) });
+    await theReport();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("prints markup as text", async () => {
+    const data = reportOf();
+    const markup = "<img src=x onerror=alert(1)> & <b>bold</b>";
+    data.report!.findings[0] = markup;
+    open({ [CALL]: () => data });
+    expect(await screen.findByText(markup)).toBeDefined();
+    expect(document.querySelector("article img, article b")).toBeNull();
+  });
+
+  it("never shows a sentence without a check as verified", async () => {
+    const data = reportOf();
+    data.checks!.impression = [];
+    open({ [CALL]: () => data });
+    await theReport();
+    expect(row("The tumor is in the left hemisphere.").getByText("Cannot verify")).toBeDefined();
+  });
+});
+
+describe("the PDF", () => {
+  it("is saved under a name that holds only part of the scan's id", async () => {
+    const save = vi.spyOn(files, "saveFile").mockImplementation(() => undefined);
+    const bytes = new ArrayBuffer(4);
+    open({ [CALL]: () => reportOf(), [PDF]: () => bytes });
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    const name = "neuroscanai-report-00000000.pdf";
+    await waitFor(() => expect(save).toHaveBeenCalledWith(name, bytes, "application/pdf"));
+  });
+
+  it("says why when it fails, with the wait, and can be tried again", async () => {
+    const save = vi.spyOn(files, "saveFile").mockImplementation(() => undefined);
+    const limited = () => {
+      throw new ApiError(429, "Too many requests.", { retryAfter: 120 });
+    };
+    open({ [CALL]: () => reportOf(), [PDF]: limited });
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    expect(await screen.findByText("Too many requests. Try again in 2 minutes.")).toBeDefined();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Download PDF" }).hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("before there is a report", () => {
+  it("offers to write one, waits and then shows it", async () => {
+    const unfinished = (status: "queued" | "processing") => () => reportOf({ status, report: null, checks: null });
+    const answers: (() => ScanReport)[] = [
+      refuse(404, NO_REPORT_DETAIL) as () => ScanReport,
+      unfinished("queued"),
+      unfinished("processing"),
+    ];
+    const { sent } = open({
+      [CALL]: () => (answers.shift() ?? reportOf)(),
+      [WRITE]: () => ({ status: 202, data: { status: "queued" } }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Write report" }));
+    expect(await screen.findByRole("heading", { name: "Report in progress" })).toBeDefined();
+    await screen.findByRole("article", { name: "Report" }, { timeout: 5000 });
+    expect(sent(WRITE)).toHaveLength(1);
+    expect(sent(CALL)).toHaveLength(4);
+  }, 10_000);
+
+  it("says why a report failed, and asks for it again", async () => {
+    const error = "The report could not be written. Try again.";
+    const failed = reportOf({ status: "failed", error, report: null, checks: null });
+    const refused = "There is no result to write a report about.";
+    const { sent } = open({ [CALL]: () => failed, [WRITE]: refuse(409, refused) });
+    expect(await screen.findByText(error)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(refused)).toBeDefined();
+    expect(sent(WRITE)).toHaveLength(1);
+  });
+
+  it("treats another account's scan as missing, without a button to write", async () => {
+    open({ [CALL]: refuse(404, "Scan not found.") });
+    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
+  });
+
+  it("asks nothing for an address that holds no scan id", async () => {
+    const { calls } = open({}, "../auth/me");
+    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    expect(calls.filter(({ call }) => call !== "GET /auth/me")).toEqual([]);
+  });
+
+  it("shows a damaged report as an error, with a way back", async () => {
+    open({ [CALL]: refuse(500, "The stored report could not be read.") });
+    expect(await screen.findByText("The stored report could not be read.")).toBeDefined();
+    const back = screen.getByRole("link", { name: "Back to the result" });
+    expect(back.getAttribute("href")).toBe(`/analyses/${ID}`);
+  });
+});

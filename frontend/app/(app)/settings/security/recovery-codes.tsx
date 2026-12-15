@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { saveFile } from "@/lib/download";
 
 export const CODES_FILE_NAME = "neuroscanai-recovery-codes.txt";
 
@@ -62,13 +63,7 @@ export function RecoveryCodes({
   }
 
   function download() {
-    const blob = new Blob([recoveryCodesText(codes, email, new Date())], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = CODES_FILE_NAME;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    saveFile(CODES_FILE_NAME, recoveryCodesText(codes, email, new Date()), "text/plain");
   }
 
   return (

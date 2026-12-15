@@ -1,5 +1,6 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
+import type { ReportStatus, ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
@@ -54,6 +55,7 @@ function finishedScan() {
     },
     uncertain: null as string | null,
     analyzer: { name: "mock-1", mock: true },
+    report: null as ReportStatus | null,
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: new Date().toISOString(),
     finished_at: new Date().toISOString(),
@@ -99,6 +101,8 @@ export class FakeApi {
   scan = finishedScan();
   scanImage: Buffer | null = null;
   scanMask: Buffer | null = null;
+  /** GET /scans/{id}/report; null: none was asked for. */
+  report: ScanReport | null = null;
 
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
@@ -247,6 +251,12 @@ export class FakeApi {
         const file = call.endsWith("/image") ? this.scanImage : this.scanMask;
         return this.session() ?? (file ? { status: 200, file } : json(404, { detail: "There is no image for this scan." }));
       }
+
+      case `GET /scans/${SCAN_ID}/report`:
+        return (
+          this.session() ??
+          (this.report ? json(200, this.report) : json(404, { detail: "There is no report for this scan." }))
+        );
 
       case "POST /scans": {
         const refused = this.session();

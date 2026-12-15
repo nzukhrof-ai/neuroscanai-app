@@ -33,7 +33,7 @@ from reportlab.platypus import (
 )
 
 from app.reports.contract import SentenceCheck, SentenceStatus
-from app.schemas.reports import ReportOut
+from app.schemas.reports import CONTRADICTED_HINT, ReportOut
 
 _FONTS = Path(__file__).parent / "fonts"
 REGULAR, BOLD = "IBMPlexSans", "IBMPlexSans-SemiBold"
@@ -133,15 +133,6 @@ def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
     return table
 
 
-def contradicted_warning(count: int) -> str:
-    if count == 1:
-        return "1 sentence in this report is contradicted by the tumor outline"
-    return f"{count} sentences in this report are contradicted by the tumor outline"
-
-
-CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
-
-
 def _day(moment: datetime) -> str:
     day = moment.astimezone(UTC)
     return f"{day.day} {day:%B %Y} (UTC)"
@@ -159,10 +150,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
 
     if out.uncertain:
         yield from _box([out.uncertain], _AMBER)
-    all_checks = [*checks.findings, *checks.impression]
-    wrong = sum(check.status is SentenceStatus.CONTRADICTED for check in all_checks)
-    if wrong:
-        yield from _box([contradicted_warning(wrong), CONTRADICTED_HINT], _RED)
+    if out.contradicted:
+        yield from _box([out.contradicted, CONTRADICTED_HINT], _RED)
     if out.test_fault:
         yield from _box(["Deliberate test mistake", out.test_fault], _GREY)
     if out.location_warning:
