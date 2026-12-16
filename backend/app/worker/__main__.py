@@ -1,6 +1,7 @@
 """The worker: `uv run python -m app.worker` (from backend/, with Postgres and Redis running).
 
-Takes one job at a time from the Redis queue and processes it (app/worker/process.py); sweeps at
+Takes one job at a time from the Redis queues: scans to analyse (app/worker/process.py), then
+reports to write (app/worker/report_job.py). Sweeps at
 start-up and every minute (app/worker/sweep.py). Several workers may run at once: a scan is
 claimed in the database, so it is never processed twice. Stop with Ctrl+C. Logs name scans by id
 only, never by anything from the file.
@@ -11,13 +12,15 @@ import time
 
 from redis import Redis
 from redis.exceptions import RedisError
+from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.rate_limit import RedisContext
 from app.db.session import get_sessionmaker
 from app.services import job_queue
 from app.services.storage import FileStore
 from app.worker.process import process_scan
+from app.worker.report_job import process_report
 from app.worker.sweep import sweep
 
 logger = logging.getLogger("app.worker")
@@ -25,6 +28,25 @@ logger = logging.getLogger("app.worker")
 WAIT_SECONDS = 5  # how long one queue read blocks
 SWEEP_EVERY_SECONDS = 60
 REDIS_RETRY_SECONDS = 5
+
+
+def run_job(
+    db: Session, store: FileStore, redis: RedisContext, settings: Settings, *, queue: str, raw: str
+) -> None:
+    """One job from one of the two queues. Never raises: one bad job must not stop the worker, and
+    the sweep marks what it left behind as interrupted."""
+    is_report = queue == job_queue.report_queue_key(redis)
+    job_id = job_queue.decode_report_job(raw) if is_report else job_queue.decode_job(raw)
+    if job_id is None:
+        logger.warning("dropped a malformed job")
+        return
+    try:
+        if is_report:
+            process_report(db, store, job_id)
+        else:
+            process_scan(db, store, job_id, uncertain_threshold=settings.uncertain_threshold)
+    except Exception:
+        logger.exception("%s %s: unexpected error", "report" if is_report else "scan", job_id)
 
 
 def main() -> None:
@@ -40,7 +62,8 @@ def main() -> None:
         )
     )
     sessions = get_sessionmaker()
-    queue = job_queue.queue_key(redis)
+    # In this order: a waiting scan goes before a waiting report.
+    queues = [job_queue.queue_key(redis), job_queue.report_queue_key(redis)]
     logger.info("worker started; storage %s", settings.storage_dir)
 
     last_sweep = 0.0
@@ -50,23 +73,15 @@ def main() -> None:
                 with sessions() as db:
                     sweep(db, store, redis)
                 last_sweep = time.monotonic()
-            item = redis.client.brpop([queue], timeout=WAIT_SECONDS)
+            item = redis.client.brpop(queues, timeout=WAIT_SECONDS)
         except RedisError:
             logger.warning("Redis unreachable; retrying in %s s", REDIS_RETRY_SECONDS)
             time.sleep(REDIS_RETRY_SECONDS)
             continue
         if item is None:
             continue
-        scan_id = job_queue.decode_job(str(item[1]))
-        if scan_id is None:
-            logger.warning("dropped a malformed job")
-            continue
         with sessions() as db:
-            try:
-                process_scan(db, store, scan_id, uncertain_threshold=settings.uncertain_threshold)
-            except Exception:
-                # Never crash the loop on one scan; the sweep marks it interrupted later.
-                logger.exception("scan %s: unexpected error", scan_id)
+            run_job(db, store, redis, settings, queue=str(item[0]), raw=str(item[1]))
 
 
 if __name__ == "__main__":

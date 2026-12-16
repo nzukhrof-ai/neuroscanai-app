@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { ApiClient } from "@/lib/api/client";
-import { ApiError, UNEXPECTED_ERROR, waitText } from "@/lib/api/errors";
+import { problemText } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
 import { readImage, readMask, type GreyImage, type MaskImage } from "@/lib/viewer/image-2d";
 import { ImageError } from "@/lib/viewer/nifti";
@@ -19,11 +19,8 @@ export type ScanImageState =
   /** `maskProblem`: there should be an outline, but it could not be shown. Never left unsaid. */
   | { state: "ready"; picture: ScanPicture; maskProblem: string | null };
 
-function problemText(error: unknown): string {
-  if (error instanceof ImageError) return error.message;
-  if (!(error instanceof ApiError)) return UNEXPECTED_ERROR;
-  if (error.status !== 429 || error.retryAfter === null) return error.message;
-  return `${error.message} ${waitText(error.retryAfter)}`;
+function imageProblem(error: unknown): string {
+  return error instanceof ImageError ? error.message : problemText(error);
 }
 
 /** The image or volume of a finished scan and, if a tumor was found, its mask. */
@@ -49,7 +46,7 @@ export function useScanImage(client: ApiClient, scan: Scan): [ScanImageState, ()
         try {
           return maskFile ? await read(await maskFile) : null;
         } catch (error) {
-          maskProblem = problemText(error);
+          maskProblem = imageProblem(error);
           return null;
         }
       };
@@ -64,7 +61,7 @@ export function useScanImage(client: ApiClient, scan: Scan): [ScanImageState, ()
       if (!signal.aborted) setState({ state: "ready", picture, maskProblem });
     };
     load().catch((error: unknown) => {
-      if (!signal.aborted) setState({ state: "failed", message: problemText(error) });
+      if (!signal.aborted) setState({ state: "failed", message: imageProblem(error) });
     });
     return () => leaving.abort();
   }, [scans, id, isPng, is3d, hasMask, attempt]);

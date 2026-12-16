@@ -66,6 +66,25 @@ class Region(StrEnum):
     SELLAR_REGION = "sellar region"
 
 
+# The words that name a region in a report sentence. Together with Region this is the only list of
+# regions in the code: the report writer takes its names from Region, the report check finds them
+# with these words (D108). A test checks that every region is here.
+REGION_WORDS: dict[Region, tuple[str, ...]] = {
+    Region.FRONTAL_LOBE: ("frontal",),
+    Region.PARIETAL_LOBE: ("parietal",),
+    Region.TEMPORAL_LOBE: ("temporal",),
+    Region.OCCIPITAL_LOBE: ("occipital",),
+    Region.INSULA: ("insula", "insular"),
+    Region.BASAL_GANGLIA: ("basal ganglia", "basal ganglion"),
+    Region.THALAMUS: ("thalamus", "thalamic"),
+    Region.CORPUS_CALLOSUM: ("corpus callosum", "callosal"),
+    Region.VENTRICLES: ("ventricle", "ventricles", "ventricular"),
+    Region.BRAINSTEM: ("brainstem", "brain stem"),
+    Region.CEREBELLUM: ("cerebellum", "cerebellar"),
+    Region.SELLAR_REGION: ("sellar", "sella"),
+}
+
+
 class InvalidFindingError(ValueError):
     """An analyzer's finding breaks the contract (for example a tumor without a mask)."""
 

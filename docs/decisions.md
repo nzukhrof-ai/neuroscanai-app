@@ -953,3 +953,108 @@ that the mock model finds a tumor in them, with a side in the series.
 **The wait is said once.** "Too many requests" carried the seconds in its text, and the page added the wait from
 `Retry-After`: "Try again in 1566 seconds. Try again in 27 minutes." The API's text is now "Too many requests."; the page
 adds the wait for a 429 only, because the 503 text says it itself.
+
+## M6 commit 1: report backend (2026-12-15)
+
+**D106. The report format is the one of the RAG work package** (owner's decision).
+`{"findings": [sentences], "impression": [sentences], "sources": [chunk ids], "model": "<name>"}`, one sentence per item, so
+the real report writer plugs in without a change. The rules are in `docs/api.md`, the code in
+`app/reports/contract.py`. Two sentences in one item are refused: one status would cover both, and a wrong half
+could hide behind a right one. Statuses are kept beside the report (`checks`), never inside it. Clinical
+information, the notices and the disclaimer are added by the app, so they do not depend on a writer.
+
+**D107. The checker gets the mask file as well as the facts card** (owner's decision).
+The real check (CGVM) compares sentences with the mask itself; the mock uses only the card. The checker gets a
+`MaskFile` with the `path` and a `read()`. The file at that path is encrypted (D52), so a path alone would be of no use, and a
+decrypted copy on disk would break D62. `read()` gives the decrypted mask in memory. A result that names a mask which is
+not stored gets no report.
+(The next paragraph was replaced by D115.)
+"Verified" means that everything comparable in the sentence matches the outline. The outline does not show the tumor
+type, so "a glioma in the left frontal lobe" is "cannot verify" even when the place is right; otherwise the label would
+seem to confirm the type.
+
+**D108. One list of regions.**
+`Region` in `app/inference/contract.py` has been the list since M3 (D69). The writer takes its names from it, and the words the
+checker looks for (`REGION_WORDS`, "cerebellar" for cerebellum) stand next to it. A test checks that every region has them and
+that writer and checker agree on each. It has 12 regions: the 10 of the owner's example, plus basal ganglia and thalamus.
+
+**D109. Deliberate mistakes of the mock are marked in the stored data** (owner's decision).
+A mock that is always right would never show "Contradicted". In about 1 in 4 results with a left or right side the mock
+writer names the wrong side in one sentence, always for the same results. Such a report has `test_fault` true in the `reports`
+table, in the encrypted file and in the audit entry, and the API sends a text that says so. The checker is not
+told; it finds the mistake itself. Only a mock may set the mark: from any other writer the report is refused, so a
+real error can never be passed off as a test.
+
+**D110. Reports are written by the worker and stored as one encrypted file.**
+The real writer will be slow, so a report is a job with its own queue; waiting scans go first. One row per analysis in `reports`
+(migration 0006), and the text with its checks in a stored file of the new kind `report`, with its own key. No database
+transaction is open while the writer runs. A failed report keeps nothing and can be asked for again. The worker does one
+job at a time, so in Phase 3 a slow report will hold up new scans unless a second worker runs.
+The API says why a report names no location; the writer sees only the facts card, which does not hold the reason.
+
+**D111. "We could not confirm this is a brain MRI"** (owner's decision).
+The real gatekeeper refuses about 0.8% of real brain scans, so the message does not claim that the scan is something else, and
+says what to try: "Check the file, or try another series from the same examination." Changed now, for the mock too.
+
+## M6 commit 2: PDF export and the report schema (2026-12-15)
+
+**D112. The PDF says everything itself.**
+It leaves the app, so the disclaimer and the test-model notice are on every page, with "Page 1 of 3" so that a lost page is
+noticed. At the top: "uncertain", a warning with the number of contradicted sentences, the notice about a deliberate test
+mistake, and why no location is named. Contradicted sentences stay, marked by a word and a background, with the evidence.
+It holds no patient name, account or scan image. The only link to the scan is its random id ("Scan reference"), so whoever
+files the PDF has to note the patient themselves. It is made in memory for each request and never stored, so there is no second
+copy to encrypt or delete. Permission `download_report`, 60 an hour per account, audited as `report.downloaded`.
+The texts come from `GET /scans/{id}/report`, so page and PDF cannot differ; `test_model` was added there.
+
+**D113. All text in the PDF is escaped in one place.**
+ReportLab reads paragraphs as markup, in which an `<img>` tag opens a file or an address. Text gets into a paragraph
+only through one function that escapes it. Tested with tags that name a file and an address: they are printed as text.
+IBM Plex Sans is embedded (DESIGN.md allows it; SIL Open Font License, files from IBM/plex commit `ba3013d`), because the
+standard PDF fonts lack characters such as "≥". A character the font lacks is printed as its code, `[U+8166]`, never as an
+empty box that could hide part of a sentence.
+New packages: reportlab; for development only jsonschema, pypdf and two type packages.
+
+**D114. The report format as a JSON Schema, with a script that works alone** (owner's request).
+`report.schema.json` and `check_report.py` in `backend/app/reports/` need only Python and `jsonschema`, so a writer can be
+checked without the app. The contract in code stays the one that decides; a test runs the same valid and broken reports
+through both, and compares them on every assigned Unicode character. Only the app refuses characters that Unicode has not assigned.
+
+## After M6 commit 2: four sentence statuses (2026-12-15)
+
+**D115. A status is about the location claim only** (owner's decision; replaces the meaning of "verified" in D107).
+"Verified" read like a judgement on the whole sentence, and "Cannot verify" stood beside sentences with nothing to verify.
+Now: "Location verified" (green), "Location contradicted" (red), "Cannot verify" (grey: a location claim exists, but there is
+nothing to compare it with) and "No location claim" (a plain dash, no colour: tumor type, "the result is uncertain", "review is
+required"). Side, region and volume count as location claims. With several claims the worst status wins: contradicted, cannot
+verify, verified. So "a glioma in the left frontal lobe" is now "Location verified", and its evidence adds that the outline does not show
+the type. "There is no extension into the right hemisphere" names a side the outline cannot rule out: "Cannot verify".
+In the API the new value is `no_location_claim`; the other three keep their names, so stored reports still open. Reports written before this
+change (development data only) keep their old statuses. `report.schema.json` does not change: it describes what a writer returns,
+and statuses are never part of that (D106).
+
+## M6 commit 3: report page (2026-12-15)
+
+**D116. The report page shows what the PDF shows.**
+`/analyses/<id>/report`, opened with "Write report" or "Open report" on the result page. It waits for the report like the result page
+waits for a scan (one shared polling hook), then shows it with the notices, statuses and evidence of the PDF. Both take their
+notices from `GET /scans/{id}/report`; the warning about contradicted sentences moved there for that (`contradicted`).
+The evidence stands under each sentence. DESIGN.md says "on hover", but a touch screen has no hover, a keyboard user would miss it, and
+the PDF prints it too. The disclaimer is inside the report, after the impression, and in the footer of every page.
+The dash has the text "No location claim" for screen readers. A sentence that arrives without a check is shown as "Cannot verify", never
+as verified. The PDF is fetched through the API client, so an expired session is refreshed first and a refusal is
+shown on the page instead of being saved as a file.
+
+## M6 commit 4: design review and browser tests (2026-12-16)
+
+**D117. The evidence is always shown under its sentence** (owner's decision).
+Settles the difference between D116 and DESIGN.md, which said "on hover"; DESIGN.md is changed. Two more points of the review:
+the sidebar is as tall as the page (its links still stay in view while scrolling), and on phone width the breadcrumb shows only the
+current page name. The way back from the report is then its "Back to the result" button. A long email address in the top bar is shortened
+before the page name is.
+
+**D118. The report page is tested in Chromium, in Firefox and with a touch screen.**
+`e2e/app/report.spec.ts` runs three times; the touch run imitates a phone and taps instead of clicking. `frame.spec.ts` (sidebar and
+breadcrumb) runs in Chromium and Firefox. The other browser tests stay Chromium only. Not tested: Safari, and real phones.
+The live check `e2e/live-report.spec.ts` goes from an upload to the downloaded PDF, reads the PDF's text back with pypdf and compares it
+with the page. It uses a series for which the mock is uncertain and names the wrong side on purpose, so every warning is covered.

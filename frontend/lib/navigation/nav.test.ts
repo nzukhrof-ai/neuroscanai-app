@@ -38,6 +38,13 @@ describe("navigation", () => {
     expect(breadcrumbFor("/unknown")).toEqual([]);
   });
 
+  it("leads from a report back to its result", () => {
+    expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa/report")).toEqual([
+      { label: "Analysis result", href: "/analyses/00000000-0000-4000-8000-0000000000aa" },
+      { label: "Report" },
+    ]);
+  });
+
   it("shows the trail for a nested page", () => {
     const subpages = { "/settings/security": "Security" };
     expect(breadcrumbFor("/settings/security", subpages)).toEqual([

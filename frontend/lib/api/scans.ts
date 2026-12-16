@@ -45,9 +45,44 @@ export interface Scan {
   facts: FactsCard | null;
   /** The model that made this result (not the one new uploads go to, D95). */
   analyzer: AnalyzerInfo | null;
+  /** The state of the report about this result; null until one is asked for. */
+  report: ReportStatus | null;
   created_at: string;
   finished_at: string | null;
 }
+
+export type ReportStatus = "queued" | "processing" | "done" | "failed";
+
+/** About the location claims in a sentence only: side, region, volume (D115). */
+export type SentenceStatus = "verified" | "contradicted" | "cannot_verify" | "no_location_claim";
+
+export interface SentenceCheck {
+  status: SentenceStatus;
+  evidence: string;
+}
+
+/** GET /scans/{id}/report. Every text is ready to show; null when it does not apply. */
+export interface ScanReport {
+  status: ReportStatus;
+  error: string | null;
+  /** Null until the status is done, like `checks`. */
+  report: { findings: string[]; impression: string[]; sources: string[]; model: string } | null;
+  /** One check per sentence, in the same order. */
+  checks: { findings: SentenceCheck[]; impression: SentenceCheck[] } | null;
+  contradicted: string | null;
+  test_fault: string | null;
+  test_model: string | null;
+  clinical_information: string[];
+  location_warning: string | null;
+  uncertain: string | null;
+  verified_note: string;
+  disclaimer: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
+export const NO_REPORT_DETAIL = "There is no report for this scan.";
 
 const SCAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -74,6 +109,12 @@ export function scansApi(client: ApiClient = apiClient()) {
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
     image: async (id: string, signal?: AbortSignal) => client.download(`${scanPath(id)}/image`, signal),
+    /** Asks for the report. Harmless when there is one already; starts again after a failed one. */
+    writeReport: async (id: string) =>
+      (await client.request<{ status: ReportStatus }>("POST", `${scanPath(id)}/report`)).data,
+    report: async (id: string, signal?: AbortSignal) =>
+      (await client.request<ScanReport>("GET", `${scanPath(id)}/report`, { signal })).data,
+    reportPdf: async (id: string) => client.download(`${scanPath(id)}/report/pdf`),
     /** NIfTI (.nii.gz) on the image's grid. */
     mask: async (id: string, signal?: AbortSignal) => client.download(`${scanPath(id)}/mask`, signal),
   };

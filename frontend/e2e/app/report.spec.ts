@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+
+import type { Locator, Page } from "@playwright/test";
+
+import { SCAN_ID } from "../support/fake-api";
+import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
+import { report2d, reportOf } from "../support/synthetic-report";
+import { expect, test } from "./fixtures";
+
+// The report page. These tests run three times: Chromium, Firefox, and a phone with a touch screen
+// (playwright.ci.config.ts). Nothing here hovers: on a phone there is no hover.
+
+const PAGE = `/analyses/${SCAN_ID}/report`;
+const PDF_CALL = `GET /scans/${SCAN_ID}/report/pdf`;
+const SIZE = 64;
+
+const article = (page: Page) => page.getByRole("article", { name: "Report" });
+const row = (page: Page, sentence: string) => article(page).getByRole("listitem").filter({ hasText: sentence });
+
+test.beforeEach(({ api }) => {
+  api.signIn();
+  api.scanImage = greyPng(headPixels(SIZE), SIZE, SIZE);
+  api.scanMask = pngMask(tumorPixels(SIZE), SIZE, SIZE);
+});
+
+test.describe("reading and downloading", () => {
+  let press: (target: Locator) => Promise<void>;
+  test.beforeEach(({ hasTouch }) => {
+    press = (target) => (hasTouch ? target.tap() : target.click());
+  });
+
+  test("from the result: write the report, wait, read it, and open it again later", async ({ page, api }) => {
+    await page.goto(`/analyses/${SCAN_ID}`);
+    await press(page.getByRole("button", { name: "Write report" }));
+    await expect(page).toHaveURL(new URL(PAGE, page.url()).href);
+    await expect(page.getByRole("heading", { level: 1, name: "Report in progress" })).toBeVisible();
+    await expect(article(page)).toBeVisible();
+    expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
+
+    await press(page.getByRole("link", { name: "Back to the result" }));
+    await press(page.getByRole("link", { name: "Open report" }));
+    await expect(article(page)).toBeVisible();
+    expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
+  });
+
+  test("every sentence shows its status, and its evidence without hovering", async ({ page, api }) => {
+    const data = reportOf();
+    api.report = data;
+    await page.goto(PAGE);
+    const labels = {
+      verified: "Location verified",
+      contradicted: "Location contradicted",
+      cannot_verify: "Cannot verify",
+      no_location_claim: "No location claim",
+    };
+    for (const part of ["findings", "impression"] as const) {
+      for (const [index, sentence] of data.report![part].entries()) {
+        const { status, evidence } = data.checks![part][index]!;
+        const item = row(page, sentence);
+        await expect(item.getByText(labels[status], { exact: true })).toHaveCount(1);
+        const shown = item.getByText(`Check: ${evidence}`);
+        if (status === "no_location_claim") await expect(shown).toHaveCount(0);
+        else await expect(shown).toBeVisible();
+      }
+    }
+    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.disclaimer]) {
+      await expect(article(page).getByText(notice!)).toBeVisible();
+    }
+  });
+
+  test("a 2D image: the reason why no location is named, and no status on any sentence", async ({ page, api }) => {
+    api.report = report2d();
+    await page.goto(PAGE);
+    await expect(article(page).getByText(api.report.location_warning!)).toBeVisible();
+    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(6);
+    await expect(article(page).getByText(/^Check:/)).toHaveCount(0);
+  });
+
+  test("the PDF is saved unchanged, also when the session has to be refreshed first", async ({
+    page,
+    api,
+    allow401,
+  }) => {
+    allow401();
+    api.report = reportOf();
+    await page.goto(PAGE);
+    await expect(article(page)).toBeVisible();
+    api.expireAccessToken();
+    const saving = page.waitForEvent("download");
+    await press(page.getByRole("button", { name: "Download PDF" }));
+    const file = await saving;
+    expect(file.suggestedFilename()).toBe("neuroscanai-report-00000000.pdf");
+    expect(readFileSync(await file.path()).equals(api.reportPdf)).toBe(true);
+    expect(api.count("POST /auth/refresh")).toBe(1);
+  });
+
+  test("a failed report says why and is asked for again", async ({ page, api }) => {
+    const error = "The report could not be written. Try again.";
+    api.report = reportOf({ status: "failed", error, report: null, checks: null });
+    await page.goto(PAGE);
+    await expect(page.getByText(error)).toBeVisible();
+    await press(page.getByRole("button", { name: "Try again" }));
+    await expect(article(page)).toBeVisible();
+    expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
+  });
+});
+
+test("the report fits the window, and the PDF button can be reached with the keyboard", async ({ page, api }) => {
+  api.report = reportOf();
+  await page.goto(PAGE);
+  await expect(article(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  const button = page.getByRole("button", { name: "Download PDF" });
+  for (let i = 0; i < 30 && !(await button.evaluate((e) => e === document.activeElement)); i += 1) {
+    await page.keyboard.press("Tab");
+  }
+  const saving = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  await saving;
+  expect(api.count(PDF_CALL)).toBe(1);
+});

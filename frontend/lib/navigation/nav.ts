@@ -54,6 +54,7 @@ export const SUBPAGES: Readonly<Record<string, string>> = {
   "/settings/security": "Security",
 };
 
+const REPORT_PAGE = /^(\/analyses\/(?!new\/)[^/]+)\/report$/;
 /** One analysis's results page. Its place under History comes with the list (M7). */
 const RESULT_PAGE = /^\/analyses\/(?!new(?:\/|$))[^/]+$/;
 
@@ -66,6 +67,8 @@ export function breadcrumbFor(
   subpages: Readonly<Record<string, string>> = SUBPAGES,
 ): Crumb[] {
   if (RESULT_PAGE.test(pathname)) return [{ label: "Analysis result" }];
+  const result = REPORT_PAGE.exec(pathname)?.[1];
+  if (result) return [{ label: "Analysis result", href: result }, { label: "Report" }];
   const item = activeItem(pathname);
   if (!item) return [];
   const sub = pathname === item.href ? undefined : subpages[pathname];

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { FakeApi, SCAN_ID } from "./support/fake-api";
 import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
@@ -196,7 +197,7 @@ for (const theme of ["light", "dark"] as const) {
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoTumor();
     },
     "analysis-rejected": ({ scan }) => {
-      Object.assign(scan, { status: "rejected", error: "This does not look like a brain MRI. Upload a brain MRI scan." });
+      Object.assign(scan, { status: "rejected", error: "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination." });
       Object.assign(scan, { facts: null });
     },
     "analysis-waiting": ({ scan }) => {
@@ -222,6 +223,36 @@ for (const theme of ["light", "dark"] as const) {
       else if (api.scan.status === "processing") await expect(page.getByRole("timer")).toBeVisible();
       else await expect(page.getByTestId(api.scanMask ? "mask-layer" : "image-layer")).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`), fullPage: true });
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
+}
+
+// Report page (M6 commit 3): made-up reports. The first has every sentence status.
+for (const theme of ["light", "dark"] as const) {
+  const reports = {
+    report: reportOf(),
+    "report-2d": report2d(),
+    "report-waiting": reportOf({ status: "processing", report: null, checks: null }),
+  };
+  for (const [name, report] of Object.entries(reports)) {
+    test(`report page: ${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const api = new FakeApi().signIn();
+      api.report = report;
+      await api.install(page.context());
+      await page.goto(`/analyses/${SCAN_ID}/report`);
+      await settle(page);
+      const done = report.status === "done";
+      const waiting = page.getByRole("heading", { name: "Report in progress" });
+      await expect(done ? page.getByRole("article", { name: "Report" }) : waiting).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`), fullPage: true });
+      if (name === "report") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await page.screenshot({ path: path.join(OUT, `report-phone-${theme}.png`), fullPage: true });
+      }
       expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
     });
   }

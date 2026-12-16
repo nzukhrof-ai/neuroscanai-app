@@ -2,8 +2,10 @@
 
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { PageMessage } from "@/components/page-message";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ImageViewer } from "@/components/viewer/image-viewer";
@@ -14,6 +16,7 @@ import type { Scan } from "@/lib/api/scans";
 import { elapsedText, scanSummary } from "@/lib/results/texts";
 import { isRunning, useScan } from "@/lib/results/use-scan";
 import { useScanImage } from "@/lib/results/use-scan-image";
+import { useWriteReport } from "@/lib/results/use-write-report";
 import { useSession } from "@/lib/session/session-provider";
 
 import { FactsPanel } from "./facts-panel";
@@ -28,13 +31,32 @@ function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
   );
 }
 
-/** A page with only a message and what to do next. */
-function Message({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * "Write report" until there is one, then the way to it. A report is asked for by hand, never made
+ * by itself after an analysis (owner's answer 2, M6).
+ */
+function ReportButton({ client, scan }: { client: ApiClient; scan: Scan }) {
+  const router = useRouter();
+  const page = `/analyses/${scan.id}/report`;
+  const { busy, problem, write } = useWriteReport(client, scan.id, () => router.push(page));
+  if (scan.report !== null) {
+    return (
+      <Button asChild>
+        <Link href={page}>Open report</Link>
+      </Button>
+    );
+  }
   return (
-    <div className="grid max-w-160 justify-items-start gap-4">
-      <h1 className="text-xl font-semibold text-text">{title}</h1>
-      {children}
-    </div>
+    <>
+      <Button onClick={write} loading={busy}>
+        Write report
+      </Button>
+      {problem ? (
+        <Alert tone="error" className="order-last w-full">
+          <AlertDescription className="text-text">The report was not started. {problem}</AlertDescription>
+        </Alert>
+      ) : null}
+    </>
   );
 }
 
@@ -48,7 +70,7 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
   const queued = scan.status === "queued";
 
   return (
-    <Message title="Analysis in progress">
+    <PageMessage title="Analysis in progress">
       <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
@@ -74,7 +96,7 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
           <AlertDescription className="text-text">{problem} This page keeps checking.</AlertDescription>
         </Alert>
       ) : null}
-    </Message>
+    </PageMessage>
   );
 }
 
@@ -148,7 +170,10 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
           <h1 className="text-xl font-semibold text-text">Analysis result</h1>
           <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
         </div>
-        <NewAnalysisButton />
+        <div className="flex flex-wrap justify-end gap-2">
+          <NewAnalysisButton />
+          <ReportButton client={client} scan={scan} />
+        </div>
       </div>
 
       {scan.uncertain ? (
@@ -188,7 +213,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
 function Stopped({ scan }: { scan: Scan }) {
   const rejected = scan.status === "rejected";
   return (
-    <Message title={rejected ? "Scan not accepted" : "Analysis failed"}>
+    <PageMessage title={rejected ? "Scan not accepted" : "Analysis failed"}>
       <p className="-mt-3 text-13 text-muted">{scanSummary(scan)}</p>
       <Alert tone="error" className="w-full">
         <AlertDescription className="text-text">
@@ -199,7 +224,7 @@ function Stopped({ scan }: { scan: Scan }) {
       <TestModelNotice scan={scan} />
       {scan.facts ? <p className="text-13 text-text">{scan.disclaimer}</p> : null}
       <NewAnalysisButton primary />
-    </Message>
+    </PageMessage>
   );
 }
 
@@ -221,37 +246,37 @@ export function AnalysisResult({ id }: { id: string }) {
     content = <p className="text-13 text-muted">Loading the analysis</p>;
   } else if (state.state === "missing") {
     content = (
-      <Message title="Scan not found">
+      <PageMessage title="Scan not found">
         <p className="text-sm text-muted">
           There is no scan at this address, or it belongs to another account. Check the address, or upload the
           scan again.
         </p>
         <NewAnalysisButton primary />
-      </Message>
+      </PageMessage>
     );
   } else if (state.state === "problem") {
     content = (
-      <Message title="Analysis result">
+      <PageMessage title="Analysis result">
         <Alert tone="error" className="w-full">
           <AlertTitle>The analysis could not be loaded</AlertTitle>
           <AlertDescription className="text-text">{state.message}</AlertDescription>
         </Alert>
         <Button onClick={retry}>Try again</Button>
-      </Message>
+      </PageMessage>
     );
-  } else if (isRunning(state.scan)) {
-    content = <Waiting scan={state.scan} problem={state.problem} />;
-  } else if (state.scan.status === "done") {
-    content = <Result client={client} scan={state.scan} />;
+  } else if (isRunning(state.value)) {
+    content = <Waiting scan={state.value} problem={state.problem} />;
+  } else if (state.value.status === "done") {
+    content = <Result client={client} scan={state.value} />;
   } else {
-    content = <Stopped scan={state.scan} />;
+    content = <Stopped scan={state.value} />;
   }
 
   return (
     <>
       {/* Stays in the page while its content changes, so screen readers hear each step once. */}
       <p role="status" className="sr-only">
-        {state.state === "ready" ? ANNOUNCED[state.scan.status] : ""}
+        {state.state === "ready" ? ANNOUNCED[state.value.status] : ""}
       </p>
       {content}
     </>

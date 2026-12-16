@@ -9,7 +9,8 @@ import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
 
 import { AnalysisResult } from "./analysis-result";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
@@ -42,6 +43,7 @@ function scan(changes: Partial<Scan> = {}): Scan {
     disclaimer: DISCLAIMER,
     facts: FACTS,
     analyzer: { name: "mock-1", mock: true },
+    report: null,
     created_at: "2026-12-15T10:00:00Z",
     finished_at: "2026-12-15T10:00:05Z",
     ...changes,
@@ -73,6 +75,34 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("the report button", () => {
+  const write = `POST /scans/${ID}/report`;
+
+  it("asks for a report once and goes to its page", async () => {
+    push.mockClear();
+    const accept: Handler = () => ({ status: 202, data: { status: "queued" } });
+    const { sent } = open({ [CALL]: () => scan(), ...FILES, [write]: accept });
+    fireEvent.click(await screen.findByRole("button", { name: "Write report" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith(`/analyses/${ID}/report`));
+    expect(sent(write)).toHaveLength(1);
+  });
+
+  it("stays on the page and says why when it is refused", async () => {
+    push.mockClear();
+    open({ [CALL]: () => scan(), ...FILES, [write]: refuse(503, "Try again shortly.") });
+    fireEvent.click(await screen.findByRole("button", { name: "Write report" }));
+    expect(await screen.findByText("The report was not started. Try again shortly.")).toBeDefined();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("leads to the report when there is one, also while it is being written", async () => {
+    open({ [CALL]: () => scan({ report: "processing" }), ...FILES });
+    const link = await screen.findByRole("link", { name: "Open report" });
+    expect(link.getAttribute("href")).toBe(`/analyses/${ID}/report`);
+    expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
+  });
 });
 
 describe("a finished 2D scan", () => {
@@ -337,7 +367,7 @@ describe("before and instead of a result", () => {
   });
 
   it("rejected and failed scans show the API's reason and the way on", async () => {
-    const reason = "This does not look like a brain MRI. Upload a brain MRI scan.";
+    const reason = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
     open({ [CALL]: () => scan({ status: "rejected", error: reason, facts: null, analyzer: null }) });
     expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
     expect(screen.getByRole("alert").textContent).toBe(reason);

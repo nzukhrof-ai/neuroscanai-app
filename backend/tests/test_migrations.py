@@ -49,6 +49,7 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
         "scans",
         "stored_files",
         "analyses",
+        "reports",
     } <= tables
     assert _schema_differences(engine) == []
 
@@ -93,6 +94,46 @@ def test_existing_images_get_the_default_sequence(alembic_config: Config, engine
             ("mask", None),
             ("quarantine", None),
         }
+    finally:
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+
+
+def test_reports_can_be_undone_when_some_are_stored(alembic_config: Config, engine: Engine) -> None:
+    """Migration 0006 down: the stored kind "report" is removed with the table, other files stay."""
+    user_id, scan_id = uuid.uuid4(), uuid.uuid4()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, role, consented_at) "
+                    "VALUES (:id, 'report@example.com', :role, now())"
+                ),
+                {"id": user_id, "role": "clinician"},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO scans (id, owner_id, status, upload_format, upload_bytes) "
+                    "VALUES (:id, :owner, 'queued', 'nifti', 1)"
+                ),
+                {"id": scan_id, "owner": user_id},
+            )
+            for kind in ("mask", "report"):
+                conn.execute(
+                    text(
+                        "INSERT INTO stored_files "
+                        "(id, owner_id, scan_id, kind, wrapped_key, plaintext_bytes) "
+                        "VALUES (:id, :owner, :scan, :kind, 'k', 1)"
+                    ),
+                    {"id": uuid.uuid4(), "owner": user_id, "scan": scan_id, "kind": kind},
+                )
+        command.downgrade(alembic_config, "0005")
+        with engine.connect() as conn:
+            kinds = conn.scalars(
+                text("SELECT kind FROM stored_files WHERE scan_id = :scan"), {"scan": scan_id}
+            ).all()
+        assert kinds == ["mask"]
     finally:
         command.upgrade(alembic_config, "head")
         with engine.begin() as conn:

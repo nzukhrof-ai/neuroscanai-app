@@ -1,0 +1,220 @@
+"""The PDF: every notice it must carry, nothing it must not, and all text as plain text."""
+
+import re
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from pypdf import PdfReader
+
+from app.inference.contract import FactsCard, Hemisphere, TumorLabel
+from app.models import InputType
+from app.reports import pdf
+from app.reports.contract import Report
+from app.schemas import reports as schemas
+from app.schemas.reports import ModelOut, ReportOut
+from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE, UNCERTAIN_NOTICE
+from tests.make_report_samples import (
+    SCAN_ID,
+    checked,
+    long_report,
+    mock_report,
+    opened,
+    uncertain_fault_card,
+)
+from tests.test_reports import card, fault_card, sound_card
+
+
+def read(out: ReportOut) -> PdfReader:
+    return PdfReader(BytesIO(pdf.render_pdf(out, scan_id=SCAN_ID)))
+
+
+def flat(text: str) -> str:
+    """Line wraps are layout."""
+    return " ".join(text.split())
+
+
+def pages(out: ReportOut) -> list[str]:
+    return [flat(page.extract_text()) for page in read(out).pages]
+
+
+def text_of(out: ReportOut) -> str:
+    return " ".join(pages(out))
+
+
+def report_with(sentence: str, facts: FactsCard | None = None, **other: object) -> ReportOut:
+    facts = facts or sound_card()
+    values = {"findings": [sentence], "impression": ["Review."], "sources": [], "model": "m"}
+    return opened(facts, checked(facts, Report.model_validate(values | other)))
+
+
+def test_every_page_has_the_disclaimer_and_the_test_model_notice() -> None:
+    facts = uncertain_fault_card()
+    out = opened(facts, long_report(facts))
+    assert out.test_model == (
+        "Made with a test model: result (mock-1), report text (mock-report-1), sentence check "
+        "(mock-check-1). It has no medical meaning."
+    )
+    found = pages(out)
+    assert len(found) >= 3
+    for number, page in enumerate(found, start=1):
+        assert DISCLAIMER in page
+        assert out.test_model in page
+        assert f"Page {number} of {len(found)}" in page
+
+
+def test_no_test_model_notice_once_every_part_is_real() -> None:
+    parts: list[tuple[str, ModelOut | None]] = [("result", ModelOut(name="real", mock=False))]
+    assert schemas._test_model_notice(parts) is None
+    notice = schemas._test_model_notice([*parts, ("report text", ModelOut(name="m-1", mock=True))])
+    assert notice == "Made with a test model: report text (m-1). It has no medical meaning."
+
+    out = opened(sound_card(), mock_report(sound_card()))
+    out.test_model = None
+    assert "test model" not in text_of(out)
+    assert DISCLAIMER in text_of(out)
+
+
+def test_uncertain_is_at_the_top() -> None:
+    facts = card(confidence=0.6)
+    first = pages(opened(facts, mock_report(facts)))[0]
+    assert first.index(UNCERTAIN_NOTICE) < first.index("Clinical information")
+    assert UNCERTAIN_NOTICE not in text_of(opened(sound_card(), mock_report(sound_card())))
+
+
+def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> None:
+    facts = fault_card()
+    content = mock_report(facts)
+    text = text_of(opened(facts, content))
+    warning = text.index("1 sentence in this report is contradicted by the tumor outline")
+    assert warning < text.index(schemas.TEST_FAULT_NOTICE) < text.index("Clinical information")
+    sentence, check = content.report.findings[0], content.checks.findings[0]
+    assert check.status == "contradicted"
+    after = text[text.index(sentence) :]
+    assert after.index(check.evidence) < after.index(content.report.findings[1])
+    assert "Location contradicted" in after[: after.index(content.report.findings[1])]
+
+
+def test_no_warning_without_a_contradiction() -> None:
+    text = text_of(opened(sound_card(), mock_report(sound_card())))
+    assert "ontradicted" not in text
+    assert "on purpose" not in text
+
+
+def test_several_contradictions_are_counted() -> None:
+    out = report_with("", card(), findings=["It is on the right.", "It measures 90 ml."])
+    assert out.contradicted == "2 sentences in this report are contradicted by the tumor outline"
+    assert out.contradicted in text_of(out)
+
+
+def test_every_sentence_is_there_with_its_check() -> None:
+    facts = uncertain_fault_card()
+    content = long_report(facts)
+    text = text_of(opened(facts, content))
+    for sentence in content.report.sentences():
+        assert sentence in text
+    everything = [*content.checks.findings, *content.checks.impression]
+    for status, label in (
+        ("verified", "Location verified"),
+        ("contradicted", "Location contradicted"),
+        ("cannot_verify", "Cannot verify"),
+        ("no_location_claim", "–"),  # noqa: RUF001
+    ):
+        wanted = sum(check.status == status for check in everything)
+        assert wanted > 0
+        # The notes at the top and the bottom explain two of the labels.
+        assert len(re.findall(rf"(?<!\"){label}(?! means)", text)) == wanted
+    assert text.count("Check: ") == sum(c.status != "no_location_claim" for c in everything)
+    assert all(source in text for source in content.report.sources)
+    assert schemas.VERIFIED_NOTE in text
+
+
+@pytest.mark.parametrize(
+    ("facts", "orientation_missing", "notice"),
+    [
+        (card(input_type=InputType.IMAGE_2D), False, schemas.IMAGE_2D_NOTICE),
+        (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
+    ],
+)
+def test_the_reason_for_no_location_is_given(
+    facts: FactsCard, orientation_missing: bool, notice: str
+) -> None:
+    out = opened(facts, mock_report(facts), orientation_missing=orientation_missing)
+    assert notice in text_of(out)
+
+
+def test_no_tumor() -> None:
+    facts = card(label=TumorLabel.NO_TUMOR)
+    assert "No tumor was found." in text_of(opened(facts, mock_report(facts)))
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        '<img src="{image}" width="10" height="10"/> in the text',
+        '<img src="http://127.0.0.1:9/x.png"/> in the text',
+        '<a href="https://example.com">A link</a> & more',
+        "<b>bold</b> &lt;i&gt; &#60; <br/> <para>",
+        "An unclosed <font color='red' and a < b > c",
+        "<onDraw name='x' label='y'/> <seq/> <greek>a</greek>",
+    ],
+)
+def test_markup_is_printed_not_obeyed(sentence: str, tmp_path: Path) -> None:
+    image = tmp_path / "image.png"
+    image.write_bytes(b"not an image: opening it would fail the test")
+    sentence = sentence.replace("{image}", image.as_posix())
+    reader = read(report_with(sentence))
+    # Long words may be split over lines, so spaces are ignored.
+    printed = "".join("".join(page.extract_text().split()) for page in reader.pages)
+    assert "".join(sentence.split()) in printed
+    for page in reader.pages:
+        assert "/Annots" not in page
+        assert list(page.images) == []
+
+
+def test_markup_in_the_other_texts_is_printed_too() -> None:
+    out = report_with("A tumor is outlined on the left.", model="<b>m</b>")
+    out.test_model = "Test <b>model</b>"
+    assert out.checks is not None
+    evidence = out.checks.findings[0].model_copy(update={"evidence": "<i>why</i>"})
+    out.checks = out.checks.model_copy(update={"findings": [evidence]})
+    text = text_of(out)
+    assert "Test <b>model</b>" in text
+    assert "<i>why</i>" in text
+
+
+def test_a_character_without_a_glyph_shows_its_code() -> None:
+    assert "at least ≥ 3 cm³ [U+8166]" in text_of(report_with("at least ≥ 3 cm³ 腦"))
+
+
+def test_the_longest_possible_report_fits() -> None:
+    word = "Q" * 500
+    out = report_with(word, findings=[word] * 30, impression=[word] * 10, sources=["s" * 128] * 50)
+    printed = "".join("".join(page.split()) for page in pages(out))
+    assert printed.count("Q") == 40 * 500
+
+
+def test_no_images_no_scan_facts_beyond_the_report_and_neutral_metadata() -> None:
+    reader = read(opened(fault_card(), mock_report(fault_card())))
+    assert all(list(page.images) == [] for page in reader.pages)
+    assert reader.metadata is not None
+    assert reader.metadata.title == "Brain MRI analysis report"
+    assert reader.metadata.author == "NeuroScanAI"
+    assert "/EmbeddedFiles" not in str(reader.trailer["/Root"])
+
+
+def test_an_unfinished_report_is_refused() -> None:
+    out = opened(sound_card(), mock_report(sound_card()))
+    out.report = None
+    with pytest.raises(ValueError, match="only a finished report"):
+        pdf.render_pdf(out, scan_id=SCAN_ID)
+
+
+def test_reports_made_at_the_same_time_do_not_mix() -> None:
+    """The web process makes several at once, in threads."""
+    outs = [report_with(f"Only report {n} says this.", sources=[f"s{n}"] * 20) for n in range(24)]
+    with ThreadPoolExecutor(8) as pool:
+        texts = list(pool.map(text_of, outs))
+    for n, text in enumerate(texts):
+        assert re.findall(r"Only report (\d+) says", text) == [str(n)]

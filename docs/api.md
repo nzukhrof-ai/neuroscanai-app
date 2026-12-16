@@ -239,6 +239,7 @@ while `mock` is true (D85); it disappears by itself when Phase 3 makes a real mo
   "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "analyzer": {"name": "mock-1", "mock": true},
+  "report": "queued | processing | done | failed, or null when no report was asked for",
   "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
   "created_at": "...", "finished_at": "... or null"
 }
@@ -301,6 +302,119 @@ itself. If the connection breaks off before that size, the file is incomplete: s
 | 500 | The stored file is missing or failed its integrity check |
 
 The raw upload is never served. Every file sent is in the audit log (`scan.file_viewed`).
+
+## Reports (signed in; CSRF header on POST) — M6
+
+One report per result, written by the worker in the background from the facts card. Only your own:
+another user's scan answers 404 `Scan not found.`
+
+### The report format
+What every report writer returns: the mock now, the RAG package and the local LLM in Phase 3 (D106). Exactly
+these four keys; anything else is refused and nothing is kept:
+```json
+{
+  "findings": ["A tumor is outlined in the left hemisphere.", "It involves the frontal lobe."],
+  "impression": ["The result suggests a glioma.", "Review by a qualified specialist is required."],
+  "sources": ["<chunk id>"],
+  "model": "<name>"
+}
+```
+| Key | Rules |
+|---|---|
+| `findings` | 1 to 30 items |
+| `impression` | 1 to 10 items |
+| each item | **one sentence**, 1 to 500 characters, no line breaks, control characters or outer spaces. A second sentence in the same item (`.`, `!` or `?`, a space, a capital letter) is refused |
+| `sources` | 0 to 50 ids of the retrieved text chunks; letters, digits and `. _ : / # -`, up to 128 characters. The mock gives `[]` |
+| `model` | the writer's own registered name, up to 64 characters |
+
+Rules for the text:
+- Regions are named as in the fixed list of `GET /scans/{id}` above. The list and the words the check looks for are
+  `Region` and `REGION_WORDS` in `backend/app/inference/contract.py`, and nowhere else (D108).
+- When `hemisphere` is `cannot_verify`, a sentence with left, right, bilateral, midline or a region is refused, also
+  in a sentence such as "left or right cannot be verified". Write "side" and "region".
+- Do not name an MRI sequence (T1, T2, FLAIR, contrast): nobody has said which one the scan is (D94).
+- The text is untrusted and always shown as plain text.
+
+**Checking a file before plugging a writer in.** The same rules are a JSON Schema,
+`backend/app/reports/report.schema.json`. Copy it and `check_report.py` (same folder) anywhere, then:
+```
+pip install jsonschema
+python check_report.py my_report.json
+```
+It prints `valid`, or every problem with its place (`$.findings[0]: one sentence per item: ...`). Exit code 0 valid, 1 not
+valid, 2 not readable. From `backend/` in this repository: `uv run python -m app.reports.check_report my_report.json`.
+"Valid" is about the format only. The app also refuses a side or region when `hemisphere` is `cannot_verify`, and a `model`
+that is not the writer's own name, because those depend on the scan and the writer.
+
+A writer implements `ReportWriter` and a checker `ReportChecker` (`backend/app/reports/interfaces.py`), and is listed in
+`backend/app/reports/registry.py`.
+
+### `POST /scans/{id}/report`
+No body. 202 `{"status": "queued"}`; then poll `GET /scans/{id}/report`. Asking again never makes a second report: it
+answers with the present status, and starts over only after `failed`.
+
+| Status | When |
+|---|---|
+| 404 | `Scan not found.` (missing, or not yours) |
+| 409 | `There is no result to write a report about.` (not finished, failed or rejected) |
+| 429 | More than 20 requests an hour per account (`Retry-After`) |
+
+### `GET /scans/{id}/report`
+200:
+```json
+{
+  "status": "queued | processing | done | failed",
+  "error": "text to show when failed, or null",
+  "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1"},
+  "checks": {
+    "findings": [{"status": "verified", "evidence": "The tumor outline is in: left hemisphere."}],
+    "impression": [{"status": "no_location_claim", "evidence": "..."}]
+  },
+  "writer": {"name": "mock-report-1", "mock": true},
+  "checker": {"name": "mock-check-1", "mock": true},
+  "contradicted": "1 sentence in this report is contradicted by the tumor outline, or null",
+  "test_fault": "text to show, or null",
+  "analyzer": {"name": "mock-1", "mock": true},
+  "test_model": "which parts a test model made, or null when none",
+  "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
+  "location_warning": "why no side or region is named, or null",
+  "uncertain": "Uncertain — specialist review recommended, or null",
+  "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
+  "disclaimer": "...",
+  "created_at": "...", "finished_at": "... or null"
+}
+```
+`report`, `checks`, `writer` and `checker` are null until the status is `done`. `checks` has one entry per sentence,
+in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always.
+
+The status is about the location claims of a sentence only: side, region and volume. With several claims the worst one wins:
+contradicted, then cannot verify, then verified (D115).
+
+| Check status | Label | Meaning |
+|---|---|---|
+| `verified` | Location verified (green) | every location claim matches the tumor outline. Says nothing about the rest of the sentence |
+| `contradicted` | Location contradicted (red) | the outline shows another side, region or volume |
+| `cannot_verify` | Cannot verify (grey) | there is a location claim, but nothing to compare it with: a 2D image, no recorded orientation, no outline, or a sentence about what is absent |
+| `no_location_claim` | a plain dash, no colour | no side, region or volume in it, such as the tumor type or "Review by a qualified specialist is required." |
+
+`test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
+side, always the same ones). It is not a real error, and must not be counted as one (D109).
+
+404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
+report is in the audit log (`report.viewed`); polling an unfinished one is not.
+
+### `GET /scans/{id}/report/pdf`
+200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
+request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
+`test_fault` and `location_warning` at the top. Every sentence is kept, with its status and evidence. No patient name, no
+account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
+
+| Status | When |
+|---|---|
+| 404 | `Scan not found.` (missing, or not yours); `There is no report for this scan.` |
+| 409 | `The report is not finished.` (queued, processing or failed) |
+| 429 | More than 60 downloads an hour per account (`Retry-After`) |
+| 500 | The stored report is damaged |
 
 ## Owner command line (no endpoint)
 

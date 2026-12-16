@@ -1,0 +1,50 @@
+"""What a report writer and a report checker must implement: mocks now, the LLM and the real CGVM
+in Phase 3. Both run in the worker, never in a web request."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar
+
+from app.inference.contract import FactsCard
+from app.reports.contract import Checks, Report
+
+
+@dataclass(frozen=True)
+class WrittenReport:
+    report: Report
+    # Set only by a mock that put a mistake into the report on purpose (D109).
+    test_fault: bool = False
+
+
+class ReportWriter(ABC):
+    # Also the report's "model" value.
+    name: ClassVar[str]
+    is_mock: ClassVar[bool] = False
+
+    @abstractmethod
+    def write(self, facts: FactsCard) -> WrittenReport:
+        """The writer sees the facts card, nothing else from the scan (SECURITY.md section 13)."""
+
+
+@dataclass(frozen=True)
+class MaskFile:
+    """The segmentation mask of the result being checked.
+
+    `path` is the file on disk, which is encrypted (D52): opening it directly gives no mask.
+    `read()` returns the decrypted NIfTI (.nii.gz, 0 and 1, on the image's grid, D72) in memory.
+    Never write it to disk.
+    """
+
+    path: Path
+    read: Callable[[], bytes]
+
+
+class ReportChecker(ABC):
+    name: ClassVar[str]
+    is_mock: ClassVar[bool] = False
+
+    @abstractmethod
+    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+        """One check per sentence, in order. `mask` is None exactly when no tumor was found."""

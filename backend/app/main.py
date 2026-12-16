@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
+from app.api.reports import router as reports_router
 from app.api.scans import router as scans_router
 from app.api.security_headers import add_security_headers
 from app.api.two_factor import router as two_factor_router
@@ -94,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(two_factor_router)
     app.include_router(google_router)
     app.include_router(scans_router)
+    app.include_router(reports_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

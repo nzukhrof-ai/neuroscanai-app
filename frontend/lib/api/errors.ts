@@ -70,6 +70,13 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
   return new ApiError(response.status, UNEXPECTED_ERROR, { retryAfter });
 }
 
+/** What to tell the user about any failed call, with the wait after a rate limit (429). */
+export function problemText(error: unknown): string {
+  if (!(error instanceof ApiError)) return UNEXPECTED_ERROR;
+  if (error.status !== 429 || error.retryAfter === null) return error.message;
+  return `${error.message} ${waitText(error.retryAfter)}`;
+}
+
 /** "Try again in 3 minutes." from a Retry-After value. */
 export function waitText(seconds: number | null): string {
   if (seconds === null || seconds <= 0) return "Try again later.";

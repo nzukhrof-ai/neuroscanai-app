@@ -33,8 +33,11 @@ export function AppShell({ initialTheme, children }: { initialTheme: Theme; chil
         Skip to content
       </a>
 
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 border-r border-border bg-surface md:block">
-        <SidebarNav pathname={pathname} />
+      {/* The column is as tall as the page; the navigation in it stays in view while scrolling. */}
+      <aside className="hidden w-56 shrink-0 border-r border-border bg-surface md:block">
+        <div className="sticky top-0 h-dvh">
+          <SidebarNav pathname={pathname} />
+        </div>
       </aside>
 
       <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -66,7 +69,7 @@ export function AppShell({ initialTheme, children }: { initialTheme: Theme; chil
             <Menu aria-hidden="true" />
           </Button>
           <Breadcrumb pathname={pathname} />
-          <div className="ml-auto">
+          <div className="ml-auto min-w-0">
             <UserMenu initialTheme={initialTheme} />
           </div>
         </header>

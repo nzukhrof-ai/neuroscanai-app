@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## M0 — repository setup (done, on main)
 
@@ -434,7 +434,7 @@ What commit 5 delivered (D90 to D93):
 - Screenshots: `security-2fa-setup-light.png`, `security-2fa-setup-dark.png` (through Caddy, no
   console errors).
 
-## M5 — upload page and results viewer (done, pull request and merge pending)
+## M5 — upload page and results viewer (done, on main: PR #10, merge commit `6de138c`)
 
 Goal in simple words: pick a scan, watch it upload, then see its result on its own page next to a
 dark viewer (2D image, or slices of a 3D volume with the tumor outline). Branch `m5-upload-viewer`,
@@ -524,6 +524,61 @@ D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm aud
    opened so far is 160 MB unpacked.
 7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
 
+## M6 — report page and PDF export (in progress)
+
+Goal in simple words: a finished scan gets a "Write report" button; the report opens on its own page, with a status on
+every sentence, and can be downloaded as a PDF. Branch `m6-report-pdf`, pull request at the end. The work stops after
+each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-15):
+1. The mock writer names a wrong side on purpose in about 1 in 4 reports, marked as a test fault in the stored data.
+2. A report is started with a button, not by itself after each analysis.
+3. A contradicted sentence stays in the PDF, marked, with its evidence and a warning at the top.
+4. The gatekeeper message changes now: "We could not confirm this is a brain MRI."
+5. Report format of the RAG work package; the checker also gets the mask file; one list of regions.
+
+| Step | State |
+|---|---|
+| Commit 1: report backend (D106 to D111) | Done: `8ff3b2e`; CI green, approved (owner) |
+| Commit 2: PDF export, report schema (D112 to D114) | Done: `8c468a3`; CI green, approved (owner) |
+| Four sentence statuses (owner's review of commit 2, D115) | Done: `b09a996` |
+| Commit 3: report page, with screenshots for the design review (D116) | Done: `ab7bcb9`; CI green, design approved with three changes (owner) |
+| Commit 4: design changes, browser tests, live check, docs (D117, D118) | Done (this commit). Waiting for the owner's review |
+| Pull request | Next, after the review |
+
+What commit 1 delivered (D106 to D111):
+- `app/reports/`: the report format, the writer and checker interfaces, and the mock of each.
+- `reports` table (migration 0006), worker job with its own queue, and the sweep for stuck and lost reports.
+- `POST` and `GET /scans/{id}/report`; `GET /scans/{id}` also tells the report's status. Own reports only, encrypted, 20 an
+  hour per account, audited.
+- The open points carried over from M5: 2, 3 and 4 are met for the backend.
+- After pulling: run the migrations and restart the API and the worker.
+
+What commit 2 delivered (D112 to D114):
+- `GET /scans/{id}/report/pdf`: own finished reports only, limited, audited, never stored.
+- Disclaimer and test-model notice on every page; "uncertain" and the warning about contradicted sentences at the top.
+- `report.schema.json` and `check_report.py`, to check a report file without the app (`docs/api.md`).
+- Sample PDFs from made-up results: `uv run python -m tests.make_report_samples ..\out` from `backend/` (`out/` is not in git).
+- After pulling: `uv sync` in `backend/` and restart the API. No migration.
+
+What commit 3 delivered (D116):
+- `/analyses/<id>/report`: write, wait, read, try again after a failure, download the PDF; light, dark and phone width.
+- "Write report" or "Open report" on the result page; breadcrumb "Analysis result / Report".
+- 17 new Vitest tests. Screenshots: `report-*.png`, `report-2d-*.png`, `report-waiting-*.png`, `report-phone-*.png`, and the
+  `analysis-result*.png` ones taken again because of the new button.
+
+What commit 4 delivered (D117, D118):
+- Evidence always under its sentence (DESIGN.md changed), sidebar as tall as the page, only the page name in the breadcrumb on phones.
+- Browser suite: 8 new tests; the report page also in Firefox and with touch (55 runs in all). CI installs Firefox too.
+- Live check from upload to PDF: page and PDF say the same, the disclaimer is on every page, another account gets 404.
+- Screenshots taken again: `report-*.png`, `report-2d-*.png`, `report-phone-*.png`, and `analysis-rejected-*.png`, which still
+  had the message from before D111.
+- Not tested: Safari, real phones, volumes near the size limit (M8).
+
+Plan for the open points carried over from M5 (list above): 1 with the PDF and the page; 5 by a link on the result page;
+6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for
+checks and demos.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -575,6 +630,12 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   Patient and study identifiers are removed before anything is stored, so the matching has to
   happen in the sandboxed child, before the files are cleaned. The tables already allow it (D94,
   which also lists what is left to do).
+- **Gatekeeper wording** (owner, 2026-12-15): when the real gatekeeper rejects a scan, the message says "We could
+  not confirm this is a brain MRI", never a hard "this is not a brain MRI", because the gatekeeper refuses about
+  0.8% of real brain scans. The text is `ErrorCode.NOT_BRAIN_MRI` in `backend/app/schemas/scans.py`.
+  Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
+- **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
+  format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 
 ### M3 onwards — one place for permissions (D49)
 

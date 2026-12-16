@@ -10,7 +10,7 @@ A web app where a clinician uploads a brain MRI (a 3D scan or a single 2D image)
 3. segments (outlines) the tumor,
 4. writes a radiology-style report with a LOCAL LLM using RAG,
 5. checks every location claim in the report against the segmentation (CGVM) and marks each sentence
-   as verified, contradicted, or cannot verify.
+   as location verified, location contradicted, cannot verify, or no location claim.
 
 Team: Zukhrof Naveed (ML, Scrum Master), Sana Shahzad (backend, LLM/RAG), Ayesha Tariq (frontend, reports, docs).
 

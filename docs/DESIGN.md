@@ -24,7 +24,7 @@ Colour
 - Neutral grey scale (slate) for text, borders and backgrounds. White surfaces, very light grey page background.
 - One accent colour: clinical blue (#1F5FBF), used for primary buttons, links and focus.
 - Status colours only for meaning, always with a text label (never colour alone):
-  verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey.
+  verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
 - Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software.
 
 Shape and depth
@@ -35,7 +35,8 @@ Shape and depth
 
 Layout
 - App shell: left sidebar (Dashboard, New analysis, History, Benchmarks, Settings; Admin for admins),
-  top bar with breadcrumb and user menu.
+  top bar with breadcrumb and user menu. The sidebar runs the full height of the page.
+  On phone width the breadcrumb shows only the current page name.
 - 8px spacing grid. Max content width for forms ~640px. Data pages use full width.
 - Icons: lucide, 16px, only where they help (navigation, actions). Same stroke width everywhere.
 
@@ -44,8 +45,9 @@ Key screens
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
 - Report: looks like a real radiology report document (Clinical information, Findings, Impression).
-  Each sentence has a small status label (Verified / Contradicted / Cannot verify) and, on hover,
-  the segmentation evidence. Disclaimer at the bottom, always visible.
+  Each sentence has a small status label (Location verified / Location contradicted /
+  Cannot verify, or a plain dash for no location claim). The segmentation evidence is always
+  shown under the sentence, never only on hover. Disclaimer at the bottom, always visible.
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
 
 Copy

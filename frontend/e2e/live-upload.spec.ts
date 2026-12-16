@@ -149,7 +149,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await page.getByLabel("Scan files").setInputFiles({ name: "blank.png", mimeType: "", buffer });
   await page.getByRole("button", { name: "Upload scan" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("This does not look like a brain MRI.", { exact: false })).toBeVisible();
+  await expect(page.getByText("We could not confirm this is a brain MRI.", { exact: false })).toBeVisible();
   const { pathname } = new URL(page.url());
   const id = pathname.split("/").pop()!;
 

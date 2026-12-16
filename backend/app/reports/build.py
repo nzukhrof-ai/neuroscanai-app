@@ -1,0 +1,32 @@
+"""Write a report, refuse it if it breaks a rule that does not depend on the writer, check it."""
+
+from app.inference.contract import FactsCard, Hemisphere
+from app.reports.claims import names_location
+from app.reports.contract import StoredReport
+from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
+
+
+class InvalidReportError(ValueError):
+    """The writer's or the checker's output breaks the rules; nothing of it is kept."""
+
+
+def build_report(
+    writer: ReportWriter, checker: ReportChecker, facts: FactsCard, mask: MaskFile | None
+) -> StoredReport:
+    written = writer.write(facts)
+    report = written.report
+    if report.model != writer.name:
+        raise InvalidReportError("the report names another model")
+    if written.test_fault and not writer.is_mock:
+        raise InvalidReportError("only a mock may put a mistake in on purpose")
+    if facts.hemisphere is Hemisphere.CANNOT_VERIFY and any(
+        names_location(sentence) for sentence in report.sentences()
+    ):
+        raise InvalidReportError("a side or region was named, but location cannot be verified")
+    checks = checker.check(report, facts, mask)
+    try:
+        return StoredReport(
+            report=report, checks=checks, checker=checker.name, test_fault=written.test_fault
+        )
+    except ValueError as exc:
+        raise InvalidReportError("the checks do not fit the report") from exc

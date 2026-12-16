@@ -21,6 +21,9 @@ class Action(StrEnum):
     VIEW_SCAN = "view_scan"  # status and facts card of one's own scan
     DOWNLOAD_SCAN_FILE = "download_scan_file"  # cleaned image and mask (M5)
     DELETE_SCAN = "delete_scan"  # (M7)
+    CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
+    VIEW_REPORT = "view_report"
+    DOWNLOAD_REPORT = "download_report"  # the PDF
 
 
 _ALL_ROLES = frozenset(UserRole)
@@ -31,6 +34,9 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.VIEW_SCAN: _ALL_ROLES,
     Action.DOWNLOAD_SCAN_FILE: _ALL_ROLES,
     Action.DELETE_SCAN: _ALL_ROLES,
+    Action.CREATE_REPORT: _ALL_ROLES,
+    Action.VIEW_REPORT: _ALL_ROLES,
+    Action.DOWNLOAD_REPORT: _ALL_ROLES,
 }
 
 NOT_ALLOWED = "Your account cannot do this."

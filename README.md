@@ -119,6 +119,9 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 | Move the image | "Move" and drag; arrow keys in 2D, Shift and the arrow keys in 3D |
 | Back to the start | "Reset view" or 0; "Jump to tumor" for the slice |
 
+4. Choose "Write report". Each sentence gets a status and, when it names a side, region or volume, what the outline shows.
+   "Download PDF" saves the same report.
+
 Results come from a test model: they show how the app works and mean nothing medically. The address of a result
 (`/analyses/<id>`) keeps working; a list of your scans comes with M7.
 A single folder of DICOM files works too. Accepted: DICOM, DICOM zip, NIfTI, PNG and JPEG; compressed DICOM is not yet.
@@ -162,7 +165,7 @@ npm run lint
 npm run typecheck
 ```
 
-Browser tests (Playwright). The first time: `npx playwright install chromium`.
+Browser tests (Playwright). The first time: `npx playwright install chromium firefox`.
 
 ```
 cd frontend
@@ -174,6 +177,8 @@ $env:E2E_LIVE="1"; npx playwright test e2e/live-auth.spec.ts
 $env:E2E_LIVE="1"; npx playwright test e2e/live-upload.spec.ts
                                   # live uploads (also needs the worker): an 80 MB series, 2D and 3D scans up to the viewer,
                                   # a rejected scan. Creates two accounts; the API allows 10 sign-ups an hour per address
+$env:E2E_LIVE="1"; npx playwright test e2e/live-report.spec.ts
+                                  # live, from an upload to the PDF (also needs the worker). Creates two accounts
 ```
 
 The same checks run in GitHub Actions on every push (the browser suite included), plus Semgrep and Gitleaks.

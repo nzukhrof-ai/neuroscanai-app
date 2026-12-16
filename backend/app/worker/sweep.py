@@ -9,6 +9,8 @@
 4. Files on disk older than ORPHAN_MIN_AGE that have no database row (a crash or rollback after the
    file was written) or were never finished (".part"): deleted. They cannot be read anyway, since
    their key is gone or was never stored.
+5. Reports: "processing" for more than STALE_AFTER is marked failed; queued but missing from the
+   Redis queue is queued again. A waiting report holds no raw upload, so it does not expire.
 """
 
 import logging
@@ -21,13 +23,14 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import RedisContext
+from app.core.rate_limit import RedisContext, RedisUnavailableError
 from app.core.time import utcnow
-from app.models import Scan, ScanStatus, StoredFile
+from app.models import ReportRecord, ReportStatus, Scan, ScanStatus, StoredFile
 from app.services import job_queue
 from app.services.storage import ENCRYPTED_SUFFIX, PARTIAL_SUFFIX, FileStore
 from app.worker.errors import ErrorCode
 from app.worker.process import finish
+from app.worker.report_job import ReportError, finish_report
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +46,8 @@ class SweepReport:
     expired: int = 0
     requeued: int = 0
     orphans_removed: int = 0
+    reports_interrupted: int = 0
+    reports_requeued: int = 0
 
 
 def _give_up(
@@ -81,6 +86,34 @@ def _requeue(db: Session, redis: RedisContext, now: datetime) -> int:
     except RedisError:
         logger.warning("sweep could not reach Redis; lost jobs are queued at the next sweep")
     return count
+
+
+def _sweep_reports(db: Session, redis: RedisContext, now: datetime, report: SweepReport) -> None:
+    stale = db.scalars(
+        select(ReportRecord)
+        .where(
+            ReportRecord.status == ReportStatus.PROCESSING,
+            ReportRecord.updated_at < now - STALE_AFTER,
+        )
+        .with_for_update(skip_locked=True)
+    ).all()
+    for record in stale:
+        finish_report(db, record, ReportError.INTERRUPTED)
+        report.reports_interrupted += 1
+    db.commit()
+    waiting = db.scalars(
+        select(ReportRecord.id).where(
+            ReportRecord.status == ReportStatus.QUEUED, ReportRecord.updated_at < now - RESEND_AFTER
+        )
+    ).all()
+    key = job_queue.report_queue_key(redis)
+    try:
+        for report_id in waiting:
+            if redis.client.lpos(key, job_queue.encode_report_job(report_id)) is None:
+                job_queue.enqueue_report(redis, report_id)
+                report.reports_requeued += 1
+    except (RedisError, RedisUnavailableError):
+        logger.warning("sweep could not reach Redis; lost jobs are queued at the next sweep")
 
 
 def _remove_orphans(db: Session, store: FileStore, now: datetime) -> int:
@@ -133,8 +166,9 @@ def sweep(
     )
     report.expired = _give_up(db, store, expired, ScanStatus.QUEUED, ErrorCode.EXPIRED)
     report.requeued = _requeue(db, redis, now)
+    _sweep_reports(db, redis, now, report)
     report.orphans_removed = _remove_orphans(db, store, now)
     db.rollback()
-    if report.interrupted or report.expired or report.requeued or report.orphans_removed:
+    if report != SweepReport():
         logger.info("sweep: %s", report)
     return report

@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.inference.contract import FactsCard
-from app.models import InputType, ScanStatus, UploadFormat
+from app.models import InputType, ReportStatus, ScanStatus, UploadFormat
 from app.worker.errors import ErrorCode
 
 # CLAUDE.md: on every result and report.
@@ -32,7 +32,11 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
     ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
     ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
-    ErrorCode.NOT_BRAIN_MRI: "This does not look like a brain MRI. Upload a brain MRI scan.",
+    # Never "this is not a brain MRI": the real gatekeeper refuses about 0.8% of real brain scans.
+    ErrorCode.NOT_BRAIN_MRI: (
+        "We could not confirm this is a brain MRI. "
+        "Check the file, or try another series from the same examination."
+    ),
     ErrorCode.NO_IMAGE_DATA: "The file holds no images. Upload the image files of the series.",
     ErrorCode.MULTIPLE_SERIES: "The zip holds more than one series. Upload one series at a time.",
     ErrorCode.IRREGULAR_SLICES: (
@@ -85,6 +89,8 @@ class ScanOut(BaseModel):
     uncertain: str | None
     # The analyzer that made this result; null until there is one.
     analyzer: AnalyzerOut | None
+    # The state of the report about this result; null until one is asked for.
+    report: ReportStatus | None
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None

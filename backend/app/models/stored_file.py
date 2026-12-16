@@ -30,6 +30,7 @@ class FileKind(StrEnum):
     QUARANTINE = "quarantine"  # the raw upload; never served, deleted after processing
     IMAGE = "image"  # the cleaned scan (NIfTI volume or re-encoded image)
     MASK = "mask"  # the segmentation mask (NIfTI)
+    REPORT = "report"  # the report with its sentence checks (JSON, app/reports/contract.py)
 
 
 class MriSequence(StrEnum):
@@ -66,8 +67,8 @@ class StoredFile(Base):
             values_callable=lambda kinds: [k.value for k in kinds],
         )
     )
-    # Set for every image, never for a mask (one mask covers all sequences of a scan). A quarantine
-    # file may carry one, for uploads that name their sequence (Phase 3).
+    # Set for every image, never for a mask (one mask covers all sequences of a scan) or a
+    # report. A quarantine file may carry one, for uploads that name their sequence (Phase 3).
     sequence: Mapped[MriSequence | None] = mapped_column(
         Enum(
             MriSequence,
@@ -85,7 +86,8 @@ class StoredFile(Base):
     __table_args__ = (
         CheckConstraint("plaintext_bytes >= 0", name="plaintext_bytes_non_negative"),
         CheckConstraint(
-            "(kind <> 'image' OR sequence IS NOT NULL) AND (kind <> 'mask' OR sequence IS NULL)",
+            "(kind <> 'image' OR sequence IS NOT NULL) "
+            "AND (kind NOT IN ('mask', 'report') OR sequence IS NULL)",
             name="sequence_matches_kind",
         ),
         Index(
