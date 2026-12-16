@@ -38,8 +38,8 @@ export function fakeApi(handlers: Record<string, Handler>) {
     async download(path: string) {
       return (await client.request<ArrayBuffer>("GET", path)).data;
     },
-    async downloadBlob(path: string) {
-      return (await client.request<Blob>("GET", path)).data;
+    async downloadBlob(path: string, body?: unknown) {
+      return (await client.request<Blob>(body === undefined ? "GET" : "POST", path, { body })).data;
     },
     onSessionEnded: () => () => undefined,
     resetCsrf() {},

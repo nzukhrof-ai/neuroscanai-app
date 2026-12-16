@@ -1091,6 +1091,7 @@ The audit log keeps `scan.deleted` with the scan's random id and the number of f
 stored, like the PDF (D112). Files are decrypted piece by piece, so a large account needs no memory, and no database connection is
 held meanwhile. Each file is checked to its end before it goes in; a damaged one is left out and named in `result.json`, so it does
 not cost the user the rest. The address is under `/auth`, which Caddy already sends to the API (D75).
+(Replaced by D123: the next three sentences.)
 Not inside: the raw upload, secrets and hashes, and the security log (SECURITY.md section 11 lists scans, results, reports and
 account info). The page and the README say so. The password is not asked for again; the export is limited to 5 an hour and audited.
 Orientation: a single DICOM slice without position data now counts as `orientation_missing`, so its result shows the notice of
@@ -1101,3 +1102,24 @@ Sequence: `t1c` is given with `"known": false` and a note that it is only a defa
 Found on the way: FastAPI's `@app.middleware("http")` ends a reply normally when its body fails halfway, so a broken-off zip looked
 complete. The CSRF check and the security headers are now plain ASGI middleware with the same rules; a test runs a real server.
 In the tables, a finished scan without a report shows "Write report", which opens the report page with its button.
+
+## M7 commit 3: delete my account (2026-12-16)
+
+**D123. The export asks who is there, and holds one's own security log** (owner's decision; replaces part of D122).
+Export and deletion need the password again and, with 2FA on, a code, as the two-factor settings do (D42): a stolen session alone
+can neither take everything nor destroy it. The check is in one place (`app/api/owner_check.py`), and wrong answers count toward the
+sign-in lockout. The export is therefore a `POST`: a password does not belong in an address, and no link can start it.
+`security-log.json` has the user's sign-ins, failed sign-ins, password and 2FA changes and earlier exports, with the IP address.
+Entries about scans and reports are left out. A change an administrator made to the account is inside without saying who it was.
+A failed sign-in can carry the address of somebody who tried to get in; that is what the owner of an account wants to see.
+Found on the way: the user row was locked but not read again, so two requests at the same moment could have used one code
+twice. It is read again now.
+
+**D124. Deleting an account.**
+One transaction deletes the user row, and the database deletes everything that points to it, keys included (SECURITY.md section 9). A
+test fills every table and checks that nothing is left, so a table added later cannot be forgotten. The files go after that, as in D121.
+Uploads wait for the same lock on the user row: one that is still arriving is refused and leaves nothing behind. Rows are
+locked in the usual order; a test runs deletions against reports and renewed sessions on real parallel connections.
+The audit log keeps its entries, as the privacy notice says: without the account, the random id in them leads to nothing. They still
+hold the IP addresses of sign-ins. No waiting period and no undo: SECURITY.md asks for a permanent deletion, and "Download my
+data" is on the same page. Admins are refused (D119).

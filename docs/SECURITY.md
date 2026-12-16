@@ -72,8 +72,10 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 11. Privacy (GDPR-style)
 - Consent checkbox and privacy notice at sign-up.
-- Export my data (zip of scans, results, reports, account info).
+- Export my data (zip of scans, results, reports, account info, and the user's own security log entries: sign-ins,
+  password and 2FA changes; nothing about other users).
 - Delete my data permanently (files, database rows, keys). Confirmation required.
+- Export and account deletion ask for the password again, and for a 2FA code if it is on.
 - LLM runs locally (Ollama). No scan data, report or prompt leaves the server. No analytics trackers.
 
 ## 12. Audit log

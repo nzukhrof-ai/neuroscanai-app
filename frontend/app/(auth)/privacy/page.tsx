@@ -72,10 +72,11 @@ export default function PrivacyPage() {
 
       <Section title="Security log">
         <p>
-          Sign-ins, failed sign-ins, changes to two-factor settings, uploads, analyses, report views,
+          Sign-ins, failed sign-ins, password and two-factor changes, uploads, analyses, report views,
           downloads, deletions and administrator actions are recorded with the time and, for
           sign-in events, the network (IP) address. The log helps find misuse. It cannot be changed,
-          and it is kept after an account is deleted. It never holds passwords, codes, scan content
+          and it is kept after an account is deleted. It then names the account only by a random number that
+          leads to nothing. It never holds passwords, codes, scan content
           or patient details.
         </p>
       </Section>
@@ -101,10 +102,10 @@ export default function PrivacyPage() {
 
       <Section title="Your choices">
         <p>
-          You can download a copy of your data in Settings, under Your data, and delete a scan with
-          everything made from it in History. Deleting your account and all its data permanently will
-          be available in Settings. Until then, ask the project team. Your data is kept until you
-          delete it; the security log is kept as described above.
+          In Settings, under Your data, you can download a copy of your data, with your own sign-ins
+          and password and two-factor changes from the security log, and delete your account with
+          everything in it, permanently. In History you can delete a single scan with everything made
+          from it. Your data is kept until you delete it; the security log is kept as described above.
         </p>
       </Section>
 

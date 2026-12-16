@@ -41,11 +41,17 @@ def _user(role: UserRole, *, verified: bool = True) -> User:
 
 
 @pytest.mark.parametrize("role", list(UserRole))
-@pytest.mark.parametrize("action", list(Action))
+@pytest.mark.parametrize("action", [a for a in Action if a is not Action.DELETE_ACCOUNT])
 def test_every_role_may_act_on_its_own_scans_today(role: UserRole, action: Action) -> None:
     user = _user(role)
     assert is_allowed(user, action)
     require(user, action)  # does not raise
+
+
+def test_admins_give_up_the_role_before_deleting_their_account() -> None:
+    assert is_allowed(_user(UserRole.CLINICIAN), Action.DELETE_ACCOUNT)
+    assert is_allowed(_user(UserRole.RESEARCHER), Action.DELETE_ACCOUNT)
+    assert not is_allowed(_user(UserRole.ADMIN), Action.DELETE_ACCOUNT)
 
 
 @pytest.mark.parametrize("action", list(Action))

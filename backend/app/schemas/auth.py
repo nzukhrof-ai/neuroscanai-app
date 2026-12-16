@@ -139,6 +139,19 @@ class TwoFactorChangeIn(StrictModel):
     code: Code
 
 
+class OwnerProofIn(StrictModel):
+    """It is really the owner: the password (if the account has one) and, with the authenticator
+    app on, a code (app/api/owner_check.py)."""
+
+    password: CurrentPassword
+    code: Code | None = None
+
+
+class DeleteAccountIn(OwnerProofIn):
+    # The box "this cannot be undone", so that no other call can delete an account by accident.
+    confirm: Literal[True]
+
+
 class RecoveryCodesOut(BaseModel):
     recovery_codes: list[str]
     detail: str

@@ -5,10 +5,14 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import totp
+from app.core.config import Settings
+from app.core.crypto import FieldCipher
 from app.core.mailer import OutgoingEmail
 from app.core.passwords import hash_password
 from app.core.time import utcnow
 from app.models import AuditLog, User, UserRole
+from app.services.two_factor import secret_context
 
 PASSWORD = "quiet lantern orbit shelf"
 
@@ -31,6 +35,16 @@ def add_user(
     db.add(user)
     db.commit()
     return user
+
+
+def turn_on_2fa(db: Session, settings: Settings, user: User) -> str:
+    """The authenticator app is on; returns its secret, for making codes."""
+    secret = totp.new_secret()
+    cipher = FieldCipher(settings.master_key_bytes)
+    user.totp_secret_enc = cipher.encrypt(secret.encode("ascii"), context=secret_context(user.id))
+    user.totp_enabled_at = utcnow()
+    db.commit()
+    return secret
 
 
 def token_from(email: OutgoingEmail) -> str:

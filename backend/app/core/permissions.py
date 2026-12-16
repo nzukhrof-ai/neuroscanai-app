@@ -25,6 +25,7 @@ class Action(StrEnum):
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF
     EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
+    DELETE_ACCOUNT = "delete_account"  # one's own, with everything in it (M7)
 
 
 _ALL_ROLES = frozenset(UserRole)
@@ -39,6 +40,8 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.VIEW_REPORT: _ALL_ROLES,
     Action.DOWNLOAD_REPORT: _ALL_ROLES,
     Action.EXPORT_DATA: _ALL_ROLES,
+    # Admins give up that role first, on the command line (D119).
+    Action.DELETE_ACCOUNT: _ALL_ROLES - {UserRole.ADMIN},
 }
 
 NOT_ALLOWED = "Your account cannot do this."

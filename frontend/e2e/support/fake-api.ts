@@ -136,6 +136,8 @@ export class FakeApi {
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
   dataZip = Buffer.from("PK synthetic");
+  /** The user deleted the account. */
+  deleted = false;
 
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
@@ -241,6 +243,16 @@ export class FakeApi {
     return null;
   }
 
+  /** The password again and, with the app on, a code (docs/api.md, "Confirming the owner"). */
+  private owner(body: Record<string, unknown> | Reply): Reply | null {
+    if ("status" in body) return body as Reply;
+    const { password, code } = body as Record<string, unknown>;
+    if (this.user.two_factor_enabled && !code) return json(401, { detail: "Enter a code from your authenticator app." });
+    if (this.user.has_password && password !== PASSWORD) return json(401, { detail: "Password is incorrect." });
+    if (this.user.two_factor_enabled && !this.codeMatches(code, true)) return json(401, { detail: WRONG_CODE });
+    return null;
+  }
+
   private startSession(): Reply {
     this.signedIn = true;
     this.accessValid = true;
@@ -313,8 +325,25 @@ export class FakeApi {
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
 
-      case "GET /auth/me/export":
-        return this.session() ?? { status: 200, file: this.dataZip };
+      case "POST /auth/me/export":
+        return this.session() ?? this.owner(this.body(request, ["password", "code"])) ?? { status: 200, file: this.dataZip };
+
+      case "POST /auth/me/delete": {
+        const refused = this.session();
+        if (refused) return refused;
+        if (this.user.role === "admin") {
+          return json(403, { detail: "An admin account cannot be deleted. Ask the system owner to change its role first." });
+        }
+        const body = this.body(request, ["password", "code", "confirm"]);
+        if (!("status" in body) && body.confirm !== true) {
+          return json(422, { detail: [{ loc: ["body", "confirm"], msg: "Input should be true" }] });
+        }
+        const notOwner = this.owner(body);
+        if (notOwner) return notOwner;
+        this.signedIn = false;
+        this.deleted = true;
+        return { status: 204 };
+      }
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });
@@ -386,7 +415,7 @@ export class FakeApi {
       case "POST /auth/login": {
         const body = this.body(request, ["email", "password"]);
         if ("status" in body) return body as Reply;
-        if (body.email !== this.user.email || body.password !== PASSWORD) {
+        if (this.deleted || body.email !== this.user.email || body.password !== PASSWORD) {
           return json(401, { detail: "Email or password is incorrect." });
         }
         if (this.user.two_factor_enabled) {

@@ -19,14 +19,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { authApi, type User } from "@/lib/api/auth";
+import { authApi, type OwnerProof, type User } from "@/lib/api/auth";
 import { apiClient, type ApiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 
 export type SessionStatus = "loading" | "signed_in" | "signed_out" | "unavailable";
 
-/** Why the user is signed out, when it was not their own choice. */
-export type SignedOutReason = "session_ended" | null;
+/** Why the user is signed out, when they did not simply sign out. */
+export type SignedOutReason = "session_ended" | "account_deleted" | null;
 
 export interface SessionValue {
   status: SessionStatus;
@@ -40,6 +40,8 @@ export interface SessionValue {
   reload(): Promise<void>;
   signOut(): Promise<void>;
   signOutEverywhere(): Promise<void>;
+  /** Deletes the account for good and signs out every tab. Throws when the API refuses. */
+  deleteAccount(proof: OwnerProof): Promise<void>;
   /** The API client of this session, for pages' own calls (tests pass a fake one). */
   client: ApiClient;
 }
@@ -156,9 +158,18 @@ export function SessionProvider({
     broadcast({ type: "signed-out" });
   }, [auth, broadcast]);
 
+  const deleteAccount = useCallback(
+    async (proof: OwnerProof) => {
+      await auth.deleteAccount(proof);
+      setState({ status: "signed_out", user: null, reason: "account_deleted", problem: null });
+      broadcast({ type: "signed-out" });
+    },
+    [auth, broadcast],
+  );
+
   const value = useMemo<SessionValue>(
-    () => ({ ...state, signedIn, reload, signOut, signOutEverywhere, client: api }),
-    [state, signedIn, reload, signOut, signOutEverywhere, api],
+    () => ({ ...state, signedIn, reload, signOut, signOutEverywhere, deleteAccount, client: api }),
+    [state, signedIn, reload, signOut, signOutEverywhere, deleteAccount, api],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -107,7 +107,19 @@ theft and ends the session.
 ### `GET /auth/me`
 200 `{"id", "email", "role", "two_factor_enabled", "has_password"}` or 401.
 
-### `GET /auth/me/export`
+### Confirming the owner (D123)
+Some calls must not be possible with a stolen session alone. Their body has `password` (left out for accounts without one,
+which must have signed in within the last 10 minutes) and `code` (only with 2FA on; a recovery code works too):
+
+| Answer | When |
+|---|---|
+| 401 `Password is incorrect.` or `The code is incorrect. ...` | counts toward the sign-in lockout |
+| 401 `Enter a code from your authenticator app.` | 2FA is on and no code was sent; not counted |
+| 403 `For your security, sign in again before you do this.` | no password, and the last sign-in is too long ago |
+| 429 | locked, or more than 20 attempts in 15 minutes per account (shared with `/auth/2fa`) |
+
+### `POST /auth/me/export`
+Body: `{"password", "code"}`, see "Confirming the owner".
 200 `application/zip`, as an attachment named `neuroscanai-data-<date>.zip`: your account, scans, results and reports (D122).
 Made while it is sent and never stored, so there is no `Content-Length`; a reply that breaks off is a failed download.
 
@@ -115,13 +127,19 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 |---|---|
 | `README.txt` | what is inside, and what must not be read into it |
 | `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
+| `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"` |
 | `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
 | `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
 
 `orientation` is `{"known", "note"}`, `mri_sequence` is `{"label", "known", "note"}`; `known` is always false for the sequence (D94).
-A damaged file is left out and named. The raw upload and the security log are not inside. 429 after 5 exports an hour per
+A damaged file is left out and named. The raw upload and the log entries about scans and reports are not inside. 429 after 5 exports an hour per
 account (`Retry-After`). In the audit log as `account.data_exported`.
+
+### `POST /auth/me/delete`
+Body: `{"password", "code", "confirm": true}`, see "Confirming the owner". Deletes the account with every scan, result, report,
+file and key, at once and without undo (D124). 204, clears the session cookies; every other session ends too. The owner gets an
+email. 403 for admins, who give up that role first. In the audit log as `account.deleted`.
 
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.

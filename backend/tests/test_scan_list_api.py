@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.api.scans import SCAN_NOT_FOUND
@@ -303,15 +303,15 @@ def test_a_scan_deleted_while_it_is_analysed_stays_deleted(
 
 
 def test_deleting_while_a_report_is_asked_for_or_written_never_deadlocks(
-    engine: Engine, store: FileStore, redis: RedisContext
+    committed: Engine, store: FileStore, redis: RedisContext
 ) -> None:
     """Real parallel connections, so the locks are real. Every round ends with the scan gone."""
-    with Session(engine) as db:
+    with Session(committed) as db:
         user_id = add_user(db, f"parallel-{uuid.uuid4().hex}@example.com").id
     problems: list[BaseException] = []
 
     def ask(scan_id: uuid.UUID) -> None:
-        with Session(engine) as db:
+        with Session(committed) as db:
             owner = db.get_one(User, user_id)
             try:
                 report_service.request_report(
@@ -330,27 +330,22 @@ def test_deleting_while_a_report_is_asked_for_or_written_never_deadlocks(
                 problems.append(exc)
 
     def remove(scan_id: uuid.UUID) -> None:
-        with Session(engine) as db:
+        with Session(committed) as db:
             owner = db.get_one(User, user_id)
             try:
                 scan_service.delete_own_scan(db, store, user=owner, scan_id=scan_id)
             except BaseException as exc:
                 problems.append(exc)
 
-    try:
-        for _ in range(10):
-            with Session(engine) as db:
-                owner = db.get_one(User, user_id)
-                scan_id = add_scan(db, owner, label=TumorLabel.NO_TUMOR).id
-            threads = [threading.Thread(target=job, args=(scan_id,)) for job in (ask, remove)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(30)
-            with Session(engine) as db:
-                assert db.get(Scan, scan_id) is None
-        assert problems == []
-    finally:
-        with Session(engine) as db:
-            db.execute(delete(User).where(User.id == user_id))
-            db.commit()
+    for _ in range(10):
+        with Session(committed) as db:
+            owner = db.get_one(User, user_id)
+            scan_id = add_scan(db, owner, label=TumorLabel.NO_TUMOR).id
+        threads = [threading.Thread(target=job, args=(scan_id,)) for job in (ask, remove)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        with Session(committed) as db:
+            assert db.get(Scan, scan_id) is None
+    assert problems == []

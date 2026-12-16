@@ -1,4 +1,4 @@
-"""GET /auth/me/export: everything of one user and nothing of anyone else, honest about what is not
+"""POST /auth/me/export: everything of one user and nothing of anyone else, honest about what is not
 known, and whole or not at all. Real database, Redis, worker and child; synthetic data only."""
 
 import gzip
@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx2
 import nibabel as nib
+import pyotp
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
@@ -21,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.account import ZipResponse
+from app.api.cookies import ACCESS_COOKIE
 from app.core import permissions
 from app.core.config import Settings
 from app.core.file_crypto import CHUNK_BYTES
@@ -40,16 +42,18 @@ from app.models import (
 )
 from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE
 from app.services import data_export
+from app.services.audit import AuditEvent, record_event
 from app.services.storage import FileStore
 from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
-from tests.helpers import add_user, audit_events
+from tests.helpers import PASSWORD, add_user, audit_events, turn_on_2fa
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, damage_image, finished_scan, sign_in
 
 EXPORT = "/auth/me/export"
+PROOF = {"password": PASSWORD}
 
 
 @pytest.fixture
@@ -90,7 +94,7 @@ def whole_scan(db: Session, store: FileStore, user: User, **changes: Any) -> Sca
 
 
 def export(client: TestClient) -> zipfile.ZipFile:
-    response = client.get(EXPORT)
+    response = client.post(EXPORT, json=PROOF)
     assert response.status_code == 200
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert archive.testzip() is None  # every checksum fits
@@ -110,12 +114,12 @@ def result_of(archive: zipfile.ZipFile, scan: Scan) -> dict[str, Any]:
 
 
 def test_an_empty_account(client: TestClient, db: Session, user: User) -> None:
-    response = client.get(EXPORT)
+    response = client.post(EXPORT, json=PROOF)
     assert response.headers["content-type"] == "application/zip"
     assert "content-length" not in response.headers
     assert f"neuroscanai-data-{utcnow():%Y-%m-%d}.zip" in response.headers["content-disposition"]
     archive = zipfile.ZipFile(io.BytesIO(response.content))
-    assert archive.namelist() == ["README.txt", "account.json"]
+    assert archive.namelist() == ["README.txt", "account.json", "security-log.json"]
     assert DISCLAIMER in archive.read("README.txt").decode()
 
 
@@ -176,7 +180,7 @@ def test_another_users_data_is_never_inside(
     other = add_user(db, "other@example.com")
     foreign = whole_scan(db, store, other)
     mine = whole_scan(db, store, user)
-    response = client.get(EXPORT)
+    response = client.post(EXPORT, json=PROOF)
     names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
     assert [n for n in names if str(mine.id) in n]
     assert not [n for n in names if str(foreign.id) in n]
@@ -315,16 +319,16 @@ def test_export_needs_a_session_the_right_and_is_limited(
     client: TestClient, db: Session, user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(data_export, "EXPORTS_PER_USER", Limit("export-test", 1, 3600))
-    assert client.get(EXPORT).status_code == 200
-    limited = client.get(EXPORT)
+    assert client.post(EXPORT, json=PROOF).status_code == 200
+    limited = client.post(EXPORT, json=PROOF)
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) > 0
 
     rules = {**permissions._RULES, Action.EXPORT_DATA: frozenset[Any]()}
     monkeypatch.setattr(permissions, "_RULES", rules)
-    assert client.get(EXPORT).status_code == 403
-    client.cookies.clear()
-    assert client.get(EXPORT).status_code == 401
+    assert client.post(EXPORT, json=PROOF).status_code == 403
+    client.cookies.delete(ACCESS_COOKIE)
+    assert client.post(EXPORT, json=PROOF).status_code == 401
 
 
 def test_export_is_audited_once(
@@ -334,3 +338,76 @@ def test_export_is_audited_once(
     export(client)
     entries = [e for e in audit_events(db) if e.event_type == "account.data_exported"]
     assert [(e.actor_user_id, dict(e.details)) for e in entries] == [(user.id, {"scans": 1})]
+
+
+# ---------------------------------------------------------------- the owner, and their own log
+
+
+def test_export_asks_for_the_password_and_counts_wrong_ones(
+    client: TestClient, db: Session, user: User
+) -> None:
+    missing = client.post(EXPORT, json={})
+    wrong = client.post(EXPORT, json={"password": "not the password"})
+    assert (missing.status_code, wrong.status_code) == (401, 401)
+    assert wrong.json() == {"detail": "Password is incorrect."}
+    db.refresh(user)
+    assert user.failed_login_count == 2
+    assert not [e for e in audit_events(db) if e.event_type == "account.data_exported"]
+    assert client.get(EXPORT).status_code == 405  # no link can start an export
+
+
+def test_export_asks_for_a_code_when_the_app_is_on(
+    client: TestClient, db: Session, user: User, settings: Settings
+) -> None:
+    secret = turn_on_2fa(db, settings, user)
+    no_code = client.post(EXPORT, json=PROOF)
+    assert no_code.json() == {"detail": "Enter a code from your authenticator app."}
+    assert no_code.status_code == 401
+    db.refresh(user)
+    assert user.failed_login_count == 0  # nothing was guessed
+    assert client.post(EXPORT, json={**PROOF, "code": "000000"}).status_code == 401
+    good = {**PROOF, "code": pyotp.TOTP(secret).now()}
+    assert client.post(EXPORT, json=good).status_code == 200
+    assert client.post(EXPORT, json=good).status_code == 401  # a code works once
+
+
+def test_the_export_holds_ones_own_security_log_and_nobody_elses(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    other = add_user(db, "other@example.com")
+    record_event(db, AuditEvent.LOGIN_SUCCEEDED, actor_user_id=other.id, details={"ip": "9.9.9.9"})
+    record_event(db, AuditEvent.LOGIN_FAILED, details={"reason": "unknown_email", "ip": "8.8.8.8"})
+    record_event(db, AuditEvent.PASSWORD_RESET_COMPLETED, actor_user_id=user.id)
+    record_event(db, AuditEvent.SCAN_UPLOADED, actor_user_id=user.id, details={"bytes": 1})
+    for about in (user, other):
+        record_event(
+            db,
+            AuditEvent.ROLE_CHANGED,
+            actor_user_id=other.id,
+            details={
+                "user": str(about.id),
+                "from": "clinician",
+                "to": "researcher",
+                "ip": "7.7.7.7",
+            },
+        )
+    # An entry the user made about someone else is not about this account.
+    record_event(
+        db, AuditEvent.TWO_FACTOR_RESET, actor_user_id=user.id, details={"user": str(other.id)}
+    )
+    db.commit()
+
+    text = export(client).read("security-log.json").decode()
+    entries = json.loads(text)
+    assert [entry["event"] for entry in entries] == [
+        "auth.login_succeeded",
+        "auth.password_reset_completed",
+        "admin.role_changed",
+    ]
+    assert entries[0]["details"] == {"ip": "testclient"}
+    assert entries[2]["details"] == {"by": "administrator", "from": "clinician", "to": "researcher"}
+    assert str(other.id) not in text
+    assert not any(ip in text for ip in ("7.7.7.7", "8.8.8.8", "9.9.9.9"))
+    assert [e["event"] for e in json.loads(export(client).read("security-log.json"))][-1] == (
+        "account.data_exported"
+    )

@@ -16,8 +16,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.time import utcnow
@@ -68,6 +69,18 @@ class AuditEvent(StrEnum):
     REPORT_VIEWED = "report.viewed"
     REPORT_DOWNLOADED = "report.downloaded"  # the PDF, which leaves the app
     DATA_EXPORTED = "account.data_exported"  # M7: the zip with everything of one user
+    ACCOUNT_DELETED = "account.deleted"  # M7: by its owner; the entries about it stay
+
+
+# What "your security log" means in the export of one's data (D123): signing in, password and
+# two-factor changes. Not the entries about scans and reports.
+OWN_SECURITY_EVENTS = frozenset(
+    event
+    for event in AuditEvent
+    if event.value.startswith("auth.") or event is AuditEvent.DATA_EXPORTED
+)
+# Done to the account by an administrator, who is the actor; the account is in details["user"].
+ADMIN_EVENTS_ABOUT_A_USER = frozenset({AuditEvent.ROLE_CHANGED, AuditEvent.TWO_FACTOR_RESET})
 
 
 class AuditDetailsError(ValueError):
@@ -138,6 +151,38 @@ def record_event(
     db.add(entry)
     db.flush()
     return entry
+
+
+def own_security_log(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
+    """The user's own entries, oldest first, ready for their export. Nothing about anyone else: an
+    entry made by an administrator says only that it was one."""
+    by_admin = AuditLog.event_type.in_([event.value for event in ADMIN_EVENTS_ABOUT_A_USER])
+    rows = db.scalars(
+        select(AuditLog)
+        .where(
+            or_(
+                and_(
+                    AuditLog.actor_user_id == user_id,
+                    AuditLog.event_type.in_([event.value for event in OWN_SECURITY_EVENTS]),
+                ),
+                and_(by_admin, AuditLog.details["user"].as_string() == str(user_id)),
+            )
+        )
+        .order_by(AuditLog.id)
+    )
+    entries: list[dict[str, Any]] = []
+    for row in rows:
+        details = dict(row.details)
+        if row.event_type in ADMIN_EVENTS_ABOUT_A_USER:
+            # A fixed choice of fields: whatever is added to these entries later stays out.
+            details = {
+                "by": "administrator",
+                **{key: details[key] for key in ("from", "to") if key in details},
+            }
+        entries.append(
+            {"time": row.occurred_at.isoformat(), "event": row.event_type, "details": details}
+        )
+    return entries
 
 
 @dataclass(frozen=True)

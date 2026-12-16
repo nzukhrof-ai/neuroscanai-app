@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import (
+    SIGN_IN_REQUIRED,
     ClientIpDep,
     CurrentSession,
     CurrentSessionDep,
@@ -92,6 +93,8 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"File is larger than {uploads.MAX_3D_BYTES // MB} MB. Upload a smaller series.",
         )
+    if reason is Refusal.ACCOUNT_GONE:
+        return status.HTTP_401_UNAUTHORIZED, SIGN_IN_REQUIRED
     return (
         status.HTTP_429_TOO_MANY_REQUESTS,
         f"You already have {uploads.MAX_ACTIVE_SCANS_PER_USER} scans waiting or being analysed. "

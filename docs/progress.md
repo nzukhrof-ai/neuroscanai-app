@@ -595,9 +595,9 @@ Agreed answers (owner, 2026-12-16; D119):
 | Step | State |
 |---|---|
 | Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done: `d10460c`; CI green, design approved (owner) |
-| Commit 2: export my data, orientation fixes (D122) | Done (this commit). Waiting for the owner's review |
-| Commit 3: delete my account | Next |
-| Commit 4: admin page and audit log | |
+| Commit 2: export my data, orientation fixes (D122) | Done: `8f16a27`; CI green, approved (owner) |
+| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done (this commit). Waiting for the owner's review |
+| Commit 4: admin page and audit log | Next |
 | Commit 5: benchmarks, browser tests, live check, docs | Needs the results file |
 
 What commit 1 delivered:
@@ -616,6 +616,19 @@ What commit 2 delivered (D122):
 - Screenshots: `your-data-*.png`; `history-*.png` and `dashboard-*.png` taken again; `placeholder-history-*.png` deleted.
 - After pulling: restart the API and the worker. No migration.
 - Not checked live yet (real API behind Caddy, large account): part of the live check in commit 5.
+
+What commit 3 delivered (D123, D124):
+- "Delete your account" in Settings, Your data (`POST /auth/me/delete`): password, code if 2FA is on, and a box to tick.
+- The export is now `POST /auth/me/export`: it asks for the password (and code), and holds `security-log.json`.
+- SECURITY.md section 11, the page text and the privacy notice say so.
+- Screenshots: `delete-account-*.png`; `your-data-*.png` taken again.
+- After pulling: restart the API and the worker. No migration.
+
+### Plan change: M8 after Phase 3 (owner, 2026-12-16)
+
+M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
+LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
+Order now: M7, Phase 3, M8.
 
 ## Requirements for later milestones
 
@@ -683,7 +696,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 ## Later improvements (after the core system works)
 
-Not scheduled yet; picked up once M0 to M8 work.
+Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
 
 - **Account tiers**:
   - Demo / student: instant sign-up, built-in sample scans only, no own uploads.

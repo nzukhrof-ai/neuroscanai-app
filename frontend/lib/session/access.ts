@@ -14,6 +14,11 @@ export function mustKeepTwoFactor(user: Pick<User, "role"> | null): boolean {
   return user?.role === "admin";
 }
 
+/** An admin gives up that role first (D119). */
+export function canDeleteOwnAccount(user: Pick<User, "role"> | null): boolean {
+  return user !== null && user.role !== "admin";
+}
+
 const ROLE_LABELS: Record<User["role"], string> = {
   clinician: "Clinician",
   researcher: "Researcher",

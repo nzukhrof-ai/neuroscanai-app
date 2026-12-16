@@ -1,7 +1,9 @@
-"""A user's account, scans, results and reports as one zip (SECURITY.md section 11, D122).
+"""A user's account, scans, results, reports and own security log as one zip (SECURITY.md
+section 11, D122, D123).
 
     README.txt                 what is inside and what must not be read into it
     account.json               the account, linked Google account, sessions
+    security-log.json          the user's own entries of the security log
     scans/<date>_<scan id>/    result.json, image.png or image.nii.gz, outline.nii.gz,
                                report.json, report.pdf
 
@@ -11,7 +13,7 @@ is checked to its end before it goes into the zip: one damaged file is named in 
 out, instead of breaking off the whole export.
 
 Not inside: the raw upload (deleted after processing), and secrets that are of no use to the user
-(password hash, authenticator secret, recovery codes, keys). The security log is not inside either.
+(password hash, authenticator secret, recovery codes, keys).
 """
 
 import json
@@ -49,7 +51,7 @@ from app.schemas.reports import report_out
 from app.schemas.scans import DISCLAIMER, ScanOut, scan_out
 from app.services import reports as report_service
 from app.services import scans as scan_service
-from app.services.audit import AuditEvent, record_event
+from app.services.audit import AuditEvent, own_security_log, record_event
 from app.services.storage import FileStore, FileTooLargeError
 
 logger = logging.getLogger(__name__)
@@ -77,6 +79,8 @@ README = f"""NeuroScanAI: your data
 
 What is inside
 - account.json: your account, a linked Google account, and your sessions.
+- security-log.json: your sign-ins, failed sign-ins, password and two-factor changes and earlier
+  downloads of your data, with the network (IP) address where it was recorded.
 - scans/<date>_<scan id>/: one folder for each scan. Times are in UTC.
     result.json       the result, with all notices that belong to it
     image.png or image.nii.gz   the stored image, without patient details
@@ -97,7 +101,7 @@ What is not inside
 - The original uploads. They are deleted after processing; only the cleaned image is kept.
 - Scans that are still waiting or being analysed have a result.json without a result.
 - Your password, authenticator key and recovery codes.
-- The security log, which is kept separately (see the privacy notice).
+- The entries of the security log about your scans and reports, such as views and downloads.
 """
 
 
@@ -302,11 +306,13 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
 def export_own_data(
     db: Session, store: FileStore, limiter: RateLimiter, *, user: User
 ) -> Iterator[bytes]:
-    """Checks, reads the database and writes the audit entry now; the returned iterator then only
-    needs the stored files, so a long download holds no database connection or lock."""
+    """The caller confirmed the owner. Checks, reads the database and writes the audit entry now;
+    the returned iterator then only needs the stored files, so a long download holds no database
+    connection or lock."""
     permissions.require(user, Action.EXPORT_DATA)
     limiter.hit(EXPORTS_PER_USER, str(user.id))
     account = _account(db, user)
+    security_log = own_security_log(db, user.id)
     scans = db.scalars(
         select(Scan).where(Scan.owner_id == user.id).order_by(Scan.created_at, Scan.id)
     ).all()
@@ -324,6 +330,7 @@ def export_own_data(
         out = _Zip(store, now)
         yield out.add("README.txt", README.encode("utf-8"))
         yield out.add("account.json", _json({"exported_at": _iso(now), **account}))
+        yield out.add("security-log.json", _json(security_log))
         for parts in everything:
             yield from _scan_folder(out, store, parts)
         yield out.finish()

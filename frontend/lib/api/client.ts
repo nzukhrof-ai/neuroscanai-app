@@ -69,8 +69,11 @@ export interface ApiClient {
   upload<T>(path: string, file: Blob, options?: PostFileOptions): Promise<ApiResponse<T>>;
   /** GET a file (a scan's image or mask), complete or not at all. */
   download(path: string, signal?: AbortSignal): Promise<ArrayBuffer>;
-  /** The same for a file that is only saved and can be very large: the browser may keep it on disk. */
-  downloadBlob(path: string): Promise<Blob>;
+  /**
+   * The same for a file that is only saved and can be very large: the browser may keep it on disk.
+   * With a body it is a POST, whose 401 can also mean a wrong password or code (refresh: "session").
+   */
+  downloadBlob(path: string, body?: unknown): Promise<Blob>;
   /** Called when a signed-in call finds the session has ended (refresh refused). */
   onSessionEnded(listener: () => void): () => void;
   /** Forget the cached CSRF token (it does not change at sign-in, D29, so this is rarely needed). */
@@ -205,9 +208,9 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     path: string,
     read: (response: Response) => Promise<T>,
     sizeOf: (file: T) => number,
-    signal?: AbortSignal,
+    options: RequestOptions,
   ): Promise<T> {
-    const response = await exchange("GET", path, { signal });
+    const response = await exchange(options.body === undefined ? "GET" : "POST", path, options);
     if (!response.ok) throw await errorFromResponse(response);
     let file: T;
     try {
@@ -225,9 +228,12 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
   }
 
   const download = (path: string, signal?: AbortSignal) =>
-    fetchFile(path, (response) => response.arrayBuffer(), (bytes) => bytes.byteLength, signal);
-  const downloadBlob = (path: string) =>
-    fetchFile(path, (response) => response.blob(), (blob) => blob.size);
+    fetchFile(path, (response) => response.arrayBuffer(), (bytes) => bytes.byteLength, { signal });
+  const downloadBlob = (path: string, body?: unknown) =>
+    fetchFile(path, (response) => response.blob(), (blob) => blob.size, {
+      body,
+      refresh: body === undefined ? true : "session",
+    });
 
   async function upload<T>(
     path: string,

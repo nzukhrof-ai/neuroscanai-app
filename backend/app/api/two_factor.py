@@ -40,7 +40,7 @@ SAVE_CODES = (
 )
 TURNED_OFF = "Two-factor authentication is off."
 
-_REFUSALS: dict[Outcome, tuple[int, str]] = {
+_REFUSED: dict[Outcome, tuple[int, str]] = {
     Outcome.WRONG_PASSWORD: (status.HTTP_401_UNAUTHORIZED, "Password is incorrect."),
     Outcome.WRONG_CODE: (
         status.HTTP_401_UNAUTHORIZED,
@@ -52,7 +52,7 @@ _REFUSALS: dict[Outcome, tuple[int, str]] = {
     ),
     Outcome.SIGN_IN_AGAIN: (
         status.HTTP_403_FORBIDDEN,
-        "For your security, sign in again before changing two-factor settings.",
+        "For your security, sign in again before you do this.",
     ),
     Outcome.ALREADY_ON: (status.HTTP_409_CONFLICT, "Two-factor authentication is already on."),
     Outcome.NOT_ON: (status.HTTP_409_CONFLICT, "Two-factor authentication is not on."),
@@ -64,16 +64,22 @@ _REFUSALS: dict[Outcome, tuple[int, str]] = {
         status.HTTP_403_FORBIDDEN,
         "Admin accounts must keep two-factor authentication on.",
     ),
+    Outcome.CODE_NEEDED: (
+        status.HTTP_401_UNAUTHORIZED,
+        "Enter a code from your authenticator app.",
+    ),
 }
 
 
-def _queue(background: BackgroundTasks, mailer: MailerDep, emails: list[OutgoingEmail]) -> None:
+def queue_emails(
+    background: BackgroundTasks, mailer: MailerDep, emails: list[OutgoingEmail]
+) -> None:
     for email in emails:
         background.add_task(send_quietly, mailer, email)
 
 
-def _refusal(result: Result, background: BackgroundTasks) -> JSONResponse:
-    code, detail = _REFUSALS[result.outcome]
+def refusal(result: Result, background: BackgroundTasks) -> JSONResponse:
+    code, detail = _REFUSED[result.outcome]
     headers = {"Retry-After": str(result.retry_after)} if result.retry_after else None
     # Returned, not raised, so a queued "account locked" email is still sent (D24).
     return JSONResponse(
@@ -107,9 +113,9 @@ def setup(
         ip=ip,
         origin=settings.cors_origin,
     )
-    _queue(background, mailer, result.emails)
+    queue_emails(background, mailer, result.emails)
     if result.outcome is not Outcome.OK or result.otpauth_uri is None or result.secret is None:
-        return _refusal(result, background)
+        return refusal(result, background)
     return TwoFactorSetupOut(otpauth_uri=result.otpauth_uri, secret=result.secret)
 
 
@@ -139,9 +145,9 @@ def confirm(
         ip=ip,
         origin=settings.cors_origin,
     )
-    _queue(background, mailer, result.emails)
+    queue_emails(background, mailer, result.emails)
     if result.outcome is not Outcome.OK:
-        return _refusal(result, background)
+        return refusal(result, background)
     return RecoveryCodesOut(recovery_codes=result.recovery_codes, detail=SAVE_CODES)
 
 
@@ -171,9 +177,9 @@ def disable(
         ip=ip,
         origin=settings.cors_origin,
     )
-    _queue(background, mailer, result.emails)
+    queue_emails(background, mailer, result.emails)
     if result.outcome is not Outcome.OK:
-        return _refusal(result, background)
+        return refusal(result, background)
     return MessageOut(message=TURNED_OFF)
 
 
@@ -204,7 +210,7 @@ def recovery_codes(
         ip=ip,
         origin=settings.cors_origin,
     )
-    _queue(background, mailer, result.emails)
+    queue_emails(background, mailer, result.emails)
     if result.outcome is not Outcome.OK:
-        return _refusal(result, background)
+        return refusal(result, background)
     return RecoveryCodesOut(recovery_codes=result.recovery_codes, detail=SAVE_CODES)

@@ -13,11 +13,11 @@ const SECTIONS = [
   {
     href: "/settings/data",
     label: "Your data",
-    text: "Download a copy of your account, scans, results and reports.",
+    text: "Download a copy of your data, or delete your account.",
   },
 ] as const;
 
-/** The list of settings pages. Deleting the account joins "Your data" later (M7). */
+/** The list of settings pages. */
 export default function SettingsPage() {
   return (
     <div className="grid max-w-3xl gap-6">

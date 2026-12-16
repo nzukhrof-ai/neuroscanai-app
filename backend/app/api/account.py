@@ -1,26 +1,60 @@
 """/auth/me/...: the user's own account as a whole. Under /auth, which Caddy already sends to the
 API (D75)."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentSessionDep, DbDep, FileStoreDep, LimiterDep
+from app.api.cookies import clear_session_cookies
+from app.api.deps import ClientIpDep, CurrentSessionDep, DbDep, FileStoreDep, LimiterDep, MailerDep
+from app.api.owner_check import OwnerCheckDep
+from app.core import permissions
+from app.core.mailer import send_quietly
+from app.core.permissions import Action
 from app.core.time import utcnow
-from app.services import data_export
+from app.schemas.auth import DeleteAccountIn, OwnerProofIn
+from app.services import account_deletion, data_export
 
 router = APIRouter(prefix="/auth/me", tags=["account"])
+
+ADMIN_CANNOT_DELETE = (
+    "An admin account cannot be deleted. Ask the system owner to change its role first."
+)
 
 
 class ZipResponse(StreamingResponse):
     media_type = "application/zip"
 
 
-@router.get("/export", response_class=ZipResponse, responses={403: {}, 429: {}})
+@router.post("/export", response_class=ZipResponse, responses={401: {}, 403: {}, 429: {}})
 def export_my_data(
-    current: CurrentSessionDep, db: DbDep, limiter: LimiterDep, store: FileStoreDep
+    body: OwnerProofIn, owner: OwnerCheckDep, db: DbDep, limiter: LimiterDep, store: FileStoreDep
 ) -> ZipResponse:
     """Your account, scans, results and reports as one zip, made while it is sent.
     There is no Content-Length, because the size is not known at the start."""
-    content = data_export.export_own_data(db, store, limiter, user=current.user)
+    user = owner.confirm(body)
+    content = data_export.export_own_data(db, store, limiter, user=user)
     name = f"neuroscanai-data-{utcnow():%Y-%m-%d}.zip"
     return ZipResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post(
+    "/delete", status_code=status.HTTP_204_NO_CONTENT, responses={401: {}, 403: {}, 429: {}}
+)
+def delete_my_account(
+    body: DeleteAccountIn,
+    current: CurrentSessionDep,
+    owner: OwnerCheckDep,
+    response: Response,
+    background: BackgroundTasks,
+    db: DbDep,
+    store: FileStoreDep,
+    mailer: MailerDep,
+    ip: ClientIpDep,
+) -> None:
+    """The account and everything in it, permanently. Signs out every device."""
+    if not permissions.is_allowed(current.user, Action.DELETE_ACCOUNT):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ADMIN_CANNOT_DELETE)
+    user = owner.confirm(body, rows_may_be_added=True)
+    email = account_deletion.delete_own_account(db, store, user=user, ip=ip)
+    clear_session_cookies(response)
+    background.add_task(send_quietly, mailer, email)

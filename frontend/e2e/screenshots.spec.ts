@@ -107,6 +107,9 @@ for (const theme of ["light", "dark"] as const) {
     await settle(page);
     await expect(page.getByRole("button", { name: "Download my data" })).toBeVisible();
     await page.screenshot({ path: path.join(OUT, `your-data-${theme}.png`) });
+    await page.getByRole("button", { name: "Delete my account" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `delete-account-${theme}.png`) });
     expect(errors).toEqual([]);
   });
 
