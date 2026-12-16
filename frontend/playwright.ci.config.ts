@@ -25,6 +25,18 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
+    // The report page and the frame around it also in Firefox, and on a touch screen (Playwright can
+    // imitate a phone only in Chromium).
+    {
+      name: "firefox",
+      testMatch: /(report|frame)\.spec\.ts$/,
+      use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "touch",
+      testMatch: /report\.spec\.ts$/,
+      use: { ...devices["Pixel 7"] },
+    },
   ],
   webServer: {
     command: `npx next start --hostname 127.0.0.1 --port ${PORT}`,

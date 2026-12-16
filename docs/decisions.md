@@ -1044,3 +1044,17 @@ the PDF prints it too. The disclaimer is inside the report, after the impression
 The dash has the text "No location claim" for screen readers. A sentence that arrives without a check is shown as "Cannot verify", never
 as verified. The PDF is fetched through the API client, so an expired session is refreshed first and a refusal is
 shown on the page instead of being saved as a file.
+
+## M6 commit 4: design review and browser tests (2026-12-16)
+
+**D117. The evidence is always shown under its sentence** (owner's decision).
+Settles the difference between D116 and DESIGN.md, which said "on hover"; DESIGN.md is changed. Two more points of the review:
+the sidebar is as tall as the page (its links still stay in view while scrolling), and on phone width the breadcrumb shows only the
+current page name. The way back from the report is then its "Back to the result" button. A long email address in the top bar is shortened
+before the page name is.
+
+**D118. The report page is tested in Chromium, in Firefox and with a touch screen.**
+`e2e/app/report.spec.ts` runs three times; the touch run imitates a phone and taps instead of clicking. `frame.spec.ts` (sidebar and
+breadcrumb) runs in Chromium and Firefox. The other browser tests stay Chromium only. Not tested: Safari, and real phones.
+The live check `e2e/live-report.spec.ts` goes from an upload to the downloaded PDF, reads the PDF's text back with pypdf and compares it
+with the page. It uses a series for which the mock is uncertain and names the wrong side on purpose, so every warning is covered.

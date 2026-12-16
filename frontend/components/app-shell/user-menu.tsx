@@ -62,7 +62,7 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="md" className="max-w-72 px-2 font-normal" aria-label="Account menu">
+          <Button variant="ghost" size="md" className="max-w-[min(18rem,100%)] px-2 font-normal" aria-label="Account menu">
             <span className="truncate text-13">{user.email}</span>
             <ChevronDown className="text-muted" aria-hidden="true" />
           </Button>

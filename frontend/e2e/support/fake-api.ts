@@ -1,7 +1,8 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
-import type { ReportStatus, ScanReport } from "../../lib/api/scans";
+import type { ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+import { reportOf } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
@@ -55,7 +56,6 @@ function finishedScan() {
     },
     uncertain: null as string | null,
     analyzer: { name: "mock-1", mock: true },
-    report: null as ReportStatus | null,
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: new Date().toISOString(),
     finished_at: new Date().toISOString(),
@@ -103,6 +103,9 @@ export class FakeApi {
   scanMask: Buffer | null = null;
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
+  /** What POST /scans/{id}/report leads to: queued, processing, then this. */
+  reportToCome: ScanReport = reportOf();
+  reportPdf = Buffer.from("%PDF-1.4 synthetic");
 
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
@@ -243,7 +246,8 @@ export class FakeApi {
       case `GET /scans/${SCAN_ID}`: {
         const running = this.scan.status === "queued" || this.scan.status === "processing";
         const nothingYet = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
-        return this.session() ?? json(200, running ? { ...this.scan, ...nothingYet } : this.scan);
+        const scan = { ...this.scan, report: this.report?.status ?? null };
+        return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : scan);
       }
 
       case `GET /scans/${SCAN_ID}/image`:
@@ -252,11 +256,33 @@ export class FakeApi {
         return this.session() ?? (file ? { status: 200, file } : json(404, { detail: "There is no image for this scan." }));
       }
 
-      case `GET /scans/${SCAN_ID}/report`:
-        return (
-          this.session() ??
-          (this.report ? json(200, this.report) : json(404, { detail: "There is no report for this scan." }))
-        );
+      case `GET /scans/${SCAN_ID}/report`: {
+        const refused = this.session();
+        if (refused) return refused;
+        if (!this.report) return json(404, { detail: "There is no report for this scan." });
+        const answer = json(200, this.report);
+        // The worker gets one step further between two questions.
+        if (this.report.status === "queued") this.report = { ...this.report, status: "processing" };
+        else if (this.report.status === "processing") this.report = this.reportToCome;
+        return answer;
+      }
+
+      case `POST /scans/${SCAN_ID}/report`: {
+        const refused = this.session();
+        if (refused) return refused;
+        // Asking again never makes a second report; only a failed one starts again (docs/api.md).
+        if (!this.report || this.report.status === "failed") {
+          this.report = reportOf({ status: "queued", report: null, checks: null });
+        }
+        return json(202, { status: this.report.status });
+      }
+
+      case `GET /scans/${SCAN_ID}/report/pdf`: {
+        const refused = this.session();
+        if (refused) return refused;
+        if (this.report?.status !== "done") return json(409, { detail: "The report is not finished." });
+        return { status: 200, file: this.reportPdf };
+      }
 
       case "POST /scans": {
         const refused = this.session();
