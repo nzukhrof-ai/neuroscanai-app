@@ -67,6 +67,7 @@ class AuditEvent(StrEnum):
     REPORT_FINISHED = "report.finished"  # done or failed, with a fixed error code
     REPORT_VIEWED = "report.viewed"
     REPORT_DOWNLOADED = "report.downloaded"  # the PDF, which leaves the app
+    DATA_EXPORTED = "account.data_exported"  # M7: the zip with everything of one user
 
 
 class AuditDetailsError(ValueError):

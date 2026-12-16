@@ -34,6 +34,7 @@ function fakeClient(me: () => Promise<unknown>) {
     },
     upload: () => Promise.reject(new Error("no uploads here")),
     download: () => Promise.reject(new Error("no downloads here")),
+    downloadBlob: () => Promise.reject(new Error("no downloads here")),
     resetCsrf() {},
   };
   return { client, calls, endSession: () => ended.forEach((listener) => listener()) };

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 // SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
 // must match what the system does (docs/decisions.md); change this page when that changes.
-const UPDATED = "15 December 2026";
+const UPDATED = "16 December 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -101,9 +101,10 @@ export default function PrivacyPage() {
 
       <Section title="Your choices">
         <p>
-          Downloading a copy of your data and deleting your account and all its data permanently
-          will be available in Settings. Until then, ask the project team. Your data is kept until
-          you delete your account; the security log is kept as described above.
+          You can download a copy of your data in Settings, under Your data, and delete a scan with
+          everything made from it in History. Deleting your account and all its data permanently will
+          be available in Settings. Until then, ask the project team. Your data is kept until you
+          delete it; the security log is kept as described above.
         </p>
       </Section>
 

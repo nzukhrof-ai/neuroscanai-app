@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.account import router as account_router
 from app.api.auth import router as auth_router
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
@@ -94,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(two_factor_router)
     app.include_router(google_router)
+    app.include_router(account_router)
     app.include_router(scans_router)
     app.include_router(reports_router)
 

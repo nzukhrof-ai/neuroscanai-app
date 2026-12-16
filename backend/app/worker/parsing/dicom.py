@@ -6,7 +6,7 @@ PhotometricInterpretation, NumberOfFrames, Modality, and, to decide the burned-i
 BurnedInAnnotation, ImageType and SOPClassUID. SeriesInstanceUID is compared in memory only (one
 series per upload) and never stored. Names, IDs, dates, institution, private tags and every other
 UID stay behind, because the output is a new NIfTI file built from the pixels and geometry
-(volume.to_clean_nifti_gz). This is stricter than the DICOM PS3.15 Basic Profile.
+(volume.nifti_gz). This is stricter than the DICOM PS3.15 Basic Profile.
 
 Supported: single-frame, uncompressed, greyscale MR images; one file (2D) or one series (3D).
 """
@@ -136,6 +136,7 @@ def _affine(
 
 def _single(slice_: _Slice) -> Volume:
     data = slice_.pixels.T[:, :, np.newaxis]  # (columns, rows, 1)
+    assumed = False
     if (
         slice_.orientation is not None
         and slice_.spacing is not None
@@ -146,9 +147,15 @@ def _single(slice_: _Slice) -> Volume:
         )
     else:
         # No geometry: 1 mm pixels, treated as a plain axial slice, so a viewer shows the picture
-        # the way it was stored and not turned by 180 degrees. 2D, so no side is ever claimed.
+        # the way it was stored and not turned by 180 degrees. Marked as assumed (D122).
         affine = _LPS_TO_RAS.copy()
-    return Volume(data=np.ascontiguousarray(data), affine=affine, burned_in_text=slice_.burned_in)
+        assumed = True
+    return Volume(
+        data=np.ascontiguousarray(data),
+        affine=affine,
+        burned_in_text=slice_.burned_in,
+        orientation_missing=assumed,
+    )
 
 
 def _series(slices: list[_Slice]) -> Volume:

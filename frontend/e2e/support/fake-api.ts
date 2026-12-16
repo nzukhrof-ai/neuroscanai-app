@@ -135,6 +135,7 @@ export class FakeApi {
   /** What POST /scans/{id}/report leads to: queued, processing, then this. */
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
+  dataZip = Buffer.from("PK synthetic");
 
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
@@ -311,6 +312,9 @@ export class FakeApi {
 
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
+
+      case "GET /auth/me/export":
+        return this.session() ?? { status: 200, file: this.dataZip };
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });

@@ -88,7 +88,7 @@ def mask_of(db: Session, scan: Scan, analysis: Analysis | None) -> StoredFile | 
     )
 
 
-def _find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
+def find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
     if kind is FileKind.MASK:
         return mask_of(db, scan, latest_analysis(db, scan))
     return db.scalar(
@@ -122,7 +122,7 @@ def open_own_file(
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)
-    stored = _find_file(db, scan, kind) if scan.status is ScanStatus.DONE else None
+    stored = find_file(db, scan, kind) if scan.status is ScanStatus.DONE else None
     if stored is None:
         raise FileNotAvailableError
 

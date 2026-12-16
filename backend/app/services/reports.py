@@ -59,6 +59,23 @@ def report_of(db: Session, analysis: Analysis | None) -> ReportRecord | None:
     return db.scalar(select(ReportRecord).where(ReportRecord.analysis_id == analysis.id))
 
 
+def file_of(db: Session, record: ReportRecord) -> StoredFile | None:
+    return db.scalar(
+        select(StoredFile).where(
+            StoredFile.id == record.file_id,
+            StoredFile.owner_id == record.owner_id,
+            StoredFile.kind == FileKind.REPORT,
+        )
+    )
+
+
+def read_content(store: FileStore, stored: StoredFile | None) -> StoredReport:
+    """Raises DecryptionError, FileTooLargeError, OSError or ValueError if it is damaged."""
+    if stored is None:
+        raise ValueError("the report's file is missing")
+    return StoredReport.model_validate_json(store.read_all(stored, max_bytes=MAX_REPORT_BYTES))
+
+
 def request_report(
     db: Session,
     redis: RedisContext,
@@ -152,16 +169,7 @@ def _open(
         raise ReportNotFoundError
     if record.status is not ReportStatus.DONE:
         return OpenedReport(scan, analysis, record, None)
-    stored = db.scalar(
-        select(StoredFile).where(
-            StoredFile.id == record.file_id,
-            StoredFile.owner_id == user.id,
-            StoredFile.kind == FileKind.REPORT,
-        )
-    )
-    if stored is None:
-        raise ValueError("the report's file is missing")
-    content = StoredReport.model_validate_json(store.read_all(stored, max_bytes=MAX_REPORT_BYTES))
+    content = read_content(store, file_of(db, record))
     record_event(
         db,
         event,

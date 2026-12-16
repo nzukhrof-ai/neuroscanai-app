@@ -101,6 +101,15 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 
+  test(`your data, ${theme}`, async ({ page }) => {
+    const errors = await signedIn(page, theme);
+    await page.goto("/settings/data");
+    await settle(page);
+    await expect(page.getByRole("button", { name: "Download my data" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `your-data-${theme}.png`) });
+    expect(errors).toEqual([]);
+  });
+
   test(`placeholder page, ${theme}`, async ({ page }) => {
     const errors = await signedIn(page, theme);
     await page.goto("/benchmarks");

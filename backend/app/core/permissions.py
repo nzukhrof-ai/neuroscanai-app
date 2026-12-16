@@ -24,6 +24,7 @@ class Action(StrEnum):
     CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF
+    EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
 
 
 _ALL_ROLES = frozenset(UserRole)
@@ -37,6 +38,7 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.CREATE_REPORT: _ALL_ROLES,
     Action.VIEW_REPORT: _ALL_ROLES,
     Action.DOWNLOAD_REPORT: _ALL_ROLES,
+    Action.EXPORT_DATA: _ALL_ROLES,
 }
 
 NOT_ALLOWED = "Your account cannot do this."

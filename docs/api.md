@@ -107,6 +107,22 @@ theft and ends the session.
 ### `GET /auth/me`
 200 `{"id", "email", "role", "two_factor_enabled", "has_password"}` or 401.
 
+### `GET /auth/me/export`
+200 `application/zip`, as an attachment named `neuroscanai-data-<date>.zip`: your account, scans, results and reports (D122).
+Made while it is sent and never stored, so there is no `Content-Length`; a reply that breaks off is a failed download.
+
+| In the zip | What |
+|---|---|
+| `README.txt` | what is inside, and what must not be read into it |
+| `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
+| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `files`, `files_that_could_not_be_read` |
+| `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
+| `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
+
+`orientation` is `{"known", "note"}`, `mri_sequence` is `{"label", "known", "note"}`; `known` is always false for the sequence (D94).
+A damaged file is left out and named. The raw upload and the security log are not inside. 429 after 5 exports an hour per
+account (`Retry-After`). In the audit log as `account.data_exported`.
+
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.
 
@@ -308,7 +324,8 @@ brain MRI. Every key is always present (D69):
 `mask_file` names the segmentation mask; it is not a URL or a path. Fetch the mask with
 `GET /scans/{id}/mask`. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
 for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
-column, 1) of the stored PNG (D72). Results now come from the mock analyzer `mock-1` (D71): they
+column, 1) of the stored PNG (D72). When the orientation is not recorded, and always for PNG/JPEG, the qform and sform
+codes are 0, "not known" (D122). Results now come from the mock analyzer `mock-1` (D71): they
 show the format, not a diagnosis.
 
 ### `GET /scans/{id}/image` and `GET /scans/{id}/mask`
@@ -317,7 +334,7 @@ The cleaned image and the tumor mask of one of your own finished scans (D95). 20
 | File | `Content-Type` | Format |
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
-| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it counts as axial, D100) |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it is shown as axial and marked as not oriented, D100, D122) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, 0 and 1, uint8, on the image's grid |
 
 `Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip

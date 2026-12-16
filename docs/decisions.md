@@ -1083,3 +1083,21 @@ after it. A file that is in use stays behind unreadable until the worker's clean
 drops its result. Rows are locked in the same order as by the report code (result, report, scan, audit log). A test runs
 deletions against report requests and report writing on real parallel connections.
 The audit log keeps `scan.deleted` with the scan's random id and the number of files.
+
+## M7 commit 2: export my data (2026-12-16)
+
+**D122. The export, and files that do not claim what is not known.**
+`GET /auth/me/export` sends one zip: account, scans, results, reports, and a README. It is made while it is sent and never
+stored, like the PDF (D112). Files are decrypted piece by piece, so a large account needs no memory, and no database connection is
+held meanwhile. Each file is checked to its end before it goes in; a damaged one is left out and named in `result.json`, so it does
+not cost the user the rest. The address is under `/auth`, which Caddy already sends to the API (D75).
+Not inside: the raw upload, secrets and hashes, and the security log (SECURITY.md section 11 lists scans, results, reports and
+account info). The page and the README say so. The password is not asked for again; the export is limited to 5 an hour and audited.
+Orientation: a single DICOM slice without position data now counts as `orientation_missing`, so its result shows the notice of
+D104. The stored files themselves say "not known" (qform and sform codes 0) for such scans, and for every outline of a PNG or JPEG,
+so any program that opens them is told, not only readers of the notes. Files stored before this change keep their old codes; the note in
+`result.json` covers them, except single DICOM slices without position data that were analysed before (development data only).
+Sequence: `t1c` is given with `"known": false` and a note that it is only a default (D94).
+Found on the way: FastAPI's `@app.middleware("http")` ends a reply normally when its body fails halfway, so a broken-off zip looked
+complete. The CSRF check and the security headers are now plain ASGI middleware with the same rules; a test runs a real server.
+In the tables, a finished scan without a report shows "Write report", which opens the report page with its button.

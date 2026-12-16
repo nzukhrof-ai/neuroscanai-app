@@ -23,7 +23,14 @@ function Result({ scan }: { scan: ScanListItem }) {
 }
 
 function Report({ scan }: { scan: ScanListItem }) {
-  if (scan.report === null) return <span className="text-muted">None</span>;
+  if (scan.report === null) {
+    // Opens the report page, where one button asks for the report.
+    return (
+      <Link href={`/analyses/${scan.id}/report`} className="text-accent-text hover:underline">
+        Write report<span className="sr-only"> about the scan of {whenText(scan.created_at)}</span>
+      </Link>
+    );
+  }
   if (scan.report === "failed") return <span className="text-error">Failed</span>;
   if (scan.report !== "done") return <span className="text-muted">Being written</span>;
   return (

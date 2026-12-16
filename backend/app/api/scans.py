@@ -41,9 +41,6 @@ from app.inference.contract import TumorLabel
 from app.inference.registry import active_analyzer, is_mock
 from app.models import FileKind, ScanStatus
 from app.schemas.scans import (
-    BURNED_IN_NOTICE,
-    ORIENTATION_NOTICE,
-    UNCERTAIN_NOTICE,
     AnalyzerOut,
     ResultOut,
     ScanListItem,
@@ -51,8 +48,7 @@ from app.schemas.scans import (
     ScanOut,
     ScanSummaryOut,
     ScanUploadedOut,
-    error_message,
-    is_uncertain,
+    scan_out,
     stored_card,
 )
 from app.services import reports as report_service
@@ -265,28 +261,7 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
     except scan_service.ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
     analysis = scan_service.latest_analysis(db, scan)
-    facts = stored_card(analysis.facts if analysis else None)
-    analyzer = (
-        AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
-        if analysis
-        else None
-    )
-    report = report_service.report_of(db, analysis)
-    return ScanOut(
-        id=scan.id,
-        status=scan.status,
-        upload_format=scan.upload_format,
-        input_type=scan.input_type,
-        burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
-        orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
-        error=error_message(scan.error_code),
-        facts=facts,
-        uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
-        analyzer=analyzer,
-        report=report.status if report else None,
-        created_at=scan.created_at,
-        finished_at=scan.finished_at,
-    )
+    return scan_out(scan, analysis, report_service.report_of(db, analysis))
 
 
 @router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, responses={403: {}, 404: {}})

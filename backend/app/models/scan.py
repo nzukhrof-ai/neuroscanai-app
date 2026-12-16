@@ -77,7 +77,8 @@ class Scan(Base):
     burned_in_text_warning: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )
-    # A NIfTI file that does not record its orientation: no side or region is claimed (D104).
+    # The file (NIfTI, or a single DICOM slice) does not record its orientation: no side or region
+    # is claimed (D104, D122).
     orientation_missing: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # A fixed code (never free text from the file) when status is failed or rejected.
     error_code: Mapped[str | None] = mapped_column(String(64))

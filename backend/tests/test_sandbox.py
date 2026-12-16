@@ -197,6 +197,25 @@ def test_child_sends_the_mask_on_the_image_grid() -> None:
     assert set(np.unique(np.asarray(mask.dataobj)).tolist()) == {0, 1}
 
 
+@pytest.mark.parametrize(
+    ("upload_format", "upload", "code"),
+    [
+        (UploadFormat.PNG, synthetic.png(), 0),
+        (UploadFormat.JPEG, synthetic.jpeg(), 0),
+        (UploadFormat.DICOM, synthetic.dicom_slice(geometry=False), 0),
+        (UploadFormat.DICOM, synthetic.dicom_slice(), 1),
+        (UploadFormat.NIFTI, synthetic.nifti(codes=(0, 0)), 0),
+        (UploadFormat.NIFTI, synthetic.nifti(), 1),
+    ],
+)
+def test_an_outline_claims_an_orientation_only_when_the_upload_records_one(
+    upload_format: UploadFormat, upload: bytes, code: int
+) -> None:
+    _report, files = decode(child.run(upload_format, _AlwaysTumor(), upload))
+    header = nib.Nifti1Image.from_bytes(gzip.decompress(files["mask"])).header
+    assert (int(header["qform_code"]), int(header["sform_code"])) == (code, code)
+
+
 class _AlwaysTumor(Analyzer):
     name = "always-tumor"
 

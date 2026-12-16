@@ -10,9 +10,14 @@ const SECTIONS = [
     label: "Security",
     text: "Two-factor authentication, recovery codes, signing out of all devices.",
   },
+  {
+    href: "/settings/data",
+    label: "Your data",
+    text: "Download a copy of your account, scans, results and reports.",
+  },
 ] as const;
 
-/** The list of settings pages. Export and deletion of your data join it later (M7). */
+/** The list of settings pages. Deleting the account joins "Your data" later (M7). */
 export default function SettingsPage() {
   return (
     <div className="grid max-w-3xl gap-6">

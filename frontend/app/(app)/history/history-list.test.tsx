@@ -43,6 +43,10 @@ describe("history", () => {
     const [, running, uncertain, healthy] = within(table).getAllByRole("row");
     expect(running!.textContent).toContain("Being analysed");
     expect(uncertain!.textContent).toContain("MeningiomaUncertain61%");
+    expect(within(uncertain!).getByRole("link", { name: /^Write report ?about the scan of/ }).getAttribute("href")).toBe(
+      `/analyses/${ROWS[1]!.id}/report`,
+    );
+    expect(running!.textContent).not.toContain("report");
     expect(healthy!.textContent).toContain("No tumor found88%3D scan, DICOM seriesOpen");
     expect(within(healthy!).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       `/analyses/${ROWS[2]!.id}`,

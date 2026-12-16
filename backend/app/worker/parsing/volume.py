@@ -65,14 +65,16 @@ def canonical(volume: Volume) -> tuple[FloatArray, npt.NDArray[np.float64]]:
     return np.asarray(turned.dataobj, dtype=np.float32), np.asarray(turned.affine, np.float64)
 
 
-def nifti_gz(data: npt.NDArray[np.generic], affine: npt.NDArray[np.float64]) -> bytes:
-    """A brand-new NIfTI-1 .nii.gz: fresh header, no text, no extensions. Also used for masks."""
+def nifti_gz(
+    data: npt.NDArray[np.generic], affine: npt.NDArray[np.float64], *, orientation_known: bool
+) -> bytes:
+    """A brand-new NIfTI-1 .nii.gz: fresh header, no text, no extensions. Also used for masks.
+
+    When the orientation is only assumed, both codes are 0, NIfTI's way to say "not known", so no
+    program that opens the file shows a side as if it were recorded (D122)."""
+    code = 1 if orientation_known else 0
     image = nib.Nifti1Image(data, affine)
     image.header.set_xyzt_units(xyz="mm")
-    image.set_qform(affine, code=1)
-    image.set_sform(affine, code=1)
+    image.set_qform(affine, code=code)
+    image.set_sform(affine, code=code)
     return gzip.compress(image.to_bytes(), compresslevel=6, mtime=0)
-
-
-def to_clean_nifti_gz(volume: Volume) -> bytes:
-    return nifti_gz(*canonical(volume))

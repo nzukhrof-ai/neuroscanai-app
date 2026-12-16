@@ -395,8 +395,7 @@ What commit 3 delivered (D82 to D84):
   Settings (commit 5), Admin (M7; other roles are told it is for administrators).
 - Fix: menus and dialogs no longer break the CSP when they open (D83).
 - Playwright and `npm run screenshots`; screenshots in `docs/screenshots/`: `dashboard-light.png`,
-  `dashboard-dark.png`, `placeholder-history-light.png`, `placeholder-history-dark.png`,
-  `account-menu-light.png`. Taken from the production build through Caddy, no console errors.
+  `dashboard-dark.png`, `account-menu-light.png`, and two of the history placeholder (deleted in M7). Taken from the production build through Caddy, no console errors.
 - 82 frontend tests (18 new, the old home-page test removed), eslint and tsc clean, build passes.
 
 What commit 4 delivered (D87 to D89):
@@ -595,9 +594,9 @@ Agreed answers (owner, 2026-12-16; D119):
 
 | Step | State |
 |---|---|
-| Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done (this commit). Waiting for the owner's review |
-| Commit 2: export my data | Next |
-| Commit 3: delete my account | |
+| Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done: `d10460c`; CI green, design approved (owner) |
+| Commit 2: export my data, orientation fixes (D122) | Done (this commit). Waiting for the owner's review |
+| Commit 3: delete my account | Next |
 | Commit 4: admin page and audit log | |
 | Commit 5: benchmarks, browser tests, live check, docs | Needs the results file |
 
@@ -608,8 +607,15 @@ What commit 1 delivered:
 - Screenshots: `history-*.png`, `history-phone-*.png`; `dashboard-*.png` and the result and report ones taken again.
 - After pulling: run the migrations (0007, an index only) and restart the API and the worker.
 
-To do in commit 2, found while planning: a single DICOM slice without position data gets an assumed orientation but is not
-marked `orientation_missing`, and the outline of a PNG or JPEG claims a known one.
+What commit 2 delivered (D122):
+- "Your data" in Settings: one zip with the account, scans, results and reports (`GET /auth/me/export`).
+- Both orientation fixes found while planning: a single DICOM slice without position data is marked, and the outline of a PNG or
+  JPEG no longer claims a known orientation. The export says whether the orientation is known, and that the sequence is not.
+- A reply that breaks off halfway can no longer look complete (middleware rewritten, same rules).
+- History and dashboard: "Write report" instead of "None". Privacy notice updated.
+- Screenshots: `your-data-*.png`; `history-*.png` and `dashboard-*.png` taken again; `placeholder-history-*.png` deleted.
+- After pulling: restart the API and the worker. No migration.
+- Not checked live yet (real API behind Caddy, large account): part of the live check in commit 5.
 
 ## Requirements for later milestones
 
@@ -640,6 +646,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 - **Orientation in exported scans** (D104): the stored clean file always states an orientation. When
   `scans.orientation_missing` is true, the export must not present it as known (codes 0, or a note).
+  Met in M7 commit 2 (D122).
 
 ### M7 — dashboard
 
