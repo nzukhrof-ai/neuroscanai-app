@@ -1,6 +1,6 @@
 // Words and numbers of the results page.
 
-import type { FactsCard, Hemisphere, Scan, TumorLabel } from "@/lib/api/scans";
+import type { FactsCard, Hemisphere, Scan, ScanListItem, TumorLabel } from "@/lib/api/scans";
 
 export const TUMOR_NAMES: Record<TumorLabel, string> = {
   glioma: "Glioma",
@@ -26,6 +26,31 @@ const FORMATS: Record<Scan["upload_format"], string> = {
   jpeg: "JPEG",
 };
 
+/** For a scan without a result, in lists. */
+export const STATUS_NAMES: Record<Scan["status"], string> = {
+  queued: "Waiting",
+  processing: "Being analysed",
+  done: "Analysed",
+  failed: "Failed",
+  rejected: "Not accepted",
+};
+
+/** "16 Dec 2026, 11:05", in the time zone of this computer. */
+export function whenText(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** "2D image, PNG"; only the file type until the worker has read the file. */
+export function scanKind(scan: Pick<ScanListItem, "input_type" | "upload_format">): string {
+  const format = FORMATS[scan.upload_format];
+  return scan.input_type ? `${scan.input_type === "2d_image" ? "2D image" : "3D scan"}, ${format}` : format;
+}
+
+/** The first block of the scan's id: enough to match a row with "Scan reference" in a PDF. */
+export function shortReference(id: string): string {
+  return id.slice(0, 8);
+}
+
 /** Rounded down, so 69.9 % never reads as 70 % beside the word "uncertain", nor 99.9 % as 100 %. */
 export function percent(confidence: number): number {
   return Math.floor(confidence * 100 + 1e-6);
@@ -42,11 +67,9 @@ export function elapsedText(milliseconds: number): string {
 
 /** "2D image, PNG, analysed 15 Dec 2026, 11:05" */
 export function scanSummary(scan: Scan): string {
-  const parts = [FORMATS[scan.upload_format]];
-  if (scan.input_type) parts.unshift(scan.input_type === "2d_image" ? "2D image" : "3D scan");
+  const parts = [scanKind(scan)];
   if (scan.finished_at) {
-    const when = new Date(scan.finished_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-    parts.push(`${scan.status === "done" ? "analysed" : "stopped"} ${when}`);
+    parts.push(`${scan.status === "done" ? "analysed" : "stopped"} ${whenText(scan.finished_at)}`);
   }
   return parts.join(", ");
 }

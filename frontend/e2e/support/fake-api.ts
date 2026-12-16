@@ -1,6 +1,6 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
-import type { ScanReport } from "../../lib/api/scans";
+import type { ScanListItem, ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { reportOf } from "./synthetic-report";
 
@@ -62,6 +62,33 @@ function finishedScan() {
   };
 }
 
+/** Rows for GET /scans, newest first: every kind of result and state (a made-up history). */
+export function madeUpHistory(count: number): ScanListItem[] {
+  const results = [
+    { label: "glioma", confidence: 0.93, uncertain: false },
+    { label: "meningioma", confidence: 0.61, uncertain: true },
+    { label: "no_tumor", confidence: 0.88, uncertain: false },
+    { label: "pituitary", confidence: 0.84, uncertain: false },
+  ] as const;
+  return Array.from({ length: count }, (_, i) => {
+    const status = i === 0 ? "processing" : i % 9 === 5 ? "rejected" : i % 9 === 7 ? "failed" : "done";
+    const done = status === "done";
+    const flat = i % 3 === 1;
+    const created = new Date(Date.UTC(2026, 11, 16, 9, 30) - i * 19 * 3600_000).toISOString();
+    return {
+      id: `${(0x3f9c21a0 + i * 7919).toString(16)}-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      status,
+      upload_format: flat ? "png" : i % 2 ? "nifti_gz" : "dicom_zip",
+      input_type: status === "processing" ? null : flat ? "2d_image" : "3d_volume",
+      result: done ? results[i % results.length]! : null,
+      analyzer: done ? { name: "mock-1", mock: true } : null,
+      report: done && i % 2 === 0 ? "done" : null,
+      created_at: created,
+      finished_at: status === "processing" ? null : created,
+    };
+  });
+}
+
 export interface FakeUser {
   id: string;
   email: string;
@@ -101,6 +128,8 @@ export class FakeApi {
   scan = finishedScan();
   scanImage: Buffer | null = null;
   scanMask: Buffer | null = null;
+  /** GET /scans: the user's history, newest first. */
+  history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
   /** What POST /scans/{id}/report leads to: queued, processing, then this. */
@@ -229,6 +258,26 @@ export class FakeApi {
     return true;
   }
 
+  /** GET /scans with its filters and pages (docs/api.md). */
+  private list(params: URLSearchParams): Reply {
+    const status = params.get("status");
+    const matches = this.history.filter(
+      (scan) =>
+        (!status || (status === "active" ? ["queued", "processing"].includes(scan.status) : scan.status === status)) &&
+        (!params.get("result") || scan.result?.label === params.get("result")) &&
+        (params.get("uncertain") !== "true" || scan.result?.uncertain === true),
+    );
+    const limit = Number(params.get("limit") ?? 25);
+    const after = params.get("after");
+    const older = after ? matches.filter((scan) => scan.created_at < after) : matches;
+    const scans = older.slice(0, limit);
+    return json(200, {
+      scans,
+      total: matches.length,
+      next: older.length > limit ? scans[scans.length - 1]!.created_at : null,
+    });
+  }
+
   private async answer(call: string, request: Request): Promise<Reply> {
     if (call === "GET /auth/csrf") return json(200, { csrf_token: CSRF });
     if (call === "GET /health") return json(200, { status: "ok" });
@@ -236,7 +285,30 @@ export class FakeApi {
       return json(403, { detail: CSRF_FAILED });
     }
 
+    const deletes = /^DELETE \/scans\/([0-9a-f-]{36})$/.exec(call);
+    if (deletes) {
+      const refused = this.session();
+      if (refused) return refused;
+      const known = this.history.length;
+      this.history = this.history.filter((scan) => scan.id !== deletes[1]);
+      const found = this.history.length < known || deletes[1] === this.scan.id;
+      return found ? { status: 204 } : json(404, { detail: "Scan not found." });
+    }
+
     switch (call) {
+      case "GET /scans":
+        return this.session() ?? this.list(new URL(request.url()).searchParams);
+
+      case "GET /scans/summary":
+        return (
+          this.session() ??
+          json(200, {
+            analysed_since: this.history.filter((scan) => scan.status === "done").length,
+            active: this.history.filter((scan) => ["queued", "processing"].includes(scan.status)).length,
+            uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
+          })
+        );
+
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
 

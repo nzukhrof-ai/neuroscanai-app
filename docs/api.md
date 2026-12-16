@@ -1,4 +1,4 @@
-# API reference — accounts, sessions, two-factor authentication, Google, scans (M1 to M5)
+# API reference — accounts, sessions, two-factor authentication, Google, scans, reports (M1 to M7)
 
 For whoever builds the frontend (M4) or tests the API by hand. The reasons behind each rule are in
 `docs/decisions.md` (D-numbers below). Interactive docs, development only: https://localhost:8443/docs
@@ -220,6 +220,34 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
 | (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
+
+### `GET /scans`
+Your own scans, newest first. Not audited, like status checks. Query, all optional:
+`status` (`active` = waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
+`uncertain=true`, `limit` (1 to 100, default 25), `after` (the `next` of the page before).
+
+```json
+{
+  "scans": [{
+    "id": "<uuid>", "status": "done", "upload_format": "png", "input_type": "2d_image",
+    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+    "analyzer": {"name": "mock-1", "mock": true},
+    "report": "done", "created_at": "...", "finished_at": "..."
+  }],
+  "total": 42,
+  "next": "<send as after, or null on the last page>"
+}
+```
+`result` is null while the scan is running and when it was not accepted. `total` counts every scan that matches
+the filters. A made-up `after` gives 400.
+
+### `GET /scans/summary?since=<time with zone>`
+`{"analysed_since": 7, "active": 1, "uncertain": 2}`: your scans analysed since that time, running now, and
+uncertain (of all time). The page sends the start of the month where the user is.
+
+### `DELETE /scans/{id}`
+Deletes one of your own scans for good, in any state: image, outline, result, report and keys (204). There is no
+undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 
 ### `GET /scans/analyzer`
 Signed in. 200 `{"name": "mock-1", "mock": true}`: the analyzer new uploads are analysed with,

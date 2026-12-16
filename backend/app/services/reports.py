@@ -76,7 +76,9 @@ def request_report(
     if analysis is None:
         raise NoResultError
     # Two requests at once: the second waits here, then finds the first one's row.
-    db.execute(select(Analysis.id).where(Analysis.id == analysis.id).with_for_update())
+    locked = db.scalar(select(Analysis.id).where(Analysis.id == analysis.id).with_for_update())
+    if locked is None:
+        raise NoResultError  # the scan was deleted while this request waited
     record = db.scalar(
         select(ReportRecord)
         .where(ReportRecord.analysis_id == analysis.id)

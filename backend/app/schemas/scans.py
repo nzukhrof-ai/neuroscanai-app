@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.inference.contract import FactsCard
+from app.inference.contract import FactsCard, TumorLabel
 from app.models import InputType, ReportStatus, ScanStatus, UploadFormat
 from app.worker.errors import ErrorCode
 
@@ -94,6 +94,38 @@ class ScanOut(BaseModel):
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None
+
+
+class ResultOut(BaseModel):
+    """The part of the facts card a list needs."""
+
+    label: TumorLabel
+    confidence: float
+    uncertain: bool
+
+
+class ScanListItem(BaseModel):
+    id: uuid.UUID
+    status: ScanStatus
+    upload_format: UploadFormat
+    input_type: InputType | None
+    result: ResultOut | None  # null while running, and for a scan that was not accepted
+    analyzer: AnalyzerOut | None
+    report: ReportStatus | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ScanListOut(BaseModel):
+    scans: list[ScanListItem]
+    total: int
+    next: str | None  # send it as `after` to get the next page; null on the last one
+
+
+class ScanSummaryOut(BaseModel):
+    analysed_since: int
+    active: int
+    uncertain: int
 
 
 def error_message(code: str | None) -> str | None:

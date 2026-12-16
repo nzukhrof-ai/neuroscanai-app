@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { DeleteScanDialog } from "@/components/scans/delete-scan-dialog";
 import { PageMessage } from "@/components/page-message";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
 import type { Scan } from "@/lib/api/scans";
-import { elapsedText, scanSummary } from "@/lib/results/texts";
+import { elapsedText, scanSummary, whenText } from "@/lib/results/texts";
 import { isRunning, useScan } from "@/lib/results/use-scan";
 import { useScanImage } from "@/lib/results/use-scan-image";
 import { useWriteReport } from "@/lib/results/use-write-report";
@@ -28,6 +29,25 @@ function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
     <Button asChild variant={primary ? "primary" : "secondary"}>
       <Link href="/analyses/new">New analysis</Link>
     </Button>
+  );
+}
+
+/** Asks first, then goes to the history: the page of a deleted scan has nothing left to show. */
+function DeleteButton({ client, scan }: { client: ApiClient; scan: Scan }) {
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button variant="danger" onClick={() => setAsking(true)}>
+        Delete scan
+      </Button>
+      <DeleteScanDialog
+        client={client}
+        scan={asking ? { id: scan.id, when: whenText(scan.created_at) } : null}
+        onClose={() => setAsking(false)}
+        onDeleted={() => router.replace("/history")}
+      />
+    </>
   );
 }
 
@@ -81,7 +101,7 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
           </p>
         </div>
         <p className="text-13 text-muted">
-          The result appears here by itself. You can also leave and come back to this address later.
+          The result appears here by itself. You can also leave and open it from History later.
         </p>
         {elapsed > SLOW_AFTER_MS ? (
           <p className="text-13 text-text">
@@ -171,6 +191,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
           <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
+          <DeleteButton client={client} scan={scan} />
           <NewAnalysisButton />
           <ReportButton client={client} scan={scan} />
         </div>
@@ -210,7 +231,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
   );
 }
 
-function Stopped({ scan }: { scan: Scan }) {
+function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
   const rejected = scan.status === "rejected";
   return (
     <PageMessage title={rejected ? "Scan not accepted" : "Analysis failed"}>
@@ -223,7 +244,10 @@ function Stopped({ scan }: { scan: Scan }) {
       <p className="text-13 text-muted">There is no result for this scan.</p>
       <TestModelNotice scan={scan} />
       {scan.facts ? <p className="text-13 text-text">{scan.disclaimer}</p> : null}
-      <NewAnalysisButton primary />
+      <div className="flex flex-wrap gap-2">
+        <NewAnalysisButton primary />
+        <DeleteButton client={client} scan={scan} />
+      </div>
     </PageMessage>
   );
 }
@@ -269,7 +293,7 @@ export function AnalysisResult({ id }: { id: string }) {
   } else if (state.value.status === "done") {
     content = <Result client={client} scan={state.value} />;
   } else {
-    content = <Stopped scan={state.value} />;
+    content = <Stopped client={client} scan={state.value} />;
   }
 
   return (

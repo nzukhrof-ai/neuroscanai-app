@@ -31,6 +31,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Admin", href: "/admin", icon: ShieldCheck, adminOnly: true },
 ];
 
+const HISTORY = NAV_ITEMS.find((item) => item.href === "/history")!;
+
+const REPORT_PAGE = /^(\/analyses\/(?!new\/)[^/]+)\/report$/;
+/** One analysis's results page, which belongs to History. */
+const RESULT_PAGE = /^\/analyses\/(?!new(?:\/|$))[^/]+$/;
+
 export function navItemsFor(user: Pick<User, "role"> | null): NavItem[] {
   return NAV_ITEMS.filter((item) => !item.adminOnly || canOpenAdmin(user));
 }
@@ -38,6 +44,7 @@ export function navItemsFor(user: Pick<User, "role"> | null): NavItem[] {
 /** The item a path belongs to: "/" only exactly, the others also for pages below them. */
 export function activeItem(pathname: string): NavItem | undefined {
   if (pathname === "/") return NAV_ITEMS[0];
+  if (RESULT_PAGE.test(pathname) || REPORT_PAGE.test(pathname)) return HISTORY; // one past analysis
   return NAV_ITEMS.find(
     (item) => item.href !== "/" && (pathname === item.href || pathname.startsWith(`${item.href}/`)),
   );
@@ -54,10 +61,6 @@ export const SUBPAGES: Readonly<Record<string, string>> = {
   "/settings/security": "Security",
 };
 
-const REPORT_PAGE = /^(\/analyses\/(?!new\/)[^/]+)\/report$/;
-/** One analysis's results page. Its place under History comes with the list (M7). */
-const RESULT_PAGE = /^\/analyses\/(?!new(?:\/|$))[^/]+$/;
-
 /**
  * A sidebar page shows only its own name ("History"). A page below one shows the trail
  * ("Settings / Security"), with the parent as a link (owner's review of commit 3).
@@ -66,9 +69,10 @@ export function breadcrumbFor(
   pathname: string,
   subpages: Readonly<Record<string, string>> = SUBPAGES,
 ): Crumb[] {
-  if (RESULT_PAGE.test(pathname)) return [{ label: "Analysis result" }];
+  const history = { label: HISTORY.label, href: HISTORY.href };
+  if (RESULT_PAGE.test(pathname)) return [history, { label: "Analysis result" }];
   const result = REPORT_PAGE.exec(pathname)?.[1];
-  if (result) return [{ label: "Analysis result", href: result }, { label: "Report" }];
+  if (result) return [history, { label: "Analysis result", href: result }, { label: "Report" }];
   const item = activeItem(pathname);
   if (!item) return [];
   const sub = pathname === item.href ? undefined : subpages[pathname];

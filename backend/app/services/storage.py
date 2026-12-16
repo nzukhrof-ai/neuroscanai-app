@@ -10,9 +10,10 @@ holds the new row is rolled back, the file stays on disk without a key, so it ca
 the worker's cleanup removes such orphans (M3 commit 3).
 """
 
+import logging
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.core.file_crypto import FileEncryptor, KeyWrapper, decrypt_chunks, new_data_key
 from app.models import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
+
+logger = logging.getLogger(__name__)
 
 ENCRYPTED_SUFFIX = ".enc"
 PARTIAL_SUFFIX = ".part"
@@ -121,6 +124,16 @@ class FileStore:
                 raise FileTooLargeError
             parts.append(chunk)
         return b"".join(parts)
+
+    def remove_from_disk(self, file_ids: Iterable[uuid.UUID]) -> None:
+        """For files whose rows, and with them their keys, are already deleted and committed. A
+        file that cannot be removed now (on Windows: one being downloaded) is unreadable without
+        its key, and the worker's cleanup removes it later."""
+        for file_id in file_ids:
+            try:
+                self.path_for(file_id).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("file %s could not be removed yet; its key is gone", file_id)
 
     def delete(self, db: Session, stored: StoredFile) -> None:
         """Deletes the row first: that destroys the only copy of the data key, so the file is

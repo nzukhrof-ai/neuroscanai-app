@@ -20,7 +20,7 @@ class Action(StrEnum):
     UPLOAD_SCAN = "upload_scan"
     VIEW_SCAN = "view_scan"  # status and facts card of one's own scan
     DOWNLOAD_SCAN_FILE = "download_scan_file"  # cleaned image and mask (M5)
-    DELETE_SCAN = "delete_scan"  # (M7)
+    DELETE_SCAN = "delete_scan"  # with its result, files and report (M7)
     CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF

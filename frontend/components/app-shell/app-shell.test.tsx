@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPage from "@/app/(app)/admin/page";
 import { Dashboard } from "@/app/(app)/dashboard";
+import { madeUpHistory } from "@/e2e/support/fake-api";
 import type { User } from "@/lib/api/auth";
 import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
+import type { ScanListItem } from "@/lib/api/scans";
 import { SessionProvider } from "@/lib/session/session-provider";
 
 import { AppShell, DISCLAIMER } from "./app-shell";
@@ -25,6 +27,8 @@ const CLINICIAN: User = {
 };
 const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", two_factor_enabled: true };
 
+let history: ScanListItem[] = [];
+
 const MOCK_ANALYZER = { name: "mock-1", mock: true };
 
 function fakeClient(
@@ -41,6 +45,12 @@ function fakeClient(
       if (failure) throw failure;
       if (path === "/auth/me") return { status: 200, data: user as T } as ApiResponse<T>;
       if (path === "/scans/analyzer") return { status: 200, data: analyzer as T } as ApiResponse<T>;
+      if (path === "/scans?limit=5") {
+        return { status: 200, data: { scans: history, total: history.length, next: null } as T };
+      }
+      if (path.startsWith("/scans/summary?since=")) {
+        return { status: 200, data: { analysed_since: 7, active: 1, uncertain: 2 } as T };
+      }
       return { status: 204, data: undefined as T };
     },
     onSessionEnded: () => () => undefined,
@@ -75,6 +85,7 @@ function openAccountMenu() {
 }
 
 beforeEach(() => {
+  history = [];
   pathname = "/";
   document.documentElement.removeAttribute("data-theme");
   document.cookie = "__Host-ns_theme=; Max-Age=0; Path=/";
@@ -166,13 +177,28 @@ describe("pages", () => {
     await renderShell(CLINICIAN, <Dashboard />);
     expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
     const recent = screen.getByRole("region", { name: "Recent analyses" });
-    expect(within(recent).getByText("No analyses yet.")).toBeDefined();
+    expect(await within(recent).findByText("No analyses yet.")).toBeDefined();
     expect(within(recent).getByRole("link", { name: "New analysis" }).getAttribute("href")).toBe(
       "/analyses/new",
     );
     const account = screen.getByRole("region", { name: "Account" });
     expect(within(account).getByText("Clinician")).toBeDefined();
     expect(within(account).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe("/settings/security");
+  });
+
+  it("dashboard shows the newest analyses and the counts, which lead to the filtered history", async () => {
+    history = madeUpHistory(3);
+    const { calls } = await renderShell(CLINICIAN, <Dashboard />);
+    const table = await screen.findByRole("table", { name: "Recent analyses" });
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).queryByRole("button")).toBeNull(); // deleting belongs to the history
+    const uncertain = await screen.findByRole("link", { name: "Uncertain results 2" });
+    expect(uncertain.getAttribute("href")).toBe("/history?uncertain=true");
+    expect(screen.getByRole("link", { name: "Analyses this month 7" })).toBeDefined();
+
+    const since = new URL(calls.find((call) => call.includes("/scans/summary"))!.slice(4), "https://x.invalid");
+    const start = new Date(since.searchParams.get("since")!);
+    expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]); // local time
   });
 
   it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {

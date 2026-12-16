@@ -524,7 +524,7 @@ D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm aud
    opened so far is 160 MB unpacked.
 7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
 
-## M6 — report page and PDF export (in progress)
+## M6 — report page and PDF export (done, on main: PR #11, merge commit `b94dd66`)
 
 Goal in simple words: a finished scan gets a "Write report" button; the report opens on its own page, with a status on
 every sentence, and can be downloaded as a PDF. Branch `m6-report-pdf`, pull request at the end. The work stops after
@@ -543,8 +543,8 @@ Agreed answers (owner, 2026-12-15):
 | Commit 2: PDF export, report schema (D112 to D114) | Done: `8c468a3`; CI green, approved (owner) |
 | Four sentence statuses (owner's review of commit 2, D115) | Done: `b09a996` |
 | Commit 3: report page, with screenshots for the design review (D116) | Done: `ab7bcb9`; CI green, design approved with three changes (owner) |
-| Commit 4: design changes, browser tests, live check, docs (D117, D118) | Done (this commit). Waiting for the owner's review |
-| Pull request | Next, after the review |
+| Commit 4: design changes, browser tests, live check, docs (D117, D118) | Done: `12b587d` |
+| Pull request | Merged by the owner: PR #11, merge commit `b94dd66` on `main` |
 
 What commit 1 delivered (D106 to D111):
 - `app/reports/`: the report format, the writer and checker interfaces, and the mock of each.
@@ -578,6 +578,38 @@ What commit 4 delivered (D117, D118):
 Plan for the open points carried over from M5 (list above): 1 with the PDF and the page; 5 by a link on the result page;
 6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for
 checks and demos.
+
+## M7 — history, export, deletion, admin, benchmarks (in progress)
+
+Goal in simple words: find old scans, take all your data with you, delete a scan or the whole account; admins get users
+and the audit log; a page for measured accuracy. Branch `m7-history-data-admin`, pull request at the end. The work stops
+after each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-16; D119):
+1. Admins are made and removed on the command line only. The admin page switches clinician and researcher, and resets 2FA.
+2. An admin gives up the admin role before deleting their own account.
+3. The outside record of the audit log is left out (Later improvements). The hash chain and "Verify chain" stay.
+4. Benchmarks: the owner provides a checked file with real offline results from Kaggle (2D classifier and gatekeeper)
+   before commit 5. Every figure is labelled "Offline evaluation on Kaggle, not the model running in this app", with
+   model, dataset, number of cases and date. Until then the page says "No benchmark results yet."
+
+| Step | State |
+|---|---|
+| Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done (this commit). Waiting for the owner's review |
+| Commit 2: export my data | Next |
+| Commit 3: delete my account | |
+| Commit 4: admin page and audit log | |
+| Commit 5: benchmarks, browser tests, live check, docs | Needs the results file |
+
+What commit 1 delivered:
+- `GET /scans` (pages and filters), `GET /scans/summary`, `DELETE /scans/{id}`.
+- `/history`: table, filters in the address, "Show more", delete after a question. Dashboard: newest five, three counts.
+- "Delete scan" on the result page; breadcrumb "History / Analysis result / Report".
+- Screenshots: `history-*.png`, `history-phone-*.png`; `dashboard-*.png` and the result and report ones taken again.
+- After pulling: run the migrations (0007, an index only) and restart the API and the worker.
+
+To do in commit 2, found while planning: a single DICOM slice without position data gets an assumed orientation but is not
+marked `orientation_missing`, and the outline of a PNG or JPEG claims a known one.
 
 ## Requirements for later milestones
 
@@ -613,7 +645,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 - **Summary cards** on the dashboard (owner's design review, 2026-12-15), once the list endpoint
   exists: for example analyses this month, waiting or running, and uncertain results. Until then the
-  dashboard stays as approved in M4.
+  dashboard stays as approved in M4. Met in M7 commit 1 (D120).
 
 ### M5 — upload page and results viewer
 
@@ -673,6 +705,8 @@ Not scheduled yet; picked up once M0 to M8 work.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
+- **Outside record of the audit log** (owner's decision, 2026-12-16; D13, D119): save the newest entry's hash, signed,
+  outside the database, so that deleting the newest entries is noticed too. Left out of M7 because security is frozen.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
 - **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as

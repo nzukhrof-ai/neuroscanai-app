@@ -9,7 +9,17 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, Enum, ForeignKey, String, Uuid, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import utcnow
@@ -55,9 +65,7 @@ class Scan(Base):
     __tablename__ = "scans"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    owner_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     status: Mapped[ScanStatus] = mapped_column(
         _enum(ScanStatus, "scan_status"), default=ScanStatus.QUEUED
     )
@@ -80,6 +88,7 @@ class Scan(Base):
     finished_at: Mapped[datetime | None]
 
     __table_args__ = (
+        Index("ix_scans_owner_id_created_at_id", "owner_id", "created_at", "id"),  # history (M7)
         CheckConstraint("upload_bytes >= 0", name="upload_bytes_non_negative"),
         CheckConstraint(
             "(status IN ('failed', 'rejected')) = (error_code IS NOT NULL)",

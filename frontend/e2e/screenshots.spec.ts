@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
-import { FakeApi, SCAN_ID } from "./support/fake-api";
+import { FakeApi, madeUpHistory, SCAN_ID } from "./support/fake-api";
 import { writeSeriesFolder } from "./support/synthetic-dicom";
 import { report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
@@ -79,24 +79,33 @@ async function settle(page: Page) {
   await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
 }
 
+// The dashboard and the history with a made-up list (M7 commit 1).
 for (const theme of ["light", "dark"] as const) {
-  test(`dashboard, ${theme}`, async ({ page }) => {
-    const errors = await signedIn(page, theme);
-    await page.goto("/");
-    await settle(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await page.screenshot({ path: path.join(OUT, `dashboard-${theme}.png`) });
-    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
-  });
+  for (const [name, address] of [["dashboard", "/"], ["history", "/history"]] as const) {
+    test(`${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const api = new FakeApi().signIn();
+      api.history = madeUpHistory(name === "history" ? 12 : 30);
+      await api.install(page.context());
+      await page.goto(address);
+      await settle(page);
+      await expect(page.getByRole("table")).toBeVisible();
+      await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
+      if (name === "history") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.screenshot({ path: path.join(OUT, `history-phone-${theme}.png`) });
+      }
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
 
-  test(`placeholder page (history), ${theme}`, async ({ page }) => {
+  test(`placeholder page, ${theme}`, async ({ page }) => {
     const errors = await signedIn(page, theme);
-    await page.goto("/history");
+    await page.goto("/benchmarks");
     await settle(page);
-    await expect(page.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
-    await page.screenshot({ path: path.join(OUT, `placeholder-history-${theme}.png`) });
+    await expect(page.getByRole("heading", { level: 1, name: "Benchmarks" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

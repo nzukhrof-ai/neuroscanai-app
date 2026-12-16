@@ -61,6 +61,7 @@ class AuditEvent(StrEnum):
     SCAN_UPLOADED = "scan.uploaded"
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
     SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
+    SCAN_DELETED = "scan.deleted"  # M7: one scan with everything made from it
     # M6: reports.
     REPORT_REQUESTED = "report.requested"
     REPORT_FINISHED = "report.finished"  # done or failed, with a fixed error code

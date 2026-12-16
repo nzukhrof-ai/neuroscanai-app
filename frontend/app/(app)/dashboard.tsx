@@ -3,17 +3,20 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { ScansTable } from "@/components/scans/scans-table";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { ApiClient } from "@/lib/api/client";
-import { scansApi, type AnalyzerInfo } from "@/lib/api/scans";
+import { scansApi, type AnalyzerInfo, type ScanSummary } from "@/lib/api/scans";
+import { useScanList } from "@/lib/results/use-scan-list";
 import { roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 
-// Only facts the app really has. There is no list of analyses in the API until M7, so "Recent
-// analyses" shows the empty state; it is filled in when that endpoint exists, and summary cards
-// are added then (owner's review). The test-model notice follows the API, not the build (D85).
+// Only facts the app really has. The test-model notice follows the API, not the build (D85).
+
+const RECENT = 5;
+const NO_FILTERS = {};
 
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -42,13 +45,75 @@ function useAnalyzer(client: ApiClient): AnalyzerInfo | null {
   return info;
 }
 
+/** Counts since the start of this month, here where the user is; null until known. */
+function useSummary(client: ApiClient): ScanSummary | null {
+  const [summary, setSummary] = useState<ScanSummary | null>(null);
+  useEffect(() => {
+    let current = true;
+    const now = new Date();
+    scansApi(client)
+      .summary(new Date(now.getFullYear(), now.getMonth(), 1))
+      .then(
+        (answer) => current && setSummary(answer),
+        () => undefined, // a dash rather than a wrong number
+      );
+    return () => {
+      current = false;
+    };
+  }, [client]);
+  return summary;
+}
+
+function Count({ label, value, href }: { label: string; value: number | undefined; href: string }) {
+  return (
+    <Link href={href} className="rounded-md border border-border bg-surface px-4 py-3 hover:bg-surface-hover">
+      <p className="text-13 text-muted">{label}</p>
+      <p className="mt-1 text-2xl font-medium text-text">
+        {value ?? (
+          <>
+            <span aria-hidden="true">-</span>
+            <span className="sr-only">Not available</span>
+          </>
+        )}
+      </p>
+    </Link>
+  );
+}
+
+function RecentAnalyses({ client }: { client: ApiClient }) {
+  const list = useScanList(client, NO_FILTERS, RECENT);
+  if (list.state === "loading") return <p className="px-4 py-8 text-13 text-muted">Loading your analyses</p>;
+  if (list.state === "problem") {
+    return (
+      <div className="px-4 py-8">
+        <p role="alert" className="text-sm text-text">
+          The list could not be loaded. {list.problem}
+        </p>
+        <Button variant="secondary" className="mt-3" onClick={list.reload}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (list.scans.length > 0) return <ScansTable scans={list.scans} label="Recent analyses" />;
+  return (
+    <div className="px-4 py-8">
+      <p className="text-sm text-muted">No analyses yet.</p>
+      <Button asChild className="mt-3">
+        <Link href="/analyses/new">New analysis</Link>
+      </Button>
+    </div>
+  );
+}
+
 export function Dashboard() {
   const { user, client } = useSession();
   const analyzer = useAnalyzer(client);
+  const summary = useSummary(client);
   if (!user) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <h1 className="text-xl font-semibold text-text">Dashboard</h1>
 
       {analyzer?.mock ? (
@@ -60,8 +125,14 @@ export function Dashboard() {
         </Alert>
       ) : null}
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Count label="Analyses this month" value={summary?.analysed_since} href="/history?status=done" />
+        <Count label="Waiting or being analysed" value={summary?.active} href="/history?status=active" />
+        <Count label="Uncertain results" value={summary?.uncertain} href="/history?uncertain=true" />
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
           <Panel
             title="Recent analyses"
             action={
@@ -70,12 +141,7 @@ export function Dashboard() {
               </Link>
             }
           >
-            <div className="px-4 py-8">
-              <p className="text-sm text-muted">No analyses yet.</p>
-              <Button asChild className="mt-3">
-                <Link href="/analyses/new">New analysis</Link>
-              </Button>
-            </div>
+            <RecentAnalyses client={client} />
           </Panel>
         </div>
 

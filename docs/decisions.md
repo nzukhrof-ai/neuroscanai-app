@@ -1058,3 +1058,28 @@ before the page name is.
 breadcrumb) runs in Chromium and Firefox. The other browser tests stay Chromium only. Not tested: Safari, and real phones.
 The live check `e2e/live-report.spec.ts` goes from an upload to the downloaded PDF, reads the PDF's text back with pypdf and compares it
 with the page. It uses a series for which the mock is uncertain and names the wrong side on purpose, so every warning is covered.
+
+## M7 plan review and commit 1: history (2026-12-16)
+
+**D119. Answers to the M7 plan** (owner's decisions).
+Admins are made and removed on the command line only, as in D44: a stolen admin session must not be able to make more
+admins. An admin gives up that role before deleting their account. The file with the latest audit hash outside the database,
+planned in D13 for M7, is not built: security is frozen to what the milestones need. It is under "Later improvements". The
+known limit of D13 therefore stays: deleting the newest entries of the log is not noticed by "Verify chain".
+Benchmark figures come from a checked file with results measured on Kaggle, labelled as not being the model in this app.
+
+**D120. The history list.**
+`GET /scans` gives one's own scans in pages. A page starts after a time and an id, not at a number, so a scan that is added or
+deleted meanwhile does not make another one appear twice or go missing. The filters are in the page's address, so the
+dashboard links to a filtered list and Back returns to it. Migration 0007 replaces the index on the owner by one on owner and time.
+File names are never stored (D51), so a row shows time, result, type and the first 8 characters of the scan reference that the
+PDF prints. No free-text label is offered: people would type patient names into it.
+The list says when a test model made its results, like the other pages (D85). "Analyses this month" counts finished
+analyses from the first of the month where the user is.
+
+**D121. Deleting one scan.**
+In any state, after one question, without undo. The rows and with them the keys go in one transaction; the files are removed
+after it. A file that is in use stays behind unreadable until the worker's cleanup. A worker busy with the scan finds it gone and
+drops its result. Rows are locked in the same order as by the report code (result, report, scan, audit log). A test runs
+deletions against report requests and report writing on real parallel connections.
+The audit log keeps `scan.deleted` with the scan's random id and the number of files.

@@ -81,6 +81,42 @@ export interface ScanReport {
   finished_at: string | null;
 }
 
+/** One row of GET /scans. */
+export interface ScanListItem {
+  id: string;
+  status: Scan["status"];
+  upload_format: Scan["upload_format"];
+  input_type: InputType | null;
+  /** Null while running, and for a scan that was not accepted. */
+  result: { label: TumorLabel; confidence: number; uncertain: boolean } | null;
+  analyzer: AnalyzerInfo | null;
+  report: ReportStatus | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface ScanPage {
+  scans: ScanListItem[];
+  /** Every scan that matches, not only those on this page. */
+  total: number;
+  /** Send as `after` for the next page; null on the last one. */
+  next: string | null;
+}
+
+export interface ScanFilters {
+  /** "active": waiting or being analysed. */
+  status?: "active" | "done" | "failed" | "rejected";
+  result?: TumorLabel;
+  uncertain?: boolean;
+}
+
+/** GET /scans/summary: counts of one's own scans. */
+export interface ScanSummary {
+  analysed_since: number;
+  active: number;
+  uncertain: number;
+}
+
 /** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
 export const NO_REPORT_DETAIL = "There is no report for this scan.";
 
@@ -102,6 +138,22 @@ function scanPath(id: string): string {
 export function scansApi(client: ApiClient = apiClient()) {
   return {
     analyzer: async () => (await client.request<AnalyzerInfo>("GET", "/scans/analyzer")).data,
+    /** One's own scans, newest first. */
+    list: async (options: ScanFilters & { limit: number; after?: string }, signal?: AbortSignal) => {
+      const params = new URLSearchParams({ limit: String(options.limit) });
+      if (options.status) params.set("status", options.status);
+      if (options.result) params.set("result", options.result);
+      if (options.uncertain) params.set("uncertain", "true");
+      if (options.after) params.set("after", options.after);
+      return (await client.request<ScanPage>("GET", `/scans?${params}`, { signal })).data;
+    },
+    summary: async (since: Date) =>
+      (await client.request<ScanSummary>("GET", `/scans/summary?${new URLSearchParams({ since: since.toISOString() })}`))
+        .data,
+    /** Deletes the scan with its result, report and files. There is no undo. */
+    remove: async (id: string) => {
+      await client.request<void>("DELETE", scanPath(id));
+    },
     /** One file, as the raw body. Its name is not sent. */
     upload: async (file: Blob, options?: PostFileOptions) =>
       (await client.upload<UploadedScan>("/scans", file, options)).data,
