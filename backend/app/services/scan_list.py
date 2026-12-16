@@ -1,10 +1,9 @@
 """A user's own scans as a list (history page) and as counts (dashboard). Only their own: every
 query filters by owner (D49). Nothing here opens a file, so nothing is audited."""
 
-import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 from typing import TypeVarTuple
 
@@ -15,10 +14,9 @@ from app.core import permissions
 from app.core.permissions import Action
 from app.inference.contract import TumorLabel
 from app.models import Analysis, ReportRecord, ReportStatus, Scan, ScanStatus, User
+from app.services.paging import decode_cursor, encode_cursor
 
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 Columns = TypeVarTuple("Columns")
-_CURSOR = re.compile(r"([0-9]{1,17})_([0-9a-f]{32})")
 
 
 class StatusFilter(StrEnum):
@@ -34,10 +32,6 @@ _STATUSES = {
     StatusFilter.FAILED: (ScanStatus.FAILED,),
     StatusFilter.REJECTED: (ScanStatus.REJECTED,),
 }
-
-
-class BadCursorError(ValueError):
-    """`after` is not a value this API handed out."""
 
 
 @dataclass(frozen=True)
@@ -59,22 +53,6 @@ class ScanCounts:
     analysed_since: int
     active: int
     uncertain: int
-
-
-def _encode_cursor(scan: Scan) -> str:
-    """The place of a scan in the list. Not its id alone: the scan may be deleted before the next
-    page is asked for."""
-    return f"{(scan.created_at - _EPOCH) // timedelta(microseconds=1)}_{scan.id.hex}"
-
-
-def _decode_cursor(value: str) -> tuple[datetime, uuid.UUID]:
-    match = _CURSOR.fullmatch(value)
-    if match is None:
-        raise BadCursorError
-    try:
-        return _EPOCH + timedelta(microseconds=int(match[1])), uuid.UUID(match[2])
-    except OverflowError as exc:
-        raise BadCursorError from exc
 
 
 def _newest_analysis_id() -> ScalarSelect[uuid.UUID]:
@@ -126,11 +104,13 @@ def list_own_scans(
         .limit(limit + 1)  # one more, to know whether there is a next page
     )
     if after is not None:
-        query = query.where(tuple_(Scan.created_at, Scan.id) < tuple_(*_decode_cursor(after)))
+        query = query.where(tuple_(Scan.created_at, Scan.id) < tuple_(*decode_cursor(after)))
     rows = [ScanRow(scan, analysis, report) for scan, analysis, report in db.execute(query)]
     more = len(rows) > limit
     rows = rows[:limit]
-    return ScanPage(rows, total, _encode_cursor(rows[-1].scan) if more else None)
+    return ScanPage(
+        rows, total, encode_cursor(rows[-1].scan.created_at, rows[-1].scan.id) if more else None
+    )
 
 
 def count_own_scans(db: Session, user: User, *, since: datetime) -> ScanCounts:

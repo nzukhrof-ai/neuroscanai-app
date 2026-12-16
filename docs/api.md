@@ -231,6 +231,34 @@ Body: `{"role": "clinician" | "researcher", "consent": true}`. 200 like login; t
 password (`has_password: false`; a password reset can add one). 409 if the email was registered in the
 meantime. Limit: 10 per hour per IP (as register).
 
+## Administration (admins only) — M7
+
+Other roles get 403 everywhere. Under `/auth`, because `/admin` is the page (D75). Nothing here leads to a scan or report.
+
+### `GET /auth/admin/users?limit=25&after=<next>&email=<part>`
+200 `{"users": [...], "total", "next"}`, newest first. A user is `{"id", "email", "role", "email_confirmed",
+"two_factor_enabled", "created_at"}`. 400 for an `after` that this API did not hand out.
+
+### `POST /auth/admin/users/{id}/role`
+Body: `{"role": "clinician" | "researcher", "password", "code"}`; password and code are the admin's own, see "Confirming the
+owner". 200 with the user, who gets an email. 409 when the account is an admin's (command line only), has the role already, or has not
+confirmed its email; 404 when it no longer exists.
+
+### `POST /auth/admin/users/{id}/reset-2fa`
+Body: `{"password", "code"}` of the admin. Turns the authenticator app off and ends every session of the user, who gets an email.
+200 with the user. 409 when it is not on, or for an admin's account; 404 as above.
+
+### `GET /auth/admin/audit?limit=50&before=<next>&group=<group>&user=<id>`
+200 `{"entries": [...], "next"}`, newest first. An entry is `{"id", "time", "event", "actor", "user", "details"}`. `actor` did it,
+`user` is whom an administrator's action was about; both are `{"id", "email"}` or null, and `email` is null once the account is
+deleted. `group`: `auth`, `account`, `scan`, `report` or `admin`. `user` finds entries by and about an account.
+
+### `POST /auth/admin/audit/verify`
+Recomputes the whole chain. 200 `{"ok", "entries_checked", "first_broken_id", "checked_at"}`. 10 an hour per admin. What it cannot
+notice: D126.
+
+Looking at either list is in the audit log too, at most once in 10 minutes per admin and list.
+
 ## Scans (signed in; CSRF header on POST) — M3
 
 Who may do what is decided by `app/core/permissions.py` (D49, D56). Everyone sees only their own

@@ -79,6 +79,12 @@ export default function PrivacyPage() {
           leads to nothing. It never holds passwords, codes, scan content
           or patient details.
         </p>
+        <p>
+          Administrators can read this log and see the list of accounts: email address, role, and
+          whether the address is confirmed and two-factor authentication is on. They can change your
+          role and reset two-factor authentication; you get an email when they do. They cannot open
+          your scans, results or reports.
+        </p>
       </Section>
 
       <Section title="Where your data goes">

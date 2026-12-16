@@ -6,8 +6,9 @@ The first entry's prev_hash is 32 zero bytes.
 
 Known limit: the chain detects changed, inserted or removed entries in the middle, but deleting
 the newest entries leaves a shorter chain that is still valid. The trigger blocks DELETE for the
-app's normal path; anchoring the latest hash outside the database is planned for the admin
-page (M7).
+app's normal path. The hashes have no key, so someone with full rights on the database could also
+change an entry and write all later ones anew. Keeping the latest hash outside the database is a
+later improvement that finds both (D119, D126).
 """
 
 import hashlib
@@ -58,6 +59,9 @@ class AuditEvent(StrEnum):
     GOOGLE_LINKED = "auth.google_linked"
     ROLE_CHANGED = "admin.role_changed"
     TWO_FACTOR_RESET = "admin.2fa_reset"
+    USERS_VIEWED = "admin.users_viewed"  # M7: the admin page
+    AUDIT_LOG_VIEWED = "admin.audit_log_viewed"
+    AUDIT_CHAIN_CHECKED = "admin.audit_chain_checked"
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code

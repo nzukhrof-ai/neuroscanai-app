@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
-import { FakeApi, madeUpHistory, SCAN_ID } from "./support/fake-api";
+import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
 import { writeSeriesFolder } from "./support/synthetic-dicom";
 import { report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
@@ -96,6 +96,36 @@ for (const theme of ["light", "dark"] as const) {
       if (name === "history") {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({ path: path.join(OUT, `history-phone-${theme}.png`) });
+      }
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
+
+  // The admin pages (M7 commit 4), with made-up accounts and entries.
+  for (const [name, address] of [["admin-accounts", "/admin"], ["admin-audit", "/admin/audit"]] as const) {
+    test(`${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const api = new FakeApi().signIn({ email: "admin@example.com", role: "admin", two_factor_enabled: true });
+      api.accounts = madeUpAccounts();
+      api.log = madeUpLog(api.accounts);
+      await api.install(page.context());
+      await page.goto(address);
+      await settle(page);
+      await expect(page.getByRole("table")).toBeVisible();
+      if (name === "admin-audit") {
+        await page.getByRole("button", { name: "Verify log" }).click();
+        await expect(page.getByText(/The chain is intact/)).toBeVisible();
+        await page.mouse.click(5, 895); // no focus ring in the picture
+      }
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
+      if (name === "admin-accounts") {
+        await page.getByRole("button", { name: "Reset two-factor for s.ahmed@example.com" }).click();
+        await page.screenshot({ path: path.join(OUT, `admin-reset-${theme}.png`) });
+      } else if (theme === "light") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await page.screenshot({ path: path.join(OUT, "admin-audit-phone-light.png") });
       }
       expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
     });

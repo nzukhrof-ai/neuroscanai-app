@@ -58,6 +58,7 @@ export interface Crumb {
 
 /** Names of pages below a sidebar item, by path. Later milestones add their nested pages here. */
 export const SUBPAGES: Readonly<Record<string, string>> = {
+  "/admin/audit": "Audit log",
   "/settings/data": "Your data",
   "/settings/security": "Security",
 };

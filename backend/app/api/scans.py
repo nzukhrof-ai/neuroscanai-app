@@ -55,7 +55,8 @@ from app.schemas.scans import (
 from app.services import reports as report_service
 from app.services import scan_list, uploads
 from app.services import scans as scan_service
-from app.services.scan_list import BadCursorError, ScanRow, StatusFilter
+from app.services.paging import BadCursorError
+from app.services.scan_list import ScanRow, StatusFilter
 from app.services.storage import FileStore
 from app.services.uploads import MB, Refusal, UploadRefusedError
 

@@ -48,7 +48,7 @@ from app.services.accounts import (
     locked_for,
     record_failed_attempt,
 )
-from app.services.audit import AuditEvent, record_event
+from app.services.audit import AuditEvent, DetailValue, record_event
 
 RECENT_SIGN_IN = timedelta(minutes=10)
 CHALLENGE_TTL_SECONDS = 5 * 60
@@ -544,13 +544,21 @@ def complete_login(
     return CodeResult(CodeOutcome.SUCCESS, user_id=user.id, challenge_ended=True, emails=emails)
 
 
-# ------------------------------------------------------------------ admin tools (command line)
+# ------------------------------------------------------------------ for administrators
 
 
-def reset_by_administrator(db: Session, user: User, *, origin: str) -> list[OutgoingEmail]:
+def reset_by_administrator(
+    db: Session,
+    user: User,
+    *,
+    origin: str,
+    actor_user_id: uuid.UUID | None = None,
+    details: dict[str, DetailValue] | None = None,
+) -> list[OutgoingEmail]:
     """Turn the app off for someone who lost their phone and codes. Ends every session.
 
     Admins must be changed to another role first (the database requires 2FA for admins).
+    Without an actor: on the command line.
     """
     if user.role is UserRole.ADMIN:
         raise ValueError("Change the admin's role first; admins must have two-factor on.")
@@ -559,8 +567,12 @@ def reset_by_administrator(db: Session, user: User, *, origin: str) -> list[Outg
     record_event(
         db,
         AuditEvent.TWO_FACTOR_RESET,
-        actor_user_id=None,
-        details={"user": str(user.id), "via": "command_line", "sessions_ended": ended},
+        actor_user_id=actor_user_id,
+        details={
+            "user": str(user.id),
+            "sessions_ended": ended,
+            **(details or {"via": "command_line"}),
+        },
     )
     db.commit()
     return [two_factor_disabled_email(to=user.email, origin=origin, by_administrator=True)]

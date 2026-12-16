@@ -596,9 +596,12 @@ Agreed answers (owner, 2026-12-16; D119):
 |---|---|
 | Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done: `d10460c`; CI green, design approved (owner) |
 | Commit 2: export my data, orientation fixes (D122) | Done: `8f16a27`; CI green, approved (owner) |
-| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done (this commit). Waiting for the owner's review |
-| Commit 4: admin page and audit log | Next |
-| Commit 5: benchmarks, browser tests, live check, docs | Needs the results file |
+| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done: `08616bc`. Waiting for the owner's review |
+| Commit 4: admin page and audit log (D125, D126) | Done (this commit). Waiting for the owner's review |
+| Commit 5: benchmarks, browser tests, live check, docs | Next. Needs the results file |
+
+Open after commit 4: the Firefox browser test "from the result: write the report, wait, read it, and open it again later"
+(`frontend/e2e/app/report.spec.ts`) failed once in 10 repeats, then passed 16 of 16. Cause not known. If it fails in CI, keep the trace.
 
 What commit 1 delivered:
 - `GET /scans` (pages and filters), `GET /scans/summary`, `DELETE /scans/{id}`.
@@ -623,6 +626,14 @@ What commit 3 delivered (D123, D124):
 - SECURITY.md section 11, the page text and the privacy notice say so.
 - Screenshots: `delete-account-*.png`; `your-data-*.png` taken again.
 - After pulling: restart the API and the worker. No migration.
+
+What commit 4 delivered (D125, D126):
+- `/admin`: accounts with search, "Change role" and "Reset two-factor" (both ask for the admin's password and code).
+- `/admin/audit`: the audit log in words, filters, one account's log, "Verify log". No outside record (D119).
+- Privacy notice: what administrators can see and do.
+- Screenshots: `admin-accounts-*.png`, `admin-reset-*.png`, `admin-audit-*.png`, `admin-audit-phone-light.png`.
+- After pulling: restart the API. No migration. To try it: `uv run python -m app.cli set-role --email ... --role admin` (2FA on first).
+- Commits 3 and 4 are not checked live yet (real API behind Caddy): part of the live check in commit 5.
 
 ### Plan change: M8 after Phase 3 (owner, 2026-12-16)
 
@@ -726,7 +737,7 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
 - **Outside record of the audit log** (owner's decision, 2026-12-16; D13, D119): save the newest entry's hash, signed,
-  outside the database, so that deleting the newest entries is noticed too. Left out of M7 because security is frozen.
+  outside the database, so that deleting the newest entries, or rewriting all later ones after a change, is noticed too (D126). Left out of M7 because security is frozen.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
 - **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as

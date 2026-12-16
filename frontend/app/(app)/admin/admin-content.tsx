@@ -1,20 +1,51 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+
 import { PlaceholderPage } from "@/components/placeholder-page";
 import { canOpenAdmin } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
+import { cn } from "@/lib/utils";
 
-// The sidebar hides Admin from other roles; someone who types the address gets this line instead.
-// The admin API (M7) refuses them on the server either way.
-export function AdminContent() {
+const PAGES = [
+  { href: "/admin", label: "Accounts" },
+  { href: "/admin/audit", label: "Audit log" },
+] as const;
+
+/**
+ * The frame of the admin pages. The sidebar hides Admin from other roles; someone who types the
+ * address gets one line instead. The API refuses them either way.
+ */
+export function AdminContent({ title, children }: { title: string; children: ReactNode }) {
   const { user } = useSession();
+  const pathname = usePathname();
   if (!canOpenAdmin(user)) {
     return <PlaceholderPage title="Admin" text="This page is for administrators." />;
   }
   return (
-    <PlaceholderPage
-      title="Admin"
-      text="User management and the audit log will appear here."
-    />
+    <div className="grid grid-cols-1 gap-4">
+      <h1 className="text-xl font-semibold text-text">{title}</h1>
+      <nav aria-label="Admin pages" className="flex gap-6 border-b border-border text-sm">
+        {PAGES.map((page) => {
+          const here = pathname === page.href;
+          return (
+            <Link
+              key={page.href}
+              href={page.href}
+              aria-current={here ? "page" : undefined}
+              className={cn(
+                "-mb-px border-b-2 pb-2",
+                here ? "border-accent font-medium text-text" : "border-transparent text-muted hover:text-text",
+              )}
+            >
+              {page.label}
+            </Link>
+          );
+        })}
+      </nav>
+      {children}
+    </div>
   );
 }

@@ -1123,3 +1123,19 @@ locked in the usual order; a test runs deletions against reports and renewed ses
 The audit log keeps its entries, as the privacy notice says: without the account, the random id in them leads to nothing. They still
 hold the IP addresses of sign-ins. No waiting period and no undo: SECURITY.md asks for a permanent deletion, and "Download my
 data" is on the same page. Admins are refused (D119).
+
+## M7 commit 4: admin page and audit log (2026-12-16)
+
+**D125. What an admin can do in the browser.**
+See the accounts, switch one between clinician and researcher, reset two-factor for someone who lost the phone, read the audit log and
+verify it. Not: make or change admins (D119), delete accounts, or open anyone's scans, results or reports; the list does not even
+count them. Changes ask for the admin's own password and code (D123), and the user gets an email. The role check is in
+`app/core/permissions.py` like all others. The endpoints are under `/auth/admin`, because Caddy sends `/auth` to the API and `/admin` is
+the page. Looking at the accounts or the log is recorded too, but at most once in 10 minutes per admin and list, or the
+log would mostly show itself. A two-factor reset leaves only the password, so the dialog tells the admin to check who is asking.
+
+**D126. What "Verify log" proves.**
+It finds an entry that was changed, inserted or removed. Two things it cannot find: that the newest entries were deleted (D13), and that
+someone with full rights on the database changed an entry and then wrote all later ones anew, because the hashes have no
+key. The second was not written down before. The outside record of the newest hash (Later improvements) finds both.
+The page says so next to the button.

@@ -18,15 +18,19 @@ ACCOUNT_MODULES = {
     "core/permissions.py",
     "models/__init__.py",
     "models/user.py",
+    "schemas/admin.py",
     "schemas/auth.py",
+    "api/admin.py",
     "api/auth.py",
     "api/google.py",
     "services/accounts.py",
     "services/admin_tools.py",
+    "services/admin_users.py",
     "services/google_sign_in.py",
     "services/two_factor.py",
     "cli.py",
 }
+NOT_FOR_ALL = {Action.DELETE_ACCOUNT, Action.MANAGE_USERS, Action.VIEW_AUDIT_LOG}
 ROLE_USE = re.compile(r"\bUserRole\b|\.role\b")
 
 
@@ -41,11 +45,18 @@ def _user(role: UserRole, *, verified: bool = True) -> User:
 
 
 @pytest.mark.parametrize("role", list(UserRole))
-@pytest.mark.parametrize("action", [a for a in Action if a is not Action.DELETE_ACCOUNT])
+@pytest.mark.parametrize("action", [a for a in Action if a not in NOT_FOR_ALL])
 def test_every_role_may_act_on_its_own_scans_today(role: UserRole, action: Action) -> None:
     user = _user(role)
     assert is_allowed(user, action)
     require(user, action)  # does not raise
+
+
+@pytest.mark.parametrize("action", [Action.MANAGE_USERS, Action.VIEW_AUDIT_LOG])
+def test_only_admins_see_accounts_and_the_audit_log(action: Action) -> None:
+    assert is_allowed(_user(UserRole.ADMIN), action)
+    assert not is_allowed(_user(UserRole.CLINICIAN), action)
+    assert not is_allowed(_user(UserRole.RESEARCHER), action)
 
 
 def test_admins_give_up_the_role_before_deleting_their_account() -> None:

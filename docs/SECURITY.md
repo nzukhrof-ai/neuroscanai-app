@@ -81,6 +81,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ## 12. Audit log
 - Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions.
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
+  Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
+  entry after a change with full database rights, is not noticed.
 - Logs never contain passwords, tokens, keys or patient-identifying data.
 
 ## 13. LLM-specific
