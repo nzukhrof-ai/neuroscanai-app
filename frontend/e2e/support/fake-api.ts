@@ -1,8 +1,10 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
 import type { AdminUser, AuditEntry } from "../../lib/api/admin";
+import type { Evaluations } from "../../lib/api/evaluations";
 import type { ScanListItem, ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+import { evaluationsOf } from "./synthetic-evaluations";
 import { reportOf } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
@@ -186,6 +188,8 @@ export class FakeApi {
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
   dataZip = Buffer.from("PK synthetic");
+  /** GET /evaluations: what the API makes of docs/benchmarks/ (made-up figures by default). */
+  evaluations: Evaluations = evaluationsOf();
   /** The admin page. */
   accounts: AdminUser[] = [];
   log: AuditEntry[] = [];
@@ -262,7 +266,7 @@ export class FakeApi {
 
   async install(context: BrowserContext): Promise<void> {
     await context.route(
-      (url) => /^\/(auth|scans)(\/|$)|^\/health$/.test(url.pathname),
+      (url) => /^\/(auth|scans)(\/|$)|^\/(health|evaluations)$/.test(url.pathname),
       (route) => this.handle(route),
     );
   }
@@ -431,6 +435,9 @@ export class FakeApi {
         this.deleted = true;
         return { status: 204 };
       }
+
+      case "GET /evaluations":
+        return this.session() ?? json(200, this.evaluations);
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });

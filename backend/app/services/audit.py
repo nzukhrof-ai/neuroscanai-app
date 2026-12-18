@@ -85,6 +85,12 @@ OWN_SECURITY_EVENTS = frozenset(
 )
 # Done to the account by an administrator, who is the actor; the account is in details["user"].
 ADMIN_EVENTS_ABOUT_A_USER = frozenset({AuditEvent.ROLE_CHANGED, AuditEvent.TWO_FACTOR_RESET})
+# Failed attempts on the account (owner's decision, D127): the entry goes into the export, its IP
+# address does not, because it may be somebody else's. A reused refresh token counts: it is the
+# sign of a stolen session.
+FAILED_ATTEMPT_EVENTS = frozenset(
+    {AuditEvent.LOGIN_FAILED, AuditEvent.ACCOUNT_LOCKED, AuditEvent.REFRESH_TOKEN_REUSED}
+)
 
 
 class AuditDetailsError(ValueError):
@@ -183,6 +189,8 @@ def own_security_log(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
                 "by": "administrator",
                 **{key: details[key] for key in ("from", "to") if key in details},
             }
+        elif row.event_type in FAILED_ATTEMPT_EVENTS:
+            details.pop("ip", None)
         entries.append(
             {"time": row.occurred_at.isoformat(), "event": row.event_type, "details": details}
         )

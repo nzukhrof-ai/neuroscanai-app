@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.api.account import router as account_router
 from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
+from app.api.benchmarks import router as benchmarks_router
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
 from app.api.owner_check import OwnerNotConfirmedError, owner_not_confirmed
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_router)
     app.include_router(scans_router)
     app.include_router(reports_router)
+    app.include_router(benchmarks_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

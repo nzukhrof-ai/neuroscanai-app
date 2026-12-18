@@ -127,7 +127,7 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 |---|---|
 | `README.txt` | what is inside, and what must not be read into it |
 | `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
-| `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"` |
+| `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
 | `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
 | `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
@@ -506,6 +506,26 @@ account, no scan image (D112). Each download is in the audit log (`report.downlo
 | 409 | `The report is not finished.` (queued, processing or failed) |
 | 429 | More than 60 downloads an hour per account (`Retry-After`) |
 | 500 | The stored report is damaged |
+
+## Benchmarks (signed in) — M7
+
+### `GET /evaluations`
+
+The offline results of `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`), for the Benchmarks page
+(D128). Not under `/benchmarks`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
+request: unknown fields or metrics, a number outside 0 to 1, a label other than "Offline evaluation on Kaggle, not the model
+running in this app", class counts that do not add up to `n_cases`, a date in the future or an empty list of limitations refuse
+the whole file.
+
+`200`: `{"available", "title", "label", "recorded_on", "metric_definitions", "results": [...], "limitations": [...]}`. Every
+result has `id, task, model, selected, dataset, n_cases, n_per_class, metrics, evaluated_in, note`, and the file's `recorded_on`
+and `label` again, so no figure can be shown without them. `metrics` keys: `balanced_accuracy, macro_f1, ece, accept_rate,
+reject_rate`, each 0 to 1. The file's `source` is not sent. No file yet: `available` is false and the lists are empty.
+
+| Status | Meaning |
+|---|---|
+| 401 | Not signed in |
+| 500 | `The benchmark results could not be read. The file failed its check.` (the reason is in the API's log) |
 
 ## Owner command line (no endpoint)
 

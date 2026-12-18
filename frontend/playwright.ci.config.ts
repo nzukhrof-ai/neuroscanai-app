@@ -13,7 +13,10 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   fullyParallel: true,
-  workers: process.env.CI ? 2 : undefined,
+  // Two, as in CI, also on a laptop. With half the cores (4 on the 4-core laptop) Firefox sometimes
+  // took 6 seconds to deliver one click while every core was busy, and the report test ran out of its
+  // 5 seconds for "click, CSRF token, POST, open the page" (D129).
+  workers: 2,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   timeout: 30_000,
   use: {

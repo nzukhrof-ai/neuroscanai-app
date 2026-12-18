@@ -80,7 +80,8 @@ README = f"""NeuroScanAI: your data
 What is inside
 - account.json: your account, a linked Google account, and your sessions.
 - security-log.json: your sign-ins, failed sign-ins, password and two-factor changes and earlier
-  downloads of your data, with the network (IP) address where it was recorded.
+  downloads of your data, with the network (IP) address where it was recorded. Failed sign-ins and
+  locks have no address: it may belong to somebody else.
 - scans/<date>_<scan id>/: one folder for each scan. Times are in UTC.
     result.json       the result, with all notices that belong to it
     image.png or image.nii.gz   the stored image, without patient details
@@ -102,6 +103,7 @@ What is not inside
 - Scans that are still waiting or being analysed have a result.json without a result.
 - Your password, authenticator key and recovery codes.
 - The entries of the security log about your scans and reports, such as views and downloads.
+- The network address of failed sign-ins, locks and reused sign-in tokens.
 """
 
 

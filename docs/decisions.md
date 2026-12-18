@@ -1139,3 +1139,46 @@ It finds an entry that was changed, inserted or removed. Two things it cannot fi
 someone with full rights on the database changed an entry and then wrote all later ones anew, because the hashes have no
 key. The second was not written down before. The outside record of the newest hash (Later improvements) finds both.
 The page says so next to the button.
+
+## After M7 commit 4: owner's review (2026-12-18)
+
+**D127. Failed attempts are exported without their IP address** (owner's decision; replaces the last sentence of D123 on this point).
+The address of a failed attempt may belong to someone else, and the export holds nothing about other people (SECURITY.md section 11).
+`security-log.json` keeps the entries `auth.login_failed`, `auth.account_locked` and `auth.refresh_token_reused` (the sign of a
+stolen session), each with its reason and time, but without `ip`. Successful sign-ins and the user's own changes keep it. Only the
+export changes: the audit log itself still holds every address, and admins see them on the audit page, as the privacy notice says.
+The README in the zip, the Your data page, `docs/api.md` and SECURITY.md section 11 say so. Checked by a test and in the live check.
+
+M8 moves after Phase 3 in CLAUDE.md's build order too (progress.md had it since 2026-12-16). The owner's Phase 3 additions (Grad-CAM
+overlay and shortcut test, sample scans, ground-truth compare, cine, model card) are in progress.md under Phase 3.
+
+## M7 commit 5: benchmarks, live check (2026-12-18)
+
+**D128. The Benchmarks page reads the checked results file through the API.**
+`GET /evaluations` reads `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`) on every request and checks it with
+strict Pydantic models: no unknown fields, only the five known metrics and each 0 to 1, whole positive case counts that match the
+per-class counts, a date not in the future, at least one limitation, and the label exactly "Offline evaluation on Kaggle, not the model
+running in this app". Anything else refuses the whole file: the API answers 500 and logs why, so a broken file is seen, not shown as
+"No benchmark results yet" (that is only for a missing file). A test checks the committed file, so a bad edit fails CI.
+The API, not the frontend, reads the file: one strict check in the language of every other input check, and the page needs no new
+build when the file is corrected. The path is `/evaluations` because `/benchmarks` is the page; Caddy and the sign-in redirect
+guard (`safe-next.ts`) list it with the other API paths. Caddy must be restarted once to read the new path.
+On the page every row shows its model, dataset, number of cases (and per class), the date, the label and the Kaggle notebook. Rows are
+split into "Models chosen for the app" and "Compared, not chosen", with the limitations and the meaning of each metric below. The
+label is also on top, in the neutral info colour: amber is kept for uncertain results (DESIGN.md). The file's `source` line is not
+sent, because it names the Kaggle account. No model card yet: that is Phase 3.
+
+**D129. The Firefox report test that failed 1 in 10: what happened.**
+Reproduced with traces under load: the full browser suite 6 times with 8 workers on this 4-core laptop. 11 of 384 runs failed, all
+but one in Firefox. One failed exactly like the original: after "Write report" the address did not change within 5 seconds. The trace
+shows that the click was handled and the POST was sent once; nothing was lost. The time went into Firefox itself: Playwright's click
+took 6.3 seconds to be delivered while every core was busy, and the CSRF token, the POST and the new page came after it (about 8.7
+seconds in all). The other Firefox failures were 30-second test timeouts in the same overloaded browser; the one in Chromium
+was the session test's control, which needs two refreshes to overlap and timed them badly under load. At 4 workers (the local default,
+half of the 8 logical cores) the same test passed 30 of 30 alone and 256 of 256 in the full suite, but its step "click to new address"
+reached 2.7 of its 5 seconds. CI runs 2 workers, and the failure had been seen locally, not in CI.
+So the cause is a busy machine, not the app and not a race in the page: the report page and its polling were checked too (the client
+object never changes, so polling never restarts and never skips "Report in progress"). The fix is to run the suite locally as in CI,
+with 2 workers; no timeout was raised. With 2 workers: 201 of 201 runs (the suite 3 times).
+Found on the way: a comment containing "@api" near the top of `safe-next.ts` made Vitest 5.1.2 fail to load every test file that
+imports it ("Cannot read properties of undefined (reading 'config')"); a plain trivial test still passed. The comment is reworded.

@@ -143,12 +143,18 @@ for (const theme of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`placeholder page, ${theme}`, async ({ page }) => {
-    const errors = await signedIn(page, theme);
+  // The figures of docs/benchmarks/ as GET /evaluations gives them (M7 commit 5).
+  test(`benchmarks, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await chooseTheme(page, theme);
+    await new FakeApi().signIn().install(page.context());
     await page.goto("/benchmarks");
     await settle(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Benchmarks" })).toBeVisible();
-    expect(errors).toEqual([]);
+    await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `benchmarks-${theme}.png`), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: path.join(OUT, `benchmarks-phone-${theme}.png`) });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
   });
 }
 

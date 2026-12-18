@@ -12,7 +12,7 @@ import { useSession } from "@/lib/session/session-provider";
 
 const INSIDE = [
   "Your account details and sessions.",
-  "Your own entries of the security log: sign-ins, password and two-factor changes.",
+  "Your own entries of the security log: sign-ins, password and two-factor changes. Failed sign-ins are listed without their network address, which may be somebody else's.",
   "Each scan as it is stored: the image without patient details, the tumor outline and the result.",
   "Each report, as a PDF and as data.",
 ];

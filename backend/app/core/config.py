@@ -18,6 +18,7 @@ IPNetwork = IPv4Network | IPv6Network
 
 # backend/app/core/config.py -> repo root is three folders up.
 REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_BENCHMARKS_FILE = Path("docs/benchmarks/phase1_offline_results.json")
 
 
 class Settings(BaseSettings):
@@ -55,6 +56,9 @@ class Settings(BaseSettings):
     # A confidence below this marks the result "Uncertain — specialist review recommended"
     # (CLAUDE.md). Applied when a scan is analysed; earlier results keep the flag they got.
     uncertain_threshold: float = Field(default=DEFAULT_UNCERTAIN_THRESHOLD, gt=0.0, lt=1.0)
+    # Offline results measured on Kaggle, for the Benchmarks page (D128). Read and checked on
+    # every request, so a corrected file shows without a restart.
+    benchmarks_file: Path = REPO_ROOT / DEFAULT_BENCHMARKS_FILE
 
     @field_validator("session_secret")
     @classmethod
@@ -78,6 +82,15 @@ class Settings(BaseSettings):
         API and the worker use the same folder whatever directory they are started in."""
         if value is None or (isinstance(value, str) and not value.strip()):
             return REPO_ROOT / "storage"
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
+
+    @field_validator("benchmarks_file", mode="before")
+    @classmethod
+    def _benchmarks_file_from_repo_root(cls, value: object) -> object:
+        """Empty means the default; a relative path is taken from the repository root."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return REPO_ROOT / DEFAULT_BENCHMARKS_FILE
         path = Path(str(value))
         return path if path.is_absolute() else REPO_ROOT / path
 

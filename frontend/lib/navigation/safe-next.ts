@@ -3,7 +3,8 @@
 // ("open redirect", e.g. ?next=//evil.example or ?next=https://evil.example), nor to an API path,
 // which would show raw JSON instead of a page.
 
-const API_PREFIXES = ["/auth", "/scans", "/health", "/docs", "/openapi.json"];
+// Keep in step with the API paths in caddy/Caddyfile.
+const API_PREFIXES = ["/auth", "/scans", "/evaluations", "/health", "/docs", "/openapi.json"];
 const BASE = "https://app.invalid";
 
 export const DEFAULT_AFTER_SIGN_IN = "/";

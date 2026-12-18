@@ -411,3 +411,31 @@ def test_the_export_holds_ones_own_security_log_and_nobody_elses(
     assert [e["event"] for e in json.loads(export(client).read("security-log.json"))][-1] == (
         "account.data_exported"
     )
+
+
+def test_failed_attempts_stay_in_the_export_without_their_address(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    """D127: the address of a failed attempt may be somebody else's, so it stays out."""
+    failures: list[tuple[AuditEvent, dict[str, str | int | bool | None]]] = [
+        (AuditEvent.LOGIN_FAILED, {"reason": "wrong_password", "ip": "6.6.6.6"}),
+        (AuditEvent.LOGIN_FAILED, {"reason": "wrong_code", "ip": "6.6.6.6"}),
+        (AuditEvent.ACCOUNT_LOCKED, {"failures": 10, "minutes": 15, "ip": "6.6.6.6"}),
+        (AuditEvent.REFRESH_TOKEN_REUSED, {"session": "s", "ip": "6.6.6.6"}),
+    ]
+    for event, details in failures:
+        record_event(db, event, actor_user_id=user.id, details=details)
+    record_event(db, AuditEvent.LOGIN_SUCCEEDED, actor_user_id=user.id, details={"ip": "5.5.5.5"})
+    db.commit()
+
+    text = export(client).read("security-log.json").decode()
+    entries = json.loads(text)
+    start = [entry["event"] for entry in entries].index("auth.login_failed")
+    assert [entry["details"] for entry in entries[start : start + 5]] == [
+        {"reason": "wrong_password"},
+        {"reason": "wrong_code"},
+        {"failures": 10, "minutes": 15},
+        {"session": "s"},
+        {"ip": "5.5.5.5"},
+    ]
+    assert "6.6.6.6" not in text

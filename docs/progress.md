@@ -596,12 +596,14 @@ Agreed answers (owner, 2026-12-16; D119):
 |---|---|
 | Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done: `d10460c`; CI green, design approved (owner) |
 | Commit 2: export my data, orientation fixes (D122) | Done: `8f16a27`; CI green, approved (owner) |
-| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done: `08616bc`. Waiting for the owner's review |
-| Commit 4: admin page and audit log (D125, D126) | Done (this commit). Waiting for the owner's review |
-| Commit 5: benchmarks, browser tests, live check, docs | Next. Needs the results file |
+| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done: `08616bc`; CI green, approved (owner) |
+| Commit 4: admin page and audit log (D125, D126) | Done: `9d68860`; CI green, design approved (owner) |
+| Owner's review of commits 1 to 4: failed sign-ins exported without IP, build order, Phase 3 list, Firefox test (D127, D129) | Done (in commit 5) |
+| Commit 5: benchmarks, browser tests, live check, docs (D128, D129) | Done (this commit). Waiting for the owner's review |
+| Pull request | Next, after the review |
 
-Open after commit 4: the Firefox browser test "from the result: write the report, wait, read it, and open it again later"
-(`frontend/e2e/app/report.spec.ts`) failed once in 10 repeats, then passed 16 of 16. Cause not known. If it fails in CI, keep the trace.
+The Firefox report test that failed 1 in 10 (open after commit 4): cause found, a machine with every core busy, not the app
+(D129). The local browser suite now runs with 2 workers, as in CI.
 
 What commit 1 delivered:
 - `GET /scans` (pages and filters), `GET /scans/summary`, `DELETE /scans/{id}`.
@@ -634,6 +636,22 @@ What commit 4 delivered (D125, D126):
 - Screenshots: `admin-accounts-*.png`, `admin-reset-*.png`, `admin-audit-*.png`, `admin-audit-phone-light.png`.
 - After pulling: restart the API. No migration. To try it: `uv run python -m app.cli set-role --email ... --role admin` (2FA on first).
 - Commits 3 and 4 are not checked live yet (real API behind Caddy): part of the live check in commit 5.
+
+What commit 5 delivered (D127 to D129):
+- `/benchmarks` shows `docs/benchmarks/phase1_offline_results.json` through `GET /evaluations`, which refuses a file that fails
+  any check. Every row has its model, dataset, cases, date, Kaggle notebook and the label "Offline evaluation on Kaggle, not
+  the model running in this app"; the limitations and the meaning of each metric are below. "No benchmark results yet" without a file.
+- The export leaves out the IP address of failed sign-ins, locks and reused sign-in tokens (D127).
+- Live check `e2e/live-data.spec.ts` (`$env:E2E_LIVE="1"`): new account, a failed sign-in from another browser, upload, Benchmarks,
+  export (the zip read back: the scan's files, the failed sign-in without address, sign-ins with it), delete, sign-in refused,
+  no rows left for the scan or the account. Passed behind Caddy on 2026-12-18. This also covers the live checks left open by
+  commits 2 to 4, except the admin page (checked in the browser suite against the fake API only).
+- Tests: 22 new backend tests (benchmarks) and one for D127; 6 Vitest tests; 3 browser tests (Chromium).
+- Screenshots: `benchmarks-*.png`, `benchmarks-phone-*.png`; `your-data-*.png` and `delete-account-*.png` taken again (new
+  sentence on the Your data page).
+- After pulling: restart the API and `docker compose restart caddy` (new path `/evaluations`). No migration. New setting
+  `BENCHMARKS_FILE` (empty = the committed file).
+- Not done: a model card (Phase 3); Safari and real phones, as before.
 
 ### Plan change: M8 after Phase 3 (owner, 2026-12-16)
 
@@ -699,6 +717,22 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
+- **Showing the real models' work** (owner, 2026-12-18):
+  - Grad-CAM "model attention" overlay on the result, labelled "Where the model looked, not the tumor outline", as its own
+    layer next to the outline (never in its colour, never called a segmentation). Off by default; the same window/level and opacity controls.
+  - A shortcut test for the classifier: on cases with a ground-truth mask, measure how much of the Grad-CAM attention falls
+    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Benchmarks page
+    with model, dataset, number of cases and date, like every other figure.
+  - "Try a sample" buttons with public scans whose licence allows sharing them, for demos without own data. Each sample
+    shows its source and licence. They are run like an upload, so the result is the model's, not a stored answer.
+  - Benchmark cases (public datasets with a ground-truth mask): prediction, ground truth, and a split view to compare
+    both in the 3D viewer. Only for these cases; uploads have no ground truth.
+  - Cine: a play button that steps through the slices.
+  - Model card on the Benchmarks page: what each model was trained on, what it is for, what it cannot do, its figures.
+  - Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
+    multi-label 3D model (BraTS) and add fields to the facts card, so the facts card contract changes with them.
+  - Related work, to be cited (not copied): github.com/atleekumaar/neuroscan-ai (MIT licence), a public project with
+    similar features. Any code taken from it keeps its MIT notice.
 
 ### M3 onwards — one place for permissions (D49)
 
