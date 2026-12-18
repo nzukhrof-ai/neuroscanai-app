@@ -512,7 +512,7 @@ account, no scan image (D112). Each download is in the audit log (`report.downlo
 ### `GET /evaluations`
 
 The offline results of `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`), for the Benchmarks page
-(D128). Not under `/benchmarks`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
+(D128). No such file is committed until Phase 3 (D130), so today the answer is `"available": false`. Not under `/benchmarks`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
 request: unknown fields or metrics, a number outside 0 to 1, a label other than "Offline evaluation on Kaggle, not the model
 running in this app", class counts that do not add up to `n_cases`, a date in the future or an empty list of limitations refuse
 the whole file.

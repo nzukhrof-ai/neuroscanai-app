@@ -1182,3 +1182,17 @@ object never changes, so polling never restarts and never skips "Report in progr
 with 2 workers; no timeout was raised. With 2 workers: 201 of 201 runs (the suite 3 times).
 Found on the way: a comment containing "@api" near the top of `safe-next.ts` made Vitest 5.1.2 fail to load every test file that
 imports it ("Cannot read properties of undefined (reading 'config')"); a plain trivial test still passed. The comment is reworded.
+
+## After M7 commit 5: owner's decision (2026-12-19)
+
+**D130. No benchmark results in the app until the real models are integrated (Phase 3).**
+Owner's decision. `docs/benchmarks/phase1_offline_results.json` is deleted from the repo. The Phase 1 results are kept outside
+the repo and come back in Phase 3 with the real models, so the figures on the page then belong to models the app actually runs.
+Until then `GET /evaluations` finds no file and the page says "No benchmark results yet". Kept, unchanged: the page, the endpoint,
+the strict file check (D128) and the setting `BENCHMARKS_FILE`, which still defaults to that path.
+Tests: the backend test that checked the committed file now checks that no file is committed and that the API answers "none yet";
+the file check keeps its own tests with a made-up file. The browser suite's fake API answers "none yet" by default; the layout tests
+(label on every row, phone width) use made-up figures from `e2e/support/synthetic-evaluations.ts`, no longer the real file.
+Screenshots `benchmarks-*.png` show the empty page. The deleted file is still in the git history of this branch (commit `af80624`,
+including its `source` line naming the Kaggle account); removing it from history would mean rewriting a pushed branch, which needs the
+owner's go.

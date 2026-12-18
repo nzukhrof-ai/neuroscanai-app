@@ -4,7 +4,7 @@ import type { AdminUser, AuditEntry } from "../../lib/api/admin";
 import type { Evaluations } from "../../lib/api/evaluations";
 import type { ScanListItem, ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
-import { evaluationsOf } from "./synthetic-evaluations";
+import { NO_EVALUATIONS } from "./synthetic-evaluations";
 import { reportOf } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
@@ -188,8 +188,8 @@ export class FakeApi {
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
   dataZip = Buffer.from("PK synthetic");
-  /** GET /evaluations: what the API makes of docs/benchmarks/ (made-up figures by default). */
-  evaluations: Evaluations = evaluationsOf();
+  /** GET /evaluations: none yet by default, as in the app until Phase 3 (D130). */
+  evaluations: Evaluations = NO_EVALUATIONS;
   /** The admin page. */
   accounts: AdminUser[] = [];
   log: AuditEntry[] = [];

@@ -64,9 +64,7 @@ test("upload, benchmarks, export my data and delete my account, behind Caddy", a
   const id = new URL(page.url()).pathname.split("/").pop()!;
 
   await page.getByRole("link", { name: "Benchmarks" }).click();
-  await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
-  await expect(page.getByText("Offline evaluation on Kaggle, not the model running in this app").first()).toBeVisible();
-  await expect(page.getByRole("region", { name: "Limitations" })).toBeVisible();
+  await expect(page.getByText("No benchmark results yet.")).toBeVisible(); // until Phase 3 (D130)
 
   await page.goto("/settings/data");
   await page.getByRole("button", { name: "Download my data" }).click();

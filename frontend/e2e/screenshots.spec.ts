@@ -143,14 +143,14 @@ for (const theme of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 
-  // The figures of docs/benchmarks/ as GET /evaluations gives them (M7 commit 5).
+  // The Benchmarks page as it is until Phase 3: no results yet (D130).
   test(`benchmarks, ${theme}`, async ({ page }) => {
     const errors = watchErrors(page);
     await chooseTheme(page, theme);
     await new FakeApi().signIn().install(page.context());
     await page.goto("/benchmarks");
     await settle(page);
-    await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
+    await expect(page.getByText("No benchmark results yet.")).toBeVisible();
     await page.screenshot({ path: path.join(OUT, `benchmarks-${theme}.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(OUT, `benchmarks-phone-${theme}.png`) });
