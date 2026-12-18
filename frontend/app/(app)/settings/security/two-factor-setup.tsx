@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Field, PasswordField } from "@/components/auth/field";
+import { FreshSignInNotice, needsFreshSignIn } from "@/components/auth/owner-dialog";
 import { QrCode } from "@/components/security/qr-code";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,28 +13,10 @@ import { groupSecret } from "@/lib/auth/qr-matrix";
 import { errorText } from "@/lib/auth/messages";
 import { useAuthApi } from "@/lib/auth/use-auth-api";
 
-/** The API's 403 for accounts without a password that signed in more than 10 minutes ago. */
-export function needsFreshSignIn(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 403 && /sign in again/i.test(error.message);
-}
-
 /** Six digits, spaces allowed while typing ("123 456"). */
 export function sixDigits(value: string): string | null {
   const digits = value.replace(/\s+/g, "");
   return /^\d{6}$/.test(digits) ? digits : null;
-}
-
-export function FreshSignInNotice({ message, onSignIn }: { message: string; onSignIn: () => void }) {
-  return (
-    <Alert tone="error">
-      <AlertDescription className="text-text">
-        {message}{" "}
-        <Button variant="link" className="text-13" onClick={onSignIn}>
-          Sign in again
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
 }
 
 /**

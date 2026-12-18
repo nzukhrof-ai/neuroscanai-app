@@ -1,7 +1,10 @@
 import type { BrowserContext, Request, Route } from "@playwright/test";
 
-import type { ScanReport } from "../../lib/api/scans";
+import type { AdminUser, AuditEntry } from "../../lib/api/admin";
+import type { Evaluations } from "../../lib/api/evaluations";
+import type { ScanListItem, ScanReport } from "../../lib/api/scans";
 import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+import { evaluationsOf } from "./synthetic-evaluations";
 import { reportOf } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
@@ -62,6 +65,82 @@ function finishedScan() {
   };
 }
 
+/** Rows for GET /scans, newest first: every kind of result and state (a made-up history). */
+export function madeUpHistory(count: number): ScanListItem[] {
+  const results = [
+    { label: "glioma", confidence: 0.93, uncertain: false },
+    { label: "meningioma", confidence: 0.61, uncertain: true },
+    { label: "no_tumor", confidence: 0.88, uncertain: false },
+    { label: "pituitary", confidence: 0.84, uncertain: false },
+  ] as const;
+  return Array.from({ length: count }, (_, i) => {
+    const status = i === 0 ? "processing" : i % 9 === 5 ? "rejected" : i % 9 === 7 ? "failed" : "done";
+    const done = status === "done";
+    const flat = i % 3 === 1;
+    const created = new Date(Date.UTC(2026, 11, 16, 9, 30) - i * 19 * 3600_000).toISOString();
+    return {
+      id: `${(0x3f9c21a0 + i * 7919).toString(16)}-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      status,
+      upload_format: flat ? "png" : i % 2 ? "nifti_gz" : "dicom_zip",
+      input_type: status === "processing" ? null : flat ? "2d_image" : "3d_volume",
+      result: done ? results[i % results.length]! : null,
+      analyzer: done ? { name: "mock-1", mock: true } : null,
+      report: done && i % 2 === 0 ? "done" : null,
+      created_at: created,
+      finished_at: status === "processing" ? null : created,
+    };
+  });
+}
+
+/** Accounts for the admin page, newest first (made up). */
+export function madeUpAccounts(): AdminUser[] {
+  const names = ["h.malik", "s.ahmed", "research.lab", "a.khan", "m.raza", "f.iqbal", "admin"];
+  return names.map((name, i) => ({
+    id: `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
+    email: `${name}@example.com`,
+    role: name === "admin" ? "admin" : i % 3 === 2 ? "researcher" : "clinician",
+    email_confirmed: i !== 0,
+    two_factor_enabled: name === "admin" || i % 2 === 1,
+    created_at: new Date(Date.UTC(2026, 11, 15, 8, 12) - i * 53 * 3600_000).toISOString(),
+  }));
+}
+
+/** Audit entries about those accounts, newest first. */
+export function madeUpLog(accounts: AdminUser[]): AuditEntry[] {
+  const person = (i: number) => ({ id: accounts[i]!.id, email: accounts[i]!.email });
+  const admin = person(accounts.length - 1);
+  const ip = (n: number) => `192.0.2.${n}`; // addresses reserved for examples
+  const scan = "3f9c21a0-0000-4000-8000-000000000001";
+  const rows: Omit<AuditEntry, "id" | "time">[] = [
+    { event: "admin.audit_chain_checked", actor: admin, user: null, details: { ok: true, entries: 1283, ip: ip(4) } },
+    {
+      event: "admin.role_changed",
+      actor: admin,
+      user: person(2),
+      details: { from: "clinician", to: "researcher", via: "admin_page", ip: ip(4) },
+    },
+    { event: "report.downloaded", actor: person(1), user: null, details: { scan_id: scan } },
+    { event: "report.finished", actor: person(1), user: null, details: { scan_id: scan, status: "done" } },
+    { event: "scan.uploaded", actor: person(1), user: null, details: { scan_id: scan, format: "nifti_gz", bytes: 8412331 } },
+    { event: "auth.login_succeeded", actor: person(1), user: null, details: { method: "authenticator", ip: ip(21) } },
+    { event: "auth.login_failed", actor: person(1), user: null, details: { reason: "wrong_code", ip: ip(21) } },
+    { event: "auth.login_failed", actor: null, user: null, details: { reason: "unknown_email", ip: ip(77) } },
+    {
+      event: "account.deleted",
+      actor: { id: "9be1f0c2-0000-4000-8000-000000000009", email: null },
+      user: null,
+      details: { scans: 3, files: 7, ip: ip(30) },
+    },
+    { event: "admin.2fa_reset", actor: null, user: person(3), details: { via: "command_line", sessions_ended: 2 } },
+    { event: "auth.password_reset_completed", actor: person(4), user: null, details: { ip: ip(12) } },
+  ];
+  return rows.map((row, i) => ({
+    ...row,
+    id: 1284 - i,
+    time: new Date(Date.UTC(2026, 11, 16, 10, 40) - i * 17 * 60_000).toISOString(),
+  }));
+}
+
 export interface FakeUser {
   id: string;
   email: string;
@@ -101,11 +180,21 @@ export class FakeApi {
   scan = finishedScan();
   scanImage: Buffer | null = null;
   scanMask: Buffer | null = null;
+  /** GET /scans: the user's history, newest first. */
+  history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
   /** What POST /scans/{id}/report leads to: queued, processing, then this. */
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
+  dataZip = Buffer.from("PK synthetic");
+  /** GET /evaluations: what the API makes of docs/benchmarks/ (made-up figures by default). */
+  evaluations: Evaluations = evaluationsOf();
+  /** The admin page. */
+  accounts: AdminUser[] = [];
+  log: AuditEntry[] = [];
+  /** The user deleted the account. */
+  deleted = false;
 
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
@@ -177,7 +266,7 @@ export class FakeApi {
 
   async install(context: BrowserContext): Promise<void> {
     await context.route(
-      (url) => /^\/(auth|scans)(\/|$)|^\/health$/.test(url.pathname),
+      (url) => /^\/(auth|scans)(\/|$)|^\/(health|evaluations)$/.test(url.pathname),
       (route) => this.handle(route),
     );
   }
@@ -211,6 +300,48 @@ export class FakeApi {
     return null;
   }
 
+  /** /auth/admin (docs/api.md): for admins only. */
+  private admin(call: string, request: Request): Reply {
+    if (this.user.role !== "admin") return json(403, { detail: "Your account cannot do this." });
+    const params = new URL(request.url()).searchParams;
+    if (call === "GET /auth/admin/users") {
+      const users = this.accounts.filter((user) => user.email.includes(params.get("email") ?? ""));
+      return json(200, { users, total: users.length, next: null });
+    }
+    if (call === "GET /auth/admin/audit") {
+      const [group, id] = [params.get("group"), params.get("user")];
+      const entries = this.log.filter(
+        (entry) =>
+          (!group || entry.event.startsWith(`${group}.`)) && (!id || entry.actor?.id === id || entry.user?.id === id),
+      );
+      return json(200, { entries, next: null });
+    }
+    if (call === "POST /auth/admin/audit/verify") {
+      const checked_at = new Date().toISOString();
+      return json(200, { ok: true, entries_checked: 1284, first_broken_id: null, checked_at });
+    }
+    const change = /^POST \/auth\/admin\/users\/([0-9a-f-]{36})\/(role|reset-2fa)$/.exec(call);
+    const user = this.accounts.find((one) => one.id === change?.[1]);
+    if (!change || !user) return json(404, { detail: "This account no longer exists." });
+    const body = this.body(request, change[2] === "role" ? ["password", "code", "role"] : ["password", "code"]);
+    const refused = this.owner(body);
+    if (refused) return refused;
+    if (user.role === "admin") return json(409, { detail: "Admin accounts are changed on the command line only." });
+    if (change[2] === "role") user.role = (body as Record<string, unknown>).role as AdminUser["role"];
+    else user.two_factor_enabled = false;
+    return json(200, user);
+  }
+
+  /** The password again and, with the app on, a code (docs/api.md, "Confirming the owner"). */
+  private owner(body: Record<string, unknown> | Reply): Reply | null {
+    if ("status" in body) return body as Reply;
+    const { password, code } = body as Record<string, unknown>;
+    if (this.user.two_factor_enabled && !code) return json(401, { detail: "Enter a code from your authenticator app." });
+    if (this.user.has_password && password !== PASSWORD) return json(401, { detail: "Password is incorrect." });
+    if (this.user.two_factor_enabled && !this.codeMatches(code, true)) return json(401, { detail: WRONG_CODE });
+    return null;
+  }
+
   private startSession(): Reply {
     this.signedIn = true;
     this.accessValid = true;
@@ -229,6 +360,26 @@ export class FakeApi {
     return true;
   }
 
+  /** GET /scans with its filters and pages (docs/api.md). */
+  private list(params: URLSearchParams): Reply {
+    const status = params.get("status");
+    const matches = this.history.filter(
+      (scan) =>
+        (!status || (status === "active" ? ["queued", "processing"].includes(scan.status) : scan.status === status)) &&
+        (!params.get("result") || scan.result?.label === params.get("result")) &&
+        (params.get("uncertain") !== "true" || scan.result?.uncertain === true),
+    );
+    const limit = Number(params.get("limit") ?? 25);
+    const after = params.get("after");
+    const older = after ? matches.filter((scan) => scan.created_at < after) : matches;
+    const scans = older.slice(0, limit);
+    return json(200, {
+      scans,
+      total: matches.length,
+      next: older.length > limit ? scans[scans.length - 1]!.created_at : null,
+    });
+  }
+
   private async answer(call: string, request: Request): Promise<Reply> {
     if (call === "GET /auth/csrf") return json(200, { csrf_token: CSRF });
     if (call === "GET /health") return json(200, { status: "ok" });
@@ -236,9 +387,57 @@ export class FakeApi {
       return json(403, { detail: CSRF_FAILED });
     }
 
+    const deletes = /^DELETE \/scans\/([0-9a-f-]{36})$/.exec(call);
+    if (deletes) {
+      const refused = this.session();
+      if (refused) return refused;
+      const known = this.history.length;
+      this.history = this.history.filter((scan) => scan.id !== deletes[1]);
+      const found = this.history.length < known || deletes[1] === this.scan.id;
+      return found ? { status: 204 } : json(404, { detail: "Scan not found." });
+    }
+
+    if (call.includes(" /auth/admin/")) return this.session() ?? this.admin(call, request);
+
     switch (call) {
+      case "GET /scans":
+        return this.session() ?? this.list(new URL(request.url()).searchParams);
+
+      case "GET /scans/summary":
+        return (
+          this.session() ??
+          json(200, {
+            analysed_since: this.history.filter((scan) => scan.status === "done").length,
+            active: this.history.filter((scan) => ["queued", "processing"].includes(scan.status)).length,
+            uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
+          })
+        );
+
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
+
+      case "POST /auth/me/export":
+        return this.session() ?? this.owner(this.body(request, ["password", "code"])) ?? { status: 200, file: this.dataZip };
+
+      case "POST /auth/me/delete": {
+        const refused = this.session();
+        if (refused) return refused;
+        if (this.user.role === "admin") {
+          return json(403, { detail: "An admin account cannot be deleted. Ask the system owner to change its role first." });
+        }
+        const body = this.body(request, ["password", "code", "confirm"]);
+        if (!("status" in body) && body.confirm !== true) {
+          return json(422, { detail: [{ loc: ["body", "confirm"], msg: "Input should be true" }] });
+        }
+        const notOwner = this.owner(body);
+        if (notOwner) return notOwner;
+        this.signedIn = false;
+        this.deleted = true;
+        return { status: 204 };
+      }
+
+      case "GET /evaluations":
+        return this.session() ?? json(200, this.evaluations);
 
       case "GET /scans/analyzer":
         return this.session() ?? json(200, { name: "mock-1", mock: true });
@@ -310,7 +509,7 @@ export class FakeApi {
       case "POST /auth/login": {
         const body = this.body(request, ["email", "password"]);
         if ("status" in body) return body as Reply;
-        if (body.email !== this.user.email || body.password !== PASSWORD) {
+        if (this.deleted || body.email !== this.user.email || body.password !== PASSWORD) {
           return json(401, { detail: "Email or password is incorrect." });
         }
         if (this.user.two_factor_enabled) {

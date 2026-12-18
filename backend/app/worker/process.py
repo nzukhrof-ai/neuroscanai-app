@@ -104,6 +104,19 @@ def _locked_if_processing(db: Session, scan_id: uuid.UUID) -> Scan | None:
     return scan if scan is not None and scan.status is ScanStatus.PROCESSING else None
 
 
+def _fail_if_processing(
+    db: Session, store: FileStore, scan_id: uuid.UUID, error: ErrorCode
+) -> None:
+    """The raw file is missing, perhaps because the user has just deleted the scan. Then nothing
+    is left to mark as failed."""
+    scan = _locked_if_processing(db, scan_id)
+    if scan is None:
+        db.rollback()
+        logger.info("scan %s is gone or no longer processing", scan_id)
+        return
+    _fail(db, store, scan, error)
+
+
 def process_scan(
     db: Session,
     store: FileStore,
@@ -120,7 +133,7 @@ def process_scan(
         return
     quarantine = quarantine_of(db, scan_id)
     if quarantine is None:
-        _fail(db, store, scan, ErrorCode.EXPIRED)
+        _fail_if_processing(db, store, scan_id, ErrorCode.EXPIRED)
         return
 
     max_bytes, _ = limit_for(scan.upload_format)
@@ -128,7 +141,7 @@ def process_scan(
         plaintext = store.read_all(quarantine, max_bytes=max_bytes)
     except (DecryptionError, FileTooLargeError, OSError):
         logger.warning("scan %s: quarantine file missing or failed its integrity check", scan_id)
-        _fail(db, store, scan, ErrorCode.WORKER_FAILED)
+        _fail_if_processing(db, store, scan_id, ErrorCode.WORKER_FAILED)
         return
 
     two_d = image_format_for(scan.upload_format) is ImageFormat.PNG

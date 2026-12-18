@@ -1,0 +1,340 @@
+"""A user's account, scans, results, reports and own security log as one zip (SECURITY.md
+section 11, D122, D123).
+
+    README.txt                 what is inside and what must not be read into it
+    account.json               the account, linked Google account, sessions
+    security-log.json          the user's own entries of the security log
+    scans/<date>_<scan id>/    result.json, image.png or image.nii.gz, outline.nii.gz,
+                               report.json, report.pdf
+
+The zip is made while it is sent and never stored, so there is no second copy to encrypt or delete.
+Files are decrypted piece by piece, so the size of the account does not matter for memory. Each file
+is checked to its end before it goes into the zip: one damaged file is named in result.json and left
+out, instead of breaking off the whole export.
+
+Not inside: the raw upload (deleted after processing), and secrets that are of no use to the user
+(password hash, authenticator secret, recovery codes, keys).
+"""
+
+import json
+import logging
+import zipfile
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core import permissions
+from app.core.crypto import DecryptionError
+from app.core.file_types import is_2d_format
+from app.core.permissions import Action
+from app.core.rate_limit import Limit, RateLimiter
+from app.core.time import utcnow
+from app.models import (
+    Analysis,
+    ExternalIdentity,
+    FileKind,
+    RefreshToken,
+    ReportRecord,
+    ReportStatus,
+    Scan,
+    ScanStatus,
+    StoredFile,
+    User,
+)
+from app.reports.pdf import render_pdf
+from app.schemas.auth import UserOut
+from app.schemas.reports import report_out
+from app.schemas.scans import DISCLAIMER, ScanOut, scan_out
+from app.services import reports as report_service
+from app.services import scans as scan_service
+from app.services.audit import AuditEvent, own_security_log, record_event
+from app.services.storage import FileStore, FileTooLargeError
+
+logger = logging.getLogger(__name__)
+
+EXPORTS_PER_USER = Limit("export-user", 5, 60 * 60)
+
+SEQUENCE_NOTE = (
+    "The MRI sequence is not known. The label t1c is only the app's default, "
+    "not something read from the scan."
+)
+ORIENTATION_RECORDED = "The orientation comes from the uploaded file."
+ORIENTATION_ASSUMED = (
+    "The uploaded file does not record its orientation, so the one in the image is assumed: "
+    "do not read left, right, front, back, up or down from the image or the outline, also if a "
+    "program shows them."
+)
+ORIENTATION_PICTURE = (
+    "A PNG or JPEG does not record an orientation. The outline lies on the pixels of image.png "
+    "(row, column) and says nothing about sides."
+)
+
+README = f"""NeuroScanAI: your data
+
+{DISCLAIMER}
+
+What is inside
+- account.json: your account, a linked Google account, and your sessions.
+- security-log.json: your sign-ins, failed sign-ins, password and two-factor changes and earlier
+  downloads of your data, with the network (IP) address where it was recorded. Failed sign-ins and
+  locks have no address: it may belong to somebody else.
+- scans/<date>_<scan id>/: one folder for each scan. Times are in UTC.
+    result.json       the result, with all notices that belong to it
+    image.png or image.nii.gz   the stored image, without patient details
+    outline.nii.gz    the tumor outline, if a tumor was found
+    report.json, report.pdf     the report, if one was written
+
+Before you use the files
+- Results and reports made with a test model say so in result.json and report.json. They have no
+  medical meaning.
+- Orientation: some scans do not record which side is left or right. "orientation" in result.json
+  says whether it is known. If "known" is false, do not read any side from the files.
+- MRI sequence: not known for any scan (T1, T1 with contrast, T2 or FLAIR). The label "t1c" is only
+  the app's default.
+- Images can have names or dates printed into the picture. Check them before sharing.
+- These files are not encrypted. Keep them in a safe place.
+
+What is not inside
+- The original uploads. They are deleted after processing; only the cleaned image is kept.
+- Scans that are still waiting or being analysed have a result.json without a result.
+- Your password, authenticator key and recovery codes.
+- The entries of the security log about your scans and reports, such as views and downloads.
+- The network address of failed sign-ins, locks and reused sign-in tokens.
+"""
+
+
+@dataclass(frozen=True)
+class _ScanParts:
+    scan: Scan
+    analysis: Analysis | None
+    image: StoredFile | None
+    mask: StoredFile | None
+    report: ReportRecord | None
+    report_file: StoredFile | None
+
+
+class _Outbox:
+    """Where the zip is written: holds only what has not been sent yet. It cannot seek, so zipfile
+    puts sizes and checksums after each file."""
+
+    def __init__(self) -> None:
+        self._waiting = bytearray()
+
+    def write(self, data: bytes) -> int:
+        self._waiting += data
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def take(self) -> bytes:
+        data = bytes(self._waiting)
+        self._waiting.clear()
+        return data
+
+
+def _json(value: object) -> bytes:
+    return json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8")
+
+
+def _iso(when: datetime | None) -> str | None:
+    return when.isoformat() if when else None
+
+
+def _account(db: Session, user: User) -> dict[str, Any]:
+    identities = db.scalars(select(ExternalIdentity).where(ExternalIdentity.user_id == user.id))
+    sessions = db.execute(
+        select(
+            func.min(RefreshToken.created_at),
+            func.max(RefreshToken.created_at),
+            func.max(RefreshToken.user_agent),
+        )
+        .where(RefreshToken.user_id == user.id)
+        .group_by(RefreshToken.family_id)
+        .order_by(func.min(RefreshToken.created_at))
+    )
+    return {
+        **UserOut.model_validate(user).model_dump(mode="json"),
+        "created_at": _iso(user.created_at),
+        "email_confirmed_at": _iso(user.email_verified_at),
+        "privacy_notice_accepted_at": _iso(user.consented_at),
+        "password_changed_at": _iso(user.password_changed_at) if user.has_password else None,
+        "two_factor_enabled_at": _iso(user.totp_enabled_at),
+        "linked_accounts": [
+            {
+                "provider": identity.provider.value,
+                "account_id": identity.subject,
+                "email": identity.email,
+                "linked_at": _iso(identity.created_at),
+                "last_used_at": _iso(identity.last_used_at),
+            }
+            for identity in identities
+        ],
+        "sessions": [
+            {"started_at": _iso(start), "last_renewed_at": _iso(renewed), "browser": browser}
+            for start, renewed, browser in sessions
+        ],
+    }
+
+
+def _parts(db: Session, scan: Scan) -> _ScanParts:
+    analysis = scan_service.latest_analysis(db, scan)
+    done = scan.status is ScanStatus.DONE
+    report = report_service.report_of(db, analysis)
+    return _ScanParts(
+        scan=scan,
+        analysis=analysis,
+        image=scan_service.find_file(db, scan, FileKind.IMAGE) if done else None,
+        mask=scan_service.mask_of(db, scan, analysis) if done else None,
+        report=report,
+        report_file=report_service.file_of(db, report) if report else None,
+    )
+
+
+def orientation_of(scan: Scan) -> dict[str, object] | None:
+    """What the exported image and outline may be trusted to say about sides. The stored files say
+    "not known" themselves (codes 0), except those stored before D122; this covers them too."""
+    if scan.status is not ScanStatus.DONE:
+        return None
+    if is_2d_format(scan.upload_format):
+        return {"known": False, "note": ORIENTATION_PICTURE}
+    if scan.orientation_missing:
+        return {"known": False, "note": ORIENTATION_ASSUMED}
+    return {"known": True, "note": ORIENTATION_RECORDED}
+
+
+def _result(shown: ScanOut, parts: _ScanParts, files: list[str], left_out: list[str]) -> bytes:
+    image = parts.image
+    return _json(
+        {
+            **shown.model_dump(mode="json"),
+            "orientation": orientation_of(parts.scan),
+            "mri_sequence": {
+                "label": image.sequence.value,
+                "known": False,
+                "note": SEQUENCE_NOTE,
+            }
+            if image and image.sequence
+            else None,
+            "files": files,
+            "files_that_could_not_be_read": left_out,
+        }
+    )
+
+
+class _Zip:
+    def __init__(self, store: FileStore, now: datetime) -> None:
+        self._store = store
+        self._time = (now.year, now.month, now.day, now.hour, now.minute, now.second)
+        self._outbox = _Outbox()
+        self._zip = zipfile.ZipFile(self._outbox, "w")
+
+    def _entry(self, name: str, *, size: int, compress: bool) -> zipfile.ZipInfo:
+        info = zipfile.ZipInfo(name, self._time)
+        info.compress_type = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+        info.external_attr = 0o600 << 16  # readable by the user only, where unpacking honours it
+        info.file_size = size  # lets zipfile choose the large-file format where it is needed
+        return info
+
+    def add(self, name: str, content: bytes) -> bytes:
+        self._zip.writestr(self._entry(name, size=len(content), compress=True), content)
+        return self._outbox.take()
+
+    def add_stored(self, name: str, stored: StoredFile) -> Iterator[bytes]:
+        """An image or outline. They are compressed already."""
+        entry = self._entry(name, size=stored.plaintext_bytes, compress=False)
+        with self._zip.open(entry, "w") as out:
+            for chunk in self._store.read_chunks(stored):
+                out.write(chunk)
+                yield self._outbox.take()
+        yield self._outbox.take()
+
+    def finish(self) -> bytes:
+        self._zip.close()
+        return self._outbox.take()
+
+
+def _is_intact(store: FileStore, stored: StoredFile) -> bool:
+    try:
+        for _ in store.read_chunks(stored):
+            pass
+    except (DecryptionError, OSError):
+        logger.error("export: stored file %s is missing or failed its check", stored.id)
+        return False
+    return True
+
+
+def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[bytes]:
+    scan = parts.scan
+    folder = f"scans/{scan.created_at:%Y-%m-%d}_{scan.id}/"
+    files: list[str] = []
+    left_out: list[str] = []
+    image_name = "image.png" if is_2d_format(scan.upload_format) else "image.nii.gz"
+    for name, stored in ((image_name, parts.image), ("outline.nii.gz", parts.mask)):
+        if stored is None:
+            continue
+        if _is_intact(store, stored):
+            yield from out.add_stored(folder + name, stored)
+            files.append(name)
+        else:
+            left_out.append(name)
+
+    report = parts.report
+    if parts.analysis and report and report.status is ReportStatus.DONE:
+        try:
+            content = report_service.read_content(store, parts.report_file)
+            opened = report_service.OpenedReport(scan, parts.analysis, report, content)
+            shown = report_out(opened)
+            pdf = render_pdf(shown, scan_id=scan.id)
+        except (DecryptionError, FileTooLargeError, OSError, ValueError):
+            logger.error("export: the report about scan %s could not be read", scan.id)
+            left_out += ["report.json", "report.pdf"]
+        else:
+            yield out.add(folder + "report.json", _json(shown.model_dump(mode="json")))
+            yield out.add(folder + "report.pdf", pdf)
+            files += ["report.json", "report.pdf"]
+
+    result = _result(scan_out(scan, parts.analysis, report), parts, files, left_out)
+    yield out.add(folder + "result.json", result)
+
+
+def export_own_data(
+    db: Session, store: FileStore, limiter: RateLimiter, *, user: User
+) -> Iterator[bytes]:
+    """The caller confirmed the owner. Checks, reads the database and writes the audit entry now;
+    the returned iterator then only needs the stored files, so a long download holds no database
+    connection or lock."""
+    permissions.require(user, Action.EXPORT_DATA)
+    limiter.hit(EXPORTS_PER_USER, str(user.id))
+    account = _account(db, user)
+    security_log = own_security_log(db, user.id)
+    scans = db.scalars(
+        select(Scan).where(Scan.owner_id == user.id).order_by(Scan.created_at, Scan.id)
+    ).all()
+    everything = [_parts(db, scan) for scan in scans]
+    record_event(
+        db,
+        AuditEvent.DATA_EXPORTED,
+        actor_user_id=user.id,
+        details={"scans": len(everything)},
+    )
+    db.commit()
+
+    def content() -> Iterator[bytes]:
+        now = utcnow()
+        out = _Zip(store, now)
+        yield out.add("README.txt", README.encode("utf-8"))
+        yield out.add("account.json", _json({"exported_at": _iso(now), **account}))
+        yield out.add("security-log.json", _json(security_log))
+        for parts in everything:
+            yield from _scan_folder(out, store, parts)
+        yield out.finish()
+
+    return content()

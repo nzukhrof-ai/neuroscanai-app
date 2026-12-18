@@ -66,7 +66,7 @@ Not a brain MRI: the scan is rejected; every field after is_brain_mri is null.
 Confidence below the UNCERTAIN_THRESHOLD setting (default 0.70) sets "uncertain": true.
 The LLM never sees the segmentation mask, only the facts card and retrieved text.
 
-## Build order (Phase 2, mock AI)
+## Build order (Phase 2 with mock AI, then Phase 3, then M8)
 - M0 Repo setup: folders, Docker Compose, linting, pre-commit, CI, .env.example, README.
 - M1 Backend core: DB models + migrations, register, email verification, login, refresh, logout, lockout, password reset.
 - M2 Two-factor authentication (authenticator app) and Sign in with Google.
@@ -75,8 +75,9 @@ The LLM never sees the segmentation mask, only the facts card and retrieved text
 - M5 Upload page and results viewer (2D image + 3D slice viewer with mask overlay).
 - M6 Report page with per-sentence verification status (mock), PDF export with disclaimer.
 - M7 History, delete my data, export my data, audit log, admin page, benchmark page.
-- M8 Security testing and hardening (see SECURITY.md), documentation.
-Phase 3 (later): real models, RAG + Ollama report, real CGVM.
+Then Phase 3: real models, RAG + Ollama report, claim extractor, real CGVM, Grad-CAM (see docs/progress.md).
+- M8 (after Phase 3, so it tests the finished system) Security testing and hardening (see SECURITY.md),
+  performance, documentation. The automatic CI checks still run on every commit before that.
 
 ## How to work with me (the owner)
 I watch in VS Code. Explain in simple words first, then the technical detail.

@@ -23,6 +23,7 @@ describe("safeNext", () => {
     "/auth/logout",
     "/auth",
     "/scans/123",
+    "/evaluations",
     "/health",
     "/docs",
     "/openapi.json",

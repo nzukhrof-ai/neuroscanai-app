@@ -395,8 +395,7 @@ What commit 3 delivered (D82 to D84):
   Settings (commit 5), Admin (M7; other roles are told it is for administrators).
 - Fix: menus and dialogs no longer break the CSP when they open (D83).
 - Playwright and `npm run screenshots`; screenshots in `docs/screenshots/`: `dashboard-light.png`,
-  `dashboard-dark.png`, `placeholder-history-light.png`, `placeholder-history-dark.png`,
-  `account-menu-light.png`. Taken from the production build through Caddy, no console errors.
+  `dashboard-dark.png`, `account-menu-light.png`, and two of the history placeholder (deleted in M7). Taken from the production build through Caddy, no console errors.
 - 82 frontend tests (18 new, the old home-page test removed), eslint and tsc clean, build passes.
 
 What commit 4 delivered (D87 to D89):
@@ -524,7 +523,7 @@ D54); Vitest 244; browser suite 33 (three runs); live checks 6; Semgrep, npm aud
    opened so far is 160 MB unpacked.
 7. **Development data:** scans analysed before D100 and D104 keep their old orientation or side.
 
-## M6 — report page and PDF export (in progress)
+## M6 — report page and PDF export (done, on main: PR #11, merge commit `b94dd66`)
 
 Goal in simple words: a finished scan gets a "Write report" button; the report opens on its own page, with a status on
 every sentence, and can be downloaded as a PDF. Branch `m6-report-pdf`, pull request at the end. The work stops after
@@ -543,8 +542,8 @@ Agreed answers (owner, 2026-12-15):
 | Commit 2: PDF export, report schema (D112 to D114) | Done: `8c468a3`; CI green, approved (owner) |
 | Four sentence statuses (owner's review of commit 2, D115) | Done: `b09a996` |
 | Commit 3: report page, with screenshots for the design review (D116) | Done: `ab7bcb9`; CI green, design approved with three changes (owner) |
-| Commit 4: design changes, browser tests, live check, docs (D117, D118) | Done (this commit). Waiting for the owner's review |
-| Pull request | Next, after the review |
+| Commit 4: design changes, browser tests, live check, docs (D117, D118) | Done: `12b587d` |
+| Pull request | Merged by the owner: PR #11, merge commit `b94dd66` on `main` |
 
 What commit 1 delivered (D106 to D111):
 - `app/reports/`: the report format, the writer and checker interfaces, and the mock of each.
@@ -579,6 +578,87 @@ Plan for the open points carried over from M5 (list above): 1 with the PDF and t
 6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for
 checks and demos.
 
+## M7 — history, export, deletion, admin, benchmarks (in progress)
+
+Goal in simple words: find old scans, take all your data with you, delete a scan or the whole account; admins get users
+and the audit log; a page for measured accuracy. Branch `m7-history-data-admin`, pull request at the end. The work stops
+after each commit for the owner's review.
+
+Agreed answers (owner, 2026-12-16; D119):
+1. Admins are made and removed on the command line only. The admin page switches clinician and researcher, and resets 2FA.
+2. An admin gives up the admin role before deleting their own account.
+3. The outside record of the audit log is left out (Later improvements). The hash chain and "Verify chain" stay.
+4. Benchmarks: the owner provides a checked file with real offline results from Kaggle (2D classifier and gatekeeper)
+   before commit 5. Every figure is labelled "Offline evaluation on Kaggle, not the model running in this app", with
+   model, dataset, number of cases and date. Until then the page says "No benchmark results yet."
+
+| Step | State |
+|---|---|
+| Commit 1: history, deleting one scan, dashboard (D119 to D121) | Done: `d10460c`; CI green, design approved (owner) |
+| Commit 2: export my data, orientation fixes (D122) | Done: `8f16a27`; CI green, approved (owner) |
+| Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done: `08616bc`; CI green, approved (owner) |
+| Commit 4: admin page and audit log (D125, D126) | Done: `9d68860`; CI green, design approved (owner) |
+| Owner's review of commits 1 to 4: failed sign-ins exported without IP, build order, Phase 3 list, Firefox test (D127, D129) | Done (in commit 5) |
+| Commit 5: benchmarks, browser tests, live check, docs (D128, D129) | Done (this commit). Waiting for the owner's review |
+| Pull request | Next, after the review |
+
+The Firefox report test that failed 1 in 10 (open after commit 4): cause found, a machine with every core busy, not the app
+(D129). The local browser suite now runs with 2 workers, as in CI.
+
+What commit 1 delivered:
+- `GET /scans` (pages and filters), `GET /scans/summary`, `DELETE /scans/{id}`.
+- `/history`: table, filters in the address, "Show more", delete after a question. Dashboard: newest five, three counts.
+- "Delete scan" on the result page; breadcrumb "History / Analysis result / Report".
+- Screenshots: `history-*.png`, `history-phone-*.png`; `dashboard-*.png` and the result and report ones taken again.
+- After pulling: run the migrations (0007, an index only) and restart the API and the worker.
+
+What commit 2 delivered (D122):
+- "Your data" in Settings: one zip with the account, scans, results and reports (`GET /auth/me/export`).
+- Both orientation fixes found while planning: a single DICOM slice without position data is marked, and the outline of a PNG or
+  JPEG no longer claims a known orientation. The export says whether the orientation is known, and that the sequence is not.
+- A reply that breaks off halfway can no longer look complete (middleware rewritten, same rules).
+- History and dashboard: "Write report" instead of "None". Privacy notice updated.
+- Screenshots: `your-data-*.png`; `history-*.png` and `dashboard-*.png` taken again; `placeholder-history-*.png` deleted.
+- After pulling: restart the API and the worker. No migration.
+- Not checked live yet (real API behind Caddy, large account): part of the live check in commit 5.
+
+What commit 3 delivered (D123, D124):
+- "Delete your account" in Settings, Your data (`POST /auth/me/delete`): password, code if 2FA is on, and a box to tick.
+- The export is now `POST /auth/me/export`: it asks for the password (and code), and holds `security-log.json`.
+- SECURITY.md section 11, the page text and the privacy notice say so.
+- Screenshots: `delete-account-*.png`; `your-data-*.png` taken again.
+- After pulling: restart the API and the worker. No migration.
+
+What commit 4 delivered (D125, D126):
+- `/admin`: accounts with search, "Change role" and "Reset two-factor" (both ask for the admin's password and code).
+- `/admin/audit`: the audit log in words, filters, one account's log, "Verify log". No outside record (D119).
+- Privacy notice: what administrators can see and do.
+- Screenshots: `admin-accounts-*.png`, `admin-reset-*.png`, `admin-audit-*.png`, `admin-audit-phone-light.png`.
+- After pulling: restart the API. No migration. To try it: `uv run python -m app.cli set-role --email ... --role admin` (2FA on first).
+- Commits 3 and 4 are not checked live yet (real API behind Caddy): part of the live check in commit 5.
+
+What commit 5 delivered (D127 to D129):
+- `/benchmarks` shows `docs/benchmarks/phase1_offline_results.json` through `GET /evaluations`, which refuses a file that fails
+  any check. Every row has its model, dataset, cases, date, Kaggle notebook and the label "Offline evaluation on Kaggle, not
+  the model running in this app"; the limitations and the meaning of each metric are below. "No benchmark results yet" without a file.
+- The export leaves out the IP address of failed sign-ins, locks and reused sign-in tokens (D127).
+- Live check `e2e/live-data.spec.ts` (`$env:E2E_LIVE="1"`): new account, a failed sign-in from another browser, upload, Benchmarks,
+  export (the zip read back: the scan's files, the failed sign-in without address, sign-ins with it), delete, sign-in refused,
+  no rows left for the scan or the account. Passed behind Caddy on 2026-12-18. This also covers the live checks left open by
+  commits 2 to 4, except the admin page (checked in the browser suite against the fake API only).
+- Tests: 22 new backend tests (benchmarks) and one for D127; 6 Vitest tests; 3 browser tests (Chromium).
+- Screenshots: `benchmarks-*.png`, `benchmarks-phone-*.png`; `your-data-*.png` and `delete-account-*.png` taken again (new
+  sentence on the Your data page).
+- After pulling: restart the API and `docker compose restart caddy` (new path `/evaluations`). No migration. New setting
+  `BENCHMARKS_FILE` (empty = the committed file).
+- Not done: a model card (Phase 3); Safari and real phones, as before.
+
+### Plan change: M8 after Phase 3 (owner, 2026-12-16)
+
+M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
+LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
+Order now: M7, Phase 3, M8.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -608,12 +688,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 - **Orientation in exported scans** (D104): the stored clean file always states an orientation. When
   `scans.orientation_missing` is true, the export must not present it as known (codes 0, or a note).
+  Met in M7 commit 2 (D122).
 
 ### M7 — dashboard
 
 - **Summary cards** on the dashboard (owner's design review, 2026-12-15), once the list endpoint
   exists: for example analyses this month, waiting or running, and uncertain results. Until then the
-  dashboard stays as approved in M4.
+  dashboard stays as approved in M4. Met in M7 commit 1 (D120).
 
 ### M5 — upload page and results viewer
 
@@ -636,6 +717,22 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
+- **Showing the real models' work** (owner, 2026-12-18):
+  - Grad-CAM "model attention" overlay on the result, labelled "Where the model looked, not the tumor outline", as its own
+    layer next to the outline (never in its colour, never called a segmentation). Off by default; the same window/level and opacity controls.
+  - A shortcut test for the classifier: on cases with a ground-truth mask, measure how much of the Grad-CAM attention falls
+    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Benchmarks page
+    with model, dataset, number of cases and date, like every other figure.
+  - "Try a sample" buttons with public scans whose licence allows sharing them, for demos without own data. Each sample
+    shows its source and licence. They are run like an upload, so the result is the model's, not a stored answer.
+  - Benchmark cases (public datasets with a ground-truth mask): prediction, ground truth, and a split view to compare
+    both in the 3D viewer. Only for these cases; uploads have no ground truth.
+  - Cine: a play button that steps through the slices.
+  - Model card on the Benchmarks page: what each model was trained on, what it is for, what it cannot do, its figures.
+  - Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
+    multi-label 3D model (BraTS) and add fields to the facts card, so the facts card contract changes with them.
+  - Related work, to be cited (not copied): github.com/atleekumaar/neuroscan-ai (MIT licence), a public project with
+    similar features. Any code taken from it keeps its MIT notice.
 
 ### M3 onwards — one place for permissions (D49)
 
@@ -644,7 +741,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 ## Later improvements (after the core system works)
 
-Not scheduled yet; picked up once M0 to M8 work.
+Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
 
 - **Account tiers**:
   - Demo / student: instant sign-up, built-in sample scans only, no own uploads.
@@ -673,6 +770,8 @@ Not scheduled yet; picked up once M0 to M8 work.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
   one transaction; the files themselves do not change.
+- **Outside record of the audit log** (owner's decision, 2026-12-16; D13, D119): save the newest entry's hash, signed,
+  outside the database, so that deleting the newest entries, or rewriting all later ones after a change, is noticed too (D126). Left out of M7 because security is frozen.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
 - **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as

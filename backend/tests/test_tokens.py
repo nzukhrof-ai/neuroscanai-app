@@ -93,7 +93,7 @@ def test_other_algorithms_are_refused_even_with_the_right_key(algorithm: str) ->
         {"iss": "someone-else"},
         {"typ": "refresh"},
         {"sub": "not-a-uuid"},
-        {"nbf": utcnow() + timedelta(minutes=5)},
+        {"nbf": utcnow() + timedelta(days=1)},
     ],
 )
 def test_wrong_claims_are_refused(changes: dict[str, object]) -> None:

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
-import { FakeApi, SCAN_ID } from "./support/fake-api";
+import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
 import { writeSeriesFolder } from "./support/synthetic-dicom";
 import { report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
@@ -79,25 +79,82 @@ async function settle(page: Page) {
   await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
 }
 
+// The dashboard and the history with a made-up list (M7 commit 1).
 for (const theme of ["light", "dark"] as const) {
-  test(`dashboard, ${theme}`, async ({ page }) => {
+  for (const [name, address] of [["dashboard", "/"], ["history", "/history"]] as const) {
+    test(`${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const api = new FakeApi().signIn();
+      api.history = madeUpHistory(name === "history" ? 12 : 30);
+      await api.install(page.context());
+      await page.goto(address);
+      await settle(page);
+      await expect(page.getByRole("table")).toBeVisible();
+      await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
+      if (name === "history") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.screenshot({ path: path.join(OUT, `history-phone-${theme}.png`) });
+      }
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
+
+  // The admin pages (M7 commit 4), with made-up accounts and entries.
+  for (const [name, address] of [["admin-accounts", "/admin"], ["admin-audit", "/admin/audit"]] as const) {
+    test(`${name}, ${theme}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await chooseTheme(page, theme);
+      const api = new FakeApi().signIn({ email: "admin@example.com", role: "admin", two_factor_enabled: true });
+      api.accounts = madeUpAccounts();
+      api.log = madeUpLog(api.accounts);
+      await api.install(page.context());
+      await page.goto(address);
+      await settle(page);
+      await expect(page.getByRole("table")).toBeVisible();
+      if (name === "admin-audit") {
+        await page.getByRole("button", { name: "Verify log" }).click();
+        await expect(page.getByText(/The chain is intact/)).toBeVisible();
+        await page.mouse.click(5, 895); // no focus ring in the picture
+      }
+      await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
+      if (name === "admin-accounts") {
+        await page.getByRole("button", { name: "Reset two-factor for s.ahmed@example.com" }).click();
+        await page.screenshot({ path: path.join(OUT, `admin-reset-${theme}.png`) });
+      } else if (theme === "light") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await page.screenshot({ path: path.join(OUT, "admin-audit-phone-light.png") });
+      }
+      expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    });
+  }
+
+  test(`your data, ${theme}`, async ({ page }) => {
     const errors = await signedIn(page, theme);
-    await page.goto("/");
+    await page.goto("/settings/data");
     await settle(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await page.screenshot({ path: path.join(OUT, `dashboard-${theme}.png`) });
-    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+    await expect(page.getByRole("button", { name: "Download my data" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `your-data-${theme}.png`) });
+    await page.getByRole("button", { name: "Delete my account" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `delete-account-${theme}.png`) });
+    expect(errors).toEqual([]);
   });
 
-  test(`placeholder page (history), ${theme}`, async ({ page }) => {
-    const errors = await signedIn(page, theme);
-    await page.goto("/history");
+  // The figures of docs/benchmarks/ as GET /evaluations gives them (M7 commit 5).
+  test(`benchmarks, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await chooseTheme(page, theme);
+    await new FakeApi().signIn().install(page.context());
+    await page.goto("/benchmarks");
     await settle(page);
-    await expect(page.getByRole("heading", { level: 1, name: "History" })).toBeVisible();
-    await page.screenshot({ path: path.join(OUT, `placeholder-history-${theme}.png`) });
-    expect(errors).toEqual([]);
+    await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `benchmarks-${theme}.png`), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: path.join(OUT, `benchmarks-phone-${theme}.png`) });
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
   });
 }
 

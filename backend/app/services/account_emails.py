@@ -144,3 +144,15 @@ def google_linked_email(*, to: str, origin: str) -> OutgoingEmail:
     return OutgoingEmail(
         to=to, subject="Google sign-in was linked", body=body, kind="google_linked"
     )
+
+
+def account_deleted_email(*, to: str) -> OutgoingEmail:
+    body = (
+        "Your NeuroScanAI account was deleted, with all its scans, results and reports. "
+        "This cannot be undone.\n\n"
+        "The deletion was confirmed with your sign-in. If it was not you, change the password of "
+        "your email account, and of any other service where you used the same password.\n"
+    )
+    return OutgoingEmail(
+        to=to, subject="Your account was deleted", body=body, kind="account_deleted"
+    )

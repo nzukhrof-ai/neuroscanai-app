@@ -12,9 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.account import router as account_router
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
+from app.api.benchmarks import router as benchmarks_router
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
+from app.api.owner_check import OwnerNotConfirmedError, owner_not_confirmed
 from app.api.reports import router as reports_router
 from app.api.scans import router as scans_router
 from app.api.security_headers import add_security_headers
@@ -91,11 +95,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RateLimitedError, _rate_limited)
     app.add_exception_handler(RedisUnavailableError, _redis_unavailable)
     app.add_exception_handler(PermissionDeniedError, _permission_denied)
+    app.add_exception_handler(OwnerNotConfirmedError, owner_not_confirmed)
     app.include_router(auth_router)
     app.include_router(two_factor_router)
     app.include_router(google_router)
+    app.include_router(account_router)
+    app.include_router(admin_router)
     app.include_router(scans_router)
     app.include_router(reports_router)
+    app.include_router(benchmarks_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

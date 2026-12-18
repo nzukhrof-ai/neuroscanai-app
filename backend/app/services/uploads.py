@@ -54,6 +54,7 @@ class Refusal(StrEnum):
     TOO_LARGE_2D = "too_large_2d"
     TOO_LARGE_3D = "too_large_3d"
     TOO_MANY_ACTIVE = "too_many_active"
+    ACCOUNT_GONE = "account_gone"  # deleted while the file was arriving
 
 
 class UploadRefusedError(Exception):
@@ -173,7 +174,10 @@ def _receive(
             raise UploadRefusedError(too_large)
 
         # Lock the user row: a parallel upload by the same user waits here, then sees this scan.
-        db.execute(select(User.id).where(User.id == user.id).with_for_update())
+        # Deleting the account waits for the same lock, so either it or this upload sees the other.
+        locked = db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+        if locked is None:
+            raise UploadRefusedError(Refusal.ACCOUNT_GONE)
         if _active_scans(db, user.id) >= MAX_ACTIVE_SCANS_PER_USER:
             raise UploadRefusedError(Refusal.TOO_MANY_ACTIVE)
         db.add(

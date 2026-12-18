@@ -24,6 +24,8 @@ describe("navigation", () => {
     expect(activeItem("/analyses/new")?.label).toBe("New analysis");
     expect(activeItem("/history")?.label).toBe("History");
     expect(activeItem("/settings/security")?.label).toBe("Settings");
+    expect(activeItem("/analyses/00000000-0000-4000-8000-0000000000aa")?.label).toBe("History");
+    expect(activeItem("/analyses/00000000-0000-4000-8000-0000000000aa/report")?.label).toBe("History");
     expect(activeItem("/historyx")).toBeUndefined();
     expect(activeItem("/unknown")).toBeUndefined();
   });
@@ -33,6 +35,7 @@ describe("navigation", () => {
     expect(breadcrumbFor("/benchmarks")).toEqual([{ label: "Benchmarks" }]);
     expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
     expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa")).toEqual([
+      { label: "History", href: "/history" },
       { label: "Analysis result" },
     ]);
     expect(breadcrumbFor("/unknown")).toEqual([]);
@@ -40,6 +43,7 @@ describe("navigation", () => {
 
   it("leads from a report back to its result", () => {
     expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa/report")).toEqual([
+      { label: "History", href: "/history" },
       { label: "Analysis result", href: "/analyses/00000000-0000-4000-8000-0000000000aa" },
       { label: "Report" },
     ]);

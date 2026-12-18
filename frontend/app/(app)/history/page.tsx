@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { HistoryList } from "./history-list";
 
 export const metadata: Metadata = { title: "History" };
 
 export default function HistoryPage() {
   return (
-    <PlaceholderPage title="History" text="Your past analyses will appear here." />
+    // useSearchParams (the filters in the address) needs a Suspense boundary.
+    <Suspense>
+      <HistoryList />
+    </Suspense>
   );
 }

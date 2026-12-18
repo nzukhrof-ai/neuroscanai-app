@@ -69,6 +69,11 @@ export interface ApiClient {
   upload<T>(path: string, file: Blob, options?: PostFileOptions): Promise<ApiResponse<T>>;
   /** GET a file (a scan's image or mask), complete or not at all. */
   download(path: string, signal?: AbortSignal): Promise<ArrayBuffer>;
+  /**
+   * The same for a file that is only saved and can be very large: the browser may keep it on disk.
+   * With a body it is a POST, whose 401 can also mean a wrong password or code (refresh: "session").
+   */
+  downloadBlob(path: string, body?: unknown): Promise<Blob>;
   /** Called when a signed-in call finds the session has ended (refresh refused). */
   onSessionEnded(listener: () => void): () => void;
   /** Forget the cached CSRF token (it does not change at sign-in, D29, so this is rarely needed). */
@@ -199,23 +204,36 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     return answerOf<T>(await exchange(method, path, options));
   }
 
-  async function download(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
-    const response = await exchange("GET", path, { signal });
+  async function fetchFile<T>(
+    path: string,
+    read: (response: Response) => Promise<T>,
+    sizeOf: (file: T) => number,
+    options: RequestOptions,
+  ): Promise<T> {
+    const response = await exchange(options.body === undefined ? "GET" : "POST", path, options);
     if (!response.ok) throw await errorFromResponse(response);
-    let bytes: ArrayBuffer;
+    let file: T;
     try {
-      bytes = await response.arrayBuffer();
+      file = await read(response);
     } catch {
       throw new ApiError(0, DOWNLOAD_CUT_OFF);
     }
     // The API breaks the reply off when a stored file turns out to be damaged (D95). Browsers
     // report that themselves; this also covers a proxy that would hide it.
     const expected = response.headers.get("Content-Length");
-    if (expected !== null && Number(expected) !== bytes.byteLength) {
+    if (expected !== null && Number(expected) !== sizeOf(file)) {
       throw new ApiError(0, DOWNLOAD_CUT_OFF);
     }
-    return bytes;
+    return file;
   }
+
+  const download = (path: string, signal?: AbortSignal) =>
+    fetchFile(path, (response) => response.arrayBuffer(), (bytes) => bytes.byteLength, { signal });
+  const downloadBlob = (path: string, body?: unknown) =>
+    fetchFile(path, (response) => response.blob(), (blob) => blob.size, {
+      body,
+      refresh: body === undefined ? true : "session",
+    });
 
   async function upload<T>(
     path: string,
@@ -260,6 +278,7 @@ export function createApiClient(env: ClientEnvironment): ApiClient {
     request,
     upload,
     download,
+    downloadBlob,
     onSessionEnded(listener) {
       sessionEndedListeners.add(listener);
       return () => sessionEndedListeners.delete(listener);

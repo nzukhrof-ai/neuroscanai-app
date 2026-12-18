@@ -71,6 +71,12 @@ def test_dicom_series_becomes_one_clean_volume_in_the_right_order() -> None:
         assert np.allclose(world[:3], (10.0, 20.0, 2.0 * k)), (k, world)
 
 
+def _codes(nifti_gz: bytes) -> tuple[int, int]:
+    """The qform and sform codes; 0 means "not known"."""
+    header = nib.Nifti1Image.from_bytes(gzip.decompress(nifti_gz)).header
+    return int(header["qform_code"]), int(header["sform_code"])
+
+
 def test_single_dicom_file_is_a_2d_image_without_identifying_data() -> None:
     cleaned = clean_upload(UploadFormat.DICOM, synthetic.dicom_slice())
     assert cleaned.input_type is InputType.IMAGE_2D
@@ -87,6 +93,9 @@ def test_dicom_without_geometry_is_still_read_as_2d() -> None:
     pixels = np.asarray(_load(cleaned).dataobj)
     assert np.array_equal(pixels, np.asarray(_load(with_geometry).dataobj))
     assert len(np.argwhere(pixels == pixels.max())) == 1
+    # The orientation is assumed, and both the result and the stored file say so (D122).
+    assert (cleaned.orientation_missing, _codes(cleaned.image)) == (True, (0, 0))
+    assert (with_geometry.orientation_missing, _codes(with_geometry.image)) == (False, (1, 1))
 
 
 @pytest.mark.parametrize(
@@ -261,7 +270,9 @@ def test_a_nifti_without_orientation_codes_is_marked(
     codes: tuple[int, int], missing: bool, version: int
 ) -> None:
     upload = synthetic.nifti(codes=codes, version=version)
-    assert clean_upload(UploadFormat.NIFTI, upload).orientation_missing is missing
+    cleaned = clean_upload(UploadFormat.NIFTI, upload)
+    assert cleaned.orientation_missing is missing
+    assert _codes(cleaned.image) == ((0, 0) if missing else (1, 1))
     assert clean_upload(UploadFormat.NIFTI_GZ, synthetic.gz(upload)).orientation_missing is missing
 
 

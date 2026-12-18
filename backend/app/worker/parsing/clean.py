@@ -46,8 +46,13 @@ class Cleaned:
     # Voxel -> millimetres for masks. A PNG/JPEG has no physical grid: identity, and the mask's
     # axes are (row, column, 1) of the stored PNG.
     affine: npt.NDArray[np.float64]
-    # True for a NIfTI file that does not record its orientation (D104).
+    # True for a NIfTI file or a single DICOM slice that does not record its orientation (D104).
     orientation_missing: bool = False
+
+    @property
+    def orientation_known(self) -> bool:
+        """What files on this grid may claim. A PNG or JPEG never records an orientation."""
+        return self.image_format is ImageFormat.NIFTI_GZ and not self.orientation_missing
 
 
 def _volume(upload_format: UploadFormat, data: bytes) -> Volume:
@@ -86,7 +91,7 @@ def clean_upload(upload_format: UploadFormat, data: bytes) -> Cleaned:
             input_type=input_type,
             burned_in_text=volume.burned_in_text,
             image_format=ImageFormat.NIFTI_GZ,
-            image=nifti_gz(voxels, affine),
+            image=nifti_gz(voxels, affine, orientation_known=not volume.orientation_missing),
             analysis_input=AnalysisInput(
                 input_type, voxels, float(abs(np.linalg.det(affine[:3, :3])))
             ),

@@ -118,7 +118,7 @@ test("leaving during an upload asks first: link, Back and closing the tab", asyn
   // Still running after all that: the answer arrives.
   answer();
   await onResultsPage(page);
-  await page.getByRole("link", { name: "History" }).click(); // nothing to lose any more
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "History" }).click(); // nothing to lose any more
   await expect(page).toHaveURL(/\/history$/);
 });
 

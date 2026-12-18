@@ -6,8 +6,9 @@ The first entry's prev_hash is 32 zero bytes.
 
 Known limit: the chain detects changed, inserted or removed entries in the middle, but deleting
 the newest entries leaves a shorter chain that is still valid. The trigger blocks DELETE for the
-app's normal path; anchoring the latest hash outside the database is planned for the admin
-page (M7).
+app's normal path. The hashes have no key, so someone with full rights on the database could also
+change an entry and write all later ones anew. Keeping the latest hash outside the database is a
+later improvement that finds both (D119, D126).
 """
 
 import hashlib
@@ -16,8 +17,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.time import utcnow
@@ -57,15 +59,38 @@ class AuditEvent(StrEnum):
     GOOGLE_LINKED = "auth.google_linked"
     ROLE_CHANGED = "admin.role_changed"
     TWO_FACTOR_RESET = "admin.2fa_reset"
+    USERS_VIEWED = "admin.users_viewed"  # M7: the admin page
+    AUDIT_LOG_VIEWED = "admin.audit_log_viewed"
+    AUDIT_CHAIN_CHECKED = "admin.audit_chain_checked"
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
     SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
+    SCAN_DELETED = "scan.deleted"  # M7: one scan with everything made from it
     # M6: reports.
     REPORT_REQUESTED = "report.requested"
     REPORT_FINISHED = "report.finished"  # done or failed, with a fixed error code
     REPORT_VIEWED = "report.viewed"
     REPORT_DOWNLOADED = "report.downloaded"  # the PDF, which leaves the app
+    DATA_EXPORTED = "account.data_exported"  # M7: the zip with everything of one user
+    ACCOUNT_DELETED = "account.deleted"  # M7: by its owner; the entries about it stay
+
+
+# What "your security log" means in the export of one's data (D123): signing in, password and
+# two-factor changes. Not the entries about scans and reports.
+OWN_SECURITY_EVENTS = frozenset(
+    event
+    for event in AuditEvent
+    if event.value.startswith("auth.") or event is AuditEvent.DATA_EXPORTED
+)
+# Done to the account by an administrator, who is the actor; the account is in details["user"].
+ADMIN_EVENTS_ABOUT_A_USER = frozenset({AuditEvent.ROLE_CHANGED, AuditEvent.TWO_FACTOR_RESET})
+# Failed attempts on the account (owner's decision, D127): the entry goes into the export, its IP
+# address does not, because it may be somebody else's. A reused refresh token counts: it is the
+# sign of a stolen session.
+FAILED_ATTEMPT_EVENTS = frozenset(
+    {AuditEvent.LOGIN_FAILED, AuditEvent.ACCOUNT_LOCKED, AuditEvent.REFRESH_TOKEN_REUSED}
+)
 
 
 class AuditDetailsError(ValueError):
@@ -136,6 +161,40 @@ def record_event(
     db.add(entry)
     db.flush()
     return entry
+
+
+def own_security_log(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
+    """The user's own entries, oldest first, ready for their export. Nothing about anyone else: an
+    entry made by an administrator says only that it was one."""
+    by_admin = AuditLog.event_type.in_([event.value for event in ADMIN_EVENTS_ABOUT_A_USER])
+    rows = db.scalars(
+        select(AuditLog)
+        .where(
+            or_(
+                and_(
+                    AuditLog.actor_user_id == user_id,
+                    AuditLog.event_type.in_([event.value for event in OWN_SECURITY_EVENTS]),
+                ),
+                and_(by_admin, AuditLog.details["user"].as_string() == str(user_id)),
+            )
+        )
+        .order_by(AuditLog.id)
+    )
+    entries: list[dict[str, Any]] = []
+    for row in rows:
+        details = dict(row.details)
+        if row.event_type in ADMIN_EVENTS_ABOUT_A_USER:
+            # A fixed choice of fields: whatever is added to these entries later stays out.
+            details = {
+                "by": "administrator",
+                **{key: details[key] for key in ("from", "to") if key in details},
+            }
+        elif row.event_type in FAILED_ATTEMPT_EVENTS:
+            details.pop("ip", None)
+        entries.append(
+            {"time": row.occurred_at.isoformat(), "event": row.event_type, "details": details}
+        )
+    return entries
 
 
 @dataclass(frozen=True)

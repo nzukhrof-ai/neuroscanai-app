@@ -123,7 +123,6 @@ export function SecuritySettings() {
 
       <TwoFactorChangeDialog
         kind={change}
-        hasPassword={user.has_password}
         onClose={() => setChange(null)}
         onDisabled={(message) => {
           setChange(null);
@@ -131,7 +130,6 @@ export function SecuritySettings() {
           void reload();
         }}
         onNewCodes={(codes) => showCodes(codes, false)}
-        onSignInAgain={signInAgain}
       />
       <SignOutEverywhereDialog open={confirmSignOut} onOpenChange={setConfirmSignOut} />
     </div>

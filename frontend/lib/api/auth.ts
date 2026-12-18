@@ -15,6 +15,12 @@ export interface User {
   has_password: boolean;
 }
 
+/** What confirms the owner again: the password (if there is one) and, with the app on, a code. */
+export interface OwnerProof {
+  password?: string;
+  code?: string;
+}
+
 /** A sign-in step ends either signed in, or waiting for the authenticator code (202). */
 export type SignInResult = { kind: "signed_in"; user: User } | { kind: "code_required" };
 
@@ -124,6 +130,14 @@ export function authApi(client: ApiClient = apiClient()) {
           ...onlySession,
         })
       ).data,
+
+    /** The account with everything in it. There is no undo. */
+    deleteAccount: async (proof: OwnerProof) => {
+      await call<undefined>("POST", "/auth/me/delete", {
+        body: { ...proof, confirm: true },
+        ...onlySession,
+      });
+    },
 
     // After Google: the step lives in its own cookie; 401 means it expired (start again).
     googlePending: async () =>

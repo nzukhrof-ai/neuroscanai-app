@@ -3,7 +3,8 @@
 // ("open redirect", e.g. ?next=//evil.example or ?next=https://evil.example), nor to an API path,
 // which would show raw JSON instead of a page.
 
-const API_PREFIXES = ["/auth", "/scans", "/health", "/docs", "/openapi.json"];
+// Keep in step with the API paths in caddy/Caddyfile.
+const API_PREFIXES = ["/auth", "/scans", "/evaluations", "/health", "/docs", "/openapi.json"];
 const BASE = "https://app.invalid";
 
 export const DEFAULT_AFTER_SIGN_IN = "/";
@@ -30,7 +31,8 @@ export function safeNext(value: string | null | undefined): string {
 }
 
 /** The sign-in address that comes back to `path` afterwards. */
-export function signInPath(path: string, reason?: "session_ended"): string {
+export function signInPath(path: string, reason?: "session_ended" | "account_deleted"): string {
+  if (reason === "account_deleted") return "/sign-in?reason=account_deleted"; // nothing to return to
   const params = new URLSearchParams();
   const next = safeNext(path);
   if (next !== DEFAULT_AFTER_SIGN_IN) params.set("next", next);

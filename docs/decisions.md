@@ -1058,3 +1058,127 @@ before the page name is.
 breadcrumb) runs in Chromium and Firefox. The other browser tests stay Chromium only. Not tested: Safari, and real phones.
 The live check `e2e/live-report.spec.ts` goes from an upload to the downloaded PDF, reads the PDF's text back with pypdf and compares it
 with the page. It uses a series for which the mock is uncertain and names the wrong side on purpose, so every warning is covered.
+
+## M7 plan review and commit 1: history (2026-12-16)
+
+**D119. Answers to the M7 plan** (owner's decisions).
+Admins are made and removed on the command line only, as in D44: a stolen admin session must not be able to make more
+admins. An admin gives up that role before deleting their account. The file with the latest audit hash outside the database,
+planned in D13 for M7, is not built: security is frozen to what the milestones need. It is under "Later improvements". The
+known limit of D13 therefore stays: deleting the newest entries of the log is not noticed by "Verify chain".
+Benchmark figures come from a checked file with results measured on Kaggle, labelled as not being the model in this app.
+
+**D120. The history list.**
+`GET /scans` gives one's own scans in pages. A page starts after a time and an id, not at a number, so a scan that is added or
+deleted meanwhile does not make another one appear twice or go missing. The filters are in the page's address, so the
+dashboard links to a filtered list and Back returns to it. Migration 0007 replaces the index on the owner by one on owner and time.
+File names are never stored (D51), so a row shows time, result, type and the first 8 characters of the scan reference that the
+PDF prints. No free-text label is offered: people would type patient names into it.
+The list says when a test model made its results, like the other pages (D85). "Analyses this month" counts finished
+analyses from the first of the month where the user is.
+
+**D121. Deleting one scan.**
+In any state, after one question, without undo. The rows and with them the keys go in one transaction; the files are removed
+after it. A file that is in use stays behind unreadable until the worker's cleanup. A worker busy with the scan finds it gone and
+drops its result. Rows are locked in the same order as by the report code (result, report, scan, audit log). A test runs
+deletions against report requests and report writing on real parallel connections.
+The audit log keeps `scan.deleted` with the scan's random id and the number of files.
+
+## M7 commit 2: export my data (2026-12-16)
+
+**D122. The export, and files that do not claim what is not known.**
+`GET /auth/me/export` sends one zip: account, scans, results, reports, and a README. It is made while it is sent and never
+stored, like the PDF (D112). Files are decrypted piece by piece, so a large account needs no memory, and no database connection is
+held meanwhile. Each file is checked to its end before it goes in; a damaged one is left out and named in `result.json`, so it does
+not cost the user the rest. The address is under `/auth`, which Caddy already sends to the API (D75).
+(Replaced by D123: the next three sentences.)
+Not inside: the raw upload, secrets and hashes, and the security log (SECURITY.md section 11 lists scans, results, reports and
+account info). The page and the README say so. The password is not asked for again; the export is limited to 5 an hour and audited.
+Orientation: a single DICOM slice without position data now counts as `orientation_missing`, so its result shows the notice of
+D104. The stored files themselves say "not known" (qform and sform codes 0) for such scans, and for every outline of a PNG or JPEG,
+so any program that opens them is told, not only readers of the notes. Files stored before this change keep their old codes; the note in
+`result.json` covers them, except single DICOM slices without position data that were analysed before (development data only).
+Sequence: `t1c` is given with `"known": false` and a note that it is only a default (D94).
+Found on the way: FastAPI's `@app.middleware("http")` ends a reply normally when its body fails halfway, so a broken-off zip looked
+complete. The CSRF check and the security headers are now plain ASGI middleware with the same rules; a test runs a real server.
+In the tables, a finished scan without a report shows "Write report", which opens the report page with its button.
+
+## M7 commit 3: delete my account (2026-12-16)
+
+**D123. The export asks who is there, and holds one's own security log** (owner's decision; replaces part of D122).
+Export and deletion need the password again and, with 2FA on, a code, as the two-factor settings do (D42): a stolen session alone
+can neither take everything nor destroy it. The check is in one place (`app/api/owner_check.py`), and wrong answers count toward the
+sign-in lockout. The export is therefore a `POST`: a password does not belong in an address, and no link can start it.
+`security-log.json` has the user's sign-ins, failed sign-ins, password and 2FA changes and earlier exports, with the IP address.
+Entries about scans and reports are left out. A change an administrator made to the account is inside without saying who it was.
+A failed sign-in can carry the address of somebody who tried to get in; that is what the owner of an account wants to see.
+Found on the way: the user row was locked but not read again, so two requests at the same moment could have used one code
+twice. It is read again now.
+
+**D124. Deleting an account.**
+One transaction deletes the user row, and the database deletes everything that points to it, keys included (SECURITY.md section 9). A
+test fills every table and checks that nothing is left, so a table added later cannot be forgotten. The files go after that, as in D121.
+Uploads wait for the same lock on the user row: one that is still arriving is refused and leaves nothing behind. Rows are
+locked in the usual order; a test runs deletions against reports and renewed sessions on real parallel connections.
+The audit log keeps its entries, as the privacy notice says: without the account, the random id in them leads to nothing. They still
+hold the IP addresses of sign-ins. No waiting period and no undo: SECURITY.md asks for a permanent deletion, and "Download my
+data" is on the same page. Admins are refused (D119).
+
+## M7 commit 4: admin page and audit log (2026-12-16)
+
+**D125. What an admin can do in the browser.**
+See the accounts, switch one between clinician and researcher, reset two-factor for someone who lost the phone, read the audit log and
+verify it. Not: make or change admins (D119), delete accounts, or open anyone's scans, results or reports; the list does not even
+count them. Changes ask for the admin's own password and code (D123), and the user gets an email. The role check is in
+`app/core/permissions.py` like all others. The endpoints are under `/auth/admin`, because Caddy sends `/auth` to the API and `/admin` is
+the page. Looking at the accounts or the log is recorded too, but at most once in 10 minutes per admin and list, or the
+log would mostly show itself. A two-factor reset leaves only the password, so the dialog tells the admin to check who is asking.
+
+**D126. What "Verify log" proves.**
+It finds an entry that was changed, inserted or removed. Two things it cannot find: that the newest entries were deleted (D13), and that
+someone with full rights on the database changed an entry and then wrote all later ones anew, because the hashes have no
+key. The second was not written down before. The outside record of the newest hash (Later improvements) finds both.
+The page says so next to the button.
+
+## After M7 commit 4: owner's review (2026-12-18)
+
+**D127. Failed attempts are exported without their IP address** (owner's decision; replaces the last sentence of D123 on this point).
+The address of a failed attempt may belong to someone else, and the export holds nothing about other people (SECURITY.md section 11).
+`security-log.json` keeps the entries `auth.login_failed`, `auth.account_locked` and `auth.refresh_token_reused` (the sign of a
+stolen session), each with its reason and time, but without `ip`. Successful sign-ins and the user's own changes keep it. Only the
+export changes: the audit log itself still holds every address, and admins see them on the audit page, as the privacy notice says.
+The README in the zip, the Your data page, `docs/api.md` and SECURITY.md section 11 say so. Checked by a test and in the live check.
+
+M8 moves after Phase 3 in CLAUDE.md's build order too (progress.md had it since 2026-12-16). The owner's Phase 3 additions (Grad-CAM
+overlay and shortcut test, sample scans, ground-truth compare, cine, model card) are in progress.md under Phase 3.
+
+## M7 commit 5: benchmarks, live check (2026-12-18)
+
+**D128. The Benchmarks page reads the checked results file through the API.**
+`GET /evaluations` reads `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`) on every request and checks it with
+strict Pydantic models: no unknown fields, only the five known metrics and each 0 to 1, whole positive case counts that match the
+per-class counts, a date not in the future, at least one limitation, and the label exactly "Offline evaluation on Kaggle, not the model
+running in this app". Anything else refuses the whole file: the API answers 500 and logs why, so a broken file is seen, not shown as
+"No benchmark results yet" (that is only for a missing file). A test checks the committed file, so a bad edit fails CI.
+The API, not the frontend, reads the file: one strict check in the language of every other input check, and the page needs no new
+build when the file is corrected. The path is `/evaluations` because `/benchmarks` is the page; Caddy and the sign-in redirect
+guard (`safe-next.ts`) list it with the other API paths. Caddy must be restarted once to read the new path.
+On the page every row shows its model, dataset, number of cases (and per class), the date, the label and the Kaggle notebook. Rows are
+split into "Models chosen for the app" and "Compared, not chosen", with the limitations and the meaning of each metric below. The
+label is also on top, in the neutral info colour: amber is kept for uncertain results (DESIGN.md). The file's `source` line is not
+sent, because it names the Kaggle account. No model card yet: that is Phase 3.
+
+**D129. The Firefox report test that failed 1 in 10: what happened.**
+Reproduced with traces under load: the full browser suite 6 times with 8 workers on this 4-core laptop. 11 of 384 runs failed, all
+but one in Firefox. One failed exactly like the original: after "Write report" the address did not change within 5 seconds. The trace
+shows that the click was handled and the POST was sent once; nothing was lost. The time went into Firefox itself: Playwright's click
+took 6.3 seconds to be delivered while every core was busy, and the CSRF token, the POST and the new page came after it (about 8.7
+seconds in all). The other Firefox failures were 30-second test timeouts in the same overloaded browser; the one in Chromium
+was the session test's control, which needs two refreshes to overlap and timed them badly under load. At 4 workers (the local default,
+half of the 8 logical cores) the same test passed 30 of 30 alone and 256 of 256 in the full suite, but its step "click to new address"
+reached 2.7 of its 5 seconds. CI runs 2 workers, and the failure had been seen locally, not in CI.
+So the cause is a busy machine, not the app and not a race in the page: the report page and its polling were checked too (the client
+object never changes, so polling never restarts and never skips "Report in progress"). The fix is to run the suite locally as in CI,
+with 2 workers; no timeout was raised. With 2 workers: 201 of 201 runs (the suite 3 times).
+Found on the way: a comment containing "@api" near the top of `safe-next.ts` made Vitest 5.1.2 fail to load every test file that
+imports it ("Cannot read properties of undefined (reading 'config')"); a plain trivial test still passed. The comment is reworded.

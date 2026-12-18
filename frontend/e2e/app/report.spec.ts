@@ -23,6 +23,9 @@ test.beforeEach(({ api }) => {
   api.scanMask = pngMask(tumorPixels(SIZE), SIZE, SIZE);
 });
 
+/** The page asks every 1.5 seconds and needs three answers: too close to the usual 5 seconds. */
+const WRITTEN = { timeout: 15_000 };
+
 test.describe("reading and downloading", () => {
   let press: (target: Locator) => Promise<void>;
   test.beforeEach(({ hasTouch }) => {
@@ -34,7 +37,7 @@ test.describe("reading and downloading", () => {
     await press(page.getByRole("button", { name: "Write report" }));
     await expect(page).toHaveURL(new URL(PAGE, page.url()).href);
     await expect(page.getByRole("heading", { level: 1, name: "Report in progress" })).toBeVisible();
-    await expect(article(page)).toBeVisible();
+    await expect(article(page)).toBeVisible(WRITTEN);
     expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
 
     await press(page.getByRole("link", { name: "Back to the result" }));
@@ -100,7 +103,7 @@ test.describe("reading and downloading", () => {
     await page.goto(PAGE);
     await expect(page.getByText(error)).toBeVisible();
     await press(page.getByRole("button", { name: "Try again" }));
-    await expect(article(page)).toBeVisible();
+    await expect(article(page)).toBeVisible(WRITTEN);
     expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
   });
 });

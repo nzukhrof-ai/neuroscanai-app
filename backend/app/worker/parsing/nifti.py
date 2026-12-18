@@ -1,7 +1,7 @@
 """Reading a single-file NIfTI-1 or NIfTI-2 upload (.nii; .nii.gz is unpacked first).
 
 Only the voxels and the geometry are taken; every text field and extension of the upload is left
-behind (the clean file is written from scratch by volume.to_clean_nifti_gz). The shape is checked
+behind (the clean file is written from scratch by volume.nifti_gz). The shape is checked
 from the header before any voxel is read.
 
 A file whose sform and qform codes are both 0 does not record its orientation. nibabel then assumes

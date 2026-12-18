@@ -40,7 +40,9 @@ def run(upload_format: UploadFormat, analyzer: Analyzer, data: bytes) -> bytes:
         check_output(cleaned.analysis_input, output)
         files = {"image": cleaned.image}
         if output.mask is not None:
-            files["mask"] = nifti_gz(output.mask, cleaned.affine)
+            files["mask"] = nifti_gz(
+                output.mask, cleaned.affine, orientation_known=cleaned.orientation_known
+            )
     except MemoryError:
         return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
     except Exception:  # the analyzer failed, or its output does not fit the image

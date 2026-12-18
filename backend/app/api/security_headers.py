@@ -4,11 +4,13 @@ The API only returns JSON, so its Content-Security-Policy allows nothing at all.
 docs page (/docs, never in production) loads its scripts from a CDN, so it is left without CSP.
 HSTS is set by Caddy, because it only means something over HTTPS. The page's own CSP with nonces
 belongs to the frontend (M4).
+
+Plain ASGI, not `@app.middleware("http")`, for the reason given in app/api/csrf.py.
 """
 
-from collections.abc import Awaitable, Callable
-
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 API_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -23,14 +25,26 @@ API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-act
 _DOCS_PATHS = ("/docs", "/openapi.json")
 
 
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in API_HEADERS.items():
+                    headers.setdefault(name, value)
+                if not scope["path"].startswith(_DOCS_PATHS):
+                    headers.setdefault("Content-Security-Policy", API_CSP)
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def add_security_headers(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def security_headers(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        response = await call_next(request)
-        for name, value in API_HEADERS.items():
-            response.headers.setdefault(name, value)
-        if not request.url.path.startswith(_DOCS_PATHS):
-            response.headers.setdefault("Content-Security-Policy", API_CSP)
-        return response
+    app.add_middleware(SecurityHeadersMiddleware)

@@ -375,6 +375,22 @@ describe("downloading a file", () => {
     await expect(client.download("/scans/x")).rejects.toThrow("The file did not arrive complete.");
   });
 
+  it("gives a large file as a blob, and refuses one that breaks off", async () => {
+    const whole = withFile(() => new Response(new Uint8Array([1, 2, 3])));
+    expect((await whole.client.downloadBlob("/scans/x")).size).toBe(3);
+    expect(whole.server.refreshCalls).toBe(1);
+    const broken = withFile(() => {
+      const body = new ReadableStream({
+        start(stream) {
+          stream.enqueue(new Uint8Array(3));
+          stream.error(new TypeError("connection lost"));
+        },
+      });
+      return new Response(body); // no Content-Length, like the data export
+    });
+    await expect(broken.client.downloadBlob("/scans/x")).rejects.toThrow("The file did not arrive complete.");
+  });
+
   it("passes on the API's reason", async () => {
     const { server, client } = withFile(() => new Response());
     server.accessValid = true;

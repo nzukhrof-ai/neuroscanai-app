@@ -149,6 +149,18 @@ def db(engine: Engine) -> Iterator[Session]:
         connection.close()
 
 
+@pytest.fixture
+def committed(engine: Engine) -> Iterator[Engine]:
+    """For tests with several connections at once, which must really commit. Empties the tables they
+    wrote to afterwards (of the test database only, see above), the audit log included: other
+    tests count its entries. Its triggers refuse that, so they are off for this one transaction."""
+    yield engine
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE audit_log DISABLE TRIGGER USER"))
+        conn.execute(text("TRUNCATE users, audit_log CASCADE"))
+        conn.execute(text("ALTER TABLE audit_log ENABLE TRIGGER USER"))
+
+
 # ---------------------------------------------------------------- redis
 
 

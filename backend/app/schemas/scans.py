@@ -7,8 +7,17 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.inference.contract import FactsCard
-from app.models import InputType, ReportStatus, ScanStatus, UploadFormat
+from app.inference.contract import FactsCard, TumorLabel
+from app.inference.registry import is_mock
+from app.models import (
+    Analysis,
+    InputType,
+    ReportRecord,
+    ReportStatus,
+    Scan,
+    ScanStatus,
+    UploadFormat,
+)
 from app.worker.errors import ErrorCode
 
 # CLAUDE.md: on every result and report.
@@ -96,6 +105,38 @@ class ScanOut(BaseModel):
     finished_at: datetime | None
 
 
+class ResultOut(BaseModel):
+    """The part of the facts card a list needs."""
+
+    label: TumorLabel
+    confidence: float
+    uncertain: bool
+
+
+class ScanListItem(BaseModel):
+    id: uuid.UUID
+    status: ScanStatus
+    upload_format: UploadFormat
+    input_type: InputType | None
+    result: ResultOut | None  # null while running, and for a scan that was not accepted
+    analyzer: AnalyzerOut | None
+    report: ReportStatus | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ScanListOut(BaseModel):
+    scans: list[ScanListItem]
+    total: int
+    next: str | None  # send it as `after` to get the next page; null on the last one
+
+
+class ScanSummaryOut(BaseModel):
+    analysed_since: int
+    active: int
+    uncertain: int
+
+
 def error_message(code: str | None) -> str | None:
     if code is None:
         return None
@@ -110,3 +151,26 @@ def stored_card(facts: dict[str, Any] | None) -> FactsCard | None:
 
 def is_uncertain(card: FactsCard | None) -> bool:
     return card is not None and card.tumor_type is not None and card.tumor_type.uncertain
+
+
+def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None) -> ScanOut:
+    """A scan with its result and everything that must be said next to it. The API and the data
+    export both use this, so they say the same."""
+    facts = stored_card(analysis.facts if analysis else None)
+    return ScanOut(
+        id=scan.id,
+        status=scan.status,
+        upload_format=scan.upload_format,
+        input_type=scan.input_type,
+        burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
+        orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
+        error=error_message(scan.error_code),
+        facts=facts,
+        uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
+        analyzer=AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
+        if analysis
+        else None,
+        report=report.status if report else None,
+        created_at=scan.created_at,
+        finished_at=scan.finished_at,
+    )

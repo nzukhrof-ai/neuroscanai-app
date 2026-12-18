@@ -1,4 +1,4 @@
-# API reference — accounts, sessions, two-factor authentication, Google, scans (M1 to M5)
+# API reference — accounts, sessions, two-factor authentication, Google, scans, reports (M1 to M7)
 
 For whoever builds the frontend (M4) or tests the API by hand. The reasons behind each rule are in
 `docs/decisions.md` (D-numbers below). Interactive docs, development only: https://localhost:8443/docs
@@ -107,6 +107,40 @@ theft and ends the session.
 ### `GET /auth/me`
 200 `{"id", "email", "role", "two_factor_enabled", "has_password"}` or 401.
 
+### Confirming the owner (D123)
+Some calls must not be possible with a stolen session alone. Their body has `password` (left out for accounts without one,
+which must have signed in within the last 10 minutes) and `code` (only with 2FA on; a recovery code works too):
+
+| Answer | When |
+|---|---|
+| 401 `Password is incorrect.` or `The code is incorrect. ...` | counts toward the sign-in lockout |
+| 401 `Enter a code from your authenticator app.` | 2FA is on and no code was sent; not counted |
+| 403 `For your security, sign in again before you do this.` | no password, and the last sign-in is too long ago |
+| 429 | locked, or more than 20 attempts in 15 minutes per account (shared with `/auth/2fa`) |
+
+### `POST /auth/me/export`
+Body: `{"password", "code"}`, see "Confirming the owner".
+200 `application/zip`, as an attachment named `neuroscanai-data-<date>.zip`: your account, scans, results and reports (D122).
+Made while it is sent and never stored, so there is no `Content-Length`; a reply that breaks off is a failed download.
+
+| In the zip | What |
+|---|---|
+| `README.txt` | what is inside, and what must not be read into it |
+| `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
+| `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
+| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `files`, `files_that_could_not_be_read` |
+| `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
+| `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
+
+`orientation` is `{"known", "note"}`, `mri_sequence` is `{"label", "known", "note"}`; `known` is always false for the sequence (D94).
+A damaged file is left out and named. The raw upload and the log entries about scans and reports are not inside. 429 after 5 exports an hour per
+account (`Retry-After`). In the audit log as `account.data_exported`.
+
+### `POST /auth/me/delete`
+Body: `{"password", "code", "confirm": true}`, see "Confirming the owner". Deletes the account with every scan, result, report,
+file and key, at once and without undo (D124). 204, clears the session cookies; every other session ends too. The owner gets an
+email. 403 for admins, who give up that role first. In the audit log as `account.deleted`.
+
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.
 
@@ -197,6 +231,34 @@ Body: `{"role": "clinician" | "researcher", "consent": true}`. 200 like login; t
 password (`has_password: false`; a password reset can add one). 409 if the email was registered in the
 meantime. Limit: 10 per hour per IP (as register).
 
+## Administration (admins only) — M7
+
+Other roles get 403 everywhere. Under `/auth`, because `/admin` is the page (D75). Nothing here leads to a scan or report.
+
+### `GET /auth/admin/users?limit=25&after=<next>&email=<part>`
+200 `{"users": [...], "total", "next"}`, newest first. A user is `{"id", "email", "role", "email_confirmed",
+"two_factor_enabled", "created_at"}`. 400 for an `after` that this API did not hand out.
+
+### `POST /auth/admin/users/{id}/role`
+Body: `{"role": "clinician" | "researcher", "password", "code"}`; password and code are the admin's own, see "Confirming the
+owner". 200 with the user, who gets an email. 409 when the account is an admin's (command line only), has the role already, or has not
+confirmed its email; 404 when it no longer exists.
+
+### `POST /auth/admin/users/{id}/reset-2fa`
+Body: `{"password", "code"}` of the admin. Turns the authenticator app off and ends every session of the user, who gets an email.
+200 with the user. 409 when it is not on, or for an admin's account; 404 as above.
+
+### `GET /auth/admin/audit?limit=50&before=<next>&group=<group>&user=<id>`
+200 `{"entries": [...], "next"}`, newest first. An entry is `{"id", "time", "event", "actor", "user", "details"}`. `actor` did it,
+`user` is whom an administrator's action was about; both are `{"id", "email"}` or null, and `email` is null once the account is
+deleted. `group`: `auth`, `account`, `scan`, `report` or `admin`. `user` finds entries by and about an account.
+
+### `POST /auth/admin/audit/verify`
+Recomputes the whole chain. 200 `{"ok", "entries_checked", "first_broken_id", "checked_at"}`. 10 an hour per admin. What it cannot
+notice: D126.
+
+Looking at either list is in the audit log too, at most once in 10 minutes per admin and list.
+
 ## Scans (signed in; CSRF header on POST) — M3
 
 Who may do what is decided by `app/core/permissions.py` (D49, D56). Everyone sees only their own
@@ -220,6 +282,34 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | 415 | Not `application/octet-stream`, or not one of the accepted types |
 | (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
+
+### `GET /scans`
+Your own scans, newest first. Not audited, like status checks. Query, all optional:
+`status` (`active` = waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
+`uncertain=true`, `limit` (1 to 100, default 25), `after` (the `next` of the page before).
+
+```json
+{
+  "scans": [{
+    "id": "<uuid>", "status": "done", "upload_format": "png", "input_type": "2d_image",
+    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+    "analyzer": {"name": "mock-1", "mock": true},
+    "report": "done", "created_at": "...", "finished_at": "..."
+  }],
+  "total": 42,
+  "next": "<send as after, or null on the last page>"
+}
+```
+`result` is null while the scan is running and when it was not accepted. `total` counts every scan that matches
+the filters. A made-up `after` gives 400.
+
+### `GET /scans/summary?since=<time with zone>`
+`{"analysed_since": 7, "active": 1, "uncertain": 2}`: your scans analysed since that time, running now, and
+uncertain (of all time). The page sends the start of the month where the user is.
+
+### `DELETE /scans/{id}`
+Deletes one of your own scans for good, in any state: image, outline, result, report and keys (204). There is no
+undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 
 ### `GET /scans/analyzer`
 Signed in. 200 `{"name": "mock-1", "mock": true}`: the analyzer new uploads are analysed with,
@@ -280,7 +370,8 @@ brain MRI. Every key is always present (D69):
 `mask_file` names the segmentation mask; it is not a URL or a path. Fetch the mask with
 `GET /scans/{id}/mask`. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
 for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
-column, 1) of the stored PNG (D72). Results now come from the mock analyzer `mock-1` (D71): they
+column, 1) of the stored PNG (D72). When the orientation is not recorded, and always for PNG/JPEG, the qform and sform
+codes are 0, "not known" (D122). Results now come from the mock analyzer `mock-1` (D71): they
 show the format, not a diagnosis.
 
 ### `GET /scans/{id}/image` and `GET /scans/{id}/mask`
@@ -289,7 +380,7 @@ The cleaned image and the tumor mask of one of your own finished scans (D95). 20
 | File | `Content-Type` | Format |
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
-| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it counts as axial, D100) |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it is shown as axial and marked as not oriented, D100, D122) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, 0 and 1, uint8, on the image's grid |
 
 `Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip
@@ -415,6 +506,26 @@ account, no scan image (D112). Each download is in the audit log (`report.downlo
 | 409 | `The report is not finished.` (queued, processing or failed) |
 | 429 | More than 60 downloads an hour per account (`Retry-After`) |
 | 500 | The stored report is damaged |
+
+## Benchmarks (signed in) — M7
+
+### `GET /evaluations`
+
+The offline results of `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`), for the Benchmarks page
+(D128). Not under `/benchmarks`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
+request: unknown fields or metrics, a number outside 0 to 1, a label other than "Offline evaluation on Kaggle, not the model
+running in this app", class counts that do not add up to `n_cases`, a date in the future or an empty list of limitations refuse
+the whole file.
+
+`200`: `{"available", "title", "label", "recorded_on", "metric_definitions", "results": [...], "limitations": [...]}`. Every
+result has `id, task, model, selected, dataset, n_cases, n_per_class, metrics, evaluated_in, note`, and the file's `recorded_on`
+and `label` again, so no figure can be shown without them. `metrics` keys: `balanced_accuracy, macro_f1, ece, accept_rate,
+reject_rate`, each 0 to 1. The file's `source` is not sent. No file yet: `available` is false and the lists are empty.
+
+| Status | Meaning |
+|---|---|
+| 401 | Not signed in |
+| 500 | `The benchmark results could not be read. The file failed its check.` (the reason is in the API's log) |
 
 ## Owner command line (no endpoint)
 

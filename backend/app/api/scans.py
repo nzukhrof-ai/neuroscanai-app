@@ -14,16 +14,19 @@ import logging
 import uuid
 from collections.abc import Iterator
 from functools import partial
+from typing import Annotated
 
 import anyio
 import anyio.from_thread
 import anyio.to_thread
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import (
+    SIGN_IN_REQUIRED,
     ClientIpDep,
     CurrentSession,
     CurrentSessionDep,
@@ -35,22 +38,25 @@ from app.api.deps import (
 from app.core.crypto import DecryptionError
 from app.core.permissions import Action
 from app.core.rate_limit import RateLimiter
+from app.inference.contract import TumorLabel
 from app.inference.registry import active_analyzer, is_mock
 from app.models import FileKind, ScanStatus
 from app.schemas.scans import (
-    BURNED_IN_NOTICE,
-    ORIENTATION_NOTICE,
-    UNCERTAIN_NOTICE,
     AnalyzerOut,
+    ResultOut,
+    ScanListItem,
+    ScanListOut,
     ScanOut,
+    ScanSummaryOut,
     ScanUploadedOut,
-    error_message,
-    is_uncertain,
+    scan_out,
     stored_card,
 )
 from app.services import reports as report_service
+from app.services import scan_list, uploads
 from app.services import scans as scan_service
-from app.services import uploads
+from app.services.paging import BadCursorError
+from app.services.scan_list import ScanRow, StatusFilter
 from app.services.storage import FileStore
 from app.services.uploads import MB, Refusal, UploadRefusedError
 
@@ -60,6 +66,7 @@ router = APIRouter(prefix="/scans", tags=["scans"])
 
 UPLOAD_CONTENT_TYPE = "application/octet-stream"
 SCAN_NOT_FOUND = "Scan not found."
+BAD_CURSOR = "This page of the list is not valid. Load the list again."
 NO_IMAGE = "There is no image for this scan."
 NO_MASK = "There is no tumor outline for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
@@ -87,6 +94,8 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"File is larger than {uploads.MAX_3D_BYTES // MB} MB. Upload a smaller series.",
         )
+    if reason is Refusal.ACCOUNT_GONE:
+        return status.HTTP_401_UNAUTHORIZED, SIGN_IN_REQUIRED
     return (
         status.HTTP_429_TOO_MANY_REQUESTS,
         f"You already have {uploads.MAX_ACTIVE_SCANS_PER_USER} scans waiting or being analysed. "
@@ -190,6 +199,63 @@ def get_analyzer_info(current: CurrentSessionDep) -> AnalyzerOut:
     return AnalyzerOut(name=analyzer.name, mock=analyzer.is_mock)
 
 
+def _list_item(row: ScanRow) -> ScanListItem:
+    card = stored_card(row.analysis.facts if row.analysis else None)
+    kind = card.tumor_type if card else None
+    name = row.analysis.model_name if row.analysis else None
+    return ScanListItem(
+        id=row.scan.id,
+        status=row.scan.status,
+        upload_format=row.scan.upload_format,
+        input_type=row.scan.input_type,
+        result=ResultOut(label=kind.label, confidence=kind.confidence, uncertain=kind.uncertain)
+        if kind
+        else None,
+        analyzer=AnalyzerOut(name=name, mock=is_mock(name)) if name else None,
+        report=row.report,
+        created_at=row.scan.created_at,
+        finished_at=row.scan.finished_at,
+    )
+
+
+@router.get("", response_model=ScanListOut, responses={400: {}, 403: {}})
+def list_scans(
+    current: CurrentSessionDep,
+    db: DbDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    after: Annotated[str | None, Query(max_length=64)] = None,
+    scan_status: Annotated[StatusFilter | None, Query(alias="status")] = None,
+    result: TumorLabel | None = None,
+    uncertain: bool = False,
+) -> ScanListOut:
+    """Your own scans, newest first. Not written to the audit log, like status checks."""
+    try:
+        page = scan_list.list_own_scans(
+            db,
+            current.user,
+            limit=limit,
+            after=after,
+            status=scan_status,
+            result=result,
+            uncertain=uncertain,
+        )
+    except BadCursorError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=BAD_CURSOR) from None
+    return ScanListOut(
+        scans=[_list_item(row) for row in page.rows], total=page.total, next=page.next_cursor
+    )
+
+
+@router.get("/summary", response_model=ScanSummaryOut, responses={403: {}})
+def get_summary(current: CurrentSessionDep, db: DbDep, since: AwareDatetime) -> ScanSummaryOut:
+    """Counts for the dashboard. `since` is the start of the month where the user is, which the
+    server cannot know. Declared before /{scan_id}, like /analyzer."""
+    counts = scan_list.count_own_scans(db, current.user, since=since)
+    return ScanSummaryOut(
+        analysed_since=counts.analysed_since, active=counts.active, uncertain=counts.uncertain
+    )
+
+
 @router.get("/{scan_id}", response_model=ScanOut, responses={403: {}, 404: {}})
 def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanOut:
     """Status of one of your own scans, and its facts card once it is done. Poll this while the
@@ -199,28 +265,19 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
     except scan_service.ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
     analysis = scan_service.latest_analysis(db, scan)
-    facts = stored_card(analysis.facts if analysis else None)
-    analyzer = (
-        AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
-        if analysis
-        else None
-    )
-    report = report_service.report_of(db, analysis)
-    return ScanOut(
-        id=scan.id,
-        status=scan.status,
-        upload_format=scan.upload_format,
-        input_type=scan.input_type,
-        burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
-        orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
-        error=error_message(scan.error_code),
-        facts=facts,
-        uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
-        analyzer=analyzer,
-        report=report.status if report else None,
-        created_at=scan.created_at,
-        finished_at=scan.finished_at,
-    )
+    return scan_out(scan, analysis, report_service.report_of(db, analysis))
+
+
+@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, responses={403: {}, 404: {}})
+def delete_scan(
+    scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep, store: FileStoreDep
+) -> None:
+    """Delete one of your own scans for good: image, outline, result, report and their keys. Also
+    while it is waiting or being analysed."""
+    try:
+        scan_service.delete_own_scan(db, store, user=current.user, scan_id=scan_id)
+    except scan_service.ScanNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
 
 
 def _send_file(

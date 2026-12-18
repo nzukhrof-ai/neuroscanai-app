@@ -1,8 +1,12 @@
-"""Account changes made by the system owner from the command line (app/cli.py).
+"""Account changes made by the system owner from the command line (app/cli.py), or by an admin on
+the admin page (app/services/admin_users.py, which allows less).
 
-There is no admin page until M7. Admins are never self-registered: an existing, confirmed account
+Admins are never self-registered: an existing, confirmed account
 that already has the authenticator app on is promoted here.
 """
+
+import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
@@ -16,7 +20,17 @@ class AdminToolError(ValueError):
     """The change is not allowed; the message says why, for the person at the terminal."""
 
 
-def set_role(db: Session, user: User, role: UserRole, *, origin: str) -> list[OutgoingEmail]:
+@dataclass(frozen=True)
+class OnAdminPage:
+    """Who changed it there. On the command line nobody is signed in."""
+
+    admin_id: uuid.UUID
+    ip: str
+
+
+def set_role(
+    db: Session, user: User, role: UserRole, *, origin: str, by: OnAdminPage | None = None
+) -> list[OutgoingEmail]:
     if user.role is role:
         raise AdminToolError(f"The account already has the role {role.value}.")
     if not user.is_email_verified:
@@ -31,12 +45,12 @@ def set_role(db: Session, user: User, role: UserRole, *, origin: str) -> list[Ou
     record_event(
         db,
         AuditEvent.ROLE_CHANGED,
-        actor_user_id=None,
+        actor_user_id=by.admin_id if by else None,
         details={
             "user": str(user.id),
             "from": previous.value,
             "to": role.value,
-            "via": "command_line",
+            **({"via": "admin_page", "ip": by.ip} if by else {"via": "command_line"}),
         },
     )
     db.commit()

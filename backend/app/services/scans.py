@@ -1,5 +1,5 @@
-"""Reading a user's own scans and their files. Every query filters by owner (SECURITY.md
-section 5, D49)."""
+"""Reading and deleting a user's own scans and their files. Every query filters by owner
+(SECURITY.md section 5, D49)."""
 
 import uuid
 from collections.abc import Iterator
@@ -12,7 +12,16 @@ from app.core import permissions
 from app.core.file_types import is_2d_format
 from app.core.permissions import Action
 from app.core.rate_limit import Limit, RateLimiter
-from app.models import DEFAULT_SEQUENCE, Analysis, FileKind, Scan, ScanStatus, StoredFile, User
+from app.models import (
+    DEFAULT_SEQUENCE,
+    Analysis,
+    FileKind,
+    ReportRecord,
+    Scan,
+    ScanStatus,
+    StoredFile,
+    User,
+)
 from app.services.audit import AuditEvent, record_event
 from app.services.storage import FileStore
 
@@ -79,7 +88,7 @@ def mask_of(db: Session, scan: Scan, analysis: Analysis | None) -> StoredFile | 
     )
 
 
-def _find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
+def find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
     if kind is FileKind.MASK:
         return mask_of(db, scan, latest_analysis(db, scan))
     return db.scalar(
@@ -113,7 +122,7 @@ def open_own_file(
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)
-    stored = _find_file(db, scan, kind) if scan.status is ScanStatus.DONE else None
+    stored = find_file(db, scan, kind) if scan.status is ScanStatus.DONE else None
     if stored is None:
         raise FileNotAvailableError
 
@@ -135,3 +144,35 @@ def open_own_file(
         yield from chunks
 
     return OpenedFile(content(), size, PNG if png else NIFTI_GZ)
+
+
+def delete_own_scan(db: Session, store: FileStore, *, user: User, scan_id: uuid.UUID) -> None:
+    """Delete a scan with its result, report, files and keys, whatever its state. There is no undo.
+
+    A worker busy with the scan finds it gone and drops its result. Rows are locked in the order
+    everyone else takes them (result, report, scan, then the audit log), so that this never
+    deadlocks with a report being asked for or written.
+    """
+    get_own_scan(db, user, scan_id, Action.DELETE_SCAN)
+    analysis_ids = db.scalars(
+        select(Analysis.id).where(Analysis.scan_id == scan_id).with_for_update()
+    ).all()
+    db.execute(
+        select(ReportRecord.id).where(ReportRecord.analysis_id.in_(analysis_ids)).with_for_update()
+    )
+    scan = db.scalar(
+        select(Scan).where(Scan.id == scan_id, Scan.owner_id == user.id).with_for_update()
+    )
+    if scan is None:  # deleted by another request while this one waited
+        raise ScanNotFoundError
+    file_ids = db.scalars(select(StoredFile.id).where(StoredFile.scan_id == scan_id)).all()
+    db.delete(scan)  # the database deletes the rest (ON DELETE CASCADE)
+    db.flush()
+    record_event(
+        db,
+        AuditEvent.SCAN_DELETED,
+        actor_user_id=user.id,
+        details={"scan_id": str(scan_id), "files": len(file_ids)},
+    )
+    db.commit()
+    store.remove_from_disk(file_ids)

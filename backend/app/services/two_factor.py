@@ -48,7 +48,7 @@ from app.services.accounts import (
     locked_for,
     record_failed_attempt,
 )
-from app.services.audit import AuditEvent, record_event
+from app.services.audit import AuditEvent, DetailValue, record_event
 
 RECENT_SIGN_IN = timedelta(minutes=10)
 CHALLENGE_TTL_SECONDS = 5 * 60
@@ -59,8 +59,16 @@ def secret_context(user_id: uuid.UUID) -> str:
     return f"users.totp_secret:{user_id}"
 
 
-def lock_user(db: Session, user_id: uuid.UUID) -> User | None:
-    return db.scalar(select(User).where(User.id == user_id).with_for_update())
+def lock_user(db: Session, user_id: uuid.UUID, *, rows_may_be_added: bool = False) -> User | None:
+    """The user as stored now, not as read earlier in this request: otherwise two requests at the
+    same moment could both use one code. `rows_may_be_added`: others may still add rows that point
+    to the user (the worker storing a result); uploads wait for the lock either way."""
+    return db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(key_share=rows_may_be_added)
+        .execution_options(populate_existing=True)
+    )
 
 
 def _decrypt_secret(cipher: FieldCipher, user: User) -> str:
@@ -106,6 +114,7 @@ class Outcome(StrEnum):
     NOT_ON = "not_on"
     NOT_STARTED = "not_started"
     ADMIN_NEEDS_2FA = "admin_needs_2fa"
+    CODE_NEEDED = "code_needed"  # the app is on and no code was sent
 
 
 @dataclass(frozen=True)
@@ -246,6 +255,33 @@ def confirm_setup(
     )
 
 
+def confirm_owner(
+    db: Session,
+    cipher: FieldCipher,
+    user: User,
+    *,
+    password: str | None,
+    code: str | None,
+    session_id: uuid.UUID,
+    ip: str,
+    origin: str,
+) -> Result:
+    """For anything a stolen session alone must not be able to do: the password again (or a recent
+    sign-in) and, with the app on, a current code. The caller locked the user row and commits, also
+    after a refusal, so that wrong answers stay counted."""
+    if user.has_totp and code is None:
+        return Result(Outcome.CODE_NEEDED)
+    check = _reauthenticate(
+        db, user, password=password, session_id=session_id, ip=ip, origin=origin
+    )
+    if check.outcome is not Outcome.OK or not user.has_totp or code is None:
+        return check
+    if _check_second_factor(db, cipher, user, code) is None:
+        emails = record_failed_attempt(db, user, reason="wrong_code", ip=ip, origin=origin)
+        return Result(Outcome.WRONG_CODE, emails=emails)
+    return Result(Outcome.OK)
+
+
 def _guarded_change(
     db: Session,
     cipher: FieldCipher,
@@ -260,15 +296,9 @@ def _guarded_change(
     """Password again (or a recent sign-in) and a current code; wrong ones are counted."""
     if not user.has_totp:
         return Result(Outcome.NOT_ON)
-    check = _reauthenticate(
-        db, user, password=password, session_id=session_id, ip=ip, origin=origin
+    return confirm_owner(
+        db, cipher, user, password=password, code=code, session_id=session_id, ip=ip, origin=origin
     )
-    if check.outcome is not Outcome.OK:
-        return check
-    if _check_second_factor(db, cipher, user, code) is None:
-        emails = record_failed_attempt(db, user, reason="wrong_code", ip=ip, origin=origin)
-        return Result(Outcome.WRONG_CODE, emails=emails)
-    return Result(Outcome.OK)
 
 
 def disable(
@@ -514,13 +544,21 @@ def complete_login(
     return CodeResult(CodeOutcome.SUCCESS, user_id=user.id, challenge_ended=True, emails=emails)
 
 
-# ------------------------------------------------------------------ admin tools (command line)
+# ------------------------------------------------------------------ for administrators
 
 
-def reset_by_administrator(db: Session, user: User, *, origin: str) -> list[OutgoingEmail]:
+def reset_by_administrator(
+    db: Session,
+    user: User,
+    *,
+    origin: str,
+    actor_user_id: uuid.UUID | None = None,
+    details: dict[str, DetailValue] | None = None,
+) -> list[OutgoingEmail]:
     """Turn the app off for someone who lost their phone and codes. Ends every session.
 
     Admins must be changed to another role first (the database requires 2FA for admins).
+    Without an actor: on the command line.
     """
     if user.role is UserRole.ADMIN:
         raise ValueError("Change the admin's role first; admins must have two-factor on.")
@@ -529,8 +567,12 @@ def reset_by_administrator(db: Session, user: User, *, origin: str) -> list[Outg
     record_event(
         db,
         AuditEvent.TWO_FACTOR_RESET,
-        actor_user_id=None,
-        details={"user": str(user.id), "via": "command_line", "sessions_ended": ended},
+        actor_user_id=actor_user_id,
+        details={
+            "user": str(user.id),
+            "sessions_ended": ended,
+            **(details or {"via": "command_line"}),
+        },
     )
     db.commit()
     return [two_factor_disabled_email(to=user.email, origin=origin, by_administrator=True)]

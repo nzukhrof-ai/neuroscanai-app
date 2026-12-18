@@ -23,10 +23,12 @@ export function codeStepPath(next: string | null): string {
 export function SignInForm({
   next,
   sessionEnded,
+  accountDeleted = false,
   googleError,
 }: {
   next: string | null;
   sessionEnded: boolean;
+  accountDeleted?: boolean;
   googleError: string | null;
 }) {
   const auth = useAuthApi();
@@ -93,6 +95,13 @@ export function SignInForm({
         {sessionEnded && !problem ? (
           <Alert tone="info">
             <AlertDescription className="text-text">Your session has ended. Sign in again.</AlertDescription>
+          </Alert>
+        ) : null}
+        {accountDeleted && !problem ? (
+          <Alert tone="success">
+            <AlertDescription className="text-text">
+              Your account was deleted, with its scans, results and reports.
+            </AlertDescription>
           </Alert>
         ) : null}
         {google && !problem ? (

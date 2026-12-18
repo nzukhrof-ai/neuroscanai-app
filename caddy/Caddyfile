@@ -38,7 +38,7 @@ https://localhost:8443 {
 		max_size 510MiB
 	}
 
-	@api path /auth /auth/* /scans /scans/* /health /docs /docs/* /openapi.json
+	@api path /auth /auth/* /scans /scans/* /evaluations /health /docs /docs/* /openapi.json
 	handle @api {
 		reverse_proxy host.docker.internal:8000 {
 			header_down -Server

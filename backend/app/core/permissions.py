@@ -8,7 +8,8 @@ Two separate checks protect user data:
 1. This module: may this kind of account do this at all? (403 if not)
 2. The database query: is it this user's own scan or file? Every query filters by owner, and
    another user's data is reported as not found (404), so ids cannot be probed
-   (SECURITY.md section 5). Nothing here grants access to another user's data, admins included.
+   (SECURITY.md section 5). Nothing here grants access to another user's scans or
+   reports: admins see accounts and the audit log, never a scan.
 """
 
 from enum import StrEnum
@@ -20,10 +21,14 @@ class Action(StrEnum):
     UPLOAD_SCAN = "upload_scan"
     VIEW_SCAN = "view_scan"  # status and facts card of one's own scan
     DOWNLOAD_SCAN_FILE = "download_scan_file"  # cleaned image and mask (M5)
-    DELETE_SCAN = "delete_scan"  # (M7)
+    DELETE_SCAN = "delete_scan"  # with its result, files and report (M7)
     CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF
+    EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
+    MANAGE_USERS = "manage_users"  # the admin page: list, role, two-factor reset (M7)
+    VIEW_AUDIT_LOG = "view_audit_log"  # and check its chain
+    DELETE_ACCOUNT = "delete_account"  # one's own, with everything in it (M7)
 
 
 _ALL_ROLES = frozenset(UserRole)
@@ -37,6 +42,11 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.CREATE_REPORT: _ALL_ROLES,
     Action.VIEW_REPORT: _ALL_ROLES,
     Action.DOWNLOAD_REPORT: _ALL_ROLES,
+    Action.EXPORT_DATA: _ALL_ROLES,
+    Action.MANAGE_USERS: frozenset({UserRole.ADMIN}),
+    Action.VIEW_AUDIT_LOG: frozenset({UserRole.ADMIN}),
+    # Admins give up that role first, on the command line (D119).
+    Action.DELETE_ACCOUNT: _ALL_ROLES - {UserRole.ADMIN},
 }
 
 NOT_ALLOWED = "Your account cannot do this."
