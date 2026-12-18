@@ -599,7 +599,8 @@ Agreed answers (owner, 2026-12-16; D119):
 | Commit 3: delete my account; export asks for the password and holds the own security log (D123, D124) | Done: `08616bc`; CI green, approved (owner) |
 | Commit 4: admin page and audit log (D125, D126) | Done: `9d68860`; CI green, design approved (owner) |
 | Owner's review of commits 1 to 4: failed sign-ins exported without IP, build order, Phase 3 list, Firefox test (D127, D129) | Done (in commit 5) |
-| Commit 5: benchmarks, browser tests, live check, docs (D128, D129) | Done (this commit). Waiting for the owner's review |
+| Commit 5: benchmarks, browser tests, live check, docs (D128, D129) | Done: `af80624` |
+| Owner's decision: no benchmark results until Phase 3, results file deleted (D130) | Done (this commit). Waiting for the owner's review |
 | Pull request | Next, after the review |
 
 The Firefox report test that failed 1 in 10 (open after commit 4): cause found, a machine with every core busy, not the app
@@ -652,6 +653,13 @@ What commit 5 delivered (D127 to D129):
 - After pulling: restart the API and `docker compose restart caddy` (new path `/evaluations`). No migration. New setting
   `BENCHMARKS_FILE` (empty = the committed file).
 - Not done: a model card (Phase 3); Safari and real phones, as before.
+
+After commit 5 (owner's decision, 2026-12-19; D130):
+- `docs/benchmarks/phase1_offline_results.json` is deleted. No benchmark results in the app until the real models are integrated:
+  the page says "No benchmark results yet". The Phase 1 results are kept outside the repo and come back in Phase 3.
+- Kept: the page, `GET /evaluations`, the file check and `BENCHMARKS_FILE`. Browser tests use made-up figures for the layout.
+- Screenshots `benchmarks-*.png` and `benchmarks-phone-*.png` taken again (empty page).
+- After pulling: restart the API. Nothing else.
 
 ### Plan change: M8 after Phase 3 (owner, 2026-12-16)
 
@@ -729,6 +737,8 @@ Agreed during M1; each must be met (and tested) in the milestone named.
     both in the 3D viewer. Only for these cases; uploads have no ground truth.
   - Cine: a play button that steps through the slices.
   - Model card on the Benchmarks page: what each model was trained on, what it is for, what it cannot do, its figures.
+  - Benchmark results back on the Benchmarks page (D130): the Phase 1 results, kept outside the repo until then, as
+    `docs/benchmarks/phase1_offline_results.json` with the models the app now runs; the file check (D128) is ready.
   - Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
     multi-label 3D model (BraTS) and add fields to the facts card, so the facts card contract changes with them.
   - Related work, to be cited (not copied): github.com/atleekumaar/neuroscan-ai (MIT licence), a public project with

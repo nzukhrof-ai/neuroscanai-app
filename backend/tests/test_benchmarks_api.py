@@ -51,10 +51,12 @@ def client_with(make_api: ApiFactory, tmp_path: Path, content: str | None) -> Te
     return make_api(benchmarks_file=path)
 
 
-def test_the_committed_file_passes_its_check() -> None:
-    data = BenchmarkFile.model_validate_json(REAL_FILE.read_bytes())
-    assert data.label == OFFLINE_LABEL
-    assert all(result.n_cases > 0 for result in data.results)
+def test_no_results_are_committed_until_phase_3(make_api: ApiFactory, db: Session) -> None:
+    # D130: the Phase 1 results stay outside the repo; they come back with the real models.
+    assert not REAL_FILE.exists()
+    client = make_api()
+    sign_in(client, db)
+    assert client.get("/evaluations").json()["available"] is False
 
 
 def test_every_result_carries_model_dataset_cases_date_and_label(
