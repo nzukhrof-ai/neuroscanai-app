@@ -845,6 +845,15 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
   Needs decoder packages for pydicom (for example pylibjpeg with its libjpeg and openjpeg plugins),
   which decode in the sandboxed child like everything else; check them with pip-audit, and add
   synthetic compressed test files of each kind.
+- **"Remember this device for 30 days" for two-factor sign-in** (owner's request, 2026-12-19):
+  - After a correct authenticator or recovery code, an unticked checkbox lets the user trust this browser for 30 days:
+    a signed, httpOnly, Secure, SameSite=Strict cookie; only a hash of it is stored server-side.
+  - It skips only the 2FA code; the password or Google sign-in is still required.
+  - All remembered devices are revoked on password change or reset, 2FA reset or turned off, "Sign out of all devices"
+    and account lock.
+  - Admins are always asked for the code.
+  - Settings > Security lists remembered devices, with "Forget this device" and "Forget all devices".
+  - Audit events for remembering, using and forgetting a device, and the same rate limits as 2FA.
 
 ## Waiting on the owner
 
