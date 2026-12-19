@@ -131,7 +131,8 @@ def test_a_broken_report_is_refused(change: dict[str, object]) -> None:
 def test_every_region_has_words_and_its_own_name_is_found() -> None:
     assert set(REGION_WORDS) == set(Region)
     for region in Region:
-        assert claims.regions_in(f"It involves the {region.value}.") == {region}
+        found = claims.extract(f"It involves the {region.value}.")
+        assert [(c.side, c.region) for c in found] == [(None, region)]
 
 
 def test_the_writer_and_the_checker_agree_on_every_region() -> None:
@@ -165,7 +166,22 @@ def test_the_writer_and_the_checker_agree_on_every_region() -> None:
         ("There is no extension into the right hemisphere.", CANNOT),
         ("Review by a qualified specialist is required.", NO_CLAIM),
         ("The result is uncertain.", NO_CLAIM),
-        ("There is no midline shift, and the volume is 24.1 ml.", CANNOT),
+        # A midline shift is not a claim, so it no longer hides the volume (D131).
+        ("There is no midline shift, and the volume is 24.1 ml.", VERIFIED),
+        ("There is no midline shift; the mass is in the left frontal lobe.", VERIFIED),
+        ("The frontal horn of the right lateral ventricle is compressed.", NO_CLAIM),
+        # Negated claims: contradicted only when the outline shows exactly what is denied (D133).
+        ("The frontal lobe is not involved.", CONTRADICTED),
+        ("There is no extension into the left frontal lobe.", CONTRADICTED),
+        ("There is no extension into the right frontal lobe.", CANNOT),
+        ("The cerebellum is not involved.", CANNOT),
+        ("The mass is in the left frontal lobe, without extension into the insula.", CANNOT),
+        # Hedged claims are checked like definite ones (D133).
+        ("The mass likely arises from the left frontal lobe.", VERIFIED),
+        ("Possible involvement of the right frontal lobe.", CONTRADICTED),
+        # Not on the facts card (D133).
+        ("The mass measures 3.2 x 2.8 x 2.5 cm.", CANNOT),
+        ("The tumor crosses the midline.", CANNOT),
     ],
 )
 def test_statuses_against_a_left_frontal_tumor(sentence: str, status: SentenceStatus) -> None:
@@ -185,6 +201,22 @@ def test_the_worst_claim_decides() -> None:
 def test_a_verified_place_does_not_confirm_the_type() -> None:
     check = check_one("There is a glioma in the left frontal lobe.", card())
     assert check.evidence.endswith(mock.TYPE_UNCHECKED)
+
+
+def test_every_claim_is_stored_with_its_own_status() -> None:
+    sentence = "The mass is in the left frontal lobe, possibly extending into the cerebellum."
+    check = check_one(sentence, card())
+    assert check.status is CONTRADICTED
+    got = [(c.region, c.certainty.value, c.status) for c in check.claims]
+    assert got == [
+        (Region.FRONTAL_LOBE, "definite", VERIFIED),
+        (Region.CEREBELLUM, "hedged", CONTRADICTED),
+    ]
+    assert [sentence[c.start : c.end] for c in check.claims] == ["left frontal lobe", "cerebellum"]
+
+
+def test_a_sentence_without_claims_stores_none() -> None:
+    assert check_one("The result is uncertain.", card()).claims == []
 
 
 def test_evidence_says_what_the_outline_shows() -> None:

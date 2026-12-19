@@ -1,0 +1,54 @@
+claims_test.jsonl: 464 sentences
+
+Per claim type, detected:
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 33, pred 33, gold 33)
+  size               P  93.8%  R 100.0%  F1  96.8%   (tp 45, pred 48, gold 45)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 40, pred 40, gold 40)
+
+Per claim type, exact (every field right):
+  location           P  98.8%  R  98.8%  F1  98.8%   (tp 402, pred 407, gold 407)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 33, pred 33, gold 33)
+  size               P  93.8%  R 100.0%  F1  96.8%   (tp 45, pred 48, gold 45)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 40, pred 40, gold 40)
+  all types          P  98.5%  R  99.0%  F1  98.8%
+
+Per field:
+  side               P  98.8%  R  98.8%  F1  98.8%   (tp 402, pred 407, gold 407)
+  region             P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  polarity           P  99.4%  R 100.0%  F1  99.7%   (tp 525, pred 528, gold 525)
+  certainty          P  99.4%  R 100.0%  F1  99.7%   (tp 525, pred 528, gold 525)
+
+No-claim sentences: 51; with a claim found anyway (false alarms): 3
+  test444: Midline shift measures 10 mm toward the left.
+      got: size 10.0 (affirmed, definite)  "10 mm"
+  test454: Midline shift measures 10 mm toward the right.
+      got: size 10.0 (affirmed, definite)  "10 mm"
+  test462: Midline shift measures 4 mm toward the left.
+      got: size 4.0 (affirmed, definite)  "4 mm"
+
+Mismatches: 8
+  test282: The frontal lobes are both involved by tumor.
+      expected: location side=bilateral region=frontal lobe (affirmed, definite)
+      got:      location side=None region=frontal lobe (affirmed, definite)  "frontal lobes"
+  test284: The occipital lobes are both involved by tumor.
+      expected: location side=bilateral region=occipital lobe (affirmed, definite)
+      got:      location side=None region=occipital lobe (affirmed, definite)  "occipital lobes"
+  test286: The cerebellar hemispheres are both involved by tumor.
+      expected: location side=bilateral region=cerebellum (affirmed, definite)
+      got:      location side=None region=cerebellum (affirmed, definite)  "cerebellar hemispheres"
+  test287: The temporal lobes are both involved by tumor.
+      expected: location side=bilateral region=temporal lobe (affirmed, definite)
+      got:      location side=None region=temporal lobe (affirmed, definite)  "temporal lobes"
+  test290: The parietal lobes are both involved by tumor.
+      expected: location side=bilateral region=parietal lobe (affirmed, definite)
+      got:      location side=None region=parietal lobe (affirmed, definite)  "parietal lobes"
+  test444: Midline shift measures 10 mm toward the left.
+      expected: none
+      got:      size 10.0 (affirmed, definite)  "10 mm"
+  test454: Midline shift measures 10 mm toward the right.
+      expected: none
+      got:      size 10.0 (affirmed, definite)  "10 mm"
+  test462: Midline shift measures 4 mm toward the left.
+      expected: none
+      got:      size 4.0 (affirmed, definite)  "4 mm"

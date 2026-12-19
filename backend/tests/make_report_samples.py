@@ -66,7 +66,7 @@ def long_report(facts: FactsCard) -> StoredReport:
         "smooth, and this text is long enough to need a second line on the page."
         for n in range(1, 25)
     ]
-    findings += ["There is no extension into the midline."]
+    findings += ["There is no extension into the insula."]
     findings += ["The outlined volume is 99 ml.", "Diameter ≥ 3 cm, with <b>markup</b> & signs."]
     return checked(
         facts,

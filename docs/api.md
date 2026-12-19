@@ -458,8 +458,14 @@ answers with the present status, and starts over only after `failed`.
   "error": "text to show when failed, or null",
   "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1"},
   "checks": {
-    "findings": [{"status": "verified", "evidence": "The tumor outline is in: left hemisphere."}],
-    "impression": [{"status": "no_location_claim", "evidence": "..."}]
+    "findings": [{
+      "status": "verified",
+      "evidence": "The tumor outline is in: left hemisphere.",
+      "claims": [{"type": "location", "side": "left", "region": null, "value_ml": null,
+                  "max_diameter_mm": null, "polarity": "affirmed", "certainty": "definite",
+                  "start": 27, "end": 42, "status": "verified"}]
+    }],
+    "impression": [{"status": "no_location_claim", "evidence": "...", "claims": []}]
   },
   "writer": {"name": "mock-report-1", "mock": true},
   "checker": {"name": "mock-check-1", "mock": true},
@@ -478,15 +484,30 @@ answers with the present status, and starts over only after `failed`.
 `report`, `checks`, `writer` and `checker` are null until the status is `done`. `checks` has one entry per sentence,
 in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always.
 
-The status is about the location claims of a sentence only: side, region and volume. With several claims the worst one wins:
-contradicted, then cannot verify, then verified (D115).
+The status is about the claims of a sentence only: side and region, volume, size and midline crossing. With several claims
+the worst one wins: contradicted, then cannot verify, then verified (D115).
+
+`claims` lists what the claim extractor (`backend/app/reports/claims.py`, D131) found in the sentence, each with its own
+status. `start` and `end` are character offsets: `sentence.slice(start, end)` is the words it was read from.
+
+| Claim field | Values |
+|---|---|
+| `type` | `location` (side and/or region), `volume` (`value_ml`), `size` (`max_diameter_mm`, the largest dimension), `midline_crossing` |
+| `side` | `left`, `right`, `bilateral`, `midline` or null; only paired with a region named in the same phrase |
+| `region` | one of the 12 regions of the facts card, or null |
+| `polarity` | `affirmed`, or `negated` ("no extension into the insula"); read from the claim's own phrase only |
+| `certainty` | `definite`, or `hedged` ("possible involvement of"); "approximately" is not a hedge |
+
+How the mock checker judges a claim (D133): a hedged claim like a definite one; a negated claim is contradicted when the
+outline shows exactly what it denies, and cannot be verified otherwise; size and midline crossing cannot be verified,
+because the facts card does not hold them. Reports written before claims were stored have `"claims": []`.
 
 | Check status | Label | Meaning |
 |---|---|---|
 | `verified` | Location verified (green) | every location claim matches the tumor outline. Says nothing about the rest of the sentence |
-| `contradicted` | Location contradicted (red) | the outline shows another side, region or volume |
+| `contradicted` | Location contradicted (red) | the outline shows another side, region or volume, or exactly what a negated claim denies |
 | `cannot_verify` | Cannot verify (grey) | there is a location claim, but nothing to compare it with: a 2D image, no recorded orientation, no outline, or a sentence about what is absent |
-| `no_location_claim` | a plain dash, no colour | no side, region or volume in it, such as the tumor type or "Review by a qualified specialist is required." |
+| `no_location_claim` | a plain dash, no colour | no claim at all, such as the tumor type, a midline shift or "Review by a qualified specialist is required." |
 
 `test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
 side, always the same ones). It is not a real error, and must not be counted as one (D109).
@@ -497,7 +518,7 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
-`test_fault` and `location_warning` at the top. Every sentence is kept, with its status and evidence. No patient name, no
+`test_fault` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |
