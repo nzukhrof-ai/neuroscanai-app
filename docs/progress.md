@@ -684,7 +684,7 @@ Agreed answers (owner, 2026-12-19; D133):
 | Step | State |
 |---|---|
 | Extractor, stored claims, checker, page and PDF, evaluation script (D131 to D134) | Done (this commit), tagged `claims-extractor-frozen` |
-| Held-out test set, run once | Waiting for the owner |
+| Held-out test set, run once on the frozen code (D135) | Done: all types P 98.5%, R 99.0%, F1 98.8%; 3 false alarms in 51 no-claim sentences; 8 mismatches |
 
 What step 1 delivered:
 - `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,
@@ -699,6 +699,15 @@ What step 1 delivered:
 - Found on the way: Vitest fails to load every file ("reading 'config'") when started from Git Bash as `/d/project/...`;
   from PowerShell (`D:\project\...`) it passes. Probably the drive letter's case loads Vitest twice. Not a code problem; run the
   frontend tests from PowerShell.
+
+Held-out result (D135; held-out, run once, frozen code at tag `claims-extractor-frozen`, commit `403ba9b`, nothing changed
+before or after): 464 sentences never seen while building. Full output in `ml/evaluation/claims/results_test_frozen.txt`.
+- Detected: location, volume and midline crossing 100.0% P/R/F1; size P 93.8%, R 100.0%, F1 96.8%.
+- Exact: location 98.8% P/R/F1; all types P 98.5%, R 99.0%, F1 98.8%.
+- Fields: side 98.8%, region 100.0%, polarity and certainty P 99.4%, R 100.0%, F1 99.7%.
+- 3 false alarms in 51 no-claim sentences.
+- Two kinds of error: "the frontal lobes are both involved" not read as bilateral (5), and "midline shift measures 10 mm
+  toward the left" read as a 10 mm tumor size (3). Not fixed: any fix is new work and must be judged on new sentences.
 
 ## Requirements for later milestones
 

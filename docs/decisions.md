@@ -1254,3 +1254,25 @@ Frozen on the dev set at 100.0% precision, recall and F1 for every type and fiel
 the README, and 78 tests with sentences not taken from the dev set cover them. A test keeps the dev score at 98% or more.
 The held-out test set (464 sentences) is run once, after the tag `claims-extractor-frozen`, and its numbers are reported as they
 come out. Changing the extractor after that would make them no longer a fair test.
+
+## Phase 3 step 1: held-out test of the claim extractor (2026-12-19)
+
+**D135. Held-out result of the frozen claim extractor: run once, reported as it came out.**
+The owner's held-out set `ml/evaluation/claims/claims_test.jsonl` (464 sentences, 51 of them with no claim) was run once on the
+frozen code: HEAD was the tag `claims-extractor-frozen` (commit `403ba9b`), with no difference in `claims.py`, `contract.py` or
+`eval_claims.py` and no change before or after the run. The labels were not edited. Full output: `results_test_frozen.txt`.
+- Detected: location 100.0% (407 of 407), volume 100.0% (33), midline crossing 100.0% (40); size P 93.8%, R 100.0%, F1 96.8%
+  (48 found, 45 labelled).
+- Exact, every field right: location P/R/F1 98.8% (402 of 407); volume, midline crossing 100.0%; size as detected.
+  All types: P 98.5%, R 99.0%, F1 98.8%.
+- Per field: side 98.8% (402 of 407), region 100.0%, polarity and certainty P 99.4%, R 100.0%, F1 99.7% (528 found, 525 labelled).
+- False alarms: 3 of 51 no-claim sentences got a claim.
+The 8 mismatches are two kinds:
+1. Bilateral from "both" after a plural region (5): "The frontal lobes are both involved by tumor." gives the frontal lobe with no
+   side instead of bilateral. Same for the occipital, temporal and parietal lobes and the cerebellar hemispheres. The rules read
+   "bilateral" only from "left and right ... lobes" or "the thalami" (D131).
+2. Midline shift read as a size (3, also the 3 false alarms): "Midline shift measures 10 mm toward the left." gives a 10 mm size
+   claim. The shift is blanked out when written as "10 mm midline shift" or "midline shift of 10 mm", but not with "measures".
+   In the app such a sentence would show "Cannot verify" (D133) instead of a dash.
+These are not fixed here. A fix would change the frozen extractor, and its new score could not be judged on this set any more,
+which is now seen; it would need new sentences. The dev score (100.0%) was on the set used while building; this is the number to quote.
