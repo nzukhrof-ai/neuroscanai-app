@@ -211,6 +211,69 @@ def test_a_location_the_report_cannot_check_still_counts_as_named() -> None:
     assert not names_location("The frontal horn of the left lateral ventricle is compressed.")
 
 
+# ---------------------------------------------------------------- v1.1 (D136)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("Signal change is seen in both frontal lobes.", [(B, FRONTAL, "")]),
+        ("Both cerebellar hemispheres contain small enhancing foci.", [(B, Region.CEREBELLUM, "")]),
+        ("The temporal lobes are both affected by the infiltrating glioma.", [(B, TEMPORAL, "")]),
+        ("The parietal lobes both show abnormal enhancement.", [(B, PARIETAL, "")]),
+        ("The occipital lobes are both spared.", [(B, OCCIPITAL, "N")]),
+        ("The frontal lobes may both be involved.", [(B, FRONTAL, "H")]),
+        # A list: "both" means the two lobes, not two sides.
+        (
+            "The frontal and parietal lobes are both involved.",
+            [(None, FRONTAL, ""), (None, PARIETAL, "")],
+        ),
+        # A singular region takes no side from "both".
+        (
+            "The right temporal lobe and insula are both involved.",
+            [(R, TEMPORAL, ""), (None, Region.INSULA, "")],
+        ),
+    ],
+)
+def test_both_after_a_plural_region_is_bilateral(
+    sentence: str, expected: list[tuple[Hemisphere | None, Region | None, str]]
+) -> None:
+    assert places(sentence) == expected
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Midline shift measures 6 mm to the right.",
+        "The midline shift measures approximately 9 mm.",
+        "The midline is shifted by 8 mm.",
+        "The midline is shifted to the left by 5 mm.",
+        "The midline structures are displaced 7 mm toward the right.",
+        "There is 11 mm of midline shift.",
+        "A 6-mm leftward midline shift is noted.",
+        "Deviation of the midline by 4 mm is present.",
+        "Midline shift, measuring 3 mm, is unchanged in character.",
+        "Shift of the midline structures amounts to 12 mm.",
+    ],
+)
+def test_a_midline_shift_is_never_a_size_or_volume(sentence: str) -> None:
+    assert extract(sentence) == []
+
+
+@pytest.mark.parametrize(
+    ("sentence", "size_mm"),
+    [
+        ("The mass causing midline shift measures 3.5 cm.", 35.0),
+        ("A 52 mm mass produces 9 mm of midline shift to the left.", 52.0),
+        ("The tumor measures 41 mm and the midline is shifted by 6 mm.", 41.0),
+        ("The lesion with associated midline shift measures 2.8 cm.", 28.0),
+    ],
+)
+def test_the_tumor_size_next_to_a_midline_shift_is_kept(sentence: str, size_mm: float) -> None:
+    sizes = [c.max_diameter_mm for c in extract(sentence) if c.type is ClaimType.SIZE]
+    assert sizes == [size_mm]
+
+
 # ---------------------------------------------------------------- measurements and midline crossing
 
 

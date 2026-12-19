@@ -68,20 +68,62 @@ _TAIL = re.compile(
 )
 
 # 1. Not about where the tumor is (README, "Not checkable claims").
+# Midline shift, with its amount and direction, however it is written (v1.1, D136): "4 mm of
+# midline shift to the right", "midline shift measures 10 mm toward the left", "the midline is
+# shifted by 8 mm". Its amount is never a size or volume of the tumor.
+_LENGTH_UNIT = r"(?:mm|cm|millimet(?:er|re)s?|centimet(?:er|re)s?)\b"
+_SHIFT_CORE = (
+    rf"(?:\b{_NUMBER}\s*-?\s*{_LENGTH_UNIT}\s+(?:of\s+)?)?"
+    r"(?:\b(?:rightward|leftward|left-?ward|right-?ward|mild|minimal|slight|significant|"
+    r"marked|subtle|small|moderate|severe)\s+)*"
+    r"\b(?:midline\s+shift|(?:shift|deviation|displacement)\s+of\s+(?:the\s+)?midline(?:\s+structures)?|"
+    r"midline(?:\s+structures)?\s+(?:(?:is|are|was|were)\s+)?(?:(?:mildly|slightly|minimally|markedly)\s+)?"
+    r"(?:shifted|displaced|deviated)|(?:rightward|leftward)\s+shift|subfalcine\s+herniation)"
+)
+_SHIFT_DIRECTION = (
+    r"(?:\s*,?\s+(?:(?:is|was)\s+)?(?:seen\s+|noted\s+|present\s+|directed\s+)?"
+    r"(?:to(?:wards?)?|toward)\s+(?:the\s+)?(?:left|right)(?:\s+side)?\b)?"
+)
+
+
+def _shift_amount(words: str) -> str:
+    return (
+        rf"(?:\s*,?\s+(?:(?:{words}|approximately|about|up\s+to|nearly|roughly)\s+)*"
+        rf"{_NUMBER}\s*-?\s*{_LENGTH_UNIT})?"
+    )
+
+
+_PARTICIPLE = r"of|by|at|measuring|measured\s+at|estimated\s+at"
+# "Midline shift measures 10 mm": the shift is the subject, so the amount is its own.
+_SHIFT_AS_SUBJECT = re.compile(
+    _SHIFT_CORE
+    + _shift_amount(_PARTICIPLE + r"|measures|measured|is|was|amounts\s+to")
+    + _SHIFT_DIRECTION
+    + _shift_amount(_PARTICIPLE),
+    _FLAGS,
+)
+# "The mass causing midline shift measures 3 cm": the 3 cm is the mass's size.
+_SHIFT_AS_OBJECT = re.compile(
+    _SHIFT_CORE + _shift_amount(_PARTICIPLE) + _SHIFT_DIRECTION + _shift_amount(_PARTICIPLE),
+    _FLAGS,
+)
+_CAUSES_BEFORE = re.compile(
+    r"\b(?:caus\w*|produc\w*|creat\w*|exert\w*|with|without|result\w*\s+in|lead\w*\s+to)\s+"
+    r"(?:(?:a|an|the|some|associated)\s+)*$",
+    _FLAGS,
+)
+
+
+def _midline_shifts(sentence: str) -> list[tuple[int, int]]:
+    spans = []
+    for match in _SHIFT_AS_SUBJECT.finditer(sentence):
+        if _CAUSES_BEFORE.search(sentence[: match.start()]):
+            match = _SHIFT_AS_OBJECT.match(sentence, match.start())  # type: ignore[assignment]
+        spans.append((match.start(), match.end()))
+    return spans
+
+
 _NOT_CLAIMS = [
-    # Midline shift, with its amount and direction: "4 mm of midline shift to the right".
-    re.compile(
-        rf"(?:\b{_NUMBER}\s*(?:mm|cm|millimet(?:er|re)s?)\s+(?:of\s+)?)?"
-        r"(?:\b(?:rightward|leftward|left-?ward|right-?ward|mild|minimal|slight|significant|"
-        r"marked|subtle|small|moderate|severe)\s+)*"
-        r"\b(?:midline\s+shift|shift\s+of\s+(?:the\s+)?midline(?:\s+structures)?|"
-        r"midline\s+structures\s+(?:are\s+|is\s+)?(?:shifted|displaced|deviated)|"
-        r"(?:rightward|leftward)\s+shift|subfalcine\s+herniation)"
-        rf"(?:\s+(?:of\s+)?(?:approximately\s+|about\s+|up\s+to\s+)?{_NUMBER}\s*(?:mm|cm))?"
-        r"(?:\s+(?:is\s+)?(?:seen\s+|noted\s+|present\s+)?(?:to(?:wards?)?|toward)\s+"
-        r"(?:the\s+)?(?:left|right)(?:\s+side)?)?",
-        _FLAGS,
-    ),
     # The horns of the lateral ventricles: "the frontal horn of the right lateral ventricle".
     re.compile(
         rf"(?:\b{_SIDE}\s+|\bboth\s+|\bbilateral\s+)?\b(?:frontal|temporal|occipital)\s+horns?\b"
@@ -260,7 +302,7 @@ _VERB = re.compile(
 )
 _LIST_REST = re.compile(r"^(?:\s*(?:,|\band\b|\bor\b|\bnor\b)?\s*(?:the\s+)?§+)*", _FLAGS)
 _NEGATED_PREDICATE = re.compile(
-    r"^\s*(?:(?:is|are|was|were|remains?|appears?|seems?)\s+(?:to\s+be\s+)?(?:also\s+)?"
+    r"^\s*(?:(?:is|are|was|were|remains?|appears?|seems?)\s+(?:both\s+)?(?:to\s+be\s+)?(?:also\s+)?"
     r"(?:not\s+(?:involved|affected|infiltrated|invaded)|uninvolved|unaffected|spared|normal|"
     r"unremarkable|intact|preserved|free\s+of\b|clear\b|"
     r"not\s+(?:seen|identified|present|demonstrated|evident|visible|noted))|(?:does|do)\s+not\s+appear\s+"
@@ -268,7 +310,8 @@ _NEGATED_PREDICATE = re.compile(
     _FLAGS,
 )
 _HEDGED_PREDICATE = re.compile(
-    r"^\s*(?:(?:is|are)\s+)?(?:may|might|could|likely|probably|possibly|presumably)\s+(?:be\s+)?"
+    r"^\s*(?:(?:is|are)\s+)?(?:both\s+)?(?:may|might|could|likely|probably|possibly|presumably)\s+"
+    r"(?:both\s+)?(?:be\s+)?"
     r"(?:also\s+)?(?:involved|affected|infiltrated|invaded)",
     _FLAGS,
 )
@@ -382,6 +425,32 @@ def _segment_of(segments: list[tuple[int, int]], position: int) -> tuple[int, in
     return segments[-1]
 
 
+# v1.1 (D136): "the frontal lobes are both involved", "the temporal lobes both show": "both" after
+# a plural region means both sides. Not after a list ("the frontal and temporal lobes are both
+# involved" means the two lobes, not two sides).
+_PLURAL_REGION = re.compile(
+    r"(?:lobes|hemispheres|cortices|convexities|gyri|poles|nuclei|thalami|hippocampi|ganglia|"
+    r"insulae|opercula|regions)$",
+    _FLAGS,
+)
+_BOTH_AFTER = re.compile(r"^\s*(?:(?:are|were|appear|seem|may|might|could)\s+)?both\b", _FLAGS)
+_LIST_JOIN = re.compile(r"^\s*(?:,\s*)?(?:(?:and|or)\s+)?(?:the\s+)?$", _FLAGS)
+
+
+def _both_after_plural(
+    text: str, found: _Found, regions: list[_Found], seg_end: int
+) -> re.Match[str] | None:
+    if not _PLURAL_REGION.search(text[found.start : found.end]):
+        return None
+    if any(
+        other.end <= found.start and _LIST_JOIN.match(text[other.end : found.start])
+        for other in regions
+        if other is not found
+    ):
+        return None
+    return _BOTH_AFTER.match(text[found.end : seg_end])
+
+
 def _attach_sides(text: str, regions: list[_Found], segments: list[tuple[int, int]]) -> None:
     for found in regions:
         seg_start, seg_end = _segment_of(segments, found.start)
@@ -389,6 +458,11 @@ def _attach_sides(text: str, regions: list[_Found], segments: list[tuple[int, in
         after = _SIDE_AFTER.match(text[found.end : seg_end])
         side_match, offset = (before, seg_start) if before else (after, found.end)
         if side_match is None:
+            both = _both_after_plural(text, found, regions, seg_end)
+            if both is not None:
+                found.side = Hemisphere.BILATERAL
+                found.side_span = (found.end + both.start(), found.end + both.end())
+                continue
             if found.region is Region.THALAMUS and re.search(
                 r"thalami\b", text[found.start : found.end], _FLAGS
             ):
@@ -511,6 +585,8 @@ def _extract(sentence: str, *, strict: bool) -> list[Claim]:
     if _COMPARISON.search(sentence) and not strict:
         return []
     chars = list(sentence)
+    for start, end in _midline_shifts(sentence):
+        _blank(chars, start, end)
     for pattern in _NOT_CLAIMS:
         for match in pattern.finditer(sentence):
             _blank(chars, match.start(), match.end())

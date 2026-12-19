@@ -1276,3 +1276,26 @@ The 8 mismatches are two kinds:
    In the app such a sentence would show "Cannot verify" (D133) instead of a dash.
 These are not fixed here. A fix would change the frozen extractor, and its new score could not be judged on this set any more,
 which is now seen; it would need new sentences. The dev score (100.0%) was on the set used while building; this is the number to quote.
+
+## Phase 3 step 1: claim extractor v1.1 (2026-12-19)
+
+**D136. v1.1 fixes the two kinds of held-out error; its scores are not a fair held-out score.**
+Owner's decision. v1.0 (tag `claims-extractor-frozen`) keeps D135 as its reported held-out result. v1.1 (tag
+`claims-extractor-v1.1`) changes `claims.py` in two places:
+1. "Both" after a plural region means both sides: "the frontal lobes are both involved", "the parietal lobes both show",
+   "the frontal lobes may both be involved" give a bilateral claim ("both frontal lobes" already did). Not after a list:
+   "the frontal and parietal lobes are both involved" means the two lobes, so no side; a singular region takes no side from
+   "both". The claim's span stays the region's words, so "spared", "not involved" and "may be involved" after "both" still
+   negate or hedge it; the negated and hedged predicates now skip a "both".
+2. A midline shift is never a size or volume, however it is written: "midline shift measures 10 mm", "the midline is shifted
+   by 8 mm", "the midline is shifted to the left by 5 mm", "8 mm of midline shift", "a 6-mm leftward midline shift",
+   "deviation of the midline by 4 mm", "shift of the midline structures amounts to 12 mm". When the shift follows "causing",
+   "with", "produces" and similar, a following "measures" belongs to the mass: "the mass causing midline shift measures 3.5 cm"
+   keeps its 35 mm size.
+Unit tests: 22 new sentences, none copied from the dev or held-out set. No label was changed.
+Results, v1.1, after seeing the held-out errors: not a fair held-out score.
+- Dev set (178 sentences): 100.0% precision, recall and F1 for every type and field; 0 false alarms in 22.
+- Held-out set (464 sentences): 100.0% for every type and field; 0 false alarms in 51; 0 mismatches.
+  Files: `results_dev_v1.1.txt`, `results_test_v1.1.txt`.
+The held-out set was used to find these errors, so it can no longer test the extractor fairly. The next fair test is real
+report sentences written by the local LLM (from Aisha), labelled before the extractor is run on them, run once.
