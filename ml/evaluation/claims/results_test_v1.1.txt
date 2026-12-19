@@ -1,0 +1,26 @@
+v1.1 (tag claims-extractor-v1.1), after seeing the held-out errors: not a fair held-out score. v1.0 held-out result: results_test_frozen.txt (D135).
+
+claims_test.jsonl: 464 sentences
+
+Per claim type, detected:
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 33, pred 33, gold 33)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 45, pred 45, gold 45)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 40, pred 40, gold 40)
+
+Per claim type, exact (every field right):
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 33, pred 33, gold 33)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 45, pred 45, gold 45)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 40, pred 40, gold 40)
+  all types          P 100.0%  R 100.0%  F1 100.0%
+
+Per field:
+  side               P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  region             P 100.0%  R 100.0%  F1 100.0%   (tp 407, pred 407, gold 407)
+  polarity           P 100.0%  R 100.0%  F1 100.0%   (tp 525, pred 525, gold 525)
+  certainty          P 100.0%  R 100.0%  F1 100.0%   (tp 525, pred 525, gold 525)
+
+No-claim sentences: 51; with a claim found anyway (false alarms): 0
+
+Mismatches: 0

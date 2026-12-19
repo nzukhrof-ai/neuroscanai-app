@@ -68,21 +68,76 @@ class Region(StrEnum):
 
 # The words that name a region in a report sentence. Together with Region this is the only list of
 # regions in the code: the report writer takes its names from Region, the report check finds them
-# with these words (D108). A test checks that every region is here.
+# with these words (D108, D131). A test checks that every region is here. "frontal" stands for
+# frontal lobe, region, cortex and convexity alike; the claim extractor (app/reports/claims.py)
+# leaves out the uses that are not the brain region (frontal horn, frontal sinus).
 REGION_WORDS: dict[Region, tuple[str, ...]] = {
     Region.FRONTAL_LOBE: ("frontal",),
     Region.PARIETAL_LOBE: ("parietal",),
     Region.TEMPORAL_LOBE: ("temporal",),
     Region.OCCIPITAL_LOBE: ("occipital",),
     Region.INSULA: ("insula", "insular"),
-    Region.BASAL_GANGLIA: ("basal ganglia", "basal ganglion"),
-    Region.THALAMUS: ("thalamus", "thalamic"),
-    Region.CORPUS_CALLOSUM: ("corpus callosum", "callosal"),
-    Region.VENTRICLES: ("ventricle", "ventricles", "ventricular"),
-    Region.BRAINSTEM: ("brainstem", "brain stem"),
-    Region.CEREBELLUM: ("cerebellum", "cerebellar"),
-    Region.SELLAR_REGION: ("sellar", "sella"),
+    Region.BASAL_GANGLIA: (
+        "basal ganglia",
+        "basal ganglion",
+        "putamen",
+        "putaminal",
+        "caudate nucleus",
+        "caudate",
+        "globus pallidus",
+        "lentiform nucleus",
+    ),
+    Region.THALAMUS: ("thalamus", "thalamic", "thalami"),
+    Region.CORPUS_CALLOSUM: ("corpus callosum", "callosal", "splenium", "genu"),
+    Region.VENTRICLES: (
+        "lateral ventricle",
+        "lateral ventricles",
+        "third ventricle",
+        "fourth ventricle",
+        "ventricle",
+        "ventricles",
+        "ventricular",
+        "intraventricular",
+    ),
+    Region.BRAINSTEM: (
+        "brainstem",
+        "brain stem",
+        "pons",
+        "pontine",
+        "midbrain",
+        "medulla oblongata",
+        "medulla",
+    ),
+    Region.CEREBELLUM: ("cerebellum", "cerebellar", "vermis"),
+    Region.SELLAR_REGION: (
+        "sella turcica",
+        "sella",
+        "sellar",
+        "suprasellar",
+        "intrasellar",
+        "pituitary fossa",
+    ),
 }
+
+# Word parts that join two lobes into one word ("frontoparietal", "temporo-occipital"): each part
+# names its own region, with the same side.
+REGION_PREFIXES: dict[str, Region] = {
+    "fronto": Region.FRONTAL_LOBE,
+    "parieto": Region.PARIETAL_LOBE,
+    "temporo": Region.TEMPORAL_LOBE,
+    "occipito": Region.OCCIPITAL_LOBE,
+}
+
+# Structures in the middle of the brain: a left or right side is never paired with them, only
+# "midline".
+MIDLINE_WORDS: tuple[str, ...] = (
+    *REGION_WORDS[Region.CORPUS_CALLOSUM],
+    *REGION_WORDS[Region.BRAINSTEM],
+    *REGION_WORDS[Region.SELLAR_REGION],
+    "vermis",
+    "third ventricle",
+    "fourth ventricle",
+)
 
 
 class InvalidFindingError(ValueError):

@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-19
 
 ## M0 — repository setup (done, on main)
 
@@ -666,6 +666,58 @@ After commit 5 (owner's decision, 2026-12-19; D130):
 M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
 LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
 Order now: M7, Phase 3, M8.
+
+## Phase 3 — real models, RAG report, claim extractor, CGVM, Grad-CAM (in progress)
+
+Step 1, the claim extractor. Goal in simple words: the checker reads each report sentence properly. It finds every claim
+(where, how big, whether it crosses the midline), knows when a sentence says "not" or "possibly" and to which words that
+applies, and leaves out things that only look like claims (midline shift, the horns of the ventricles). Every claim gets its
+own status, shown under its sentence on the page and in the PDF. Branch `phase3-claim-extractor`, from `main`.
+
+Agreed answers (owner, 2026-12-19; D133):
+1. A negated claim is contradicted when the outline shows exactly what it denies; otherwise cannot verify.
+2. Hedged claims are checked like definite ones and marked "hedged".
+3. Size and midline crossing cannot be verified by the mock checker (not on the facts card).
+4. The evaluation also lists sentences labelled with no claims that got one anyway.
+5. The held-out test set is given by the owner after the freeze; it is run once.
+
+| Step | State |
+|---|---|
+| Extractor, stored claims, checker, page and PDF, evaluation script (D131 to D134) | Done (this commit), tagged `claims-extractor-frozen` |
+| Held-out test set, run once on the frozen code (D135) | Done: all types P 98.5%, R 99.0%, F1 98.8%; 3 false alarms in 51 no-claim sentences; 8 mismatches |
+| v1.1: "both" for plural regions, midline shift never a size (D136) | Done, tagged `claims-extractor-v1.1`; dev and held-out 100.0%, not a fair held-out score |
+| Fair test of v1.1: real LLM report sentences from Aisha, labelled first, run once | Waiting for the sentences |
+
+What step 1 delivered:
+- `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,
+  certainty and character span. Region words in the one list (`app/inference/contract.py`), now with the synonyms.
+- `SentenceCheck.claims` with a status per claim; the mock checker judges claim by claim; older reports open with no claims.
+- Page and PDF: one line per claim under its sentence, the same words in both.
+- `ml/evaluation/claims/eval_claims.py`: precision, recall and F1 per claim type and per field, false alarms, every mismatch.
+- Dev set (178 sentences): 100.0% for every type and field, 0 false alarms. Built on it, so not the reported number.
+- Tests: 78 for the extractor and the evaluation (sentences written for the tests), checker, PDF and page tests updated.
+  Backend 1017 passed, 1 skipped (Linux only, D54); Vitest 297; browser suite 67; Semgrep (CI rule sets): 0 findings.
+- After pulling: restart the API and the worker. No migration, no new package.
+- Found on the way: Vitest fails to load every file ("reading 'config'") when started from Git Bash as `/d/project/...`;
+  from PowerShell (`D:\project\...`) it passes. Probably the drive letter's case loads Vitest twice. Not a code problem; run the
+  frontend tests from PowerShell.
+
+Held-out result (D135; held-out, run once, frozen code at tag `claims-extractor-frozen`, commit `403ba9b`, nothing changed
+before or after): 464 sentences never seen while building. Full output in `ml/evaluation/claims/results_test_frozen.txt`.
+- Detected: location, volume and midline crossing 100.0% P/R/F1; size P 93.8%, R 100.0%, F1 96.8%.
+- Exact: location 98.8% P/R/F1; all types P 98.5%, R 99.0%, F1 98.8%.
+- Fields: side 98.8%, region 100.0%, polarity and certainty P 99.4%, R 100.0%, F1 99.7%.
+- 3 false alarms in 51 no-claim sentences.
+- Two kinds of error: "the frontal lobes are both involved" not read as bilateral (5), and "midline shift measures 10 mm
+  toward the left" read as a 10 mm tumor size (3). Not fixed: any fix is new work and must be judged on new sentences.
+
+v1.1 (D136; tag `claims-extractor-v1.1`): fixes the two kinds of held-out error. "Both" after a plural region is bilateral
+("the temporal lobes are both affected"), not after a list of regions; a midline shift is never a size or volume, however it
+is written, while the mass's own size next to it is kept. 22 new test sentences.
+- v1.1, after seeing the held-out errors: not a fair held-out score. Dev 100.0% and held-out 100.0% for every type and field,
+  0 false alarms, 0 mismatches (`results_dev_v1.1.txt`, `results_test_v1.1.txt`). The v1.0 number to quote stays D135.
+- Next fair test: real report sentences from the local LLM (Aisha), labelled before running, run once.
+- Tests: backend 1039 passed, 1 skipped (Linux only, D54); Vitest 297; browser suite 67 (2 workers).
 
 ## Requirements for later milestones
 
