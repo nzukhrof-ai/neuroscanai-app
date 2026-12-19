@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import type { ScanReport, SentenceCheck, SentenceStatus } from "@/lib/api/scans";
+import type { ClaimCheck, ScanReport, SentenceCheck, SentenceStatus } from "@/lib/api/scans";
 import { cn } from "@/lib/utils";
 
 // The same words, order and notices as the PDF (backend/app/reports/pdf.py). Every text from a
@@ -13,7 +13,37 @@ const STATUS: Record<Exclude<SentenceStatus, "no_location_claim">, { label: stri
   cannot_verify: { label: "Cannot verify", colour: "text-unverifiable" },
 };
 
-const NOT_CHECKED: SentenceCheck = { status: "cannot_verify", evidence: "This sentence was not checked." };
+const NOT_CHECKED: SentenceCheck = {
+  status: "cannot_verify",
+  evidence: "This sentence was not checked.",
+  claims: [],
+};
+
+/** 24.1 -> "24.1", 46 -> "46", as the PDF writes it. */
+function number(value: number | null): string {
+  return String(value ?? 0);
+}
+
+/** The same words as `claim_line` in backend/app/reports/pdf.py:
+ *  '"left insula": location left, insula, hedged. Location verified.' */
+export function claimLine(sentence: string, claim: ClaimCheck): string {
+  let what: string;
+  if (claim.type === "location") {
+    what = `location ${[claim.side, claim.region].filter((part) => part !== null).join(", ")}`;
+  } else if (claim.type === "volume") {
+    what = `volume ${number(claim.value_ml)} ml`;
+  } else if (claim.type === "size") {
+    what = `largest diameter ${number(claim.max_diameter_mm)} mm`;
+  } else {
+    what = "crosses the midline";
+  }
+  const flags = [
+    ...(claim.polarity === "negated" ? ["negated"] : []),
+    ...(claim.certainty === "hedged" ? ["hedged"] : []),
+  ];
+  const flagged = flags.map((flag) => `, ${flag}`).join("");
+  return `"${sentence.slice(claim.start, claim.end)}": ${what}${flagged}. ${STATUS[claim.status].label}.`;
+}
 
 function Status({ status }: { status: SentenceStatus }) {
   if (status === "no_location_claim") {
@@ -59,6 +89,13 @@ function Sentences({ sentences, checks }: { sentences: string[]; checks: Sentenc
               {check.status === "no_location_claim" ? null : (
                 <p className="mt-0.5 text-13 break-words text-muted">Check: {check.evidence}</p>
               )}
+              {(check.claims ?? []).length > 0 ? (
+                <ul aria-label="Claims in this sentence" className="mt-0.5 text-13 break-words text-muted">
+                  {(check.claims ?? []).map((claim, claimIndex) => (
+                    <li key={claimIndex}>Claim: {claimLine(sentence, claim)}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
             <Status status={check.status} />
           </li>

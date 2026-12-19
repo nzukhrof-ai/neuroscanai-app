@@ -56,9 +56,26 @@ export type ReportStatus = "queued" | "processing" | "done" | "failed";
 /** About the location claims in a sentence only: side, region, volume (D115). */
 export type SentenceStatus = "verified" | "contradicted" | "cannot_verify" | "no_location_claim";
 
+/** One checkable statement, found by the claim extractor (backend/app/reports/claims.py, D131). */
+export interface ClaimCheck {
+  type: "location" | "volume" | "size" | "midline_crossing";
+  side: "left" | "right" | "bilateral" | "midline" | null;
+  region: string | null;
+  value_ml: number | null;
+  max_diameter_mm: number | null;
+  polarity: "affirmed" | "negated";
+  certainty: "definite" | "hedged";
+  /** Character offsets in the sentence: sentence.slice(start, end). */
+  start: number;
+  end: number;
+  status: Exclude<SentenceStatus, "no_location_claim">;
+}
+
 export interface SentenceCheck {
   status: SentenceStatus;
   evidence: string;
+  /** Empty for reports checked before claims were stored. */
+  claims: ClaimCheck[];
 }
 
 /** GET /scans/{id}/report. Every text is ready to show; null when it does not apply. */

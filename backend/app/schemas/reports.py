@@ -23,7 +23,7 @@ from app.worker.report_job import ReportError
 VERIFIED_NOTE = (
     "Location verified means the side, region or volume in the sentence matches the tumor outline. "
     "It does not mean the finding is correct. "
-    "A dash marks a sentence without a side, region or volume."
+    "A dash marks a sentence without a side, region, volume, size or midline crossing."
 )
 TEST_FAULT_NOTICE = (
     "The test model named the wrong side in this report on purpose, to show how a contradicted "

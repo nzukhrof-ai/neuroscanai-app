@@ -123,6 +123,8 @@ def test_every_sentence_is_there_with_its_check() -> None:
     ):
         wanted = sum(check.status == status for check in everything)
         assert wanted > 0
+        # Each claim line ends with its own status too.
+        wanted += sum(claim.status == status for check in everything for claim in check.claims)
         # The notes at the top and the bottom explain two of the labels.
         assert len(re.findall(rf"(?<!\"){label}(?! means)", text)) == wanted
     assert text.count("Check: ") == sum(c.status != "no_location_claim" for c in everything)
@@ -218,3 +220,18 @@ def test_reports_made_at_the_same_time_do_not_mix() -> None:
         texts = list(pool.map(text_of, outs))
     for n, text in enumerate(texts):
         assert re.findall(r"Only report (\d+) says", text) == [str(n)]
+
+
+def test_every_claim_is_listed_under_its_sentence() -> None:
+    sentence = "The mass is in the left frontal lobe, without extension into the insula."
+    text = text_of(report_with(sentence, card()))
+    after = text[text.index(sentence) :]
+    assert '"left frontal lobe": location left, frontal lobe. Location verified.' in after
+    assert '"insula": location insula, negated. Cannot verify.' in after
+
+
+def test_a_hedged_claim_says_so() -> None:
+    text = text_of(report_with("The mass may cross the midline and measures 3.2 x 2.8 cm."))
+    assert '"cross the midline": crosses the midline, hedged. Cannot verify.' in text
+    # "and measures" starts a phrase of its own, so the hedge does not reach it.
+    assert '"3.2 x 2.8 cm": largest diameter 32 mm. Cannot verify.' in text

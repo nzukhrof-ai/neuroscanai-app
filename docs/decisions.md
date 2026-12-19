@@ -1196,3 +1196,61 @@ the file check keeps its own tests with a made-up file. The browser suite's fake
 Screenshots `benchmarks-*.png` show the empty page. The deleted file is still in the git history of this branch (commit `af80624`,
 including its `source` line naming the Kaggle account); removing it from history would mean rewriting a pushed branch, which needs the
 owner's go.
+
+## Phase 3 step 1: claim extractor (2026-12-19)
+
+**D131. The claim extractor is rule-based and finds four kinds of claim** (owner's plan).
+`backend/app/reports/claims.py` replaces the word finder. It is the checker, so it has no LLM and no randomness: the same
+sentence always gives the same claims. Spec and labels: `ml/evaluation/claims/README.md` and `claims_dev.jsonl`. Per sentence
+it returns location (side paired with a region), volume (mL, ml, cc, cm3, cm³), size (largest dimension in mm) and midline
+crossing, each with polarity, certainty and the character span it was read from. Region words stay in the one list,
+`REGION_WORDS` in `app/inference/contract.py`, now with the synonyms (putamen, pons, vermis, sella turcica, pituitary fossa and
+more), the lobe prefixes for words like "frontoparietal" and the midline structures, which take "midline" but never left or right.
+How it reads a sentence: it blanks out what is not about the tumor's place (midline shift with its amount and direction, the horns
+of the ventricles, sinuses and skull bones); cuts the sentence into phrases at ";", "but", "whereas" and similar, and at ",", "and"
+and "or" unless a list of regions goes on; pairs a side only with the region right after it ("right frontal lobe", "left-sided
+caudate nucleus") or "on the left" right after the region; and lets negation and hedge words act on the claims after them in
+their phrase. A region that is the subject of its phrase also takes them from its predicate ("the pons is not involved").
+Where the README says nothing, these readings were chosen and are tested:
+- A region the tumor only presses on is no claim, for every region, not only the ventricles: "mass effect on", "compression of",
+  "abuts", "is effaced". A ventricle also counts only when its phrase says nothing of its size or hydrocephalus.
+- After a region, "is normal", "is unremarkable", "is not seen" negate it. "Unlikely" is negated and hedged.
+- Hedges besides the README's: might, could, suspicious, suggestive, presumed, perhaps, questionable, concerning for. "Appears"
+  is not a hedge. "Approximately", "about" and "up to" are not either.
+- "The thalami" alone means both sides. "Left and right frontal lobes" is bilateral.
+- A side with a lesion word makes a side-only claim; tumor types count as lesion words ("a left convexity meningioma"). A side-only
+  claim is dropped when a region claim in the sentence already names that side.
+- "Pituitary gland" is not the sellar region: the README lists sella, sella turcica, sellar, suprasellar and pituitary fossa.
+- A comparison with an earlier study, and a phrase saying something "cannot be determined", make no claim. For refusing a
+  report that names a place when none can be verified (`build_report`), `names_location` still counts both, so a writer cannot
+  slip a side in that way.
+- The same claim twice in a sentence is one claim ("the genu and body of the corpus callosum").
+A behaviour change that follows: "There is no midline shift, and the volume is 24.1 ml." was "Cannot verify" (the old finder
+treated any "no" as negating the whole sentence); it is now "Location verified", because the shift is not a claim.
+
+**D132. Claims are stored with each sentence check and shown on the page and in the PDF.**
+`SentenceCheck.claims` holds every claim with its own status (`ClaimCheck` in `app/reports/contract.py`, strict like the rest).
+A stored report is refused if a claim's span lies outside its sentence. Reports checked before this change have no claims and
+still open (`claims` defaults to empty). Under each sentence the page and the PDF print one line per claim, in the same words
+(`claim_line` in `pdf.py`, `claimLine` in `report-document.tsx`): `"insula": location insula, negated. Cannot verify.` The quoted
+words are plain text (React escaping; the PDF's one escape function, D113). The dash note now says "without a side, region,
+volume, size or midline crossing".
+
+**D133. How the mock checker judges a claim** (owner's answers to the plan).
+1. A negated claim is "Location contradicted" when the facts card shows exactly what it denies (same region, and the same side if
+   one is named); otherwise "Cannot verify", because the outline cannot prove that something is absent (as in D115).
+2. A hedged claim is checked like a definite one: a possibly wrong side is still wrong. Page and PDF say "hedged".
+3. Size and midline crossing are "Cannot verify": the facts card holds neither. The real checker (CGVM) can measure both on the mask.
+The sentence status is still the worst of its claims (D115); the four statuses do not change.
+
+**D134. The evaluation script, and the freeze.**
+`ml/evaluation/claims/eval_claims.py <file.jsonl>` pairs predicted and labelled claims within each sentence (same type; a location
+needs the same region, or the same side when one has no region; numbers equal within 0.05) and prints precision, recall and F1 per
+claim type (detected, and exact with every field right), per field (side, region, polarity, certainty), the sentences labelled with
+no claims that got one anyway (false alarms), and every mismatch with the spans. Spans are not labelled, so they are printed, not
+scored. It imports the extractor from `backend/`, so it runs with `uv run --project backend`.
+Frozen on the dev set at 100.0% precision, recall and F1 for every type and field, 0 false alarms in 22 no-claim sentences
+(178 sentences, 194 claims). The dev set was used while building, so this number says little on its own; the rules were written from
+the README, and 78 tests with sentences not taken from the dev set cover them. A test keeps the dev score at 98% or more.
+The held-out test set (464 sentences) is run once, after the tag `claims-extractor-frozen`, and its numbers are reported as they
+come out. Changing the extractor after that would make them no longer a fair test.

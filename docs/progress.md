@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-19
 
 ## M0 — repository setup (done, on main)
 
@@ -666,6 +666,39 @@ After commit 5 (owner's decision, 2026-12-19; D130):
 M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
 LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
 Order now: M7, Phase 3, M8.
+
+## Phase 3 — real models, RAG report, claim extractor, CGVM, Grad-CAM (in progress)
+
+Step 1, the claim extractor. Goal in simple words: the checker reads each report sentence properly. It finds every claim
+(where, how big, whether it crosses the midline), knows when a sentence says "not" or "possibly" and to which words that
+applies, and leaves out things that only look like claims (midline shift, the horns of the ventricles). Every claim gets its
+own status, shown under its sentence on the page and in the PDF. Branch `phase3-claim-extractor`, from `main`.
+
+Agreed answers (owner, 2026-12-19; D133):
+1. A negated claim is contradicted when the outline shows exactly what it denies; otherwise cannot verify.
+2. Hedged claims are checked like definite ones and marked "hedged".
+3. Size and midline crossing cannot be verified by the mock checker (not on the facts card).
+4. The evaluation also lists sentences labelled with no claims that got one anyway.
+5. The held-out test set is given by the owner after the freeze; it is run once.
+
+| Step | State |
+|---|---|
+| Extractor, stored claims, checker, page and PDF, evaluation script (D131 to D134) | Done (this commit), tagged `claims-extractor-frozen` |
+| Held-out test set, run once | Waiting for the owner |
+
+What step 1 delivered:
+- `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,
+  certainty and character span. Region words in the one list (`app/inference/contract.py`), now with the synonyms.
+- `SentenceCheck.claims` with a status per claim; the mock checker judges claim by claim; older reports open with no claims.
+- Page and PDF: one line per claim under its sentence, the same words in both.
+- `ml/evaluation/claims/eval_claims.py`: precision, recall and F1 per claim type and per field, false alarms, every mismatch.
+- Dev set (178 sentences): 100.0% for every type and field, 0 false alarms. Built on it, so not the reported number.
+- Tests: 78 for the extractor and the evaluation (sentences written for the tests), checker, PDF and page tests updated.
+  Backend 1017 passed, 1 skipped (Linux only, D54); Vitest 297; browser suite 67; Semgrep (CI rule sets): 0 findings.
+- After pulling: restart the API and the worker. No migration, no new package.
+- Found on the way: Vitest fails to load every file ("reading 'config'") when started from Git Bash as `/d/project/...`;
+  from PowerShell (`D:\project\...`) it passes. Probably the drive letter's case loads Vitest twice. Not a code problem; run the
+  frontend tests from PowerShell.
 
 ## Requirements for later milestones
 

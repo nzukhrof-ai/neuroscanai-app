@@ -15,12 +15,15 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.inference.contract import Hemisphere, Region
+
 _STRICT = ConfigDict(strict=True, extra="forbid", frozen=True)
 
 MAX_SENTENCE = 500
 MAX_FINDINGS = 30
 MAX_IMPRESSION = 10
 MAX_SOURCES = 50
+MAX_CLAIMS = 40
 
 # A sentence end followed by the start of another one. "24.1 ml" and "approx. 24 ml" do not match.
 _SECOND_SENTENCE = re.compile(r"[.!?][\"')\]]*\s+[\"'(\[]*[A-Z]")
@@ -56,20 +59,89 @@ class Report(BaseModel):
 
 
 class SentenceStatus(StrEnum):
-    """About the location claims in a sentence: side, region and volume, nothing else. With several
-    claims the worst status wins: contradicted, then cannot verify, then verified (D115)."""
+    """About the claims in a sentence (side, region, volume, size, midline crossing; D131), nothing
+    else. With several claims the worst status wins: contradicted, then cannot verify, then
+    verified (D115). Each claim also keeps its own status (ClaimCheck)."""
 
     VERIFIED = "verified"  # "Location verified": matches the tumor outline
     CONTRADICTED = "contradicted"  # "Location contradicted"
     CANNOT_VERIFY = "cannot_verify"  # there is a claim, but nothing to compare it with
-    NO_LOCATION_CLAIM = "no_location_claim"  # no side, region or volume; shown as a dash
+    NO_LOCATION_CLAIM = "no_location_claim"  # no claim at all; shown as a dash
+
+
+class ClaimType(StrEnum):
+    LOCATION = "location"  # a side, a region, or both
+    VOLUME = "volume"  # in millilitres
+    SIZE = "size"  # the largest diameter, in millimetres
+    MIDLINE_CROSSING = "midline_crossing"
+
+
+class Polarity(StrEnum):
+    AFFIRMED = "affirmed"
+    NEGATED = "negated"  # "no extension into the insula"
+
+
+class Certainty(StrEnum):
+    DEFINITE = "definite"
+    HEDGED = "hedged"  # "possible involvement of the insula"
+
+
+class Claim(BaseModel):
+    """One checkable statement in one sentence, found by the claim extractor
+    (app/reports/claims.py). `start` and `end` are the character offsets of the words it was read
+    from: sentence[start:end]."""
+
+    model_config = _STRICT
+
+    type: ClaimType
+    side: Hemisphere | None = None
+    region: Region | None = None
+    value_ml: float | None = None
+    max_diameter_mm: float | None = None
+    polarity: Polarity
+    certainty: Certainty
+    start: Annotated[int, Field(ge=0, lt=MAX_SENTENCE)]
+    end: Annotated[int, Field(gt=0, le=MAX_SENTENCE)]
+
+    @model_validator(mode="after")
+    def _fields_match_the_type(self) -> Self:
+        if self.start >= self.end:
+            raise ValueError("a claim's span is not empty")
+        if self.side is Hemisphere.CANNOT_VERIFY:
+            raise ValueError("a sentence names a side, never 'cannot verify'")
+        has = (
+            self.side is not None or self.region is not None,
+            self.value_ml is not None,
+            self.max_diameter_mm is not None,
+        )
+        wanted = {
+            ClaimType.LOCATION: (True, False, False),
+            ClaimType.VOLUME: (False, True, False),
+            ClaimType.SIZE: (False, False, True),
+            ClaimType.MIDLINE_CROSSING: (False, False, False),
+        }[self.type]
+        if has != wanted:
+            raise ValueError(f"a {self.type.value} claim has the wrong fields")
+        for value in (self.value_ml, self.max_diameter_mm):
+            if value is not None and not (0 <= value < 100_000):
+                raise ValueError("a measurement is out of range")
+        return self
+
+
+class ClaimCheck(Claim):
+    """A claim with the status the checker gave it."""
+
+    status: SentenceStatus
 
 
 class SentenceCheck(BaseModel):
+    """`claims` is empty for reports checked before claims were stored (D132)."""
+
     model_config = _STRICT
 
     status: SentenceStatus
     evidence: Annotated[str, Field(min_length=1, max_length=MAX_SENTENCE)]
+    claims: Annotated[list[ClaimCheck], Field(max_length=MAX_CLAIMS)] = []
 
 
 class Checks(BaseModel):
@@ -98,4 +170,11 @@ class StoredReport(BaseModel):
             self.checks.impression
         ) != len(self.report.impression):
             raise ValueError("every sentence needs exactly one check")
+        pairs = [
+            *zip(self.report.findings, self.checks.findings, strict=True),
+            *zip(self.report.impression, self.checks.impression, strict=True),
+        ]
+        for sentence, check in pairs:
+            if any(claim.end > len(sentence) for claim in check.claims):
+                raise ValueError("a claim's span lies outside its sentence")
         return self

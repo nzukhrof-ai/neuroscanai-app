@@ -1,10 +1,25 @@
-import type { ScanReport, SentenceCheck } from "../../lib/api/scans";
+import type { ClaimCheck, ScanReport, SentenceCheck } from "../../lib/api/scans";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
   status: "no_location_claim",
-  evidence: "This sentence names no side, region or volume.",
+  evidence: "This sentence names no side, region, volume, size or midline crossing.",
+  claims: [],
 };
+
+/** A claim as the backend's mock checker stores it (taken from its output for these sentences). */
+function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" | "status">): ClaimCheck {
+  return {
+    type: "location",
+    side: null,
+    region: null,
+    value_ml: null,
+    max_diameter_mm: null,
+    polarity: "affirmed",
+    certainty: "definite",
+    ...changes,
+  };
+}
 
 /** GET /scans/{id}/report as the mock writer and checker answer it, with every status (D115). */
 export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
@@ -16,7 +31,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
         "A tumor is outlined in the right hemisphere.",
         "It involves the frontal lobe.",
         "The outlined volume is 24.1 ml.",
-        "There is no extension into the midline.",
+        "There is no extension into the insula.",
         "The appearance suggests a glioma (model confidence 61%).",
       ],
       impression: [
@@ -30,16 +45,40 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     },
     checks: {
       findings: [
-        { status: "contradicted", evidence: OUTLINE },
-        { status: "verified", evidence: "Regions of the tumor outline: frontal lobe." },
-        { status: "verified", evidence: "The tumor outline measures 24.1 ml." },
+        {
+          status: "contradicted",
+          evidence: OUTLINE,
+          claims: [claim({ side: "right", start: 27, end: 43, status: "contradicted" })],
+        },
+        {
+          status: "verified",
+          evidence: "Regions of the tumor outline: frontal lobe.",
+          claims: [claim({ region: "frontal lobe", start: 16, end: 28, status: "verified" })],
+        },
+        {
+          status: "verified",
+          evidence: "The tumor outline measures 24.1 ml.",
+          claims: [claim({ type: "volume", value_ml: 24.1, start: 23, end: 30, status: "verified" })],
+        },
         {
           status: "cannot_verify",
           evidence: "This sentence says what is absent, which the tumor outline cannot confirm.",
+          claims: [
+            claim({ region: "insula", polarity: "negated", start: 31, end: 37, status: "cannot_verify" }),
+          ],
         },
         NO_CLAIM,
       ],
-      impression: [NO_CLAIM, { status: "verified", evidence: OUTLINE }, NO_CLAIM, NO_CLAIM],
+      impression: [
+        NO_CLAIM,
+        {
+          status: "verified",
+          evidence: OUTLINE,
+          claims: [claim({ side: "left", start: 20, end: 35, status: "verified" })],
+        },
+        NO_CLAIM,
+        NO_CLAIM,
+      ],
     },
     contradicted: "1 sentence in this report is contradicted by the tumor outline",
     test_fault:
@@ -54,7 +93,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     location_warning: null,
     uncertain: "Uncertain \u2014 specialist review recommended",
     verified_note:
-      "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region or volume.",
+      "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: "2026-12-15T10:01:00Z",
     finished_at: "2026-12-15T10:01:05Z",

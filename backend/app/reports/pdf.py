@@ -32,7 +32,14 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.reports.contract import SentenceCheck, SentenceStatus
+from app.reports.contract import (
+    Certainty,
+    ClaimCheck,
+    ClaimType,
+    Polarity,
+    SentenceCheck,
+    SentenceStatus,
+)
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut
 
 _FONTS = Path(__file__).parent / "fonts"
@@ -109,6 +116,31 @@ def _heading(text: str) -> list[Flowable]:
     return [CondPageBreak(90), Spacer(1, 10), _text(text, _style(12, _INK, BOLD)), Spacer(1, 4)]
 
 
+def _number(value: float) -> str:
+    """24.1 -> "24.1", 46.0 -> "46", as the page writes it."""
+    return str(value).removesuffix(".0")
+
+
+def claim_line(sentence: str, claim: ClaimCheck) -> str:
+    """One claim under its sentence; the report page writes the same words (report-document.tsx):
+    '"left insula": location left, insula, hedged. Location verified.'"""
+    if claim.type is ClaimType.LOCATION:
+        parts = [p for p in (claim.side, claim.region) if p is not None]
+        what = "location " + ", ".join(parts)
+    elif claim.type is ClaimType.VOLUME:
+        what = f"volume {_number(claim.value_ml or 0)} ml"
+    elif claim.type is ClaimType.SIZE:
+        what = f"largest diameter {_number(claim.max_diameter_mm or 0)} mm"
+    else:
+        what = "crosses the midline"
+    flags = [
+        *(["negated"] if claim.polarity is Polarity.NEGATED else []),
+        *(["hedged"] if claim.certainty is Certainty.HEDGED else []),
+    ]
+    flagged = "".join(f", {flag}" for flag in flags)
+    return f'"{sentence[claim.start : claim.end]}": {what}{flagged}. {_STATUS[claim.status][0]}.'
+
+
 def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
     rows: list[list[object]] = []
     style: list[Any] = [
@@ -125,6 +157,7 @@ def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
         # Without a claim nothing was checked; the dash is explained under the report.
         if check.status is not SentenceStatus.NO_LOCATION_CLAIM:
             content.append(_text(f"Check: {check.evidence}", _SMALL))
+            content += [_text(f"Claim: {claim_line(sentence, c)}", _SMALL) for c in check.claims]
         rows.append([content, _text(label, _style(10, color, BOLD))])
         if check.status is SentenceStatus.CONTRADICTED:
             style.append(("BACKGROUND", (0, row), (-1, row), HexColor(_RED[1])))
