@@ -7,6 +7,7 @@ So text gets into a paragraph only through `_text`, which escapes it. Nothing is
 """
 
 import html
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -205,10 +206,17 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
             yield _text(source, _SMALL)
 
 
+# ReportLab's embedded TrueType fonts keep shared state while a PDF is written, and two PDFs
+# made at once in different threads can corrupt it (IndexError in ttfonts, seen in CI). So
+# only one PDF is written at a time; one takes well under a second.
+_RENDER_LOCK = threading.Lock()
+
+
 def render_pdf(out: ReportOut, *, scan_id: uuid.UUID) -> bytes:
     """Laid out twice: "Page 1 of 3" needs the number of pages, so a lost page is noticed."""
-    _, page_count = _render(out, scan_id, page_count=0)
-    return _render(out, scan_id, page_count=page_count)[0]
+    with _RENDER_LOCK:
+        _, page_count = _render(out, scan_id, page_count=0)
+        return _render(out, scan_id, page_count=page_count)[0]
 
 
 def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[bytes, int]:
