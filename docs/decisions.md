@@ -1530,3 +1530,23 @@ The 9 mismatches are all missed claims, of two kinds:
 2. "Bilateral" without a lesion word (1): "Bilateral involvement is noted."
 In the app such a sentence shows a dash ("no location claim") instead of a status, so a wrong midline or bilateral
 claim in that wording would go unchecked. Not fixed: a fix needs new sentences to be judged fairly (as D135).
+
+## Phase 3 step 1: claim extractor v1.2 (2026-12-21)
+
+**D151. v1.2 reads "midline" and "bilateral" alone as side claims; its scores are not a fair score** (owner's decision).
+v1.1 (tag `claims-extractor-v1.1`) keeps D150 as its reported result on real LLM sentences. v1.2 (tag
+`claims-extractor-v1.2`) adds to the side-only patterns in `claims.py`, for the D150 misses:
+- midline: "on the midline" (not "on the midline structures" or "on the midline shift", which are pressed on or blanked)
+  and "midline location", "midline position", "midline localization"; "in the midline" and "is bilateral" were read already.
+- bilateral: "bilateral involvement", "bilateral extension".
+Negation and hedges act on them as on other side claims ("there is no bilateral involvement" is negated). Unchanged and
+not part of this fix: "bilateral involvement of the frontal lobes" still gives a bilateral side claim and a frontal lobe
+claim without a side, as v1.1 did, not one bilateral frontal claim.
+Unit tests: 17 new sentences (13 side claims, 3 that must stay without one, 1 check), none from `claims_llm_test.jsonl`
+(a test checks it). No label was changed.
+Results, v1.2, after seeing these errors: not a fair score.
+- Dev set (178 sentences): 100.0% P/R/F1 for every type and field; 0 false alarms in 22.
+- Held-out set (464): 100.0% for every type and field; 0 false alarms in 51; 0 mismatches.
+- LLM set (189, Ayesha's 38 reports): 100.0% for every type and field; 0 false alarms in 89; 0 mismatches.
+Files: `results_dev_v1.2.txt`, `results_test_v1.2.txt`, `results_llm_test_v1.2.txt`. All three sets have now been used
+to find errors; the next fair test needs new sentences labelled before the run.

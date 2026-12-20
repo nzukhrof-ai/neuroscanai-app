@@ -687,6 +687,8 @@ Agreed answers (owner, 2026-12-19; D133):
 | Held-out test set, run once on the frozen code (D135) | Done: all types P 98.5%, R 99.0%, F1 98.8%; 3 false alarms in 51 no-claim sentences; 8 mismatches |
 | v1.1: "both" for plural regions, midline shift never a size (D136) | Done, tagged `claims-extractor-v1.1`; dev and held-out 100.0%, not a fair held-out score |
 | Fair test of v1.1: real LLM report sentences from Ayesha, labelled first, run once (D150) | Done: all types P 100.0%, R 93.5%, F1 96.6%; 0 false alarms; 9 misses ("midline", "bilateral" alone) |
+| v1.2: "midline" and "bilateral" alone as side claims (D151) | Done, tagged `claims-extractor-v1.2`; dev, held-out and LLM sets 100.0%, not a fair score |
+| Next fair test of the extractor: new sentences, labelled first, run once | Waiting for new sentences |
 
 What step 1 delivered:
 - `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,

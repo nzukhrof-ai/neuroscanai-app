@@ -240,6 +240,8 @@ _SIDE_ONLY = [
         re.compile(
             r"\bboth\s+(?:cerebral\s+)?hemispheres\b|\bon\s+both\s+sides\b|"
             r"\b(?:is|are)\s+bilateral\b|\bbilateral\s+hemispher\w*|"
+            # v1.2 (D151): "bilateral involvement" with no region or lesion word.
+            r"\bbilateral\s+(?:involvement|extension)\b|"
             rf"\bbilateral(?:ly)?\s+(?:[a-z-]+\s+){{0,2}}?{_TUMOR_NOUN}\b",
             _FLAGS,
         ),
@@ -248,6 +250,10 @@ _SIDE_ONLY = [
     (
         re.compile(
             r"\b(?:in|at|along|across)\s+the\s+midline\b|\b(?:is|are|lies|lie)\s+(?:in\s+the\s+)?midline\b|"
+            # v1.2 (D151): "on the midline" (not "on the midline structures": something pressed on)
+            # and "midline location".
+            r"\bon\s+the\s+midline\b(?!\s+(?:structures?|shift))|"
+            r"\bmidline\s+(?:location|localization|position)\b|"
             rf"\bmidline\s+(?:[a-z-]+\s+){{0,2}}?{_TUMOR_NOUN}\b",
             _FLAGS,
         ),

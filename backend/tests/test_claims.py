@@ -409,3 +409,55 @@ def test_the_evaluation_counts_fields_and_false_alarms(tmp_path: Path) -> None:
     text = module.report(result, path)
     assert "false alarms): 1" in text
     assert '"pons"' in text
+
+
+# ---------------------------------------------------------------- v1.2 (D151)
+# New sentences, none from claims_llm_test.jsonl (a test checks that).
+
+V12_SIDE_ONLY = [
+    ("The mass sits on the midline.", [(M, None, "")]),
+    ("A meningioma lies on the midline, abutting the falx.", [(M, None, "")]),
+    ("The enhancing lesion is centered on the midline.", [(M, None, "")]),
+    ("The lesion has a midline location.", [(M, None, "")]),
+    ("Its midline position is unchanged.", [(M, None, "")]),
+    ("The tumor is situated in the midline.", [(M, None, "")]),
+    ("There is bilateral involvement.", [(B, None, "")]),
+    ("Bilateral extension is seen.", [(B, None, "")]),
+    ("The abnormal signal is bilateral.", [(B, None, "")]),
+    ("There is no bilateral involvement.", [(B, None, "N")]),
+    ("Possible bilateral involvement.", [(B, None, "H")]),
+    ("The mass is probably on the midline.", [(M, None, "H")]),
+    (
+        "A glioma is centered on the midline, involving the pons.",
+        [(M, None, ""), (None, Region.BRAINSTEM, "")],
+    ),
+]
+
+
+@pytest.mark.parametrize(("sentence", "expected"), V12_SIDE_ONLY)
+def test_midline_and_bilateral_alone_are_side_claims(
+    sentence: str, expected: list[tuple[Hemisphere | None, Region | None, str]]
+) -> None:
+    assert places(sentence) == expected
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "There is mass effect on the midline structures.",
+        "Pressure on the midline structure is mild.",
+        "The tumor does not cross the midline.",
+    ],
+)
+def test_on_the_midline_structures_is_no_side_claim(sentence: str) -> None:
+    assert places(sentence) == []
+
+
+def test_v12_sentences_are_not_copied_from_the_llm_set() -> None:
+    path = DEV_SET.parent / "claims_llm_test.jsonl"
+    held_out = {
+        json.loads(line)["sentence"].lower()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    assert not {s.lower() for s, _ in V12_SIDE_ONLY} & held_out
