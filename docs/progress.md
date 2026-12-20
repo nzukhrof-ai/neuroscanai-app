@@ -686,7 +686,7 @@ Agreed answers (owner, 2026-12-19; D133):
 | Extractor, stored claims, checker, page and PDF, evaluation script (D131 to D134) | Done (this commit), tagged `claims-extractor-frozen` |
 | Held-out test set, run once on the frozen code (D135) | Done: all types P 98.5%, R 99.0%, F1 98.8%; 3 false alarms in 51 no-claim sentences; 8 mismatches |
 | v1.1: "both" for plural regions, midline shift never a size (D136) | Done, tagged `claims-extractor-v1.1`; dev and held-out 100.0%, not a fair held-out score |
-| Fair test of v1.1: real LLM report sentences from Aisha, labelled first, run once | Waiting for the sentences |
+| Fair test of v1.1: real LLM report sentences from Ayesha, labelled first, run once | Waiting for the sentences |
 
 What step 1 delivered:
 - `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,
@@ -716,7 +716,7 @@ v1.1 (D136; tag `claims-extractor-v1.1`): fixes the two kinds of held-out error.
 is written, while the mass's own size next to it is kept. 22 new test sentences.
 - v1.1, after seeing the held-out errors: not a fair held-out score. Dev 100.0% and held-out 100.0% for every type and field,
   0 false alarms, 0 mismatches (`results_dev_v1.1.txt`, `results_test_v1.1.txt`). The v1.0 number to quote stays D135.
-- Next fair test: real report sentences from the local LLM (Aisha), labelled before running, run once.
+- Next fair test: real report sentences from the local LLM (Ayesha), labelled before running, run once.
 - Tests: backend 1039 passed, 1 skipped (Linux only, D54); Vitest 297; browser suite 67 (2 workers).
 
 Step 2, the real checker (CGVM), part 1: the atlas region map and mask facts. Goal in simple words: a map that says,
@@ -744,6 +744,9 @@ Agreed answers (owner, 2026-12-20):
 | `check_alignment.py` on one real BraTS case | Waiting: run together with the owner |
 | Official NITRC `sri24_labels_nifti.zip`, voxel-by-voxel comparison | Waiting for the owner's download |
 | The checker: report claims against mask facts, with evidence per claim (D143, D144) | Done (this commit); not switched on |
+| CGVM evaluation with injected mistakes: script, Kaggle bundle, tuning rule (D146, D147) | Done (this commit) |
+| Tuning run on Kaggle (20 cases), chosen setting recorded | Waiting: owner runs `MODE = "tune"` |
+| Test run on Kaggle (100 cases), run once, results committed | Waiting for the tuning run |
 | Switch the app to the real checker | Waiting: needs uploads registered to SRI24 (see Phase 3 requirements) |
 
 What part 1 delivered:

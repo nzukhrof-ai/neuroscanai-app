@@ -1298,7 +1298,7 @@ Results, v1.1, after seeing the held-out errors: not a fair held-out score.
 - Held-out set (464 sentences): 100.0% for every type and field; 0 false alarms in 51; 0 mismatches.
   Files: `results_dev_v1.1.txt`, `results_test_v1.1.txt`.
 The held-out set was used to find these errors, so it can no longer test the extractor fairly. The next fair test is real
-report sentences written by the local LLM (from Aisha), labelled before the extractor is run on them, run once.
+report sentences written by the local LLM (from Ayesha), labelled before the extractor is run on them, run once.
 
 ## Phase 3 step 2: CGVM atlas region map and mask facts (2026-12-20)
 
@@ -1433,3 +1433,34 @@ segmentation model is integrated, the stored mask must keep its labels in the Da
 instead of 0/1, and the checker reads it with `Scheme.DATASET501`, so location and size use the tumor core as decided
 (D140). D72 changes then: the mask is still uint8 on the image's grid, with values 0, 1 and 2; the viewer's overlay and the
 facts card volume must say which part they show. Until then the whole tumor is measured.
+
+## Phase 3 step 2: CGVM evaluation with injected mistakes (2026-12-20)
+
+**D146. How CGVM is evaluated without doctor labels** (owner's plan).
+`ml/evaluation/cgvm/eval_cgvm.py`: for each BraTS 2023 glioma case, correct sentences are written from its ground-truth
+mask with radiologist conventions, not the checker's zones (side by majority, bilateral at 20% on the smaller side,
+regions with 20% of the core, an untouched lobe, volume and 3D diameter rounded, crossing only when clear), and wrong
+copies are made (wrong side, wrong lobe, volume off by 30% or more, size x 1.5 or axial x 0.5, flipped crossing,
+flipped negation). `cgvm-1` judges each; counted per kind: caught, missed, cannot verify, no claim found. Runs on the
+tumor core (BraTS 2023 scheme, as decided) and on the whole tumor (the app's 0/1 masks today, D145). Full rules:
+`ml/evaluation/cgvm/README.md`.
+It runs as a Kaggle CPU notebook, because the cases are in the owner's Kaggle output: `build_kaggle_script.py` packs
+the script, unchanged copies of the backend modules and the atlas into one file (base64 zip with a SHA-256 and the
+commit); `app.models` is replaced by a stub with only `InputType`, built from the real enum and tested against it.
+Before any case is used, the first case's brain is compared with the atlas (D139) and the run stops if it looks flipped;
+every case is also checked end to end (mask bytes through `check()`) against the shortcut used for the grid.
+Backend additions for it: `CgvmReportChecker(scheme=...)` (default binary, the app is unchanged), `check_measured()`
+and `mask_facts.restatus()` (re-judging measured facts under other thresholds, tested equal to measuring again).
+What it shows and what it does not: the rules, extractor and thresholds on real tumor shapes. Truth and checker share
+the atlas, so the atlas's anatomical accuracy is not tested; the templates are easier than LLM wording; with the 2 mL
+floor a 30% volume error under about 6.7 mL is never caught (shown by tumor size in the summary).
+Results committed: summaries and CSVs with case numbers from the seeded shuffle, no case identifiers.
+
+**D147. Tuning rule, fixed before any run** (owner's decision).
+20 tuning cases and 100 other test cases (sorted, shuffled with seed 20261220). On the tuning cases a grid of 288
+settings (volume tolerance 10/15/20% and 1/2 mL, size tolerance 3/5/8 mm, involved 5/10%, not-involved distance 3/5 mm,
+side 80/90%, bilateral 1/2 mL each side) is judged on the tumor core. Chosen: the most mistakes caught while correct
+sentences wrongly flagged stay at or under 5%; ties go to the setting closest to the current defaults (sum of relative
+differences), then to the first in grid order. If no setting meets 5%, none is chosen and the owner decides. The chosen
+setting is recorded here before the test run; the test run is done once and reported as it comes out. Whether the app's
+defaults change to it is a separate decision.
