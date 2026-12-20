@@ -56,3 +56,9 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# SRI24 atlas source files (ml/atlas/download_sri24.py); only the built map is committed
+ml/atlas/raw/
+# The built 12-region map is committed (CC-BY-SA, see its README)
+!backend/app/cgvm/atlas/sri24_regions12.nii.gz
+!backend/app/cgvm/atlas/sri24_regions12_flags.nii.gz

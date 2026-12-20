@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## M0 — repository setup (done, on main)
 
@@ -719,6 +719,55 @@ is written, while the mass's own size next to it is kept. 22 new test sentences.
 - Next fair test: real report sentences from the local LLM (Aisha), labelled before running, run once.
 - Tests: backend 1039 passed, 1 skipped (Linux only, D54); Vitest 297; browser suite 67 (2 workers).
 
+Step 2, the real checker (CGVM), part 1: the atlas region map and mask facts. Goal in simple words: a map that says,
+for every point of a standard brain, which of the app's 12 regions it belongs to and on which side; and a function
+that lays a tumor outline on that map and says where the tumor is, how big it is and whether it crosses the midline.
+No LLM, the same answer every time. The checker that compares report sentences with these facts is the next part.
+Branch `phase3-cgvm`, from `main`. Decisions D137 to D142.
+
+Agreed answers (owner, 2026-12-20):
+1. Midline: at least 50% of the tumor in midline structures, whatever its size; otherwise bilateral needs a real
+   amount on each side (1 mL each).
+2. Midline crossing: yes if the smaller side has 1 mL or 10%; no if under 1% is across and the tumor is 5 mm from
+   the plane; otherwise uncertain.
+3. Keep 1 mL for "involved" as a starting value.
+4. `check_alignment.py` is run on one real case together.
+5. Label map plus scheme: BraTS 2021, BraTS 2023, our Dataset501; binary masks use the whole tumor and say so.
+6. Both diameters, 3D and axial; a size claim will count as verified between them with 5 mm either way.
+7. Atlas from the pinned GitHub copy with SHA-256 checks; the official NITRC zip is compared when the owner has it.
+8. A flag for voxels filled by the nearest region; each region's evidence gives the tumor's share in them.
+
+| Step | State |
+|---|---|
+| Download and build scripts, 12-region map, label table, README, figures (D137, D138) | Done (this commit) |
+| Orientation and grid check (D139), mask facts (D140, D141), unit tests | Done (this commit) |
+| `check_alignment.py` on one real BraTS case | Waiting: run together with the owner |
+| Official NITRC `sri24_labels_nifti.zip`, voxel-by-voxel comparison | Waiting for the owner's download |
+| The checker: report claims against mask facts, with evidence per claim (D143, D144) | Done (this commit); not switched on |
+| Switch the app to the real checker | Waiting: needs uploads registered to SRI24 (see Phase 3 requirements) |
+
+What part 1 delivered:
+- `ml/atlas/download_sri24.py`, `build_regions.py`, `render_figures.py`, `check_alignment.py`.
+- `backend/app/cgvm/atlas/`: `sri24_regions12.nii.gz`, `sri24_regions12_flags.nii.gz`, `regions12.json`, README
+  (source, CC BY-SA licence, what is defined by hand).
+- `backend/app/cgvm/`: `atlas.py` (label values, loader), `orientation.py` (RAS+), `thresholds.py` (every number),
+  `mask_facts.py` (the function).
+- Figures: `docs/figures/sri24_regions12_{axial,coronal,sagittal}.png`.
+- Gaps in the atlas and their fixes are listed in D138: fourth ventricle and sellar region defined, corpus callosum
+  widened, about 15% of the brain filled from the nearest region and flagged.
+- Not changed: the mock checker, the facts card, the app.
+- New setting `BRATS_DIR` (in `.env.example`, empty). New package `scipy`. After pulling: `uv sync` in `backend/`.
+- Tests: 56 new (synthetic volumes only). Backend 1095 passed, 1 skipped (Linux only, D54); ruff, mypy, bandit clean;
+  pip-audit: no known vulnerabilities. Frontend unchanged.
+
+What part 2 delivered (the checker, D143 to D145):
+- `backend/app/cgvm/checker.py`: `CgvmReportChecker` (`cgvm-1`), same interface as the mock; listed in the registry,
+  not the default. Rules in D144; tolerances in `thresholds.py`.
+- `ClaimCheck.evidence` (`ClaimEvidence`): the numbers behind each claim's status, for a later Verification page.
+  Empty for the mock and older reports. Page and PDF unchanged.
+- Tests: 70 new (synthetic masks). Backend 1175 passed, 1 skipped (Linux only, D54); ruff, mypy, bandit clean.
+  No migration, no new package.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -775,6 +824,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   not confirm this is a brain MRI", never a hard "this is not a brain MRI", because the gatekeeper refuses about
   0.8% of real brain scans. The text is `ErrorCode.NOT_BRAIN_MRI` in `backend/app/schemas/scans.py`.
   Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
+- **Register uploads to SRI24 (required integration step, shared by the segmentation model and CGVM)** (owner,
+  2026-12-20): the real checker measures only masks on the SRI24 grid (D139, D144 rule 6); every other upload gets
+  "cannot verify" for all its claims. Each 3D upload must be registered to SRI24 (and skull-stripped as BraTS is) before
+  segmentation, so the mask lands on the atlas grid, or the mask is mapped there afterwards. BraTS-preprocessed files are
+  already there. Needed before the app switches to the real checker.
+- **Stored mask keeps its labels** (owner, 2026-12-20; D145): with the real segmentation model the mask is stored in the
+  Dataset501 scheme (1 tumor core, 2 edema), not 0/1, so CGVM measures the tumor core. Until then the whole tumor.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 - **Showing the real models' work** (owner, 2026-12-18):

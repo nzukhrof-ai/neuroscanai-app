@@ -11,7 +11,7 @@ The statuses are kept beside the report, never inside it, so the writer's format
 
 import re
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -128,10 +128,75 @@ class Claim(BaseModel):
         return self
 
 
+Share = Annotated[float, Field(ge=0, le=1)]
+Millilitres = Annotated[float, Field(ge=0, lt=100_000)]
+Millimetres = Annotated[float, Field(ge=0, lt=100_000)]
+Zone = Literal["involved", "not_involved", "uncertain"]
+
+
+class RegionEvidence(BaseModel):
+    """How much of the measured tumor lies in one region, on one side or both (D140).
+
+    distance_mm: from the tumor voxels outside the region to its nearest voxel; None with
+    farther_than_mm set means farther than the search reached."""
+
+    model_config = _STRICT
+
+    region: Region
+    side: Literal["left", "right"] | None  # None: both sides together
+    zone: Zone
+    fraction: Share
+    volume_ml: Millilitres
+    filled_fraction: Share  # part of fraction in voxels filled from the nearest region (D138)
+    distance_mm: Millimetres | None
+    farther_than_mm: Millimetres | None = None
+
+
+class SideEvidence(BaseModel):
+    """The tumor's split at the midsagittal plane and the side it gives (D140)."""
+
+    model_config = _STRICT
+
+    side: Hemisphere
+    left_fraction: Share
+    right_fraction: Share
+    left_ml: Millilitres
+    right_ml: Millilitres
+    midline_structure_fraction: Share
+    distance_to_plane_mm: Millimetres  # from the larger side's voxels to the plane
+    # For a denied hemisphere ("no extension into the right hemisphere"): its zone (D143).
+    named_zone: Zone | None = None
+
+
+class ClaimEvidence(BaseModel):
+    """What the real checker (CGVM) compared a claim with. Filled only by it; None for the mock
+    checker and for reports checked before it existed (D143)."""
+
+    model_config = _STRICT
+
+    note: Annotated[str, Field(min_length=1, max_length=MAX_SENTENCE)]
+    measured_part: Literal["tumor_core", "whole_tumor"] | None = None
+    part_note: Annotated[str, Field(max_length=MAX_SENTENCE)] | None = None
+    orientation_known: bool | None = None
+    regions: Annotated[list[RegionEvidence], Field(max_length=2)] = []
+    sides: SideEvidence | None = None
+    measured_ml: Millilitres | None = None
+    accepted_min_ml: Millilitres | None = None
+    accepted_max_ml: Millilitres | None = None
+    axial_diameter_mm: Millimetres | None = None
+    diameter_3d_mm: Millimetres | None = None
+    accepted_min_mm: Millimetres | None = None
+    accepted_max_mm: Millimetres | None = None
+    midline_crossing: Literal["yes", "no", "uncertain"] | None = None
+    outside_atlas_fraction: Share | None = None
+    filled_fraction: Share | None = None
+
+
 class ClaimCheck(Claim):
     """A claim with the status the checker gave it."""
 
     status: SentenceStatus
+    evidence: ClaimEvidence | None = None
 
 
 class SentenceCheck(BaseModel):

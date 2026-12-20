@@ -1299,3 +1299,137 @@ Results, v1.1, after seeing the held-out errors: not a fair held-out score.
   Files: `results_dev_v1.1.txt`, `results_test_v1.1.txt`.
 The held-out set was used to find these errors, so it can no longer test the extractor fairly. The next fair test is real
 report sentences written by the local LLM (from Aisha), labelled before the extractor is run on them, run once.
+
+## Phase 3 step 2: CGVM atlas region map and mask facts (2026-12-20)
+
+**D137. Atlas: SRI24, one 12-region map on the BraTS grid** (owner's decision).
+SRI24 (Rohlfing et al. 2010, CC BY-SA), because BraTS data are co-registered to SRI24 at 1 mm: its label maps are
+240 x 240 x 155 voxels, the BraTS grid. One map with the app's 12 regions, each with a left and a right side:
+label = region code x 10 + side (1 left, 2 right), region codes in the order of `Region`; 0 = no region. Stored in RAS+
+order in `backend/app/cgvm/atlas/` with a flags volume (bit 0 filled by the nearest-region step, bit 1 midline
+structure), the label table `regions12.json` and a README with the credit and the licence. The map is derived from
+CC BY-SA work, so it is CC BY-SA too.
+Source: the official release on NITRC sits behind a licence page and a bot check, so `ml/atlas/download_sri24.py`
+fetches the copy in github.com/neuroconductor/sri24, pinned to commit `222b69c` with a SHA-256 for each of the
+6 files, into `ml/atlas/raw/` (git-ignored). The owner downloads the official `sri24_labels_nifti.zip` once by hand;
+it is then compared voxel by voxel. The orientation of the copy was checked from the anatomy, not only the header:
+left-labelled structures, frontal lobe and top of the brain lie where the header (LAS) says.
+`ml/atlas/build_regions.py` writes the same bytes from the same input (no time stamp in the gzip header).
+The download opens a URL only after `check_url()` allows it: https on `raw.githubusercontent.com` only, no port or
+user part; `file://` and every other host are refused before anything is opened (tests in `test_atlas_download.py`).
+The `nosemgrep` on that one `urlopen` line names this check as its reason (Semgrep rule dynamic-urllib-use-detected).
+
+**D138. How the 12 regions are built from SRI24's labels, and the gaps** (owner's plan; fixes proposed and accepted).
+First rule that applies wins: ventricles; corpus callosum; basal ganglia (AAL caudate, putamen, pallidum; LPBA40
+caudate, putamen); thalamus (AAL); brainstem (pons from tzo116plus, LPBA40 brainstem); sellar region; cerebellum
+(AAL vermis and hemispheres, LPBA40); insula (AAL, then LPBA40); lobes (AAL, then LPBA40). Gaps and fixes:
+- The lobe labels cover only 76% of the brain and 60% of the white matter: every other brain voxel takes the nearest
+  region (about 15% of the brain), flagged, so each region's evidence can say how much of the tumor sits in such
+  voxels. Ventricles, corpus callosum and the sellar box are not sources for this fill (periventricular white matter
+  must not become "ventricles", and the callosum's width is a definition).
+- Labels outside the 12: anterior cingulum, olfactory, gyrus rectus go to frontal; posterior cingulum to parietal;
+  hippocampus, parahippocampal gyrus, amygdala, fusiform gyrus to temporal; lingual gyrus to occipital (as AAL).
+  Two AAL labels straddle the frontal/parietal border (paracentral lobule, middle cingulum); putting them in frontal
+  made frontal reach far back on the medial surface (seen in the figures), so LPBA40 and the fill decide them.
+  LPBA40's cingulate (no single lobe) is left to the fill.
+- Fourth ventricle: no source label. Defined as CSF (SRI24 tissue map) between brainstem and cerebellum, below the
+  tentorium, within 10 mm of the plane: 0.56 mL. Lateral and third ventricles come from tzo116plus; the tissue CSF
+  map alone would also hold the CSF over the brain surface (282 mL).
+- Corpus callosum: tzo116plus has only a 3 mm midline strip (1.6 mL). Widened to white matter within 10 mm of the
+  plane at the strip's height: 8.2 mL.
+- Sellar region: no source label. A box 10 mm each side of the plane, 10 mm in front of and behind the front-bottom tip
+  of the third ventricle, 20 mm down from it (8.8 mL); it reaches outside the brain. A box, not the sella's outline.
+- Brainstem and vermis have no side in the sources: split at the plane like everything else.
+- Source faults: 9 label values in the tzo116plus map (21 voxels) have no name, and 7 names have no voxels. The 21
+  voxels are treated as unlabelled.
+Left and right: one midsagittal plane at x = 119.5 (voxels, RAS+), the plane that puts the fewest AAL left and right
+voxels on the wrong side (385 of 1,016,350). Figures: `docs/figures/sri24_regions12_{axial,coronal,sagittal}.png`.
+
+**D139. One orientation, and what "SRI24 space" means.**
+Every volume is turned to RAS+ from its own header before anything is measured (`app/cgvm/orientation.py`): only
+axis swaps and flips, no resampling. "SRI24 space" then means the atlas grid: after turning, the same shape, the same
+voxel size and no oblique tilt, or the mask is refused (`GridError`). The origin is not compared: BraTS and the atlas
+files store different origins for the same grid. Whether a BraTS file turned this way lies on the atlas voxel for
+voxel cannot be proved by unit tests: `ml/atlas/check_alignment.py`, run by hand on one real case from `BRATS_DIR`,
+compares the case's brain with the atlas brain as read and with front/back or up/down flipped (Dice). Left/right
+cannot be checked by shape (a brain is nearly symmetric); it rests on the header, which the unit tests cover:
+a blob on the left is "left", its mirror is "right", and the same anatomy stored in other axis orders gives the same
+facts. A file with no recorded orientation (qform and sform codes 0): side cannot_verify, no regions, crossing
+uncertain, no axial diameter; volume and 3D diameter are kept (as the facts card rule).
+
+**D140. Mask facts rules** (owner's decisions; numbers in `app/cgvm/thresholds.py`, one place).
+`mask_facts()` (`app/cgvm/mask_facts.py`) is pure and deterministic: no LLM, no randomness.
+- Label schemes: BraTS 2021 (1 necrotic core, 2 edema, 4 enhancing; core = 1 + 4), BraTS 2023 (1 NETC, 2 SNFH,
+  3 ET; core = 1 + 3), our nnU-Net Dataset501 (1 tumor core, 2 edema), binary (1 tumor). A label outside the
+  scheme is refused; an empty mask raises `EmptyMaskError`.
+- Measured part: the tumor core; the whole tumor if the core is under 1 mL or the mask is binary, with a note saying
+  which and why.
+- Regions, per region and per side, three zones: involved if at least 10% of the tumor or at least 1 mL is in it;
+  not involved if under 1% is in it and the tumor is at least 5 mm from it; otherwise uncertain. The distance is
+  measured from the tumor voxels outside the region to the nearest region voxel (voxel centres), so the "under 1%"
+  part matters: a small separate island inside a region, with the rest of the tumor 5 mm or more away, is not
+  involved; a small part attached to the rest is uncertain. Distances are searched up to 20 mm around the tumor;
+  farther is reported as "more than 20 mm" (null).
+- Evidence for each region and side: share and mL of the tumor in it, share in filled voxels, distance. Also the
+  share of the tumor outside the atlas brain and in filled voxels overall.
+- Side, in this order: midline if at least 50% of the tumor is in midline structures (corpus callosum, third and
+  fourth ventricles, sellar region, brainstem, vermis), whatever its size; left or right if at least 90% is on that
+  side; bilateral if each side has at least 1 mL (the owner's "real amount": the original bilateral rule, which
+  answer 1 kept); otherwise cannot_verify.
+- Midline crossing: yes if the smaller side has at least 1 mL or at least 10% of the tumor; no if under 1% is across
+  and the larger side is at least 5 mm from the plane; otherwise uncertain.
+
+**D141. Size: two diameters; a size claim is checked against both** (owner's decision).
+The facts give the longest 3D diameter and the longest diameter within one axial slice, both between voxel centres
+(a line of 10 voxels at 1 mm is 9 mm). In the next step a size claim counts as verified if it lies between the axial
+and the 3D diameter, widened by 5 mm at each end (`size_claim_tolerance_mm`). The checker is not built yet.
+
+**D142. scipy for distances and diameters.**
+`scipy` (1.17.1) joins the backend: Euclidean distance transforms, convex hulls, the nearest-region fill. It ships no
+type information, so mypy is told to accept its imports (`[[tool.mypy.overrides]]`); its results are turned into
+typed numpy arrays where used. One call on the real map takes about 0.8 s for a 2 mL tumor (counts use only the
+tumor's voxels; distances only a box around it).
+
+## Phase 3 step 2: the real checker (2026-12-20)
+
+**D143. The real checker, `cgvm-1`, beside the mock; the app still uses the mock** (owner's plan).
+`backend/app/cgvm/checker.py`, `CgvmReportChecker`, the same `ReportChecker` interface as the mock. It reads the stored mask
+in memory (gzip capped at 256 MiB unpacked), takes "orientation known" from its qform/sform codes, runs `mask_facts` once per
+report and judges every claim the extractor finds; the worst status wins per sentence (D115), and the sentence text is built
+as in the mock (contradicting evidence only; "the outline does not show the type" after a verified place). No LLM, no
+randomness. It is listed in `registry.CHECKERS`; `DEFAULT_CHECKER` stays `mock-check-1` until the switch is decided.
+Each claim keeps what it was judged on: `ClaimCheck.evidence` (`ClaimEvidence` in `app/reports/contract.py`, strict): the
+text, measured part and its note, orientation known, per region and side the zone, share, mL, share in filled voxels and
+distance (or "farther than 20 mm"), the side split, measured and accepted mL, both diameters and the accepted range, the
+crossing fact, the share outside the atlas and in filled voxels. The mock and older reports leave it empty (null), so stored
+reports still open. Not yet shown on the page or in the PDF (a later Verification page).
+Volume: verified within 10% or 2 mL of the measured volume, whichever is larger (`thresholds.py`); size: between the axial
+diameter and the 3D diameter, 5 mm wider at each end (D141). Hedged claims are judged like definite ones (D133). A negated
+volume or size is cannot verify.
+
+**D144. How a claim is judged: the six rules** (owner's answers to the plan).
+1. A region with a side ("left frontal lobe") is judged on that side's zone of the region, not on the whole-brain side fact,
+   so a correct "left frontal lobe" is not contradicted by a tumor in both hemispheres. A region without a side: both sides
+   together. "Both frontal lobes": verified if both sides are involved, contradicted if either is not involved, otherwise
+   cannot verify. Affirmed: involved verified, not involved contradicted, uncertain cannot verify; negated the other way.
+2. A side alone, affirmed, against the side fact: the same side verified; left or right against the opposite side or
+   bilateral contradicted; bilateral against left or right contradicted; midline against left or right contradicted;
+   left, right or bilateral against midline, midline against bilateral, and anything against cannot_verify: cannot verify.
+   "Not bilateral" and "not midline" read the table the other way.
+3. A denied hemisphere ("no extension into the right hemisphere") uses the three zones for that hemisphere, with the
+   crossing numbers: at least 1 mL or 10% there contradicts; under 1% there, the smaller side, and the tumor at least 5 mm
+   from the plane verifies; otherwise cannot verify. The side fact cannot answer it: a "left" tumor may have up to 10% right.
+4. A negated volume or size: cannot verify.
+5. No recorded orientation: side, region and midline crossing cannot verify; volume is judged; a size above the 3D
+   diameter + 5 mm is contradicted (no slice is longer than the 3D diameter), otherwise cannot verify (no axial diameter).
+6. A mask that cannot be measured (not on the atlas grid, unreadable, empty, a label outside the scheme): every claim cannot
+   verify, with the reason. No tumor, no stored mask, a 2D image: cannot verify as before; a 2D mask is never read.
+Tests: `backend/tests/test_cgvm_checker.py`, 70, synthetic masks on the small test atlas, at least one per rule.
+
+**D145. Follow-up: the stored mask keeps its labels when the real segmentation model arrives** (owner's decision).
+Stored masks are 0 and 1 today (D72), so the checker measures the whole tumor and every claim's evidence says so
+(`measured_part` "whole_tumor" with the note "The mask has no tumor core label; the whole tumor is measured."). When the real
+segmentation model is integrated, the stored mask must keep its labels in the Dataset501 scheme (1 tumor core, 2 edema)
+instead of 0/1, and the checker reads it with `Scheme.DATASET501`, so location and size use the tumor core as decided
+(D140). D72 changes then: the mask is still uint8 on the image's grid, with values 0, 1 and 2; the viewer's overlay and the
+facts card volume must say which part they show. Until then the whole tumor is measured.
