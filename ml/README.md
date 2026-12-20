@@ -1,6 +1,9 @@
 # ml/
 
-Training notes and model export for the real models (Phase 3). Nothing yet.
+Training notes and model export for the real models (Phase 3).
+
+- `atlas/`: builds the SRI24 12-region map the real checker uses (see `atlas/README.md`).
+- `evaluation/claims/`: the claim extractor's labelled sentences and evaluation script.
 
 The code the app runs lives in the backend, because the worker imports it (D73):
 - `backend/app/inference/contract.py`: the facts card (`CLAUDE.md`) and its rules.

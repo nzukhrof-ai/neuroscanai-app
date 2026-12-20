@@ -1,0 +1,294 @@
+{
+  "atlas": "SRI24 (Rohlfing et al. 2010), CC-BY-SA; see README.md",
+  "source": "github.com/neuroconductor/sri24 at commit 222b69cf39ca98fb9c583f069c6173bf0ac98ed1, inst/extdata",
+  "grid": {
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "spacing_mm": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "order": "RAS+"
+  },
+  "label_value": "region code x 10 + side (1 left, 2 right); 0 = no region",
+  "flags": {
+    "bit0": "filled by the nearest-region step",
+    "bit1": "midline structure"
+  },
+  "midline_x": 119.5,
+  "midline_structures": "corpus callosum, third and fourth ventricles, sellar region, brainstem, cerebellar vermis",
+  "settings": {
+    "corpus_callosum_half_width_mm": 10.0,
+    "fourth_ventricle_half_width_mm": 10.0,
+    "sellar_box_mm": {
+      "half_width": 10.0,
+      "half_depth": 10.0,
+      "height": 20.0,
+      "anchor_voxel_yz": [
+        130,
+        58
+      ]
+    }
+  },
+  "sources": {
+    "frontal lobe": [
+      "AAL: 361.2 mL",
+      "LPBA40: 69.9 mL",
+      "nearest-region fill: 56.7 mL"
+    ],
+    "parietal lobe": [
+      "AAL: 152.4 mL",
+      "LPBA40: 33.8 mL",
+      "nearest-region fill: 43.3 mL"
+    ],
+    "temporal lobe": [
+      "AAL: 196.4 mL",
+      "LPBA40: 25.8 mL",
+      "nearest-region fill: 39.2 mL"
+    ],
+    "occipital lobe": [
+      "AAL: 114.6 mL",
+      "LPBA40: 14.2 mL",
+      "nearest-region fill: 17.3 mL"
+    ],
+    "insula": [
+      "AAL insula: 21.9 mL",
+      "LPBA40 insular cortex: 2.9 mL",
+      "nearest-region fill: 9.8 mL"
+    ],
+    "basal ganglia": [
+      "AAL caudate, putamen, pallidum: 22.8 mL",
+      "LPBA40 caudate, putamen: 3.0 mL",
+      "nearest-region fill: 26.6 mL"
+    ],
+    "thalamus": [
+      "AAL thalamus: 12.5 mL",
+      "nearest-region fill: 12.0 mL"
+    ],
+    "corpus callosum": [
+      "tzo116plus CorpusCallosum: 1.6 mL",
+      "white matter within 10 mm of the plane, same height as the strip: 6.5 mL"
+    ],
+    "ventricles": [
+      "tzo116plus LateralVentricle_L/R: 19.6 mL",
+      "tzo116plus ThirdVentricle_L/R: 1.6 mL",
+      "derived fourth ventricle (CSF between brainstem and cerebellum): 0.6 mL"
+    ],
+    "brainstem": [
+      "tzo116plus Pons: 5.7 mL",
+      "LPBA40 brainstem: 24.7 mL",
+      "nearest-region fill: 7.4 mL"
+    ],
+    "cerebellum": [
+      "AAL vermis: 8.3 mL",
+      "AAL cerebellar hemispheres: 95.1 mL",
+      "LPBA40 cerebellum: 32.9 mL",
+      "nearest-region fill: 5.7 mL"
+    ],
+    "sellar region": [
+      "defined box: 10 mm each side of the plane, 10 mm in front of and behind the front-bottom tip of the third ventricle, 20 mm down from it: 8.8 mL"
+    ]
+  },
+  "labels": [
+    {
+      "value": 11,
+      "region": "frontal lobe",
+      "side": "left",
+      "volume_ml": 243.0,
+      "filled_ml": 27.67,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 12,
+      "region": "frontal lobe",
+      "side": "right",
+      "volume_ml": 244.78,
+      "filled_ml": 29.06,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 21,
+      "region": "parietal lobe",
+      "side": "left",
+      "volume_ml": 111.71,
+      "filled_ml": 21.76,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 22,
+      "region": "parietal lobe",
+      "side": "right",
+      "volume_ml": 117.81,
+      "filled_ml": 21.57,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 31,
+      "region": "temporal lobe",
+      "side": "left",
+      "volume_ml": 131.66,
+      "filled_ml": 19.17,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 32,
+      "region": "temporal lobe",
+      "side": "right",
+      "volume_ml": 129.72,
+      "filled_ml": 20.02,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 41,
+      "region": "occipital lobe",
+      "side": "left",
+      "volume_ml": 70.77,
+      "filled_ml": 7.96,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 42,
+      "region": "occipital lobe",
+      "side": "right",
+      "volume_ml": 75.3,
+      "filled_ml": 9.31,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 51,
+      "region": "insula",
+      "side": "left",
+      "volume_ml": 17.49,
+      "filled_ml": 5.08,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 52,
+      "region": "insula",
+      "side": "right",
+      "volume_ml": 17.08,
+      "filled_ml": 4.73,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 61,
+      "region": "basal ganglia",
+      "side": "left",
+      "volume_ml": 26.36,
+      "filled_ml": 13.57,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 62,
+      "region": "basal ganglia",
+      "side": "right",
+      "volume_ml": 26.04,
+      "filled_ml": 13.02,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 71,
+      "region": "thalamus",
+      "side": "left",
+      "volume_ml": 12.31,
+      "filled_ml": 6.11,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 72,
+      "region": "thalamus",
+      "side": "right",
+      "volume_ml": 12.14,
+      "filled_ml": 5.84,
+      "midline_structure_ml": 0.0
+    },
+    {
+      "value": 81,
+      "region": "corpus callosum",
+      "side": "left",
+      "volume_ml": 3.95,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 3.95
+    },
+    {
+      "value": 82,
+      "region": "corpus callosum",
+      "side": "right",
+      "volume_ml": 4.18,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 4.18
+    },
+    {
+      "value": 91,
+      "region": "ventricles",
+      "side": "left",
+      "volume_ml": 9.66,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 0.56
+    },
+    {
+      "value": 92,
+      "region": "ventricles",
+      "side": "right",
+      "volume_ml": 12.11,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 1.59
+    },
+    {
+      "value": 101,
+      "region": "brainstem",
+      "side": "left",
+      "volume_ml": 17.55,
+      "filled_ml": 3.57,
+      "midline_structure_ml": 17.55
+    },
+    {
+      "value": 102,
+      "region": "brainstem",
+      "side": "right",
+      "volume_ml": 20.29,
+      "filled_ml": 3.87,
+      "midline_structure_ml": 20.29
+    },
+    {
+      "value": 111,
+      "region": "cerebellum",
+      "side": "left",
+      "volume_ml": 68.06,
+      "filled_ml": 2.73,
+      "midline_structure_ml": 3.48
+    },
+    {
+      "value": 112,
+      "region": "cerebellum",
+      "side": "right",
+      "volume_ml": 73.95,
+      "filled_ml": 2.96,
+      "midline_structure_ml": 5.28
+    },
+    {
+      "value": 121,
+      "region": "sellar region",
+      "side": "left",
+      "volume_ml": 4.41,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 4.41
+    },
+    {
+      "value": 122,
+      "region": "sellar region",
+      "side": "right",
+      "volume_ml": 4.39,
+      "filled_ml": 0.0,
+      "midline_structure_ml": 4.39
+    }
+  ],
+  "files_sha256": {
+    "sri24_regions12.nii.gz": "376aece7490afdada3111f0e72067649fea7832ce3e5b8dba3438eb83f813d80",
+    "sri24_regions12_flags.nii.gz": "59f1aaf553b0449377ae6830ccf6ca9cf78c0f14e4c8ae5620553e4ce8538a51"
+  }
+}

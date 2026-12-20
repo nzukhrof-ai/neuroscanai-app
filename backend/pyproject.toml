@@ -23,6 +23,7 @@ dependencies = [
     "pyotp>=2.9",
     "redis>=6.0",
     "reportlab>=5.1.3",
+    "scipy>=1.16",
     "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.50",
     "zxcvbn>=4.5",
@@ -81,6 +82,11 @@ strict = true
 plugins = ["pydantic.mypy"]
 # nibabel ships type information only for part of its API; calling the rest is fine.
 untyped_calls_exclude = ["nibabel"]
+
+[[tool.mypy.overrides]]
+# scipy ships no type information; its results are converted to typed numpy arrays where used.
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
 
 # ---------- pytest ----------
 [tool.pytest.ini_options]
