@@ -1,0 +1,13 @@
+{
+  "rule": "D147",
+  "commit": "cfc8561",
+  "setting": {
+    "volume_claim_tolerance_fraction": 0.1,
+    "volume_claim_tolerance_ml": 1.0,
+    "size_claim_tolerance_mm": 5.0,
+    "involved_min_fraction": 0.1,
+    "not_involved_min_distance_mm": 3.0,
+    "side_min_fraction": 0.9,
+    "bilateral_min_ml_each_side": 1.0
+  }
+}

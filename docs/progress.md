@@ -686,7 +686,7 @@ Agreed answers (owner, 2026-12-19; D133):
 | Extractor, stored claims, checker, page and PDF, evaluation script (D131 to D134) | Done (this commit), tagged `claims-extractor-frozen` |
 | Held-out test set, run once on the frozen code (D135) | Done: all types P 98.5%, R 99.0%, F1 98.8%; 3 false alarms in 51 no-claim sentences; 8 mismatches |
 | v1.1: "both" for plural regions, midline shift never a size (D136) | Done, tagged `claims-extractor-v1.1`; dev and held-out 100.0%, not a fair held-out score |
-| Fair test of v1.1: real LLM report sentences from Ayesha, labelled first, run once | Waiting for the sentences |
+| Fair test of v1.1: real LLM report sentences from Ayesha, labelled first, run once (D150) | Done: all types P 100.0%, R 93.5%, F1 96.6%; 0 false alarms; 9 misses ("midline", "bilateral" alone) |
 
 What step 1 delivered:
 - `backend/app/reports/claims.py`: `extract(sentence)` gives location, volume, size and midline-crossing claims with polarity,
@@ -746,7 +746,7 @@ Agreed answers (owner, 2026-12-20):
 | The checker: report claims against mask facts, with evidence per claim (D143, D144) | Done (this commit); not switched on |
 | CGVM evaluation with injected mistakes: script, Kaggle bundle, tuning rule (D146, D147) | Done (this commit) |
 | Tuning run on Kaggle (20 cases), chosen setting recorded (D148) | Done: setting 26, catches 95.0%, flags 0.8% (core); whole tumor flags 31.8% |
-| Test run on Kaggle (100 cases), run once, results committed | Waiting: owner runs `MODE = "test"` |
+| Test run on Kaggle (100 cases), run once, results committed (D149) | Done: core caught 96.6%, flagged 0.3%; whole tumor flagged 29.1% |
 | Switch the app to the real checker | Waiting: needs uploads registered to SRI24 (see Phase 3 requirements) |
 
 What part 1 delivered:

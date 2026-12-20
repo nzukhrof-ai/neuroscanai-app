@@ -1485,3 +1485,48 @@ the whole tumor where the report describes the core gives wrong contradictions. 
 must keep its label map so CGVM measures the tumor core.
 `thresholds.py` is not changed yet; whether the app's defaults move to this setting is decided after the test run.
 The test run (`MODE = "test"`, 100 other cases) uses this setting through `chosen_setting.json`, once.
+
+## Phase 3 step 2: CGVM test result (2026-12-21)
+
+**D149. CGVM test result on 100 unseen cases: run once, reported as it came out** (owner's run on Kaggle).
+`MODE = "test"` at commit `cfc8561`, chosen setting of D148 (`chosen_setting.json`), 100 cases never used for tuning
+(1251 found, none skipped; alignment Dice as read 0.925, flipped 0.671 / 0.806; end-to-end check: 0 mismatching cases).
+Files in `ml/evaluation/cgvm/results/`: `summary_test.txt`, `cgvm_eval_test.csv` (and the tuning files of D148).
+- Tumor core, chosen setting: caught 863 of 893 mistakes (96.6%), cannot verify 3.0% of mistakes; wrongly flagged
+  2 of 639 correct sentences (0.3%), verified 94.5%, cannot verify 5.2%; no claim found 0.0%. Volume and size mistakes
+  caught by tumor size: under 5 mL 23 of 24, 5-20 mL 120 of 120, 20-50 mL 156 of 156, 50 mL and over 100 of 100.
+- Tumor core, defaults: caught 851 of 893 (95.3%).
+- Whole tumor (the app's 0/1 masks today), chosen setting: caught 788 of 893 (88.2%); wrongly flagged 186 of 639
+  (29.1%), mostly correct volumes and sizes judged against the larger whole tumor. This confirms D145.
+Limitation: 2 of 172 wrong-side sentences were marked verified (cases 79 and 116). Both are the region form of the
+wrong side, "right frontal lobe", for large left tumors (core 44.0 and 47.2 mL) of which 4.0% and 4.4% lies across the
+midline, 1.6 mL and 2.1 mL in the right frontal lobe. That is at least 1 mL, so by D140 the right frontal lobe is
+involved, and by D144 rule 1 a region with a side is judged on that side alone: verified. The evaluation called the
+sentence wrong because under 5% of the core is on that side (`WRONG_SIDE_MAX_CORE_FRACTION`). In the same cases the
+side-only wrong sentences were contradicted and the left region sentences verified. So the checker confirms that a
+named region is involved, not that it is the main location: a report placing a large tumor in a lobe it only reaches
+by a small extension passes. Nothing was changed for this (owner's instruction); the absolute 1 mL involvement rule is
+what decides it.
+The 2 correct sentences wrongly flagged are both side sentences of large tumors with a real share across the midline:
+case 39, "left-sided", 83.8% left and 13.2 mL right; case 84, "right cerebral hemisphere", 89.5% right and 9.8 mL left.
+The evaluation's convention calls them one-sided (the smaller side under 20%); the checker's side fact is bilateral
+(neither side reaches 90%, each side has at least 1 mL), and D144 rule 2 contradicts left or right against bilateral.
+
+## Phase 3 step 1: claim extractor on real LLM sentences (2026-12-21)
+
+**D150. Held-out result of claim extractor v1.1 on real LLM sentences: run once, reported as it came out.**
+`ml/evaluation/claims/claims_llm_test.jsonl`: 189 sentences from Ayesha's 38 LLM reports (89 with no claim), labelled
+by the README rules before any extractor run (owner). Run once with `eval_claims.py` on the files of tag
+`claims-extractor-v1.1` (commit `4d6bcbc`), exported unchanged with `git archive` and run from a temporary folder; since
+the tag only `app/reports/contract.py` changed (the D143 evidence models, not used by the extractor). Labels not edited,
+nothing fixed. Output: `ml/evaluation/claims/results_llm_test_v1.1.txt`.
+- Detected and exact: location P 100.0%, R 92.1%, F1 95.9% (105 of 114); volume 100.0% (24); the set has no size or
+  midline-crossing claims. All types: P 100.0%, R 93.5%, F1 96.6%.
+- Per field: side and region R 92.1%, polarity and certainty R 93.5%; precision 100.0% everywhere.
+- False alarms: 0 of 89 no-claim sentences.
+The 9 mismatches are all missed claims, of two kinds:
+1. "Midline" as a side without a region or lesion word after it (8): "A glioma is present on the midline." (6, two of
+   them with "involving the cerebellum", where the cerebellum was found) and "Midline location." (2).
+2. "Bilateral" without a lesion word (1): "Bilateral involvement is noted."
+In the app such a sentence shows a dash ("no location claim") instead of a status, so a wrong midline or bilateral
+claim in that wording would go unchecked. Not fixed: a fix needs new sentences to be judged fairly (as D135).

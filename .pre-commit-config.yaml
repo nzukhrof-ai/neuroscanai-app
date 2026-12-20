@@ -13,6 +13,8 @@ repos:
     hooks:
       - id: check-added-large-files
         args: ["--maxkb=1024"]       # stops scans or model weights being committed by accident
+        # The CGVM test results (D149, 1.5 MB of text: sentences and numbers, no images) are the one exception.
+        exclude: ^ml/evaluation/cgvm/results/cgvm_eval_test\.csv$
       - id: detect-private-key
       - id: check-merge-conflict
       - id: check-yaml
