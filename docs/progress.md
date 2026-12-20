@@ -745,8 +745,8 @@ Agreed answers (owner, 2026-12-20):
 | Official NITRC `sri24_labels_nifti.zip`, voxel-by-voxel comparison | Waiting for the owner's download |
 | The checker: report claims against mask facts, with evidence per claim (D143, D144) | Done (this commit); not switched on |
 | CGVM evaluation with injected mistakes: script, Kaggle bundle, tuning rule (D146, D147) | Done (this commit) |
-| Tuning run on Kaggle (20 cases), chosen setting recorded | Waiting: owner runs `MODE = "tune"` |
-| Test run on Kaggle (100 cases), run once, results committed | Waiting for the tuning run |
+| Tuning run on Kaggle (20 cases), chosen setting recorded (D148) | Done: setting 26, catches 95.0%, flags 0.8% (core); whole tumor flags 31.8% |
+| Test run on Kaggle (100 cases), run once, results committed | Waiting: owner runs `MODE = "test"` |
 | Switch the app to the real checker | Waiting: needs uploads registered to SRI24 (see Phase 3 requirements) |
 
 What part 1 delivered:

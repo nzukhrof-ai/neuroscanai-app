@@ -1464,3 +1464,24 @@ sentences wrongly flagged stay at or under 5%; ties go to the setting closest to
 differences), then to the first in grid order. If no setting meets 5%, none is chosen and the owner decides. The chosen
 setting is recorded here before the test run; the test run is done once and reported as it comes out. Whether the app's
 defaults change to it is a separate decision.
+
+## Phase 3 step 2: CGVM tuning result (2026-12-20)
+
+**D148. Chosen setting from the tuning run, recorded before the test run** (owner's run on Kaggle, D147 rule).
+Tuning run on the 20 tuning cases (`MODE = "tune"`). Chosen by the D147 rule: setting 26 of the grid, which catches
+170 of 179 injected mistakes (95.0%) and wrongly flags 1 of 129 correct sentences (0.8%) on the tumor core.
+| Threshold | Chosen | Default |
+|---|---|---|
+| volume tolerance | 10% or 1.0 mL, the larger | 10% or 2.0 mL |
+| size tolerance | 5 mm | 5 mm |
+| involved | 10% (or 1 mL) | 10% |
+| not involved: distance | 3 mm | 5 mm |
+| side (left or right) | 90% | 90% |
+| bilateral | 1 mL each side | 1 mL each side |
+Only two values differ from the defaults (volume floor 1.0 mL, not-involved distance 3 mm; closeness 0.9). The defaults
+caught 168 of 179. Grid index 26 was checked against the script's grid order (same values).
+On the whole tumor (the app's 0/1 masks today), 41 of 129 correct sentences (31.8%) were wrongly flagged: measuring
+the whole tumor where the report describes the core gives wrong contradictions. This confirms D145: the stored mask
+must keep its label map so CGVM measures the tumor core.
+`thresholds.py` is not changed yet; whether the app's defaults move to this setting is decided after the test run.
+The test run (`MODE = "test"`, 100 other cases) uses this setting through `chosen_setting.json`, once.
