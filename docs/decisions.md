@@ -1389,3 +1389,47 @@ and the 3D diameter, widened by 5 mm at each end (`size_claim_tolerance_mm`). Th
 type information, so mypy is told to accept its imports (`[[tool.mypy.overrides]]`); its results are turned into
 typed numpy arrays where used. One call on the real map takes about 0.8 s for a 2 mL tumor (counts use only the
 tumor's voxels; distances only a box around it).
+
+## Phase 3 step 2: the real checker (2026-12-20)
+
+**D143. The real checker, `cgvm-1`, beside the mock; the app still uses the mock** (owner's plan).
+`backend/app/cgvm/checker.py`, `CgvmReportChecker`, the same `ReportChecker` interface as the mock. It reads the stored mask
+in memory (gzip capped at 256 MiB unpacked), takes "orientation known" from its qform/sform codes, runs `mask_facts` once per
+report and judges every claim the extractor finds; the worst status wins per sentence (D115), and the sentence text is built
+as in the mock (contradicting evidence only; "the outline does not show the type" after a verified place). No LLM, no
+randomness. It is listed in `registry.CHECKERS`; `DEFAULT_CHECKER` stays `mock-check-1` until the switch is decided.
+Each claim keeps what it was judged on: `ClaimCheck.evidence` (`ClaimEvidence` in `app/reports/contract.py`, strict): the
+text, measured part and its note, orientation known, per region and side the zone, share, mL, share in filled voxels and
+distance (or "farther than 20 mm"), the side split, measured and accepted mL, both diameters and the accepted range, the
+crossing fact, the share outside the atlas and in filled voxels. The mock and older reports leave it empty (null), so stored
+reports still open. Not yet shown on the page or in the PDF (a later Verification page).
+Volume: verified within 10% or 2 mL of the measured volume, whichever is larger (`thresholds.py`); size: between the axial
+diameter and the 3D diameter, 5 mm wider at each end (D141). Hedged claims are judged like definite ones (D133). A negated
+volume or size is cannot verify.
+
+**D144. How a claim is judged: the six rules** (owner's answers to the plan).
+1. A region with a side ("left frontal lobe") is judged on that side's zone of the region, not on the whole-brain side fact,
+   so a correct "left frontal lobe" is not contradicted by a tumor in both hemispheres. A region without a side: both sides
+   together. "Both frontal lobes": verified if both sides are involved, contradicted if either is not involved, otherwise
+   cannot verify. Affirmed: involved verified, not involved contradicted, uncertain cannot verify; negated the other way.
+2. A side alone, affirmed, against the side fact: the same side verified; left or right against the opposite side or
+   bilateral contradicted; bilateral against left or right contradicted; midline against left or right contradicted;
+   left, right or bilateral against midline, midline against bilateral, and anything against cannot_verify: cannot verify.
+   "Not bilateral" and "not midline" read the table the other way.
+3. A denied hemisphere ("no extension into the right hemisphere") uses the three zones for that hemisphere, with the
+   crossing numbers: at least 1 mL or 10% there contradicts; under 1% there, the smaller side, and the tumor at least 5 mm
+   from the plane verifies; otherwise cannot verify. The side fact cannot answer it: a "left" tumor may have up to 10% right.
+4. A negated volume or size: cannot verify.
+5. No recorded orientation: side, region and midline crossing cannot verify; volume is judged; a size above the 3D
+   diameter + 5 mm is contradicted (no slice is longer than the 3D diameter), otherwise cannot verify (no axial diameter).
+6. A mask that cannot be measured (not on the atlas grid, unreadable, empty, a label outside the scheme): every claim cannot
+   verify, with the reason. No tumor, no stored mask, a 2D image: cannot verify as before; a 2D mask is never read.
+Tests: `backend/tests/test_cgvm_checker.py`, 70, synthetic masks on the small test atlas, at least one per rule.
+
+**D145. Follow-up: the stored mask keeps its labels when the real segmentation model arrives** (owner's decision).
+Stored masks are 0 and 1 today (D72), so the checker measures the whole tumor and every claim's evidence says so
+(`measured_part` "whole_tumor" with the note "The mask has no tumor core label; the whole tumor is measured."). When the real
+segmentation model is integrated, the stored mask must keep its labels in the Dataset501 scheme (1 tumor core, 2 edema)
+instead of 0/1, and the checker reads it with `Scheme.DATASET501`, so location and size use the tumor core as decided
+(D140). D72 changes then: the mask is still uint8 on the image's grid, with values 0, 1 and 2; the viewer's overlay and the
+facts card volume must say which part they show. Until then the whole tumor is measured.

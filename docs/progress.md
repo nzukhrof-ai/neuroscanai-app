@@ -743,7 +743,8 @@ Agreed answers (owner, 2026-12-20):
 | Orientation and grid check (D139), mask facts (D140, D141), unit tests | Done (this commit) |
 | `check_alignment.py` on one real BraTS case | Waiting: run together with the owner |
 | Official NITRC `sri24_labels_nifti.zip`, voxel-by-voxel comparison | Waiting for the owner's download |
-| The checker: report claims against mask facts (D141 tolerance) | Next |
+| The checker: report claims against mask facts, with evidence per claim (D143, D144) | Done (this commit); not switched on |
+| Switch the app to the real checker | Waiting: needs uploads registered to SRI24 (see Phase 3 requirements) |
 
 What part 1 delivered:
 - `ml/atlas/download_sri24.py`, `build_regions.py`, `render_figures.py`, `check_alignment.py`.
@@ -758,6 +759,14 @@ What part 1 delivered:
 - New setting `BRATS_DIR` (in `.env.example`, empty). New package `scipy`. After pulling: `uv sync` in `backend/`.
 - Tests: 56 new (synthetic volumes only). Backend 1095 passed, 1 skipped (Linux only, D54); ruff, mypy, bandit clean;
   pip-audit: no known vulnerabilities. Frontend unchanged.
+
+What part 2 delivered (the checker, D143 to D145):
+- `backend/app/cgvm/checker.py`: `CgvmReportChecker` (`cgvm-1`), same interface as the mock; listed in the registry,
+  not the default. Rules in D144; tolerances in `thresholds.py`.
+- `ClaimCheck.evidence` (`ClaimEvidence`): the numbers behind each claim's status, for a later Verification page.
+  Empty for the mock and older reports. Page and PDF unchanged.
+- Tests: 70 new (synthetic masks). Backend 1175 passed, 1 skipped (Linux only, D54); ruff, mypy, bandit clean.
+  No migration, no new package.
 
 ## Requirements for later milestones
 
@@ -815,6 +824,13 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   not confirm this is a brain MRI", never a hard "this is not a brain MRI", because the gatekeeper refuses about
   0.8% of real brain scans. The text is `ErrorCode.NOT_BRAIN_MRI` in `backend/app/schemas/scans.py`.
   Changed already in M6 commit 1 (D111); keep it when the real gatekeeper arrives.
+- **Register uploads to SRI24 (required integration step, shared by the segmentation model and CGVM)** (owner,
+  2026-12-20): the real checker measures only masks on the SRI24 grid (D139, D144 rule 6); every other upload gets
+  "cannot verify" for all its claims. Each 3D upload must be registered to SRI24 (and skull-stripped as BraTS is) before
+  segmentation, so the mask lands on the atlas grid, or the mask is mapped there afterwards. BraTS-preprocessed files are
+  already there. Needed before the app switches to the real checker.
+- **Stored mask keeps its labels** (owner, 2026-12-20; D145): with the real segmentation model the mask is stored in the
+  Dataset501 scheme (1 tumor core, 2 edema), not 0/1, so CGVM measures the tumor core. Until then the whole tumor.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 - **Showing the real models' work** (owner, 2026-12-18):

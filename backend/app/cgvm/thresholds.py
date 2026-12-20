@@ -43,6 +43,11 @@ class Thresholds:
     # and the largest 3D diameter, widened by this much on each end (D141).
     size_claim_tolerance_mm: float = 5.0
 
+    # A volume claim counts as verified within this share or this many mL of the measured volume,
+    # whichever is larger (D143).
+    volume_claim_tolerance_fraction: float = 0.10
+    volume_claim_tolerance_ml: float = 2.0
+
     def __post_init__(self) -> None:
         if self.distance_search_mm <= max(
             self.not_involved_min_distance_mm, self.crossing_no_min_distance_mm
