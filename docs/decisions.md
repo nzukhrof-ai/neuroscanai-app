@@ -1550,3 +1550,6 @@ Results, v1.2, after seeing these errors: not a fair score.
 - LLM set (189, Ayesha's 38 reports): 100.0% for every type and field; 0 false alarms in 89; 0 mismatches.
 Files: `results_dev_v1.2.txt`, `results_test_v1.2.txt`, `results_llm_test_v1.2.txt`. All three sets have now been used
 to find errors; the next fair test needs new sentences labelled before the run.
+Tag fix (owner's approval, 2026-12-21): `claims-extractor-v1.2` was first created and pushed by mistake on `85e9013`
+(still v1.1 code), because the commit had failed a line-ending check and the tag command ran anyway. It was deleted
+locally and on GitHub and created again on `254c954`, the v1.2 commit; checked on GitHub with `git ls-remote`.
