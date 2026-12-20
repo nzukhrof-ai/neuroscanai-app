@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 COMMIT = "222b69cf39ca98fb9c583f069c6173bf0ac98ed1"
+# The only host a file may come from (check_url). The path is pinned to COMMIT in BASE_URL.
+ALLOWED_HOSTS = frozenset({"raw.githubusercontent.com"})
 BASE_URL = (
     f"https://raw.githubusercontent.com/neuroconductor/sri24/{COMMIT}/inst/extdata/"
 )
@@ -41,14 +44,30 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def fetch(name: str) -> bytes:
-    url = BASE_URL + name
-    if not url.startswith("https://"):  # fixed URL; guards the urlopen call below
-        raise ValueError(url)
-    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response:
+def check_url(url: str) -> str:
+    """Return url if it is https on the pinned GitHub raw host; refuse anything else (D137)."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https":
+        raise ValueError(f"refused: not https: {url}")
+    if (
+        parts.hostname not in ALLOWED_HOSTS
+        or parts.port is not None
+        or parts.username
+        or parts.password
+    ):
+        raise ValueError(f"refused: host not allowed: {url}")
+    return url
+
+
+def fetch(url: str) -> bytes:
+    checked = check_url(url)
+    # Reason for the nosemgrep below: the URL was just checked by check_url(), which allows only
+    # https on the pinned GitHub raw host (ALLOWED_HOSTS) and refuses file:// and every other host.
+    opened = urllib.request.urlopen(checked, timeout=TIMEOUT_S)  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # fmt: skip
+    with opened as response:
         data: bytes = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise ValueError(f"{name}: larger than {MAX_BYTES} bytes")
+        raise ValueError(f"{url}: larger than {MAX_BYTES} bytes")
     return data
 
 
@@ -60,7 +79,7 @@ def main() -> int:
         if target.exists() and sha256(target.read_bytes()) == expected:
             print(f"ok (already here)  {name}")
             continue
-        data = fetch(name)
+        data = fetch(BASE_URL + name)
         if sha256(data) != expected:
             print(f"WRONG CHECKSUM     {name}: not saved")
             failed += 1

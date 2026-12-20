@@ -1315,6 +1315,9 @@ fetches the copy in github.com/neuroconductor/sri24, pinned to commit `222b69c` 
 it is then compared voxel by voxel. The orientation of the copy was checked from the anatomy, not only the header:
 left-labelled structures, frontal lobe and top of the brain lie where the header (LAS) says.
 `ml/atlas/build_regions.py` writes the same bytes from the same input (no time stamp in the gzip header).
+The download opens a URL only after `check_url()` allows it: https on `raw.githubusercontent.com` only, no port or
+user part; `file://` and every other host are refused before anything is opened (tests in `test_atlas_download.py`).
+The `nosemgrep` on that one `urlopen` line names this check as its reason (Semgrep rule dynamic-urllib-use-detected).
 
 **D138. How the 12 regions are built from SRI24's labels, and the gaps** (owner's plan; fixes proposed and accepted).
 First rule that applies wins: ventricles; corpus callosum; basal ganglia (AAL caudate, putamen, pallidum; LPBA40
