@@ -704,9 +704,8 @@ def main(argv: list[str] | None = None, commit: str | None = None) -> int:
     cases = split(segs)[args.mode]
     needed = {"tune": TUNE_CASES, "test": TEST_CASES, "smoke": 1}[args.mode]
     if len(cases) < needed:
-        print(
-            f"Found {len(segs)} cases; {args.mode} needs {needed} (after the tune cases)."
-        )
+        extra = " besides the 20 tuning cases" if args.mode == "test" else ""
+        print(f"Found {len(segs)} cases; {args.mode} needs {needed}{extra}.")
         return 1
     atlas = load_atlas()
     alignment = check_alignment(cases[0].seg, atlas)
