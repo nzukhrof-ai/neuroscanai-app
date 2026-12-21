@@ -1,0 +1,40 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.91,
+      "uncertain": false
+    },
+    "hemisphere": "left",
+    "regions": [
+      "thalamus"
+    ],
+    "volume_ml": 3.8
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the left side.",
+      "The glioma involves the thalamus.",
+      "The volume of the glioma is 3.8 mL."
+    ],
+    "impression": [
+      "A glioma is identified on the left side."
+    ],
+    "background": [],
+    "sources": [],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the left side.\", \"The glioma involves the thalamus.\", \"The volume of the glioma is 3.8 mL.\"], \"impression\": [\"A glioma is identified on the left side.\"], \"background\": [\"Typically, gliomas demonstrate the absence of or only a faint contrast enhancement [chunk_0416].\", \"In general, gliomas are often associated with a mass effect and cystic components [chunk_0416].\"], \"sources\": [\"chunk_0416\"]}",
+  "seconds": 18.3,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

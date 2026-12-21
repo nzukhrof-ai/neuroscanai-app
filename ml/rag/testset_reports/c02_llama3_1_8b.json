@@ -1,0 +1,36 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": false,
+    "tumor_type": {
+      "label": "no_tumor",
+      "confidence": 0.92,
+      "uncertain": false
+    },
+    "hemisphere": null,
+    "regions": [],
+    "volume_ml": null
+  },
+  "passages": [
+    "chunk_0726",
+    "chunk_0723",
+    "chunk_0350",
+    "chunk_0347"
+  ],
+  "report": {
+    "findings": [
+      "No tumor is seen."
+    ],
+    "impression": [
+      "No tumor is identified."
+    ],
+    "background": [],
+    "sources": [],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"No tumor is seen.\"], \"impression\": [\"No tumor is identified.\"], \"background\": [], \"sources\": [\"chunk_0726\", \"chunk_0723\", \"chunk_0350\", \"chunk_0347\"]}",
+  "seconds": "",
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

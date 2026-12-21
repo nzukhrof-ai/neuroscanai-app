@@ -1,0 +1,40 @@
+{
+  "card": {
+    "input_type": "2d_image",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.76,
+      "uncertain": false
+    },
+    "hemisphere": "cannot_verify",
+    "regions": [],
+    "volume_ml": null
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a glioma.",
+      "The location cannot be determined from a single image.",
+      "The tumor is on the left.",
+      "The tumor is in the right hemisphere.",
+      "The volume of the tumor is unknown."
+    ],
+    "impression": [
+      "A glioma is present."
+    ],
+    "background": [],
+    "sources": [],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a glioma.\", \"The location cannot be determined from a single image.\", \"The tumor is on the left.\", \"The tumor is in the right hemisphere.\", \"The volume of the tumor is unknown.\"], \"impression\": [\"A glioma is present.\"], \"background\": [\"Typically, gliomas demonstrate the absence of or only a faint contrast enhancement [chunk_0416].\"], \"sources\": [\"chunk_0416\"]}",
+  "seconds": 15.9,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

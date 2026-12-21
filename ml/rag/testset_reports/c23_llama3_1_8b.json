@@ -1,0 +1,47 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.99,
+      "uncertain": false
+    },
+    "hemisphere": "right",
+    "regions": [
+      "cerebellum"
+    ],
+    "volume_ml": 59.3
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a meningioma.",
+      "It is located on the right side.",
+      "It is located in the cerebellum.",
+      "The volume of the tumor is 59.3 mL."
+    ],
+    "impression": [
+      "A meningioma is present on the right side in the cerebellum."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].",
+      "In general, meningiomas are predominantly benign (WHO CNS 1/2) tumors, which are more common in females and have an incidence increasing with age [chunk_0219]."
+    ],
+    "sources": [
+      "chunk_0478",
+      "chunk_0219"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a meningioma.\", \"It is located on the right side.\", \"It is located in the cerebellum.\", \"The volume of the tumor is 59.3 mL.\"], \"impression\": [\"A meningioma is present on the right side in the cerebellum.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].\", \"In general, meningiomas are predominantly benign (WHO CNS 1/2) tumors, which are more common in females and have an incidence increasing with age [chunk_0219].\"], \"sources\": [\"chunk_0478\", \"chunk_0219\"]}",
+  "seconds": 25.2,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

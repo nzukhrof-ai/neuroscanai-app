@@ -1,0 +1,41 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.83,
+      "uncertain": false
+    },
+    "hemisphere": "midline",
+    "regions": [
+      "parietal lobe",
+      "brainstem"
+    ],
+    "volume_ml": 8.6
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the midline.",
+      "The glioma involves the parietal lobe and the brainstem."
+    ],
+    "impression": [
+      "A glioma is present on the midline.",
+      "The glioma involves the parietal lobe and the brainstem."
+    ],
+    "background": [],
+    "sources": [],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the midline.\", \"The glioma involves the parietal lobe and the brainstem.\"], \"impression\": [\"A glioma is present on the midline.\", \"The glioma involves the parietal lobe and the brainstem.\"], \"background\": [\"Typically, gliomas are lower-grade tumors.\", \"[chunk_0416]\"], \"sources\": [\"0416\"]}",
+  "seconds": 33.3,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

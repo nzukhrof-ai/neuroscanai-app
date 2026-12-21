@@ -1,0 +1,45 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.84,
+      "uncertain": false
+    },
+    "hemisphere": "midline",
+    "regions": [
+      "cerebellum"
+    ],
+    "volume_ml": 25.9
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the midline, involving the cerebellum.",
+      "The volume of the glioma is 25.9 mL."
+    ],
+    "impression": [
+      "A glioma is present on the midline, involving the cerebellum."
+    ],
+    "background": [
+      "Typically, H3G34 tumors generally demonstrate the absence of or only a faint contrast enhancement [chunk_0416].",
+      "Typically, a comprehensive MRI protocol should encompass morphological and advanced MRI sequences [chunk_0176]."
+    ],
+    "sources": [
+      "chunk_0416",
+      "chunk_0176"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the midline, involving the cerebellum.\", \"The volume of the glioma is 25.9 mL.\"], \"impression\": [\"A glioma is present on the midline, involving the cerebellum.\"], \"background\": [\"Typically, H3G34 tumors generally demonstrate the absence of or only a faint contrast enhancement [chunk_0416].\", \"Typically, a comprehensive MRI protocol should encompass morphological and advanced MRI sequences [chunk_0176].\"], \"sources\": [\"chunk_0416\", \"chunk_0176\"]}",
+  "seconds": 19.7,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}
