@@ -1,0 +1,44 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.76,
+      "uncertain": false
+    },
+    "hemisphere": "bilateral",
+    "regions": [
+      "insula",
+      "basal ganglia"
+    ],
+    "volume_ml": 1.1
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the left side in the insula and basal ganglia regions.",
+      "The volume of the glioma is 1.1 mL."
+    ],
+    "impression": [
+      "A glioma is identified in the brain."
+    ],
+    "background": [
+      "In general, gliomas are a type of brain tumor that can be difficult to distinguish from other conditions, and imaging findings should be interpreted in conjunction with clinical information [chunk_0058]."
+    ],
+    "sources": [
+      "chunk_0058"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the left side in the insula and basal ganglia regions.\", \"The volume of the glioma is 1.1 mL.\"], \"impression\": [\"A glioma is identified in the brain.\"], \"background\": [\"Typically, gliomas demonstrate the absence of or only a faint contrast enhancement [chunk_0416].\", \"In general, gliomas are a type of brain tumor that can be difficult to distinguish from other conditions, and imaging findings should be interpreted in conjunction with clinical information [chunk_0058].\"], \"sources\": [\"chunk_0416\", \"chunk_0058\"]}",
+  "seconds": 21.1,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

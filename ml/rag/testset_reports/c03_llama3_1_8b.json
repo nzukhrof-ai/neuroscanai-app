@@ -1,0 +1,49 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "pituitary",
+      "confidence": 0.8,
+      "uncertain": false
+    },
+    "hemisphere": "midline",
+    "regions": [
+      "sellar region"
+    ],
+    "volume_ml": 24.2
+  },
+  "passages": [
+    "chunk_0532",
+    "chunk_0563",
+    "chunk_0259",
+    "chunk_0544"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a pituitary tumor.",
+      "It is located in the midline.",
+      "It is located in the sellar region.",
+      "The volume of the tumor is 24.2 mL."
+    ],
+    "impression": [
+      "Pituitary tumor present.",
+      "Midline location.",
+      "Sellar region involvement.",
+      "Large tumor volume."
+    ],
+    "background": [
+      "Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532].",
+      "In general, high spatial resolution is needed to diagnose small microadenomas [chunk_0532]."
+    ],
+    "sources": [
+      "chunk_0532"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a pituitary tumor.\", \"It is located in the midline.\", \"It is located in the sellar region.\", \"The volume of the tumor is 24.2 mL.\"], \"impression\": [\"Pituitary tumor present.\", \"Midline location.\", \"Sellar region involvement.\", \"Large tumor volume.\"], \"background\": [\"Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532].\", \"In general, high spatial resolution is needed to diagnose small microadenomas [chunk_0532].\"], \"sources\": [\"chunk_0532\"]}",
+  "seconds": "",
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

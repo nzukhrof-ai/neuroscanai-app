@@ -1,0 +1,44 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "pituitary",
+      "confidence": 0.96,
+      "uncertain": false
+    },
+    "hemisphere": "left",
+    "regions": [
+      "sellar region"
+    ],
+    "volume_ml": 35.7
+  },
+  "passages": [
+    "chunk_0532",
+    "chunk_0563",
+    "chunk_0259",
+    "chunk_0544"
+  ],
+  "report": {
+    "findings": [
+      "A pituitary tumor is present on the left side.",
+      "The tumor is located in the sellar region."
+    ],
+    "impression": [
+      "A pituitary tumor is present on the left side.",
+      "The tumor volume is 35.7 mL."
+    ],
+    "background": [
+      "Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532]."
+    ],
+    "sources": [
+      "chunk_0532"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A pituitary tumor is present on the left side.\", \"The tumor is located in the sellar region.\"], \"impression\": [\"A pituitary tumor is present on the left side.\", \"The tumor volume is 35.7 mL.\"], \"background\": [\"Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532].\"], \"sources\": [\"chunk_0532\"]}",
+  "seconds": 18.1,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

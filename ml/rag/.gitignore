@@ -1,0 +1,20 @@
+# papers (copyright) and anything rebuilt by the scripts
+*.pdf
+LIBRARY/
+library/
+PARKED/
+openstax/
+chroma_db/
+chunks.jsonl
+
+# environments, secrets, models, scratch
+.venv/
+__pycache__/
+.env
+*.env
+*.gguf
+*.bin
+report_outputs/
+retrieval_results.csv
+model_comparison.csv
+sources_library_old.csv

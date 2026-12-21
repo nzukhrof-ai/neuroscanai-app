@@ -1,0 +1,48 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.83,
+      "uncertain": false
+    },
+    "hemisphere": "bilateral",
+    "regions": [
+      "temporal lobe",
+      "sellar region"
+    ],
+    "volume_ml": 2.5
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a meningioma.",
+      "It is located in the temporal lobe and sellar region.",
+      "The tumor is bilateral.",
+      "The volume of the tumor is 2.5 mL."
+    ],
+    "impression": [
+      "Meningioma is identified.",
+      "Bilateral involvement is noted."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].",
+      "In general, meningiomas have an annual incidence of 6 per 100,000 and are twice as common in the female as in the male population [chunk_0478]."
+    ],
+    "sources": [
+      "chunk_0478"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a meningioma.\", \"It is located in the temporal lobe and sellar region.\", \"The tumor is bilateral.\", \"The volume of the tumor is 2.5 mL.\"], \"impression\": [\"Meningioma is identified.\", \"Bilateral involvement is noted.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].\", \"In general, meningiomas have an annual incidence of 6 per 100,000 and are twice as common in the female as in the male population [chunk_0478].\"], \"sources\": [\"chunk_0478\"]}",
+  "seconds": 24.1,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

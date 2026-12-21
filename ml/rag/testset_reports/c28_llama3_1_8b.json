@@ -1,0 +1,45 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.48,
+      "uncertain": true
+    },
+    "hemisphere": "midline",
+    "regions": [
+      "frontal lobe"
+    ],
+    "volume_ml": 39.2
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "A meningioma is present on the midline.",
+      "The meningioma involves the frontal lobe."
+    ],
+    "impression": [
+      "Uncertain, specialist review recommended."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].",
+      "In general, most meningiomas are found in the cerebral meninges and are predominantly benign (WHO CNS 1/2) [chunk_0219]."
+    ],
+    "sources": [
+      "chunk_0478",
+      "chunk_0219"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A meningioma is present on the midline.\", \"The meningioma involves the frontal lobe.\"], \"impression\": [\"Uncertain, specialist review recommended.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].\", \"In general, most meningiomas are found in the cerebral meninges and are predominantly benign (WHO CNS 1/2) [chunk_0219].\"], \"sources\": [\"chunk_0478\", \"chunk_0219\"]}",
+  "seconds": 20.4,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

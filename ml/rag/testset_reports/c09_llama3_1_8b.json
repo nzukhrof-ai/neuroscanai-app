@@ -1,0 +1,41 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.75,
+      "uncertain": false
+    },
+    "hemisphere": "bilateral",
+    "regions": [
+      "temporal lobe",
+      "occipital lobe",
+      "thalamus"
+    ],
+    "volume_ml": 25.2
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the left side, involving the temporal lobe, occipital lobe, and thalamus.",
+      "The volume of the glioma is 25.2 mL."
+    ],
+    "impression": [
+      "A glioma is identified in the brain."
+    ],
+    "background": [],
+    "sources": [],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the left side, involving the temporal lobe, occipital lobe, and thalamus.\", \"The volume of the glioma is 25.2 mL.\"], \"impression\": [\"A glioma is identified in the brain.\"], \"background\": [\"Typically, gliomas are lower-grade tumors that do not have a mass effect or cystic components.\", \"In general, gliomas often have a smooth, non-enhancing margin on MRI [chunk_0416]\"], \"sources\": [\"chunk_0416\"]}",
+  "seconds": "",
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

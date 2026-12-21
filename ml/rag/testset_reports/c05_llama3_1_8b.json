@@ -1,0 +1,44 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.74,
+      "uncertain": false
+    },
+    "hemisphere": "left",
+    "regions": [
+      "temporal lobe",
+      "occipital lobe"
+    ],
+    "volume_ml": 2.8
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the left side, involving the temporal and occipital lobes.",
+      "The volume of the glioma is 2.8 mL."
+    ],
+    "impression": [
+      "A glioma is identified on the left side, involving the temporal and occipital lobes."
+    ],
+    "background": [
+      "Typically, gliomas are lower-grade tumors [chunk_0416]"
+    ],
+    "sources": [
+      "chunk_0416"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the left side, involving the temporal and occipital lobes.\", \"The volume of the glioma is 2.8 mL.\"], \"impression\": [\"A glioma is identified on the left side, involving the temporal and occipital lobes.\"], \"background\": [\"Typically, gliomas are lower-grade tumors.\", \"Typically, gliomas are lower-grade tumors [chunk_0416]\"], \"sources\": [\"chunk_0416\"]}",
+  "seconds": "",
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

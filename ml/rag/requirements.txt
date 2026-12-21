@@ -1,0 +1,5 @@
+pymupdf==2.3
+chromadb==1.5.9
+pandas==3.1.2
+ollama==0.6.5
+rank_bm25==0.2.2

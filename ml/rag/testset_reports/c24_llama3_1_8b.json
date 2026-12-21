@@ -1,0 +1,44 @@
+{
+  "card": {
+    "input_type": "2d_image",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.98,
+      "uncertain": false
+    },
+    "hemisphere": "cannot_verify",
+    "regions": [],
+    "volume_ml": null
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a meningioma.",
+      "The location cannot be determined from a single image.",
+      "The tumor type is meningioma."
+    ],
+    "impression": [
+      "A meningioma is identified."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumour of the central nervous system (CNS) [chunk_0478].",
+      "In general, most meningiomas are found in the cerebral meninges (82%) [chunk_0219]"
+    ],
+    "sources": [
+      "chunk_0478",
+      "chunk_0219"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a meningioma.\", \"The location cannot be determined from a single image.\", \"The tumor type is meningioma.\"], \"impression\": [\"A meningioma is identified.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumour of the central nervous system (CNS) [chunk_0478].\", \"In general, most meningiomas are found in the cerebral meninges (82%) [chunk_0219]\"], \"sources\": [\"chunk_0478\", \"chunk_0219\"]}",
+  "seconds": 20.8,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

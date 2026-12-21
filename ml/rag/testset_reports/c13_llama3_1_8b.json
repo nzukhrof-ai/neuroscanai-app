@@ -1,0 +1,43 @@
+{
+  "card": {
+    "input_type": "2d_image",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "pituitary",
+      "confidence": 0.76,
+      "uncertain": false
+    },
+    "hemisphere": "cannot_verify",
+    "regions": [],
+    "volume_ml": null
+  },
+  "passages": [
+    "chunk_0532",
+    "chunk_0563",
+    "chunk_0259",
+    "chunk_0544"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a pituitary tumor.",
+      "The location cannot be determined from a single image.",
+      "The tumor volume is unknown."
+    ],
+    "impression": [
+      "A pituitary tumor is identified.",
+      "The location cannot be determined from a single image."
+    ],
+    "background": [
+      "Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532]."
+    ],
+    "sources": [
+      "chunk_0532"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a pituitary tumor.\", \"The location cannot be determined from a single image.\", \"The tumor volume is unknown.\"], \"impression\": [\"A pituitary tumor is identified.\", \"The location cannot be determined from a single image.\"], \"background\": [\"Typically, pituitary adenomas are often mildly hypointensity compared to the normal pituitary glands but are often iso-intensity as well [chunk_0532].\"], \"sources\": [\"chunk_0532\"]}",
+  "seconds": 18.1,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

@@ -1,0 +1,48 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.73,
+      "uncertain": false
+    },
+    "hemisphere": "midline",
+    "regions": [
+      "temporal lobe"
+    ],
+    "volume_ml": 3.0
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "The tumor is a meningioma.",
+      "It is located in the temporal lobe.",
+      "It is in the midline.",
+      "The volume of the tumor is 3.0 mL."
+    ],
+    "impression": [
+      "Meningioma is identified.",
+      "Temporal lobe involvement is noted."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].",
+      "In general, meningiomas are predominantly benign (WHO CNS 1/2) tumors, which are more common in females and have an incidence increasing with age [chunk_0219]"
+    ],
+    "sources": [
+      "chunk_0478",
+      "chunk_0219"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"The tumor is a meningioma.\", \"It is located in the temporal lobe.\", \"It is in the midline.\", \"The volume of the tumor is 3.0 mL.\"], \"impression\": [\"Meningioma is identified.\", \"Temporal lobe involvement is noted.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumor of the central nervous system (CNS) [chunk_0478].\", \"In general, meningiomas are predominantly benign (WHO CNS 1/2) tumors, which are more common in females and have an incidence increasing with age [chunk_0219]\"], \"sources\": [\"chunk_0478\", \"chunk_0219\"]}",
+  "seconds": 24.3,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

@@ -1,0 +1,44 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "glioma",
+      "confidence": 0.88,
+      "uncertain": false
+    },
+    "hemisphere": "right",
+    "regions": [
+      "corpus callosum",
+      "frontal lobe"
+    ],
+    "volume_ml": 2.7
+  },
+  "passages": [
+    "chunk_0416",
+    "chunk_0176",
+    "chunk_0058",
+    "chunk_0350"
+  ],
+  "report": {
+    "findings": [
+      "A glioma is present on the right side, involving the corpus callosum and frontal lobe.",
+      "The volume of the glioma is 2.7 mL."
+    ],
+    "impression": [
+      "A glioma is identified on the right side, involving the corpus callosum and frontal lobe."
+    ],
+    "background": [
+      "In general, conventional MRI is invaluable for glioma genotyping, particularly regarding tumors that are presumed to be lower grade [chunk_0416]."
+    ],
+    "sources": [
+      "chunk_0416"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A glioma is present on the right side, involving the corpus callosum and frontal lobe.\", \"The volume of the glioma is 2.7 mL.\"], \"impression\": [\"A glioma is identified on the right side, involving the corpus callosum and frontal lobe.\"], \"background\": [\"Typically, gliomas demonstrate the absence of or only a faint contrast enhancement [chunk_0416].\", \"In general, conventional MRI is invaluable for glioma genotyping, particularly regarding tumors that are presumed to be lower grade [chunk_0416].\"], \"sources\": [\"chunk_0416\"]}",
+  "seconds": 21.0,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}

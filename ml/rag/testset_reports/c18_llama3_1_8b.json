@@ -1,0 +1,46 @@
+{
+  "card": {
+    "input_type": "3d_volume",
+    "is_brain_mri": true,
+    "tumor_present": true,
+    "tumor_type": {
+      "label": "meningioma",
+      "confidence": 0.85,
+      "uncertain": false
+    },
+    "hemisphere": "left",
+    "regions": [
+      "temporal lobe"
+    ],
+    "volume_ml": 75.1
+  },
+  "passages": [
+    "chunk_0224",
+    "chunk_0478",
+    "chunk_0219",
+    "chunk_0196"
+  ],
+  "report": {
+    "findings": [
+      "A meningioma is present on the left.",
+      "The meningioma involves the temporal lobe.",
+      "The meningioma has a volume of 75.1 mL."
+    ],
+    "impression": [
+      "A meningioma is identified on the left.",
+      "The meningioma involves the temporal lobe."
+    ],
+    "background": [
+      "Typically, meningiomas are the most common non-glial tumour of the central nervous system (CNS) [chunk_0478].",
+      "In general, meningiomas have an annual incidence of 6 per 100,000 and are twice as common in the female as in the male population [chunk_0478]."
+    ],
+    "sources": [
+      "chunk_0478"
+    ],
+    "model": "llama3.1:8b"
+  },
+  "raw_model_output": "{\"findings\": [\"A meningioma is present on the left.\", \"The meningioma involves the temporal lobe.\", \"The meningioma has a volume of 75.1 mL.\"], \"impression\": [\"A meningioma is identified on the left.\", \"The meningioma involves the temporal lobe.\"], \"background\": [\"Typically, meningiomas are the most common non-glial tumour of the central nervous system (CNS) [chunk_0478].\", \"In general, meningiomas have an annual incidence of 6 per 100,000 and are twice as common in the female as in the male population [chunk_0478].\"], \"sources\": [\"chunk_0478\"]}",
+  "seconds": 23.8,
+  "prompt_hash": "5d3b76e0b6f6",
+  "seed": 42
+}
