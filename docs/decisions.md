@@ -1298,7 +1298,7 @@ Results, v1.1, after seeing the held-out errors: not a fair held-out score.
 - Held-out set (464 sentences): 100.0% for every type and field; 0 false alarms in 51; 0 mismatches.
   Files: `results_dev_v1.1.txt`, `results_test_v1.1.txt`.
 The held-out set was used to find these errors, so it can no longer test the extractor fairly. The next fair test is real
-report sentences written by the local LLM (from Aisha), labelled before the extractor is run on them, run once.
+report sentences written by the local LLM (from Ayesha), labelled before the extractor is run on them, run once.
 
 ## Phase 3 step 2: CGVM atlas region map and mask facts (2026-12-20)
 
@@ -1433,3 +1433,123 @@ segmentation model is integrated, the stored mask must keep its labels in the Da
 instead of 0/1, and the checker reads it with `Scheme.DATASET501`, so location and size use the tumor core as decided
 (D140). D72 changes then: the mask is still uint8 on the image's grid, with values 0, 1 and 2; the viewer's overlay and the
 facts card volume must say which part they show. Until then the whole tumor is measured.
+
+## Phase 3 step 2: CGVM evaluation with injected mistakes (2026-12-20)
+
+**D146. How CGVM is evaluated without doctor labels** (owner's plan).
+`ml/evaluation/cgvm/eval_cgvm.py`: for each BraTS 2023 glioma case, correct sentences are written from its ground-truth
+mask with radiologist conventions, not the checker's zones (side by majority, bilateral at 20% on the smaller side,
+regions with 20% of the core, an untouched lobe, volume and 3D diameter rounded, crossing only when clear), and wrong
+copies are made (wrong side, wrong lobe, volume off by 30% or more, size x 1.5 or axial x 0.5, flipped crossing,
+flipped negation). `cgvm-1` judges each; counted per kind: caught, missed, cannot verify, no claim found. Runs on the
+tumor core (BraTS 2023 scheme, as decided) and on the whole tumor (the app's 0/1 masks today, D145). Full rules:
+`ml/evaluation/cgvm/README.md`.
+It runs as a Kaggle CPU notebook, because the cases are in the owner's Kaggle output: `build_kaggle_script.py` packs
+the script, unchanged copies of the backend modules and the atlas into one file (base64 zip with a SHA-256 and the
+commit); `app.models` is replaced by a stub with only `InputType`, built from the real enum and tested against it.
+Before any case is used, the first case's brain is compared with the atlas (D139) and the run stops if it looks flipped;
+every case is also checked end to end (mask bytes through `check()`) against the shortcut used for the grid.
+Backend additions for it: `CgvmReportChecker(scheme=...)` (default binary, the app is unchanged), `check_measured()`
+and `mask_facts.restatus()` (re-judging measured facts under other thresholds, tested equal to measuring again).
+What it shows and what it does not: the rules, extractor and thresholds on real tumor shapes. Truth and checker share
+the atlas, so the atlas's anatomical accuracy is not tested; the templates are easier than LLM wording; with the 2 mL
+floor a 30% volume error under about 6.7 mL is never caught (shown by tumor size in the summary).
+Results committed: summaries and CSVs with case numbers from the seeded shuffle, no case identifiers.
+
+**D147. Tuning rule, fixed before any run** (owner's decision).
+20 tuning cases and 100 other test cases (sorted, shuffled with seed 20261220). On the tuning cases a grid of 288
+settings (volume tolerance 10/15/20% and 1/2 mL, size tolerance 3/5/8 mm, involved 5/10%, not-involved distance 3/5 mm,
+side 80/90%, bilateral 1/2 mL each side) is judged on the tumor core. Chosen: the most mistakes caught while correct
+sentences wrongly flagged stay at or under 5%; ties go to the setting closest to the current defaults (sum of relative
+differences), then to the first in grid order. If no setting meets 5%, none is chosen and the owner decides. The chosen
+setting is recorded here before the test run; the test run is done once and reported as it comes out. Whether the app's
+defaults change to it is a separate decision.
+
+## Phase 3 step 2: CGVM tuning result (2026-12-20)
+
+**D148. Chosen setting from the tuning run, recorded before the test run** (owner's run on Kaggle, D147 rule).
+Tuning run on the 20 tuning cases (`MODE = "tune"`). Chosen by the D147 rule: setting 26 of the grid, which catches
+170 of 179 injected mistakes (95.0%) and wrongly flags 1 of 129 correct sentences (0.8%) on the tumor core.
+| Threshold | Chosen | Default |
+|---|---|---|
+| volume tolerance | 10% or 1.0 mL, the larger | 10% or 2.0 mL |
+| size tolerance | 5 mm | 5 mm |
+| involved | 10% (or 1 mL) | 10% |
+| not involved: distance | 3 mm | 5 mm |
+| side (left or right) | 90% | 90% |
+| bilateral | 1 mL each side | 1 mL each side |
+Only two values differ from the defaults (volume floor 1.0 mL, not-involved distance 3 mm; closeness 0.9). The defaults
+caught 168 of 179. Grid index 26 was checked against the script's grid order (same values).
+On the whole tumor (the app's 0/1 masks today), 41 of 129 correct sentences (31.8%) were wrongly flagged: measuring
+the whole tumor where the report describes the core gives wrong contradictions. This confirms D145: the stored mask
+must keep its label map so CGVM measures the tumor core.
+`thresholds.py` is not changed yet; whether the app's defaults move to this setting is decided after the test run.
+The test run (`MODE = "test"`, 100 other cases) uses this setting through `chosen_setting.json`, once.
+
+## Phase 3 step 2: CGVM test result (2026-12-21)
+
+**D149. CGVM test result on 100 unseen cases: run once, reported as it came out** (owner's run on Kaggle).
+`MODE = "test"` at commit `cfc8561`, chosen setting of D148 (`chosen_setting.json`), 100 cases never used for tuning
+(1251 found, none skipped; alignment Dice as read 0.925, flipped 0.671 / 0.806; end-to-end check: 0 mismatching cases).
+Files in `ml/evaluation/cgvm/results/`: `summary_test.txt`, `cgvm_eval_test.csv` (and the tuning files of D148).
+- Tumor core, chosen setting: caught 863 of 893 mistakes (96.6%), cannot verify 3.0% of mistakes; wrongly flagged
+  2 of 639 correct sentences (0.3%), verified 94.5%, cannot verify 5.2%; no claim found 0.0%. Volume and size mistakes
+  caught by tumor size: under 5 mL 23 of 24, 5-20 mL 120 of 120, 20-50 mL 156 of 156, 50 mL and over 100 of 100.
+- Tumor core, defaults: caught 851 of 893 (95.3%).
+- Whole tumor (the app's 0/1 masks today), chosen setting: caught 788 of 893 (88.2%); wrongly flagged 186 of 639
+  (29.1%), mostly correct volumes and sizes judged against the larger whole tumor. This confirms D145.
+Limitation: 2 of 172 wrong-side sentences were marked verified (cases 79 and 116). Both are the region form of the
+wrong side, "right frontal lobe", for large left tumors (core 44.0 and 47.2 mL) of which 4.0% and 4.4% lies across the
+midline, 1.6 mL and 2.1 mL in the right frontal lobe. That is at least 1 mL, so by D140 the right frontal lobe is
+involved, and by D144 rule 1 a region with a side is judged on that side alone: verified. The evaluation called the
+sentence wrong because under 5% of the core is on that side (`WRONG_SIDE_MAX_CORE_FRACTION`). In the same cases the
+side-only wrong sentences were contradicted and the left region sentences verified. So the checker confirms that a
+named region is involved, not that it is the main location: a report placing a large tumor in a lobe it only reaches
+by a small extension passes. Nothing was changed for this (owner's instruction); the absolute 1 mL involvement rule is
+what decides it.
+The 2 correct sentences wrongly flagged are both side sentences of large tumors with a real share across the midline:
+case 39, "left-sided", 83.8% left and 13.2 mL right; case 84, "right cerebral hemisphere", 89.5% right and 9.8 mL left.
+The evaluation's convention calls them one-sided (the smaller side under 20%); the checker's side fact is bilateral
+(neither side reaches 90%, each side has at least 1 mL), and D144 rule 2 contradicts left or right against bilateral.
+
+## Phase 3 step 1: claim extractor on real LLM sentences (2026-12-21)
+
+**D150. Held-out result of claim extractor v1.1 on real LLM sentences: run once, reported as it came out.**
+`ml/evaluation/claims/claims_llm_test.jsonl`: 189 sentences from Ayesha's 38 LLM reports (89 with no claim), labelled
+by the README rules before any extractor run (owner). Run once with `eval_claims.py` on the files of tag
+`claims-extractor-v1.1` (commit `4d6bcbc`), exported unchanged with `git archive` and run from a temporary folder; since
+the tag only `app/reports/contract.py` changed (the D143 evidence models, not used by the extractor). Labels not edited,
+nothing fixed. Output: `ml/evaluation/claims/results_llm_test_v1.1.txt`.
+- Detected and exact: location P 100.0%, R 92.1%, F1 95.9% (105 of 114); volume 100.0% (24); the set has no size or
+  midline-crossing claims. All types: P 100.0%, R 93.5%, F1 96.6%.
+- Per field: side and region R 92.1%, polarity and certainty R 93.5%; precision 100.0% everywhere.
+- False alarms: 0 of 89 no-claim sentences.
+The 9 mismatches are all missed claims, of two kinds:
+1. "Midline" as a side without a region or lesion word after it (8): "A glioma is present on the midline." (6, two of
+   them with "involving the cerebellum", where the cerebellum was found) and "Midline location." (2).
+2. "Bilateral" without a lesion word (1): "Bilateral involvement is noted."
+In the app such a sentence shows a dash ("no location claim") instead of a status, so a wrong midline or bilateral
+claim in that wording would go unchecked. Not fixed: a fix needs new sentences to be judged fairly (as D135).
+
+## Phase 3 step 1: claim extractor v1.2 (2026-12-21)
+
+**D151. v1.2 reads "midline" and "bilateral" alone as side claims; its scores are not a fair score** (owner's decision).
+v1.1 (tag `claims-extractor-v1.1`) keeps D150 as its reported result on real LLM sentences. v1.2 (tag
+`claims-extractor-v1.2`) adds to the side-only patterns in `claims.py`, for the D150 misses:
+- midline: "on the midline" (not "on the midline structures" or "on the midline shift", which are pressed on or blanked)
+  and "midline location", "midline position", "midline localization"; "in the midline" and "is bilateral" were read already.
+- bilateral: "bilateral involvement", "bilateral extension".
+Negation and hedges act on them as on other side claims ("there is no bilateral involvement" is negated). Unchanged and
+not part of this fix: "bilateral involvement of the frontal lobes" still gives a bilateral side claim and a frontal lobe
+claim without a side, as v1.1 did, not one bilateral frontal claim.
+Unit tests: 17 new sentences (13 side claims, 3 that must stay without one, 1 check), none from `claims_llm_test.jsonl`
+(a test checks it). No label was changed.
+Results, v1.2, after seeing these errors: not a fair score.
+- Dev set (178 sentences): 100.0% P/R/F1 for every type and field; 0 false alarms in 22.
+- Held-out set (464): 100.0% for every type and field; 0 false alarms in 51; 0 mismatches.
+- LLM set (189, Ayesha's 38 reports): 100.0% for every type and field; 0 false alarms in 89; 0 mismatches.
+Files: `results_dev_v1.2.txt`, `results_test_v1.2.txt`, `results_llm_test_v1.2.txt`. All three sets have now been used
+to find errors; the next fair test needs new sentences labelled before the run.
+Tag fix (owner's approval, 2026-12-21): `claims-extractor-v1.2` was first created and pushed by mistake on `85e9013`
+(still v1.1 code), because the commit had failed a line-ending check and the tag command ran anyway. It was deleted
+locally and on GitHub and created again on `254c954`, the v1.2 commit; checked on GitHub with `git ls-remote`.

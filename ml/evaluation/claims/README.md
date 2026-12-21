@@ -4,7 +4,7 @@ Written independently of the extractor. Two sets:
 - claims_dev.jsonl (178 sentences): may be seen and used while building.
 - claims_test.jsonl (464 sentences): HELD OUT. Not given to the builder; used once, after the extractor is frozen, for the reported numbers.
   It uses sentence patterns that the dev set does not contain, so it tests generalisation, not memory.
-A third set will come from real LLM reports (Aisha's RAG + local LLM), labelled with these same rules.
+A third set will come from real LLM reports (Ayesha's RAG + local LLM), labelled with these same rules.
 
 Format: one JSON object per line: {"id", "sentence", "claims": [...]}. An empty list means the sentence makes no checkable claim.
 

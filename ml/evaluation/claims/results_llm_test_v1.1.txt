@@ -1,0 +1,53 @@
+claims_llm_test.jsonl: 189 sentences
+
+Per claim type, detected:
+  location           P 100.0%  R  92.1%  F1  95.9%   (tp 105, pred 105, gold 114)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 24, pred 24, gold 24)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+
+Per claim type, exact (every field right):
+  location           P 100.0%  R  92.1%  F1  95.9%   (tp 105, pred 105, gold 114)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 24, pred 24, gold 24)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  all types          P 100.0%  R  93.5%  F1  96.6%
+
+Per field:
+  side               P 100.0%  R  92.1%  F1  95.9%   (tp 105, pred 105, gold 114)
+  region             P 100.0%  R  92.1%  F1  95.9%   (tp 105, pred 105, gold 114)
+  polarity           P 100.0%  R  93.5%  F1  96.6%   (tp 129, pred 129, gold 138)
+  certainty          P 100.0%  R  93.5%  F1  96.6%   (tp 129, pred 129, gold 138)
+
+No-claim sentences: 89; with a claim found anyway (false alarms): 0
+
+Mismatches: 9
+  c03-i2: Midline location.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c10-f1: A glioma is present on the midline.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c10-i1: A glioma is present on the midline.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c21-f1: A pituitary tumor is present on the midline.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c25-f1: A glioma is present on the midline, involving the cerebellum.
+      expected: location side=midline region=None (affirmed, definite)
+      expected: location side=None region=cerebellum (affirmed, definite)
+      got:      location side=None region=cerebellum (affirmed, definite)  "cerebellum"
+  c25-i1: A glioma is present on the midline, involving the cerebellum.
+      expected: location side=midline region=None (affirmed, definite)
+      expected: location side=None region=cerebellum (affirmed, definite)
+      got:      location side=None region=cerebellum (affirmed, definite)  "cerebellum"
+  c28-f1: A meningioma is present on the midline.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c29-i2: Midline location.
+      expected: location side=midline region=None (affirmed, definite)
+      got:      none
+  c38-i2: Bilateral involvement is noted.
+      expected: location side=bilateral region=None (affirmed, definite)
+      got:      none

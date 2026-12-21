@@ -1,0 +1,26 @@
+v1.2, after seeing these errors: not a fair score (D151)
+
+claims_llm_test.jsonl: 189 sentences
+
+Per claim type, detected:
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 114, pred 114, gold 114)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 24, pred 24, gold 24)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+
+Per claim type, exact (every field right):
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 114, pred 114, gold 114)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 24, pred 24, gold 24)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 0, pred 0, gold 0)
+  all types          P 100.0%  R 100.0%  F1 100.0%
+
+Per field:
+  side               P 100.0%  R 100.0%  F1 100.0%   (tp 114, pred 114, gold 114)
+  region             P 100.0%  R 100.0%  F1 100.0%   (tp 114, pred 114, gold 114)
+  polarity           P 100.0%  R 100.0%  F1 100.0%   (tp 138, pred 138, gold 138)
+  certainty          P 100.0%  R 100.0%  F1 100.0%   (tp 138, pred 138, gold 138)
+
+No-claim sentences: 89; with a claim found anyway (false alarms): 0
+
+Mismatches: 0

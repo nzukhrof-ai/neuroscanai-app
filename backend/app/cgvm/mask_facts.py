@@ -14,7 +14,7 @@ core (the facts say which, and why). Rules and numbers: thresholds.py.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 import numpy as np
@@ -378,4 +378,30 @@ def mask_facts(
         regions=tuple(region_facts),
         outside_atlas_fraction=_round(int((tumor_labels == 0).sum()) / n),
         filled_fraction=_round(int(tumor_filled.sum()) / n),
+    )
+
+
+def restatus(facts: MaskFacts, thresholds: Thresholds) -> MaskFacts:
+    """The same measurement judged with other thresholds (D146): region zones, side and midline
+    crossing are derived again from the measured numbers, without measuring the mask again.
+
+    Equal to calling mask_facts with these thresholds as long as core_min_ml and
+    distance_search_mm (which change what is measured) are the ones the facts were measured with.
+    """
+    sf = facts.side_facts
+    if not facts.orientation_known or sf is None:
+        return facts
+    t = thresholds
+
+    def again(ev: Evidence) -> Evidence:
+        return replace(ev, status=_status(ev.fraction, ev.volume_ml, ev.distance_mm, t))
+
+    return replace(
+        facts,
+        regions=tuple(
+            RegionFacts(r.region, again(r.overall), again(r.left), again(r.right))
+            for r in facts.regions
+        ),
+        side=_side(sf, t),
+        midline_crossing=_crossing(sf, t),
     )

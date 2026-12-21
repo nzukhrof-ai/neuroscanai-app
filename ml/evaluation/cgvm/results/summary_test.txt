@@ -1,0 +1,111 @@
+CGVM evaluation with injected mistakes: mode test
+commit cfc8561; seed 20261220; cases found 1251, used 100, skipped 0
+alignment (first case, Dice with the atlas brain): as read 0.925, front/back flipped 0.671, up/down flipped 0.806
+end-to-end check (mask bytes vs measured facts): 0 mismatching cases
+defaults: {"volume_claim_tolerance_fraction": 0.1, "volume_claim_tolerance_ml": 2.0, "size_claim_tolerance_mm": 5.0, "involved_min_fraction": 0.1, "not_involved_min_distance_mm": 5.0, "side_min_fraction": 0.9, "bilateral_min_ml_each_side": 1.0}
+
+[chosen setting, tumor core (decided target)]
+  mistakes caught: 863 of 893 (96.6%); cannot verify 3.0%
+  correct wrongly flagged: 2 of 639 (0.3%); verified 94.5%, cannot verify 5.2%
+  no claim found: 0.0% of all sentences
+  kind                  n  verified  contra  cannot  none
+  side                100        98       2       0     0
+  region              137       137       0       0     0
+  absent_region        39        37       0       2     0
+  absent_side          76        61       0      15     0
+  volume              100       100       0       0     0
+  size                100       100       0       0     0
+  crossing             87        71       0      16     0
+  wrong_side          172         2     161       9     0
+  wrong_lobe           39         0      37       2     0
+  wrong_volume_up     100         0     100       0     0
+  wrong_volume_down   100         1      99       0     0
+  wrong_size_up       100         0     100       0     0
+  wrong_size_down     100         0     100       0     0
+  wrong_crossing       87         0      71      16     0
+  negation_flipped    195         0     195       0     0
+  caught by core volume (volume and size mistakes):
+    0-5 mL       23 of 24
+    5-20 mL      120 of 120
+    20-50 mL     156 of 156
+    >= 50 mL     100 of 100
+
+[chosen setting, whole tumor (app today, D145)]
+  mistakes caught: 788 of 893 (88.2%); cannot verify 7.1%
+  correct wrongly flagged: 186 of 639 (29.1%); verified 57.7%, cannot verify 13.1%
+  no claim found: 0.0% of all sentences
+  kind                  n  verified  contra  cannot  none
+  side                100        97       3       0     0
+  region              137       137       0       0     0
+  absent_region        39        31       0       8     0
+  absent_side          76        38       0      38     0
+  volume              100         4      96       0     0
+  size                100        17      83       0     0
+  crossing             87        45       4      38     0
+  wrong_side          172         5     150      17     0
+  wrong_lobe           39         0      31       8     0
+  wrong_volume_up     100         6      94       0     0
+  wrong_volume_down   100         0     100       0     0
+  wrong_size_up       100        27      73       0     0
+  wrong_size_down     100         0     100       0     0
+  wrong_crossing       87         4      45      38     0
+  negation_flipped    195         0     195       0     0
+  caught by core volume (volume and size mistakes):
+    0-5 mL       21 of 24
+    5-20 mL      111 of 120
+    20-50 mL     146 of 156
+    >= 50 mL     89 of 100
+
+[default setting, tumor core (decided target)]
+  mistakes caught: 851 of 893 (95.3%); cannot verify 3.7%
+  correct wrongly flagged: 2 of 639 (0.3%); verified 94.4%, cannot verify 5.3%
+  no claim found: 0.0% of all sentences
+  kind                  n  verified  contra  cannot  none
+  side                100        98       2       0     0
+  region              137       137       0       0     0
+  absent_region        39        36       0       3     0
+  absent_side          76        61       0      15     0
+  volume              100       100       0       0     0
+  size                100       100       0       0     0
+  crossing             87        71       0      16     0
+  wrong_side          172         2     156      14     0
+  wrong_lobe           39         0      36       3     0
+  wrong_volume_up     100         3      97       0     0
+  wrong_volume_down   100         4      96       0     0
+  wrong_size_up       100         0     100       0     0
+  wrong_size_down     100         0     100       0     0
+  wrong_crossing       87         0      71      16     0
+  negation_flipped    195         0     195       0     0
+  caught by core volume (volume and size mistakes):
+    0-5 mL       17 of 24
+    5-20 mL      120 of 120
+    20-50 mL     156 of 156
+    >= 50 mL     100 of 100
+
+[default setting, whole tumor (app today, D145)]
+  mistakes caught: 772 of 893 (86.5%); cannot verify 8.8%
+  correct wrongly flagged: 184 of 639 (28.8%); verified 57.0%, cannot verify 14.2%
+  no claim found: 0.0% of all sentences
+  kind                  n  verified  contra  cannot  none
+  side                100        97       3       0     0
+  region              137       137       0       0     0
+  absent_region        39        24       0      15     0
+  absent_side          76        38       0      38     0
+  volume              100         6      94       0     0
+  size                100        17      83       0     0
+  crossing             87        45       4      38     0
+  wrong_side          172         5     141      26     0
+  wrong_lobe           39         0      24      15     0
+  wrong_volume_up     100         6      94       0     0
+  wrong_volume_down   100         0     100       0     0
+  wrong_size_up       100        27      73       0     0
+  wrong_size_down     100         0     100       0     0
+  wrong_crossing       87         4      45      38     0
+  negation_flipped    195         0     195       0     0
+  caught by core volume (volume and size mistakes):
+    0-5 mL       21 of 24
+    5-20 mL      111 of 120
+    20-50 mL     146 of 156
+    >= 50 mL     89 of 100
+
+runtime 1050 s

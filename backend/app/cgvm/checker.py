@@ -418,9 +418,17 @@ class CgvmReportChecker(ReportChecker):
     name = "cgvm-1"
     is_mock = False
 
-    def __init__(self, atlas: Atlas | None = None, thresholds: Thresholds = THRESHOLDS) -> None:
+    def __init__(
+        self,
+        atlas: Atlas | None = None,
+        thresholds: Thresholds = THRESHOLDS,
+        scheme: Scheme = Scheme.BINARY,
+    ) -> None:
+        """scheme: how the stored mask is labelled. BINARY for the app's 0/1 masks (D72); the
+        evaluation passes the ground truth's scheme so the tumor core is measured (D146)."""
         self._atlas = atlas
         self._t = thresholds
+        self._scheme = scheme
 
     def measure(self, mask: MaskFile) -> MaskFacts:
         """Rule 6 (D144): raises ValueError (MaskReadError, GridError, EmptyMaskError or a label
@@ -430,7 +438,7 @@ class CgvmReportChecker(ReportChecker):
         return mask_facts(
             voxels,
             affine,
-            Scheme.BINARY,
+            self._scheme,
             orientation_known=known,
             atlas=self._atlas if self._atlas is not None or not known else load_atlas(),
             thresholds=self._t,
@@ -456,6 +464,14 @@ class CgvmReportChecker(ReportChecker):
                 reason = NO_MASK
             except ValueError:
                 reason = UNREADABLE
+        return self._checks(report, measured, reason)
+
+    def check_measured(self, report: Report, measured: MaskFacts) -> Checks:
+        """Check a report against facts already measured (the evaluation measures each case once
+        and judges it under several threshold settings, D146)."""
+        return self._checks(report, measured, None)
+
+    def _checks(self, report: Report, measured: MaskFacts | None, reason: str | None) -> Checks:
         return Checks(
             findings=[self._check(s, measured, reason) for s in report.findings],
             impression=[self._check(s, measured, reason) for s in report.impression],

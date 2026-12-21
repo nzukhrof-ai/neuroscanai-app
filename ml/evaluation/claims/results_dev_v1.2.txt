@@ -1,0 +1,26 @@
+v1.2, after seeing these errors: not a fair score (D151)
+
+claims_dev.jsonl: 178 sentences
+
+Per claim type, detected:
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 153, pred 153, gold 153)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 11, pred 11, gold 11)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 15, pred 15, gold 15)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 15, pred 15, gold 15)
+
+Per claim type, exact (every field right):
+  location           P 100.0%  R 100.0%  F1 100.0%   (tp 153, pred 153, gold 153)
+  volume             P 100.0%  R 100.0%  F1 100.0%   (tp 11, pred 11, gold 11)
+  size               P 100.0%  R 100.0%  F1 100.0%   (tp 15, pred 15, gold 15)
+  midline_crossing   P 100.0%  R 100.0%  F1 100.0%   (tp 15, pred 15, gold 15)
+  all types          P 100.0%  R 100.0%  F1 100.0%
+
+Per field:
+  side               P 100.0%  R 100.0%  F1 100.0%   (tp 153, pred 153, gold 153)
+  region             P 100.0%  R 100.0%  F1 100.0%   (tp 153, pred 153, gold 153)
+  polarity           P 100.0%  R 100.0%  F1 100.0%   (tp 194, pred 194, gold 194)
+  certainty          P 100.0%  R 100.0%  F1 100.0%   (tp 194, pred 194, gold 194)
+
+No-claim sentences: 22; with a claim found anyway (false alarms): 0
+
+Mismatches: 0
