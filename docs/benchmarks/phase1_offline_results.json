@@ -2,7 +2,7 @@
   "schema_version": 1,
   "title": "Offline evaluation of the 2D models this app runs",
   "label": "Offline evaluation on held-out test sets. The app runs the model files produced by that run; their SHA-256 is shown.",
-  "recorded_on": "2026-12-23",
+  "recorded_on": "2026-12-22",
   "source": "gate_results.json from Kaggle notebook738aba0cc8 (ml/training/gate_kaggle.py, run 2026-12-15); results.json and cls4_report.md from Colab NeuroScanAI_2D_4class_Colab (ml/training/cls4_colab.py, run 2026-12-18); downloaded by the owner 2026-12-22. SHA-256 recorded 2026-12-22 (backend/app/inference/real2d/manifest.py).",
   "metric_definitions": {
     "balanced_accuracy": "Mean of the recall of each class present in the set; fair when classes have different sizes.",
