@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.services.audit import AuditEvent, record_event
 from app.services.storage import FileStore
+from app.worker.errors import ErrorCode
 
 # Opening a result fetches two files. Each can be hundreds of MB and is decrypted here.
 DOWNLOADS_PER_USER = Limit("scan-file-user", 300, 60 * 60)
@@ -101,6 +102,18 @@ def find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
     )
 
 
+def has_file(scan: Scan, kind: FileKind) -> bool:
+    """A finished scan has its image (and perhaps a mask). A scan the gatekeeper could not confirm
+    as a brain MRI keeps its image so the user can look at it (D156), never a mask."""
+    if scan.status is ScanStatus.DONE:
+        return True
+    return (
+        kind is FileKind.IMAGE
+        and scan.status is ScanStatus.REJECTED
+        and scan.error_code == ErrorCode.NOT_BRAIN_MRI
+    )
+
+
 def open_own_file(
     db: Session,
     store: FileStore,
@@ -122,7 +135,7 @@ def open_own_file(
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)
-    stored = find_file(db, scan, kind) if scan.status is ScanStatus.DONE else None
+    stored = find_file(db, scan, kind) if has_file(scan, kind) else None
     if stored is None:
         raise FileNotAvailableError
 

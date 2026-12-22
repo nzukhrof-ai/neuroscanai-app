@@ -69,6 +69,11 @@ uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-se
 uv run python -m app.worker
 # Without it, uploads stay "queued"; a queued upload is deleted after 1 hour (expired).
 # Stop with Ctrl+C. Several workers may run at once.
+# 2D images (JPG, PNG, one DICOM slice) are analysed by the real models (D152). Their files are not in
+# the repository: set GATE2_MODEL_DIR and CLS4_MODEL_DIR in .env to the folders that hold them (for
+# example D:\models\gate2 and D:\models\cls4). The worker loads them once at start-up (about 35 s);
+# without them every 2D upload fails with "The analysis model is not available on this server".
+# 3D scans still use the test model mock-1.
 
 # 5. Frontend (second terminal)
 cd frontend
@@ -158,6 +163,9 @@ cd backend
 uv run pytest
 uv run ruff check .
 uv run mypy app tests
+$env:RUN_REAL_MODELS="1"; uv run pytest tests/test_real2d_local.py
+                                  # the real 2D model files on synthetic pictures (needs the .env folders above);
+                                  # skipped otherwise, and in CI, which cannot hold the weights
 
 cd frontend
 npm test

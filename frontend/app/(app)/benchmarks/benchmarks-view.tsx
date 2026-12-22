@@ -20,6 +20,8 @@ export const METRIC_NAMES: Record<MetricName, string> = {
   ece: "Calibration error (ECE)",
   accept_rate: "Brain MRI accepted",
   reject_rate: "Other images refused",
+  missed_tumor: "Tumor called no tumor",
+  no_tumor_recall: "No tumor recognised",
 };
 const ORDER = Object.keys(METRIC_NAMES) as MetricName[];
 
@@ -82,10 +84,22 @@ function ResultsTable({ label, results }: { label: string; results: BenchmarkRes
                   ))}
                 </dl>
               </td>
-              <td className={cn(CELL, "min-w-52")}>
-                <p className="whitespace-nowrap tabular-nums">{dayText(result.recorded_on)}</p>
+              <td className={cn(CELL, "min-w-64")}>
+                <p className="whitespace-nowrap tabular-nums">{dayText(result.evaluated_on)}</p>
                 <p className="mt-1 text-12 text-muted">{result.label}</p>
-                <p className="mt-1 text-12 text-muted">{result.evaluated_in}</p>
+                {result.model_files.length ? (
+                  <details className="mt-1 text-12">
+                    <summary className="cursor-pointer text-accent">Model files (SHA-256)</summary>
+                    <ul className="mt-1 grid gap-1">
+                      {result.model_files.map((entry) => (
+                        <li key={entry.file}>
+                          <span className="text-text">{entry.file}</span>
+                          <span className="block font-mono break-all text-muted">{entry.sha256}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
               </td>
             </tr>
           ))}
@@ -104,8 +118,9 @@ function Results({ data }: { data: Evaluations }) {
       <Alert tone="info">
         <AlertTitle>{data.label}</AlertTitle>
         <AlertDescription className="text-text">
-          {data.title}, recorded {data.recorded_on ? dayText(data.recorded_on) : "on an unknown date"}. These figures
-          describe models tested outside the app. They say nothing about any result shown in this app.
+          {data.title}, recorded {data.recorded_on ? dayText(data.recorded_on) : "on an unknown date"}. The figures
+          were measured on test sets before the models were put into the app. They describe those sets, not any
+          single result shown in this app.
         </AlertDescription>
       </Alert>
       {chosen.length ? (
@@ -146,7 +161,7 @@ function Results({ data }: { data: Evaluations }) {
   );
 }
 
-/** Offline results measured on Kaggle (docs/benchmarks/), never figures about this app's model. */
+/** Offline results on held-out test sets (docs/benchmarks/), with the model files the app runs. */
 export function BenchmarksView() {
   const { client } = useSession();
   const [state, setState] = useState<State>({ state: "loading" });

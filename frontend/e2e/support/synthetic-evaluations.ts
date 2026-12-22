@@ -1,17 +1,16 @@
 import type { BenchmarkResult, Evaluations } from "../../lib/api/evaluations";
 
-// No results file is committed until Phase 3 (D130), so GET /evaluations answers "none yet".
+// The answer when there is no results file (D130); the app has one again since Phase 3 (D159).
 export const NO_EVALUATIONS: Evaluations = {
   available: false,
   title: null,
-  label: "Offline evaluation on Kaggle, not the model running in this app",
+  label: "Offline evaluation on held-out test sets. The app runs the model files produced by that run; their SHA-256 is shown.",
   recorded_on: null,
   metric_definitions: {},
   results: [],
   limitations: [],
 };
 
-const LABEL = NO_EVALUATIONS.label;
 const DAY = "2026-12-15";
 
 function made(id: string, change: Partial<BenchmarkResult>): BenchmarkResult {
@@ -24,10 +23,12 @@ function made(id: string, change: Partial<BenchmarkResult>): BenchmarkResult {
     n_cases: 400,
     n_per_class: null,
     metrics: { balanced_accuracy: 0.912, macro_f1: 0.905, ece: 0.031 },
+    evaluated_on: DAY,
     evaluated_in: "made-up notebook",
+    model_files: [{ file: "made-up/model.pt", sha256: "0".repeat(64) }],
     note: null,
     recorded_on: DAY,
-    label: LABEL,
+    label: `Offline evaluation on held-out test sets (15 Dec 2026, made-up notebook). The app runs the model files produced by that run; their SHA-256 is shown.`,
     ...change,
   };
 }
@@ -37,7 +38,7 @@ export function madeUpEvaluations(): Evaluations {
   return {
     available: true,
     title: "Offline evaluation (made up)",
-    label: LABEL,
+    label: NO_EVALUATIONS.label,
     recorded_on: DAY,
     metric_definitions: {
       balanced_accuracy: "Mean of the recall of every class.",

@@ -17,10 +17,11 @@ from starlette.requests import ClientDisconnect, Request
 from app.api.cookies import CSRF_HEADER
 from app.core.rate_limit import Limit, RateLimiter, RedisContext
 from app.core.time import utcnow
-from app.inference.contract import FactsCard, Hemisphere
+from app.inference.contract import FactsCard, Finding, Hemisphere
 from app.models import (
     Analysis,
     FileKind,
+    InputType,
     Scan,
     ScanStatus,
     StoredFile,
@@ -40,6 +41,7 @@ from app.services.uploads import Refusal, UploadRefusedError
 from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
+from tests.fake_two_d import FakeTwoD
 from tests.helpers import PASSWORD, add_user, audit_events
 
 OCTET = {"Content-Type": "application/octet-stream"}
@@ -407,26 +409,36 @@ def test_status_needs_a_signed_in_user(client: TestClient) -> None:
     assert client.get(f"/scans/{uuid.uuid4()}").status_code == 401
 
 
-def test_analyzer_info_says_the_mock_is_active(client: TestClient, db: Session) -> None:
+def test_analyzer_info_says_2d_is_real_and_3d_still_the_mock(
+    client: TestClient, db: Session
+) -> None:
     assert client.get("/scans/analyzer").status_code == 401
     sign_in(client, db)
-    assert client.get("/scans/analyzer").json() == {"name": "mock-1", "mock": True}
+    assert client.get("/scans/analyzer").json() == {
+        "image_2d": {"name": "gate2-cls4-v1", "mock": False, "files": [], "gate": None},
+        "volume_3d": {"name": "mock-1", "mock": True, "files": [], "gate": None},
+    }
 
 
-def test_analyzer_info_follows_the_active_analyzer(
+def test_analyzer_info_follows_the_registry(
     client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.inference import registry
     from app.inference.mock import MockAnalyzer
 
-    class RealModel(MockAnalyzer):  # stands in for a Phase 3 model
-        name = "real-1"
+    class RealModel(MockAnalyzer):  # stands in for the real 3D model
+        name = "real-3d"
         is_mock = False
 
     monkeypatch.setitem(registry.ANALYZERS, RealModel.name, RealModel)
-    monkeypatch.setattr(registry, "DEFAULT_ANALYZER", RealModel.name)
+    monkeypatch.setitem(registry.ANALYZER_FOR, InputType.VOLUME_3D, RealModel.name)
     sign_in(client, db)
-    assert client.get("/scans/analyzer").json() == {"name": "real-1", "mock": False}
+    assert client.get("/scans/analyzer").json()["volume_3d"] == {
+        "name": "real-3d",
+        "mock": False,
+        "files": [],
+        "gate": None,
+    }
 
 
 def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session) -> None:
@@ -474,10 +486,11 @@ def test_status_shows_fixed_messages_and_notices(client: TestClient, db: Session
 def test_status_returns_the_whole_facts_card_from_the_worker(
     client: TestClient, db: Session, storage: Path
 ) -> None:
-    """Upload, run the real worker step (real child, real mock), read the result."""
+    """Upload, run the real worker step (real child, a stand-in for the 2D models), read the
+    result."""
     sign_in(client, db)
     scan_id = client.post("/scans", content=synthetic.png(), headers=OCTET).json()["scan_id"]
-    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id))
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id), two_d=FakeTwoD())
 
     body = client.get(f"/scans/{scan_id}").json()
     assert body["status"] == "done"
@@ -485,16 +498,28 @@ def test_status_returns_the_whole_facts_card_from_the_worker(
     card = FactsCard.model_validate_json(json.dumps(body["facts"]))
     assert list(body["facts"]) == list(FactsCard.model_fields)
     assert card.hemisphere in (None, Hemisphere.CANNOT_VERIFY)  # 2D: never a side
+    assert card.mask_file is None  # 2D: no outline yet (D155)
     assert body["uncertain"] == (UNCERTAIN_NOTICE if is_uncertain(card) else None)
     assert body["disclaimer"] == DISCLAIMER
+    analyzer = body["analyzer"]
+    assert (analyzer["name"], analyzer["mock"]) == ("gate2-cls4-v1", False)
+    assert [f["model"] for f in analyzer["files"]] == ["gate2-resnet18", "cls4-convnext-tiny"]
+    assert analyzer["gate"] == {"probability": 0.9991, "threshold": 0.9975519776344299}
 
     blank = client.post("/scans", content=synthetic.png(blank=True), headers=OCTET).json()
-    process_scan(db, FileStore(storage, MASTER), uuid.UUID(blank["scan_id"]))
+    refusing = FakeTwoD(finding=Finding(is_brain_mri=False), gate_probability=0.08)
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(blank["scan_id"]), two_d=refusing)
     body = client.get(f"/scans/{blank['scan_id']}").json()
     assert body["status"] == "rejected"
     assert body["error"] == ERROR_MESSAGES["not_brain_mri"]
     assert body["facts"]["is_brain_mri"] is False
     assert body["uncertain"] is None
+    assert body["analyzer"]["gate"]["probability"] == 0.08  # shown for review (D156)
+    # The kept image can be opened; there is no mask.
+    image = client.get(f"/scans/{blank['scan_id']}/image")
+    assert image.status_code == 200
+    assert image.content.startswith(b"\x89PNG")
+    assert client.get(f"/scans/{blank['scan_id']}/mask").status_code == 404
 
 
 def test_audit_details_hold_no_file_content_or_names(client: TestClient, db: Session) -> None:

@@ -3,10 +3,28 @@
 import { apiClient, type ApiClient } from "./client";
 import type { PostFileOptions } from "./post-file";
 
+/** One model file that made a result, with its SHA-256 (D157). */
+export interface ModelFile {
+  model: string;
+  version: string;
+  file: string;
+  sha256: string;
+}
+
 export interface AnalyzerInfo {
   name: string;
   /** True while a stand-in model runs: its results mean nothing medically (D85). */
   mock: boolean;
+  /** The real models only; empty for the mock and in lists. */
+  files?: ModelFile[];
+  /** The gatekeeper's answer: a brain MRI if probability >= threshold. Null for the mock. */
+  gate?: { probability: number; threshold: number } | null;
+}
+
+/** GET /scans/analyzer: what new uploads are analysed with, by kind of upload. */
+export interface AnalyzersInfo {
+  image_2d: AnalyzerInfo;
+  volume_3d: AnalyzerInfo;
 }
 
 export interface UploadedScan {
@@ -154,7 +172,7 @@ function scanPath(id: string): string {
 
 export function scansApi(client: ApiClient = apiClient()) {
   return {
-    analyzer: async () => (await client.request<AnalyzerInfo>("GET", "/scans/analyzer")).data,
+    analyzer: async () => (await client.request<AnalyzersInfo>("GET", "/scans/analyzer")).data,
     /** One's own scans, newest first. */
     list: async (options: ScanFilters & { limit: number; after?: string }, signal?: AbortSignal) => {
       const params = new URLSearchParams({ limit: String(options.limit) });

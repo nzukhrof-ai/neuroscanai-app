@@ -7,7 +7,7 @@ import { madeUpHistory } from "@/e2e/support/fake-api";
 import type { User } from "@/lib/api/auth";
 import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { ScanListItem } from "@/lib/api/scans";
+import type { AnalyzersInfo, ScanListItem } from "@/lib/api/scans";
 import { SessionProvider } from "@/lib/session/session-provider";
 
 import { AppShell, DISCLAIMER } from "./app-shell";
@@ -29,13 +29,12 @@ const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", t
 
 let history: ScanListItem[] = [];
 
-const MOCK_ANALYZER = { name: "mock-1", mock: true };
+const MOCK = { name: "mock-1", mock: true };
+const REAL_2D = { name: "gate2-cls4-v1", mock: false };
+// As the API answers today: real models for 2D images, the mock for 3D volumes.
+const ANALYZERS: AnalyzersInfo = { image_2d: REAL_2D, volume_3d: MOCK };
 
-function fakeClient(
-  user: User,
-  fail: Partial<Record<string, ApiError>> = {},
-  analyzer: { name: string; mock: boolean } = MOCK_ANALYZER,
-) {
+function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}, analyzer: AnalyzersInfo = ANALYZERS) {
   const calls: string[] = [];
   const client: ApiClient = {
     async request<T>(method: Method, path: string) {
@@ -66,7 +65,7 @@ async function renderShell(
   user: User,
   children = <p>Page body</p>,
   fail = {},
-  analyzer = MOCK_ANALYZER,
+  analyzer: AnalyzersInfo = ANALYZERS,
 ) {
   const fake = fakeClient(user, fail, analyzer);
   render(
@@ -204,12 +203,19 @@ describe("pages", () => {
 
   it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {
     await renderShell(CLINICIAN, <Dashboard />);
-    expect((await screen.findByText(/test model \(mock-1\)/)).textContent).toContain(
-      "no medical meaning",
+    const notice = (await screen.findByText(/test model \(mock-1\)/)).textContent;
+    expect(notice).toBe(
+      "3D scans currently use a test model (mock-1). Its results have no medical meaning. 2D images use the trained models.",
     );
     cleanup();
 
-    const { calls } = await renderShell(CLINICIAN, <Dashboard />, {}, { name: "real-1", mock: false });
+    await renderShell(CLINICIAN, <Dashboard />, {}, { image_2d: MOCK, volume_3d: MOCK });
+    expect((await screen.findByText(/test model \(mock-1\)/)).textContent).toBe(
+      "Analyses currently use a test model (mock-1). Its results have no medical meaning.",
+    );
+    cleanup();
+
+    const { calls } = await renderShell(CLINICIAN, <Dashboard />, {}, { image_2d: REAL_2D, volume_3d: REAL_2D });
     await waitFor(() => expect(calls).toContain("GET /scans/analyzer"));
     expect(screen.queryByText(/test model/)).toBeNull();
     cleanup();

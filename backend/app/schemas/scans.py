@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.inference.contract import FactsCard, TumorLabel
 from app.inference.registry import is_mock
@@ -40,6 +40,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
     ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
     ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
+    ErrorCode.MODEL_UNAVAILABLE: (
+        "The analysis model is not available on this server. Ask the administrator to check the "
+        "model files, then upload the scan again."
+    ),
     ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
     # Never "this is not a brain MRI": the real gatekeeper refuses about 0.8% of real brain scans.
     ErrorCode.NOT_BRAIN_MRI: (
@@ -76,9 +80,56 @@ ERROR_MESSAGES: dict[str, str] = {
 GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
 
 
+class ModelFileOut(BaseModel):
+    """One model file that made a result (D157)."""
+
+    model: str
+    version: str
+    file: str
+    sha256: str
+
+
+class GateOut(BaseModel):
+    """The gatekeeper's answer: a brain MRI if probability >= threshold."""
+
+    probability: float
+    threshold: float
+
+
 class AnalyzerOut(BaseModel):
     name: str
     mock: bool
+    # The real models only (empty for the mock and in lists): every file used, and the
+    # gatekeeper's probability, shown also when the scan was not accepted (D156).
+    files: list[ModelFileOut] = []
+    gate: GateOut | None = None
+
+
+class AnalyzersOut(BaseModel):
+    """Which analyzer new uploads get, by kind of upload."""
+
+    image_2d: AnalyzerOut
+    volume_3d: AnalyzerOut
+
+
+class _StoredDetails(BaseModel):
+    """analyses.model_details as written by app/inference/real2d/predict.py."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    files: list[ModelFileOut]
+    gate: GateOut
+
+
+def analyzer_out(analysis: Analysis) -> AnalyzerOut:
+    out = AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
+    if analysis.model_details is None:
+        return out
+    try:
+        details = _StoredDetails.model_validate(analysis.model_details)
+    except ValidationError:
+        return out  # written by this code, so not expected; the result itself is still valid
+    return out.model_copy(update={"files": details.files, "gate": details.gate})
 
 
 class ScanUploadedOut(BaseModel):
@@ -167,9 +218,7 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         error=error_message(scan.error_code),
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
-        analyzer=AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
-        if analysis
-        else None,
+        analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
         created_at=scan.created_at,
         finished_at=scan.finished_at,

@@ -312,9 +312,13 @@ Deletes one of your own scans for good, in any state: image, outline, result, re
 undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 
 ### `GET /scans/analyzer`
-Signed in. 200 `{"name": "mock-1", "mock": true}`: the analyzer new uploads are analysed with,
-and whether it is a test model whose results mean nothing medically. The interface shows a notice
-while `mock` is true (D85); it disappears by itself when Phase 3 makes a real model the default.
+Signed in. 200, per kind of upload (D152):
+```json
+{"image_2d": {"name": "gate2-cls4-v1", "mock": false, "files": [], "gate": null},
+ "volume_3d": {"name": "mock-1", "mock": true, "files": [], "gate": null}}
+```
+The analyzer new uploads of each kind are analysed with, and whether it is a test model whose results mean nothing
+medically. The dashboard shows a notice while either `mock` is true (D85). `files` and `gate` are filled only on a result.
 
 ### `GET /scans/{id}`
 200:
@@ -340,7 +344,18 @@ show it as the reason, and never mark left, right or any other direction on the 
 Polling is not written to the audit log.
 
 `analyzer` is the model that made this result (null until there is one), not the one new uploads go
-to; say that the result has no medical meaning while its `mock` is true (D95).
+to; say that the result has no medical meaning while its `mock` is true (D95). For the real 2D models (D153, D157):
+```json
+{"name": "gate2-cls4-v1", "mock": false,
+ "files": [{"model": "gate2-resnet18", "version": "v1", "file": "gate2_resnet18.zip", "sha256": "<64 hex>"}],
+ "gate": {"probability": 0.9991, "threshold": 0.9976}}
+```
+`files` lists every model file with its SHA-256; `gate` is the gatekeeper's score and threshold, also on a scan it
+refused. Both are empty or null for the mock and older results.
+
+A 2D upload fails with `The analysis model is not available on this server. Ask the administrator to check the model
+files, then upload the scan again.` when the model files are missing or fail their checks (`model_unavailable`); never
+with a made-up result.
 
 `facts` is set when the status is `done`, and also when it is `rejected` because the scan is not a
 brain MRI. Every key is always present (D69):
@@ -362,7 +377,7 @@ brain MRI. Every key is always present (D69):
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
-| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor |
+| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is null too, as there is no 2D outline yet (D155) |
 | 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
@@ -371,11 +386,13 @@ brain MRI. Every key is always present (D69):
 `GET /scans/{id}/mask`. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
 for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
 column, 1) of the stored PNG (D72). When the orientation is not recorded, and always for PNG/JPEG, the qform and sform
-codes are 0, "not known" (D122). Results now come from the mock analyzer `mock-1` (D71): they
-show the format, not a diagnosis.
+codes are 0, "not known" (D122). 3D results still come from the mock analyzer `mock-1` (D71): they
+show the format, not a diagnosis. 2D results come from the real models (D152).
 
 ### `GET /scans/{id}/image` and `GET /scans/{id}/mask`
-The cleaned image and the tumor mask of one of your own finished scans (D95). 200 with the file itself:
+The cleaned image and the tumor mask of one of your own finished scans (D95). The image is also served for a 2D scan
+the gatekeeper refused (`rejected`, "We could not confirm this is a brain MRI"), so the user sees what was refused
+(D156); it never has a mask. 200 with the file itself:
 
 | File | `Content-Type` | Format |
 |---|---|---|
@@ -388,7 +405,7 @@ itself. If the connection breaks off before that size, the file is incomplete: s
 
 | Status | When |
 |---|---|
-| 404 | `Scan not found.` (missing, or not yours); `There is no image for this scan.` (not finished, failed or rejected); `There is no tumor outline for this scan.` (no tumor found) |
+| 404 | `Scan not found.` (missing, or not yours); `There is no image for this scan.` (not finished, failed, or rejected for another reason than D156); `There is no tumor outline for this scan.` (no tumor found) |
 | 429 | More than 300 files an hour per account (`Retry-After`) |
 | 500 | The stored file is missing or failed its integrity check |
 

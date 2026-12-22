@@ -2,6 +2,7 @@
 and the sweep. Real database, Redis and child processes; synthetic data only."""
 
 import gzip
+import io
 import json
 import os
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 import pytest
+from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -37,6 +39,7 @@ from app.worker.parsing.clean import ImageFormat
 from app.worker.protocol import ChildReport, encode
 from app.worker.sandbox import Outcome, SandboxResult
 from tests import synthetic
+from tests.fake_two_d import GLIOMA, FakeTwoD
 from tests.helpers import add_user, audit_events
 from tests.synthetic import IDENTIFYING
 
@@ -89,7 +92,8 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     quarantine = _files(db, scan, FileKind.QUARANTINE)[0]
     quarantine_path = store.path_for(quarantine.id)
 
-    process.process_scan(db, store, scan.id)
+    two_d = FakeTwoD()
+    process.process_scan(db, store, scan.id, two_d=two_d)
 
     db.refresh(scan)
     assert scan.status is ScanStatus.DONE
@@ -104,18 +108,26 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     assert clean.startswith(b"\x89PNG")
     assert b"SYNTHETIC" not in clean
 
-    # The facts card from the real mock, and the mask exactly when it found a tumor.
+    # The 2D models got the clean pixels; a 2D tumor has no outline (D155).
+    [picture] = two_d.pictures
+    with Image.open(io.BytesIO(clean)) as decoded:
+        assert np.array_equal(picture, np.asarray(decoded.convert("L")))
     [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
-    assert analysis.model_name == "mock-1"
+    assert analysis.model_name == "gate2-cls4-v1"
+    assert analysis.model_details is not None
+    assert analysis.model_details["gate"]["probability"] == 0.9991
     card = FactsCard.model_validate_json(json.dumps(analysis.facts))
     assert card.input_type is InputType.IMAGE_2D
-    masks = _files(db, scan, FileKind.MASK)
-    assert len(masks) == (1 if card.tumor_present else 0)
-    if masks:
-        assert card.mask_file == f"masks/{masks[0].id}.nii.gz"
-        assert card.hemisphere is Hemisphere.CANNOT_VERIFY  # 2D
-        assert card.regions == []
-    expected = sorted(f"{f.id.hex}.enc" for f in [image, *masks])
+    assert card.tumor_type is not None
+    assert (card.tumor_type.label, card.tumor_type.confidence) == (TumorLabel.GLIOMA, 0.91)
+    assert (card.hemisphere, card.regions, card.volume_ml, card.mask_file) == (
+        Hemisphere.CANNOT_VERIFY,
+        [],
+        None,
+        None,
+    )
+    assert _files(db, scan, FileKind.MASK) == []
+    expected = [f"{image.id.hex}.enc"]
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
@@ -302,7 +314,7 @@ def test_no_tumor_stores_no_mask(
     }
 
 
-def test_not_a_brain_mri_is_rejected_and_only_the_card_is_kept(
+def test_not_a_brain_mri_is_rejected_and_keeps_the_card_and_the_image(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
     scan = _nifti_scan(db, store, redis, user)
@@ -311,8 +323,10 @@ def test_not_a_brain_mri_is_rejected_and_only_the_card_is_kept(
     )
     db.refresh(scan)
     assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NOT_BRAIN_MRI)
-    assert db.scalars(select(StoredFile)).all() == []  # no image, no mask, no quarantine
-    assert _on_disk(store) == []
+    # The image stays, so the user can look at what could not be confirmed (D156); no mask.
+    [image] = db.scalars(select(StoredFile)).all()
+    assert image.kind is FileKind.IMAGE
+    assert store.read_all(image, max_bytes=1000) == IMAGE_BYTES
     assert _card(db, scan) == {
         "input_type": "3d_volume",
         "is_brain_mri": False,
@@ -330,11 +344,108 @@ def test_a_single_dicom_slice_claims_no_location_whatever_the_model_says(
 ) -> None:
     # A single DICOM slice has an orientation, but is still 2D: no side, no regions (D70).
     scan = _upload(db, store, redis, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
-    sandbox = _answer(TUMOR, mask=True, input_type=InputType.IMAGE_2D)
-    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    two_d = FakeTwoD(finding=TUMOR)  # a side and a region the card must not repeat
+    process.process_scan(db, store, scan.id, two_d=two_d)
     card = _card(db, scan)
     assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], None)
-    assert card["tumor_present"] is True
+    assert (card["tumor_present"], card["mask_file"]) == (True, None)
+
+    # The models saw the slice as the training images were made (D154): the RAS+ slice turned
+    # by np.rot90 and clipped to the 0.5 and 99.5 percentiles.
+    [image] = _files(db, scan, FileKind.IMAGE)
+    stored = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(image, max_bytes=10**7)))
+    voxels = np.asarray(stored.get_fdata(), dtype=np.float32)
+    thin = [axis for axis, size in enumerate(voxels.shape) if size == 1]
+    plane = np.rot90(np.take(voxels, 0, axis=thin[0]))
+    low, high = np.percentile(plane, [0.5, 99.5])
+    expected = (np.clip((plane - low) / max(high - low, 1e-6), 0, 1) * 255).astype(np.uint8)
+    [picture] = two_d.pictures
+    assert np.array_equal(picture, expected)
+
+
+@pytest.mark.parametrize(
+    "code", [ErrorCode.MODEL_UNAVAILABLE, ErrorCode.TIMEOUT, ErrorCode.ANALYSIS_FAILED]
+)
+def test_a_2d_scan_fails_with_the_inference_error_and_keeps_nothing(
+    db: Session, store: FileStore, redis: RedisContext, user: User, code: ErrorCode
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=FakeTwoD(error=code))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, code)
+    assert db.scalars(select(StoredFile)).all() == []
+    assert db.scalars(select(Analysis)).all() == []
+    assert _on_disk(store) == []
+
+
+def test_a_2d_scan_without_models_fails_and_never_uses_the_mock(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id)  # no 2D analysis given
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.MODEL_UNAVAILABLE)
+    assert db.scalars(select(Analysis)).all() == []
+
+
+def test_a_2d_image_the_gatekeeper_refuses_keeps_its_image_and_the_score(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    two_d = FakeTwoD(finding=Finding(is_brain_mri=False), gate_probability=0.42)
+    process.process_scan(db, store, scan.id, two_d=two_d)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NOT_BRAIN_MRI)
+    assert [f.kind for f in db.scalars(select(StoredFile))] == [FileKind.IMAGE]
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.facts["is_brain_mri"] is False
+    assert analysis.facts["tumor_type"] is None
+    assert analysis.model_details is not None
+    assert analysis.model_details["gate"]["probability"] == 0.42
+
+
+def test_a_3d_volume_still_uses_the_mock_and_not_the_2d_models(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    two_d = FakeTwoD()
+    process.process_scan(db, store, scan.id, two_d=two_d)
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_name == "mock-1"
+    assert analysis.model_details is None
+    assert two_d.pictures == []
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        # 2D without a picture: the child must not analyse a 2D image itself
+        ChildReport(
+            ok=True,
+            input_type=InputType.IMAGE_2D,
+            image_format=ImageFormat.PNG,
+            model_name="mock-1",
+            finding=GLIOMA,
+        ),
+        # a picture of the wrong size
+        ChildReport(
+            ok=True,
+            input_type=InputType.IMAGE_2D,
+            image_format=ImageFormat.PNG,
+            picture_shape=(3, 3),
+        ),
+    ],
+)
+def test_a_malformed_2d_answer_from_the_child_fails(
+    db: Session, store: FileStore, redis: RedisContext, user: User, report: ChildReport
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    sandbox = _fake(Outcome.FINISHED, encode(report, {"image": IMAGE_BYTES, "picture": b"12345"}))
+    two_d = FakeTwoD()
+    process.process_scan(db, store, scan.id, sandbox=sandbox, two_d=two_d)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+    assert two_d.pictures == []
 
 
 @pytest.mark.parametrize(

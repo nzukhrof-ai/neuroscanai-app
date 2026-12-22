@@ -36,9 +36,12 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
+      # ml/training holds the training scripts exactly as they were run on Kaggle and Colab (D154).
       - id: ruff-check
         args: ["--fix"]
+        exclude: ^ml/training/
       - id: ruff-format
+        exclude: ^ml/training/
 
   # Tools that must use the project's own installed packages.
   - repo: local

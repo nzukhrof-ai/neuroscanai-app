@@ -64,7 +64,9 @@ test("upload, benchmarks, export my data and delete my account, behind Caddy", a
   const id = new URL(page.url()).pathname.split("/").pop()!;
 
   await page.getByRole("link", { name: "Benchmarks" }).click();
-  await expect(page.getByText("No benchmark results yet.")).toBeVisible(); // until Phase 3 (D130)
+  // The committed results file (D159): the real 2D models' offline figures.
+  await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
+  await expect(page.getByText(/^Offline evaluation on held-out test sets \(15 Dec 2026/)).toHaveCount(2);
 
   await page.goto("/settings/data");
   await page.getByRole("button", { name: "Download my data" }).click();

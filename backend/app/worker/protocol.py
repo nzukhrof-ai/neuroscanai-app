@@ -3,6 +3,9 @@
     4 bytes: header length (big-endian) | header (JSON) | the files' bytes, one after another
     header = {"report": {...}, "files": [["image", <length>], ["mask", <length>]]}
 
+For a 2D image the child does not analyse: it sends "picture", the 8-bit image the real 2D
+models take (app/inference/real2d/slices.py), and the worker has it analysed (D152).
+
 The parent treats the child's output as untrusted: the header size is capped, the report is checked
 by a strict model (unknown fields refused; the analyzer's finding is validated in pydantic's strict
 JSON mode, so "true" is not a boolean and "0.9" is not a number), only expected file names are
@@ -11,7 +14,7 @@ accepted, and the lengths must add up exactly. JSON only; nothing is unpickled.
 
 import json
 import struct
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -21,7 +24,9 @@ from app.worker.errors import ErrorCode
 from app.worker.parsing.clean import ImageFormat
 
 MAX_HEADER_BYTES = 64 * 1024
-FILE_NAMES = frozenset({"image", "mask"})
+FILE_NAMES = frozenset({"image", "mask", "picture"})
+MAX_PICTURE_SIDE = 8192  # the largest 2D image accepted (limits.MAX_IMAGE_SIDE)
+PictureSide = Annotated[int, Field(ge=1, le=MAX_PICTURE_SIDE)]
 
 
 class ProtocolError(Exception):
@@ -39,6 +44,8 @@ class ChildReport(BaseModel):
     image_format: ImageFormat | None = None
     model_name: str | None = Field(default=None, max_length=64)
     finding: Finding | None = None
+    # Rows and columns of the "picture" file (uint8, row by row); set exactly for a 2D image.
+    picture_shape: tuple[PictureSide, PictureSide] | None = None
 
 
 def encode(report: ChildReport, files: dict[str, bytes]) -> bytes:

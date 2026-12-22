@@ -38,7 +38,9 @@ class AnalysisInput:
 @dataclass(frozen=True)
 class AnalyzerOutput:
     finding: Finding
-    mask: MaskArray | None  # 0/1, same shape as the input pixels; present exactly with a tumor
+    # 0/1, same shape as the input pixels. Present only with a tumor; always with a tumor in a
+    # 3D volume. A 2D image may have none: 2D segmentation is not trained yet (D155).
+    mask: MaskArray | None
 
 
 class Analyzer(ABC):
@@ -56,8 +58,8 @@ def check_output(image: AnalysisInput, output: AnalyzerOutput) -> None:
     finding = output.finding
     tumor = finding.is_brain_mri and finding.label not in (None, TumorLabel.NO_TUMOR)
     if output.mask is None:
-        if tumor:
-            raise ValueError("a tumor without a mask")
+        if tumor and image.input_type is not InputType.IMAGE_2D:
+            raise ValueError("a tumor without a mask")  # a 2D image may have none (D155)
         return
     mask = output.mask
     if not tumor:

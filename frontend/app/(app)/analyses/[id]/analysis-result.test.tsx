@@ -167,6 +167,37 @@ describe("a finished 2D scan", () => {
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
+  it("the trained 2D models: no outline, said plainly, and the models by name", async () => {
+    const files = [
+      { model: "gate2-resnet18", version: "1", file: "gate2_resnet18.zip", sha256: "a".repeat(64) },
+      { model: "gate2-resnet18", version: "1", file: "gate_results.json", sha256: "b".repeat(64) },
+      ...[0, 1, 2, 3, 4].map((k) => ({
+        model: "cls4-convnext-tiny",
+        version: "1",
+        file: `fold${k}/model.pt`,
+        sha256: String(k).repeat(64),
+      })),
+      { model: "cls4-convnext-tiny", version: "1", file: "results.json", sha256: "c".repeat(64) },
+    ];
+    const analyzer = { name: "gate2-cls4-v1", mock: false, files, gate: { probability: 0.9991, threshold: 0.9976 } };
+    const { sent } = open({ [CALL]: () => scan({ analyzer, facts: { ...FACTS, mask_file: null } }), ...FILES });
+    expect((await screen.findByTestId("no-outline")).textContent).toBe("No outline: 2D segmentation not available yet.");
+    expect(await screen.findByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(screen.queryByRole("checkbox", { name: "Show tumor outline" })).toBeNull();
+    expect(sent(`${CALL}/mask`)).toHaveLength(0); // no outline is asked for, none is drawn
+    expect(screen.getByTestId("models-note").textContent).toBe(
+      "Models: gate2-resnet18 v1, cls4-convnext-tiny v1 (5 models). Their file checksums are stored with this result.",
+    );
+    expect(screen.queryByText("Test model")).toBeNull();
+  });
+
+  it("a mock result with an outline has no such line", async () => {
+    open({ [CALL]: () => scan(), ...FILES });
+    expect(await screen.findByRole("img", { name: /with the tumor outline/ })).toBeDefined();
+    expect(screen.queryByTestId("no-outline")).toBeNull();
+    expect(screen.queryByTestId("models-note")).toBeNull();
+  });
+
   it("a missing outline is said out loud, not hidden", async () => {
     open({ [CALL]: () => scan(), ...FILES, [`${CALL}/mask`]: refuse(500, "The stored file could not be read.") });
     const alert = await screen.findByRole("alert");
@@ -376,6 +407,37 @@ describe("before and instead of a result", () => {
     open({ [CALL]: () => scan({ status: "failed", error: "Reading the file took too long.", facts: null }) });
     expect(await screen.findByRole("heading", { name: "Analysis failed" })).toBeDefined();
     expect(screen.getByRole("alert").textContent).toBe("Reading the file took too long.");
+  });
+
+  it("not confirmed as a brain MRI: the image and the score for review, no result", async () => {
+    const reason = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
+    const notBrain: FactsCard = {
+      input_type: "2d_image",
+      is_brain_mri: false,
+      tumor_present: null,
+      tumor_type: null,
+      hemisphere: null,
+      regions: null,
+      volume_ml: null,
+      mask_file: null,
+    };
+    const analyzer = { name: "gate2-cls4-v1", mock: false, files: [], gate: { probability: 0.4237, threshold: 0.99755 } };
+    const { sent } = open({
+      [CALL]: () => scan({ status: "rejected", error: reason, facts: notBrain, analyzer }),
+      ...FILES,
+    });
+    expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(reason);
+    expect(await screen.findByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(screen.getByTestId("gate-score").textContent).toBe(
+      "Brain MRI score 0.4237. A scan is accepted from 0.9976.",
+    );
+    expect(screen.getByText(/a specialist should review the image/)).toBeDefined();
+    expect(screen.getByText(DISCLAIMER)).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /anyway/i })).toBeNull(); // no "analyse anyway"
+    expect(sent(`${CALL}/mask`)).toHaveLength(0);
   });
 
   it("an unknown scan is not found; a strange address never reaches the API", async () => {

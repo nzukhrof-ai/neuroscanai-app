@@ -1553,3 +1553,86 @@ to find errors; the next fair test needs new sentences labelled before the run.
 Tag fix (owner's approval, 2026-12-21): `claims-extractor-v1.2` was first created and pushed by mistake on `85e9013`
 (still v1.1 code), because the commit had failed a line-ending check and the tag command ran anyway. It was deleted
 locally and on GitHub and created again on `254c954`, the v1.2 commit; checked on GitHub with `git ls-remote`.
+
+## Phase 3 step 3: the real 2D models (2026-12-23)
+
+Branch `phase3-real-2d`, from `main`. The owner's answers of 2026-12-23 are recorded in D152 to D159.
+
+**D152. A long-lived inference process per worker; 2D goes to the real models, 3D stays on the mock.**
+- The worker starts `app.worker.inference_server` once, at start-up, with the two model folders from
+  `GATE2_MODEL_DIR` and `CLS4_MODEL_DIR`. It loads the models once (about 15 s, plus about 20 s to import torch on
+  Windows) and then answers one picture at a time over stdin/stdout (`app.worker.inference_protocol`).
+- Same hardening as the parsing child (D54): minimal environment, `python -E -s`, stderr discarded, a 8 GB memory limit on
+  Linux, and 4 fixed CPU threads (results differ in the last digits with the thread count, so it is fixed).
+- Timeouts: 600 s to start, 60 s per picture. A crashed or hung process is killed; the job fails with
+  `worker_failed` and the process is started again on the next 2D job, at most once a minute.
+- The parsing child no longer runs an analyzer for a 2D image: it cleans the upload and returns the cleaned image plus
+  the 8-bit picture the models see (`picture`, at most 8192 px a side). The worker asks the inference process before it
+  locks the scan row, so no lock is held while the models run.
+- Routing (`app/inference/registry.py`, `ANALYZER_FOR`): 2D images (JPG, PNG, a single DICOM slice) to `gate2-cls4-v1`,
+  3D volumes to `mock-1`. `GET /scans/analyzer` now answers per kind of upload (`image_2d`, `volume_3d`); the dashboard
+  says that 3D scans still use the test model.
+- Why a separate process: torch and the model files are never loaded into the worker that holds the database
+  connection, a model crash cannot take the worker down, and the 35 s start is paid once, not per scan.
+
+**D153. Model files are named and checked by a manifest; no fallback.**
+- `app/inference/real2d/manifest.py` lists every file with its SHA-256, taken on 2026-12-23 from the files in `D:\models`
+  (owner's answer 4: no checksum was recorded at evaluation time, so these are the reference from now on, not a proof that
+  they are the evaluated files).
+- Loading: SHA-256 first, then `torch.load(weights_only=True)` (no pickled code runs), then a strict `load_state_dict`
+  into the timm architecture (`resnet18.a1_in1k`, 1 output; `convnext_tiny.fb_in22k_ft_in1k`, 4 outputs, 5 folds).
+- The gatekeeper threshold and the temperature are read from `gate_results.json` (`threshold`) and `results.json` (`T`),
+  and must lie within 0.0005 of the expected 0.998 and 0.611; anything else refuses to load.
+- Any missing folder or file, wrong checksum, failed load or bad results file: the inference process reports the reason,
+  and every 2D job fails with `model_unavailable` ("The analysis model is not available on this server. ..."). Never a
+  made-up result, never the mock in its place.
+- Every result stores the analyzer name, each model's name and version, and each file's name and SHA-256
+  (`analyses.model_details`, D157); the result page names the models.
+
+**D154. Preprocessing follows the training scripts exactly; the DICOM slice path is untested on real data.**
+- Training scripts, committed as given: `ml/training/gate_kaggle.py`, `cls4_colab.py`, `prep2d_kaggle.py`.
+- Gatekeeper: grey, PIL bilinear resize to 128x128, `Grayscale(3)`, `ToTensor`, `Normalize(0.5, 0.25)`; a brain MRI when
+  the probability is at least the threshold.
+- Classifier: `convert("RGB")`, `Resize((256, 256))`, `ToTensor`, ImageNet normalisation; per model the mean of the logits
+  of the image and its horizontal flip (`torch.flip(x, [3])`, on the tensor), then the mean over the 5 models, then
+  `softmax(logits / T)`. Confidence is the top probability, not rounded, so 0.6999 is never shown as certain.
+- Class order `[glioma, meningioma, pituitary, no_tumor]`, checked by a test against the training script.
+- A single DICOM slice is scaled to 8 bits with the training formula (0.5th and 99.5th percentile, `to_u8`), not min-max,
+  after the same `rot90` as the IXI slices. No real DICOM slice was in the training or test data: marked untested.
+- A colour JPG is read as grey for the gatekeeper and as three identical grey channels for the classifier, because the
+  cleaned image is grey (D61). The training JPGs were grey MRI too, so nothing changes; noted only.
+
+**D155. A 2D tumor result has no outline: `mask_file` is null** (facts-card contract change).
+- There is no 2D segmentation model yet. `build_facts_card` and the analyzer check allow a 2D tumor result with
+  `mask_file` null; a 3D tumor still needs a mask. The result page says "No outline: 2D segmentation not available yet."
+  No outline is drawn or guessed.
+
+**D156. A scan the gatekeeper refuses keeps its cleaned image and shows the score** (owner's answer 3).
+- The scan is rejected with `not_brain_mri` and the facts card rule is unchanged (every field after `is_brain_mri` is null).
+- The cleaned image is stored and served, so the user sees what was refused. The page shows "We could not confirm this is
+  a brain MRI", the score and the threshold (score rounded down, threshold up, 4 decimals, so the two never look equal
+  when the scan was refused), a request for specialist review and the disclaimer.
+- No "analyse anyway" button: the classifier was never trained on what the gatekeeper refuses.
+- The classifier is not run on a refused picture.
+
+**D157. `analyses.model_details` (JSONB, migration 0008).** What the real analyzer reports beyond the facts card:
+the files with their SHA-256, the gatekeeper probability and threshold, the temperature and all four probabilities.
+Null for the mock and for older results. The API shows the files and the gatekeeper part (`analyzer.files`,
+`analyzer.gate`).
+
+**D158. Tests: random weights in CI, the real weights locally.**
+- CI cannot hold the weights. `tests/test_real2d.py` builds the same timm architectures with random weights, writes them
+  in the real file layout with their own manifest, and runs the real code path: checks, loading, preprocessing against the
+  training transforms, flip and ensemble maths, temperature, threshold boundary, label order, facts-card rules, and every
+  refusal (missing file, wrong checksum, wrong shapes, a pickle payload, a bad results file).
+- `tests/test_inference_service.py` runs the process itself, with a fake and a random-weight server: start-up, timeouts,
+  crashes, garbage replies, restart.
+- `tests/test_real2d_local.py` runs the real files on synthetic pictures (shapes, refusals, determinism); skipped unless
+  `RUN_REAL_MODELS=1`.
+
+**D159. Benchmarks file and label.** `docs/benchmarks/phase1_offline_results.json` holds the offline results with the date
+and notebook of each evaluation and the model files with their SHA-256. Every figure says: "Offline evaluation on held-out
+test sets (date, notebook). The app runs the model files produced by that run; their SHA-256 is shown." (owner's answer 4;
+never "checksums match"). The file check refuses an evaluation date after the recorded date and a chosen model without
+its files. The limitations listed in the file include: the Cheng test set has no "no tumor" images; BRISC has no patient
+IDs; the healthy slices (IXI) were resized to 512; evaluation ran in fp16 on a GPU, the app runs fp32 on a CPU.

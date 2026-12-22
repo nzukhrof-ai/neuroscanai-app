@@ -773,6 +773,50 @@ What part 2 delivered (the checker, D143 to D145):
 - Tests: 70 new (synthetic masks). Backend 1175 passed, 1 skipped (Linux only, D54); ruff, mypy, bandit clean.
   No migration, no new package.
 
+Step 3, the real 2D models. Goal in simple words: a JPG, PNG or single DICOM slice is now checked by the trained
+gatekeeper ("is this a brain MRI?") and classified by the trained 4-class model (5 models averaged). 3D scans stay on the
+test model, and the page says so. Branch `phase3-real-2d`, from `main`. Decisions D152 to D159.
+
+Agreed answers (owner, 2026-12-23):
+1. Training scripts in `ml/training/`; a DICOM slice uses the training percentile scaling (0.5/99.5), marked untested;
+   a grey JPG as 3 identical channels is only noted.
+2. Evaluation dates: gatekeeper 2026-12-15 (Kaggle notebook738aba0cc8), classifier 2026-12-18 (Colab,
+   NeuroScanAI_2D_4class_Colab).
+3. A refused scan keeps its cleaned image and shows "We could not confirm this is a brain MRI" with the score; no
+   "analyse anyway" button; the facts card rule is unchanged.
+4. Never "checksums match": the label says the app runs the files of that run and shows their SHA-256; today's SHA-256
+   values are the reference from now on.
+5. Model files in `D:\models` (outside the repository); `.env` points there; `/models/` is git-ignored as a safety net.
+
+| Step | State |
+|---|---|
+| Inference process, routing 2D to the real models, 3D on the mock (D152) | Done (this branch) |
+| Manifest, checked loading, no fallback (D153); preprocessing as in training (D154) | Done (this branch) |
+| 2D result without outline (D155); refused scan keeps image and score (D156); `model_details` (D157) | Done (this branch) |
+| Tests with random weights, local test with the real weights (D158) | Done (this branch) |
+| Benchmarks page with the real offline results (D159) | Done (this branch) |
+| A real DICOM slice through the app, compared with a JPG of the same image | Waiting: needs a de-identified or public DICOM slice |
+| 2D segmentation (an outline for 2D) | Not started; needs a model |
+
+What step 3 delivered:
+- `backend/app/inference/real2d/`: manifest, loading, preprocessing, prediction. `backend/app/worker/inference_server.py`,
+  `inference_client.py`, `inference_protocol.py`: the inference process. Migration 0008 (`analyses.model_details`).
+- Result page: the models and their stored checksums, "No outline: 2D segmentation not available yet.", and for a
+  refused scan the image, the score and the threshold. Dashboard: "3D scans currently use a test model (mock-1)...".
+- Benchmarks page: 5 results from `docs/benchmarks/phase1_offline_results.json` with dataset, n, evaluation date and
+  notebook, the label, and each model file's SHA-256.
+- New packages: torch and torchvision (CPU builds, from the PyTorch index), timm. New settings `GATE2_MODEL_DIR`,
+  `CLS4_MODEL_DIR` (in `.env.example`, empty). CI's pip-audit now audits torch under its PyPI version; Semgrep skips
+  `ml/training/` (notebook scripts the app does not run).
+- Live checks on this computer with the real files: models ready in about 35 s, one picture in under 0.2 s on the CPU;
+  synthetic noise, black and ellipse pictures are refused by the gatekeeper; the same answer every time.
+- Tests: backend 1268 passed, 6 skipped (5 real-weights tests without `RUN_REAL_MODELS=1`, 1 Linux only); the real-weights
+  test 5 passed locally; ruff, mypy, bandit clean; Semgrep (CI rule sets): 0 findings. Vitest 300; browser suite 67.
+- pip-audit: Pillow 13.0.0 has CVE-2026-137940 with no fixed version yet. Pillow is unchanged from `main`, so `main`'s
+  CI audit fails the same way. Not ignored; waiting on the owner.
+- After pulling: `uv sync` in `backend/`, `alembic upgrade head`, set the two folders in `.env`, restart the API and the
+  worker. `GET /scans/analyzer` answers per kind of upload now.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -922,6 +966,8 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
 - Try the real Google sign-in in a browser: "Sign in with Google" on https://localhost:8443/sign-in.
   All the pages Google can return to exist now (M4 commit 5); the browser suite covers them only
   against a fake API.
+- Pillow CVE-2026-137940 (pip-audit, no fixed version yet): decide whether to ignore it in CI until a fix is
+  released (read the advisory first) or wait; until then the CI audit step fails on every branch, `main` included.
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

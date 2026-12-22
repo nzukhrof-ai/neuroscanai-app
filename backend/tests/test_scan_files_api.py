@@ -39,6 +39,7 @@ from app.services.storage import FileStore
 from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
+from tests.fake_two_d import FakeTwoD
 from tests.helpers import PASSWORD, add_user, audit_events
 
 MASTER = bytes(range(32))
@@ -158,21 +159,20 @@ def test_a_png_or_jpeg_upload_is_served_as_png(
     assert mask.headers["content-type"] == "application/octet-stream"
 
 
-@pytest.mark.parametrize("three_d", [True, False])
 def test_files_from_the_real_worker_share_one_grid(
-    client: TestClient, db: Session, store: FileStore, three_d: bool
+    client: TestClient, db: Session, store: FileStore
 ) -> None:
+    """3D volumes (still the mock): image and mask on one grid. 2D images have no outline since
+    the real 2D models (D155); older 2D masks are covered by the stored-file tests above."""
     sign_in(client, db)
     for size in range(16, 32):  # until the mock, which goes by the pixels, reports a tumor
-        data = (
-            synthetic.gz(synthetic.nifti((size, 14, 12))) if three_d else synthetic.png((size, 12))
-        )
+        data = synthetic.gz(synthetic.nifti((size, 14, 12)))
         uploaded = client.post("/scans", content=data, headers=OCTET)
         assert uploaded.status_code == 202
         scan_id = uploaded.json()["scan_id"]
         process_scan(db, store, uuid.UUID(scan_id))
         body = client.get(f"/scans/{scan_id}").json()
-        assert body["analyzer"] == {"name": "mock-1", "mock": True}
+        assert body["analyzer"] == {"name": "mock-1", "mock": True, "files": [], "gate": None}
         image_bytes = client.get(f"/scans/{scan_id}/image").content
         mask_response = client.get(f"/scans/{scan_id}/mask")
         if body["facts"]["tumor_present"]:
@@ -184,14 +184,25 @@ def test_files_from_the_real_worker_share_one_grid(
 
     mask = nib.Nifti1Image.from_bytes(gzip.decompress(mask_response.content))
     assert set(np.unique(np.asarray(mask.dataobj))) == {0, 1}
-    if three_d:
-        image = nib.Nifti1Image.from_bytes(gzip.decompress(image_bytes))
-        assert image.shape == mask.shape == (size, 14, 12)
-        assert np.allclose(image.affine, mask.affine)
-        assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
-    else:
-        assert image_bytes.startswith(b"\x89PNG")
-        assert mask.shape == (12, size, 1)  # (rows, columns, 1)
+    image = nib.Nifti1Image.from_bytes(gzip.decompress(image_bytes))
+    assert image.shape == mask.shape == (size, 14, 12)
+    assert np.allclose(image.affine, mask.affine)
+    assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
+
+
+def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(
+    client: TestClient, db: Session, store: FileStore
+) -> None:
+    sign_in(client, db)
+    uploaded = client.post("/scans", content=synthetic.png((20, 12)), headers=OCTET)
+    scan_id = uploaded.json()["scan_id"]
+    process_scan(db, store, uuid.UUID(scan_id), two_d=FakeTwoD())
+    body = client.get(f"/scans/{scan_id}").json()
+    assert (body["facts"]["tumor_present"], body["facts"]["mask_file"]) == (True, None)
+    assert client.get(f"/scans/{scan_id}/image").content.startswith(b"\x89PNG")
+    mask = client.get(f"/scans/{scan_id}/mask")
+    assert mask.status_code == 404
+    assert mask.json() == {"detail": NO_MASK}
 
 
 # ---------------------------------------------------------------- who may fetch
@@ -327,7 +338,8 @@ def test_the_result_names_its_own_model_not_the_current_one(
         db.flush()
         db.add(Analysis(scan_id=scan.id, facts=card, model_name=name))
         db.commit()
-        assert client.get(f"/scans/{scan.id}").json()["analyzer"] == {"name": name, "mock": mock}
+        got = client.get(f"/scans/{scan.id}").json()["analyzer"]
+        assert got == {"name": name, "mock": mock, "files": [], "gate": None}
 
 
 # ---------------------------------------------------------------- sequences (D94)

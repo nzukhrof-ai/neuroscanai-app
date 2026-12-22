@@ -15,6 +15,7 @@ class ErrorCode(StrEnum):
     EXPIRED = "expired"  # waited in quarantine longer than allowed (worker not running)
     INTERRUPTED = "interrupted"  # the worker stopped while processing it
     ANALYSIS_FAILED = "analysis_failed"  # the analyzer failed or broke the facts card contract
+    MODEL_UNAVAILABLE = "model_unavailable"  # a real model file is missing, changed or broken
     # rejected
     NOT_MRI = "not_mri"
     NOT_BRAIN_MRI = "not_brain_mri"  # the analyzer's safety gate
@@ -44,6 +45,7 @@ _FAILURES = frozenset(
         ErrorCode.EXPIRED,
         ErrorCode.INTERRUPTED,
         ErrorCode.ANALYSIS_FAILED,
+        ErrorCode.MODEL_UNAVAILABLE,
     }
 )
 

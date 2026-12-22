@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "title": "Offline evaluation of the 2D models this app runs",
+  "label": "Offline evaluation on held-out test sets. The app runs the model files produced by that run; their SHA-256 is shown.",
+  "recorded_on": "2026-12-23",
+  "source": "gate_results.json from Kaggle notebook738aba0cc8 (ml/training/gate_kaggle.py, run 2026-12-15); results.json and cls4_report.md from Colab NeuroScanAI_2D_4class_Colab (ml/training/cls4_colab.py, run 2026-12-18); downloaded by the owner 2026-12-22. SHA-256 recorded 2026-12-22 (backend/app/inference/real2d/manifest.py).",
+  "metric_definitions": {
+    "balanced_accuracy": "Mean of the recall of each class present in the set; fair when classes have different sizes.",
+    "ece": "Expected calibration error after temperature scaling (temperature 0.611, fitted on out-of-fold predictions): how far the confidence is from the actual accuracy. Lower is better.",
+    "accept_rate": "Share of brain MRI images the gatekeeper accepts (probability at least 0.9976).",
+    "reject_rate": "Share of images that are not brain MRIs the gatekeeper refuses.",
+    "missed_tumor": "Share of images with a tumor that the classifier called no tumor: the clinically dangerous error. Lower is better.",
+    "no_tumor_recall": "Share of images without a tumor that the classifier called no tumor."
+  },
+  "results": [
+    {
+      "id": "gate2-brain-accepted",
+      "task": "Brain MRI gatekeeper: real brain MRIs accepted",
+      "model": "Gate 2, ResNet-18 (resnet18.a1_in1k), one logit, threshold 0.9976",
+      "selected": true,
+      "dataset": "BRISC 2025 test split and held-out IXI subjects (brain MRI, never trained on)",
+      "n_cases": 1351,
+      "metrics": {"accept_rate": 0.9919},
+      "evaluated_on": "2026-12-15",
+      "evaluated_in": "Kaggle notebook notebook738aba0cc8",
+      "model_files": [
+        {"file": "gate2/gate2_resnet18.zip", "sha256": "ec6c33945f0be01b21783d80980af7a7f7b08d5a3f6fd2803de66b41e58a8998"},
+        {"file": "gate2/gate_results.json", "sha256": "0e980ebf3f911b565bb87c6756e500a3a289ed3243331863f7f11f27dbdf7116"}
+      ],
+      "note": "About 0.8% of real brain MRIs are not confirmed; the app then says it could not confirm a brain MRI and keeps the image for review."
+    },
+    {
+      "id": "gate2-unseen-refused",
+      "task": "Brain MRI gatekeeper: images of types never seen in training refused",
+      "model": "Gate 2, ResNet-18 (resnet18.a1_in1k), one logit, threshold 0.9976",
+      "selected": true,
+      "dataset": "MedMNIST test images (breast ultrasound, retina photos, blood microscopy, retinal OCT) and CIFAR-100 photos",
+      "n_cases": 2556,
+      "n_per_class": {"breast ultrasound": 156, "retina photo": 400, "blood microscopy": 500, "retinal OCT": 500, "photo (CIFAR-100)": 1000},
+      "metrics": {"reject_rate": 0.9984},
+      "evaluated_on": "2026-12-15",
+      "evaluated_in": "Kaggle notebook notebook738aba0cc8",
+      "model_files": [
+        {"file": "gate2/gate2_resnet18.zip", "sha256": "ec6c33945f0be01b21783d80980af7a7f7b08d5a3f6fd2803de66b41e58a8998"},
+        {"file": "gate2/gate_results.json", "sha256": "0e980ebf3f911b565bb87c6756e500a3a289ed3243331863f7f11f27dbdf7116"}
+      ],
+      "note": "Refused by type: 100% of breast ultrasound, blood microscopy, retinal OCT and photos; 99% of retina photos. Brain CT and MRI of other body parts (knee, spine) were not tested."
+    },
+    {
+      "id": "cls4-cheng-test",
+      "task": "2D tumor type (glioma, meningioma, pituitary, no tumor)",
+      "model": "ConvNeXt-T (convnext_tiny.fb_in22k_ft_in1k), 5-fold ensemble, mirror-image averaging, temperature 0.611",
+      "selected": true,
+      "dataset": "Cheng (figshare) locked test set, split by patient",
+      "n_cases": 645,
+      "n_per_class": {"glioma": 285, "meningioma": 156, "pituitary": 204},
+      "metrics": {"balanced_accuracy": 0.9942, "missed_tumor": 0.0, "ece": 0.0029},
+      "evaluated_on": "2026-12-18",
+      "evaluated_in": "Google Colab notebook NeuroScanAI_2D_4class_Colab",
+      "model_files": [
+        {"file": "cls4/fold0/model.pt", "sha256": "efbd6e54b0a655c830b4c02c27b703ac01f87755a70b177872d7a40ac7d12fba"},
+        {"file": "cls4/fold1/model.pt", "sha256": "119f27553c48f9caac56ac293181bfd20dab7ab01b54d6a72315955bb42ea655"},
+        {"file": "cls4/fold2/model.pt", "sha256": "cbcb850dfc1ea218ff2018f20e2ee62e317f00c00abe9897818f35eeee8de177"},
+        {"file": "cls4/fold3/model.pt", "sha256": "05a40d1acedfd5d01659497b1a3293c5bbb97146e213c161b838852a8a8bac61"},
+        {"file": "cls4/fold4/model.pt", "sha256": "f47f233764153f9b1822d2acb73ebc8d764d1a914131e11ee19611c20e584195"},
+        {"file": "cls4/results.json", "sha256": "60944259afc9bd4105fb426a9596093f2e5e54520f1fe9ceeb438410a7754f16"}
+      ],
+      "note": "This set has no images without a tumor, so the balanced accuracy is over three classes. 5 gliomas were called meningioma; no tumor was called no tumor."
+    },
+    {
+      "id": "cls4-brisc-test",
+      "task": "2D tumor type (glioma, meningioma, pituitary, no tumor)",
+      "model": "ConvNeXt-T (convnext_tiny.fb_in22k_ft_in1k), 5-fold ensemble, mirror-image averaging, temperature 0.611",
+      "selected": true,
+      "dataset": "BRISC 2025 test split, images repeated from Cheng or within BRISC removed",
+      "n_cases": 454,
+      "n_per_class": {"glioma": 71, "meningioma": 161, "pituitary": 83, "no tumor": 139},
+      "metrics": {"balanced_accuracy": 0.9736, "missed_tumor": 0.0508, "no_tumor_recall": 1.0, "ece": 0.0259},
+      "evaluated_on": "2026-12-18",
+      "evaluated_in": "Google Colab notebook NeuroScanAI_2D_4class_Colab",
+      "model_files": [
+        {"file": "cls4/fold0/model.pt", "sha256": "efbd6e54b0a655c830b4c02c27b703ac01f87755a70b177872d7a40ac7d12fba"},
+        {"file": "cls4/fold1/model.pt", "sha256": "119f27553c48f9caac56ac293181bfd20dab7ab01b54d6a72315955bb42ea655"},
+        {"file": "cls4/fold2/model.pt", "sha256": "cbcb850dfc1ea218ff2018f20e2ee62e317f00c00abe9897818f35eeee8de177"},
+        {"file": "cls4/fold3/model.pt", "sha256": "05a40d1acedfd5d01659497b1a3293c5bbb97146e213c161b838852a8a8bac61"},
+        {"file": "cls4/fold4/model.pt", "sha256": "f47f233764153f9b1822d2acb73ebc8d764d1a914131e11ee19611c20e584195"},
+        {"file": "cls4/results.json", "sha256": "60944259afc9bd4105fb426a9596093f2e5e54520f1fe9ceeb438410a7754f16"}
+      ],
+      "note": "16 of the 315 images with a tumor (5.1%) were called no tumor, all of them meningiomas. Tumor and no-tumor images come from the same source here, so this no-tumor figure is the fair one."
+    },
+    {
+      "id": "cls4-ixi-healthy",
+      "task": "2D tumor type (glioma, meningioma, pituitary, no tumor)",
+      "model": "ConvNeXt-T (convnext_tiny.fb_in22k_ft_in1k), 5-fold ensemble, mirror-image averaging, temperature 0.611",
+      "selected": true,
+      "dataset": "IXI healthy volunteers, held-out subjects, one sagittal, coronal and axial slice each",
+      "n_cases": 351,
+      "n_per_class": {"no tumor": 351},
+      "metrics": {"no_tumor_recall": 1.0, "ece": 0.0116},
+      "evaluated_on": "2026-12-18",
+      "evaluated_in": "Google Colab notebook NeuroScanAI_2D_4class_Colab",
+      "model_files": [
+        {"file": "cls4/fold0/model.pt", "sha256": "efbd6e54b0a655c830b4c02c27b703ac01f87755a70b177872d7a40ac7d12fba"},
+        {"file": "cls4/fold1/model.pt", "sha256": "119f27553c48f9caac56ac293181bfd20dab7ab01b54d6a72315955bb42ea655"},
+        {"file": "cls4/fold2/model.pt", "sha256": "cbcb850dfc1ea218ff2018f20e2ee62e317f00c00abe9897818f35eeee8de177"},
+        {"file": "cls4/fold3/model.pt", "sha256": "05a40d1acedfd5d01659497b1a3293c5bbb97146e213c161b838852a8a8bac61"},
+        {"file": "cls4/fold4/model.pt", "sha256": "f47f233764153f9b1822d2acb73ebc8d764d1a914131e11ee19611c20e584195"},
+        {"file": "cls4/results.json", "sha256": "60944259afc9bd4105fb426a9596093f2e5e54520f1fe9ceeb438410a7754f16"}
+      ],
+      "note": "These images come from a different source than every tumor image, so the model may partly recognise the source rather than the anatomy."
+    }
+  ],
+  "limitations": [
+    "Offline figures on held-out test sets. They describe those sets, not any single result in this app.",
+    "No checksum was recorded when the models were evaluated. The SHA-256 values were recorded on 22 Dec 2026 from the files downloaded from those runs, and the app refuses any other file.",
+    "The evaluation ran on a GPU in 16-bit precision; the app runs on a CPU in 32-bit precision, so the last digits of a confidence can differ.",
+    "The gatekeeper was not tested on brain CT or on MRI of other body parts (knee, spine). Such an image could be accepted.",
+    "About 0.8% of real brain MRIs are not confirmed by the gatekeeper. This is not a final verdict: the image is kept for review.",
+    "A \"no tumor\" result does not rule out a tumor: 16 of 315 tumors in the BRISC test (all meningiomas) were called no tumor.",
+    "No single DICOM slice was in any training or test set. The app scales such a slice like the training images (0.5 and 99.5 percentiles); this is untested.",
+    "Colour images are judged in grey, as in training.",
+    "BRISC has no patient IDs, so slices of one patient may repeat across its training and test splits; only near-identical images were removed.",
+    "2D images only. 3D scans still use a test model (mock-1), whose results have no medical meaning."
+  ]
+}

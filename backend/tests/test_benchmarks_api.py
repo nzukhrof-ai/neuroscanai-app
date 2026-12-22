@@ -1,4 +1,4 @@
-"""GET /evaluations and the check of the benchmark results file (D128)."""
+"""GET /evaluations and the check of the benchmark results file (D128, D159)."""
 
 import copy
 import json
@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.api.benchmarks import FILE_BROKEN
 from app.core.config import DEFAULT_BENCHMARKS_FILE, REPO_ROOT
+from app.inference.real2d import manifest
 from app.schemas.benchmarks import OFFLINE_LABEL, BenchmarkFile
+from app.services.benchmarks import load_benchmarks
 from tests.conftest import ApiFactory
 from tests.test_scan_files_api import sign_in
 
@@ -37,7 +39,9 @@ def good() -> dict[str, Any]:
                 "n_cases": 10,
                 "n_per_class": {"glioma": 4, "meningioma": 6},
                 "metrics": {"balanced_accuracy": 0.9, "ece": 0.03},
+                "evaluated_on": "2026-12-14",
                 "evaluated_in": "notebook 1",
+                "model_files": [{"file": "model.pt", "sha256": "ab" * 32}],
             }
         ],
         "limitations": ["Not the model in the app."],
@@ -51,12 +55,39 @@ def client_with(make_api: ApiFactory, tmp_path: Path, content: str | None) -> Te
     return make_api(benchmarks_file=path)
 
 
-def test_no_results_are_committed_until_phase_3(make_api: ApiFactory, db: Session) -> None:
-    # D130: the Phase 1 results stay outside the repo; they come back with the real models.
-    assert not REAL_FILE.exists()
+def test_the_committed_file_shows_the_2d_models_the_app_runs(
+    make_api: ApiFactory, db: Session
+) -> None:
+    # D159: back with the real models (D130), and its files are exactly the ones the app loads.
+    data = load_benchmarks(REAL_FILE)
+    assert data is not None
+    assert all(result.selected for result in data.results)
+    expected = {
+        f"{folder}/{item.relative}": item.sha256
+        for folder, spec in (("gate2", manifest.GATE), ("cls4", manifest.CLASSIFIER))
+        for item in (*spec.weights, spec.results)
+    }
+    for result in data.results:
+        listed = {entry.file: entry.sha256 for entry in result.model_files}
+        assert listed.items() <= expected.items(), result.id
+        evaluated = manifest.GATE if result.id.startswith("gate2") else manifest.CLASSIFIER
+        assert result.evaluated_on.isoformat() == evaluated.evaluated_on
+        assert result.evaluated_in == evaluated.evaluated_in
+        assert len(listed) == len(evaluated.weights) + 1  # every weights file and the results
+    figures = {r.id: (r.n_cases, r.metrics) for r in data.results}
+    assert figures["gate2-brain-accepted"] == (1351, {"accept_rate": 0.9919})
+    assert figures["gate2-unseen-refused"] == (2556, {"reject_rate": 0.9984})
+    assert figures["cls4-cheng-test"][0] == 645
+    assert figures["cls4-cheng-test"][1]["balanced_accuracy"] == 0.9942
+    assert figures["cls4-brisc-test"][0] == 454
+    assert figures["cls4-brisc-test"][1]["missed_tumor"] == 0.0508
+    assert figures["cls4-ixi-healthy"] == (351, {"no_tumor_recall": 1.0, "ece": 0.0116})
+
     client = make_api()
     sign_in(client, db)
-    assert client.get("/evaluations").json()["available"] is False
+    body = client.get("/evaluations").json()
+    assert body["available"] is True
+    assert len(body["results"]) == 5
 
 
 def test_every_result_carries_model_dataset_cases_date_and_label(
@@ -74,7 +105,14 @@ def test_every_result_carries_model_dataset_cases_date_and_label(
     assert result["dataset"] == "Test set"
     assert result["n_cases"] == 10
     assert result["recorded_on"] == "2026-12-15"
-    assert result["label"] == OFFLINE_LABEL
+    assert result["evaluated_on"] == "2026-12-14"
+    assert result["model_files"] == [{"file": "model.pt", "sha256": "ab" * 32}]
+    # The owner's wording, with this figure's date and notebook (D159).
+    assert result["label"] == (
+        "Offline evaluation on held-out test sets (14 Dec 2026, notebook 1). The app runs the "
+        "model files produced by that run; their SHA-256 is shown."
+    )
+    assert body["label"] == OFFLINE_LABEL
     assert body["limitations"] == ["Not the model in the app."]
 
 
@@ -107,6 +145,11 @@ _DELETE = object()
 
 BAD: dict[str, tuple[list[Any], Any]] = {
     "other label": (["label"], "Offline results"),
+    "the old label": (["label"], "Offline evaluation on Kaggle, not the model running in this app"),
+    "no evaluation date": (["results", 0, "evaluated_on"], _DELETE),
+    "evaluated after recording": (["results", 0, "evaluated_on"], "2026-12-16"),
+    "a chosen model without files": (["results", 0, "model_files"], []),
+    "a checksum that is not SHA-256": (["results", 0, "model_files", 0, "sha256"], "abc"),
     "no label": (["label"], _DELETE),
     "unknown field": (["extra"], 1),
     "unknown metric": (["results", 0, "metrics", "auc"], 0.9),
