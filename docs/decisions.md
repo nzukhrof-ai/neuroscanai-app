@@ -1641,3 +1641,73 @@ IDs; the healthy slices (IXI) were resized to 512; evaluation ran in fp16 on a G
 Pillow 13.0.0 is the newest release and has no fix yet. The CI pip-audit step passes
 `--ignore-vuln CVE-2026-137940`. Recheck weekly; remove the ignore as soon as a fixed Pillow is released (then update
 the lock file to it). No other advisory is ignored.
+
+## Phase 3 step 4: RAG integration, part A (retrieval) (2026-12-23)
+
+**D161. The report search changes to v2, without the look-alike slot** (owner's decision).
+- Test (`ml/rag/strict_retrieval_test.py`, given by the owner with `retrieval_rated.csv` and `retrieval_card_map.json`):
+  the 28 retrieval questions and the report search of the 38 test cards, with the old search (v1, Ayesha's
+  `search_for_card`) and the proposed one (v2). Each passage was rated 2 (useful), 1 (partly) or 0 (not useful).
+- Rater: one independent rater (Claude in a chat, not a radiologist), blind to v1/v2. 145 (question or card search,
+  passage) pairs rated, 104 different chunks; the same chunk can get a different rating for a different question.
+- Scored once with `python strict_retrieval_test.py score retrieval_rated.csv`, rating rules unchanged; output in
+  `ml/rag/strict_retrieval_results.json`. Card scores are weighted by how many of the 38 cards use each search.
+
+  | Search | Cards | precision@4 | hit@4 | mean rating |
+  |---|---|---|---|---|
+  | v1 | 33 tumor cards | 0.167 | 0.667 | 0.917 |
+  | v2 | 33 tumor cards | 0.561 | 1.000 | 1.447 |
+  | v1 | all 38 | 0.145 | 0.579 | 0.796 |
+  | v2 | all 38 | 0.487 | 0.868 | 1.257 |
+  | questions (v1 search) | 28 | 0.196 | 0.607 | 0.750 |
+
+- The decision uses the 33 tumor cards: a no-tumor report gets no background (the prompt asks for none), so its
+  passages are never used.
+- v2: a richer query per tumor type (`TYPE_QUERY`), topics tumor type + who2021 + reporting + general, no anatomy topic
+  (lobe passages invite region words into the background, which must never name one).
+- The look-alike slot of v2 for uncertain cards is removed: in all 3 uncertain searches it returned a title page,
+  rated 0. Without it an uncertain card gets the same 4 passages as a certain card of its type, and those were rated.
+- Never add the tumor's side or region to a search query: the query depends only on the tumor type (and no tumor).
+- Honest limits: one rater, who is not a radiologist; v2 was designed after looking at v1's passages and was chosen on
+  the same items it was scored on, so 0.561 is not a held-out score. The junk-chunk filter (D164) changes the index
+  after this test, so passages that move up after it were never rated.
+- Scorer fixes, no change to the rating rules: it reads a comma- or tab-separated file (the rated file is
+  tab-separated), prints the tumor-cards-only lines, and its docstring says 28 questions (it said 29).
+- Credit: Ayesha Tariq built the RAG package (PR #19: index, hybrid search, prompt, checks, 38 test cards). The strict
+  retrieval test, the rating and the integration are by Zukhrof Naveed with Claude.
+
+**D162. The frozen prompt stays; the app writes its own fixed lines** (owner's decision).
+- `build_messages()` stays exactly as in PR #19 (fingerprint `5d3b76e0b6f6`, `ml/rag/PROMPT.md`), so the app's results
+  can be compared with Ayesha's 38-card run.
+- The prompt asks for "Uncertain, specialist review recommended." and, for every `cannot_verify` card, "The location
+  cannot be determined from a single image." (wrong for a 3D scan without recorded orientation). The app's code replaces
+  both with its own exact wording ("Uncertain — specialist review recommended"; the 3D sentence of the mock writer),
+  whatever the LLM wrote.
+
+**D163. Owner's answers for part B (integration)** (2026-12-23).
+- Fallback: when the LLM writer fails (Ollama down, timeout, invalid JSON after one retry) the mock writer writes the
+  report, labelled as a fallback, and never with the deliberate wrong side (D109). That fault stays only for tests and
+  the checker demo.
+- One copy of the code: search, prompt and checks move to `backend/app/rag/`; Ayesha's scripts in `ml/rag/` stay
+  runnable as thin wrappers that import it (credit and reproducibility).
+- No tumor: "No tumor detected by the model." at the end of Findings; "A normal result does not rule out small lesions
+  or lesions visible only on other sequences." and "Specialist review is required." in the Impression. Written by the
+  app, never by the LLM; no background.
+- The report process's "only the local Ollama" rule is enforced in Python (loopback-only host, socket guard). On
+  Windows an OS-level block needs an admin firewall rule: the steps are documented, nothing is changed on the system.
+- The 38-card run reports the raw LLM numbers and the final numbers after the app's rules separately; the time of a
+  second worker is measured.
+
+**D164. Junk paragraphs are dropped before chunking** (proposed 2026-12-23; waiting for the owner's OK before the rebuild).
+- Why: in the strict retrieval test 50 of 112 question passages were useless (title pages, author and affiliation
+  lists, reference lists, table fragments, licence text). The existing "References" heading cut misses many reference
+  lists (headings that are not a block of their own, running headers like "Bink et al. Structured Reporting").
+- How (`junk_kind()` in `ml/rag/build_index.py`): each paragraph block is classified before chunking, not each chunk,
+  because a chunk often holds useful text and junk together (a conclusion followed by the first references, a page with
+  a licence footer); dropping whole chunks would lose the useful half. Signals per 100 words: citation patterns,
+  affiliation words, licence and declaration words, share of number-like tokens. Blocks of 60 words or more need
+  stronger evidence. Thresholds were set by looking at the passages; the ratings were only read to check that useful
+  passages survive (none was changed).
+- Effect: 1120 blocks dropped (22,446 words); 728 -> 668 chunks. The 27 passages rated useful keep 96% of their text.
+- `python build_index.py --junk-report` lists every kind with examples.
+- Chunk ids are renumbered by the rebuild, so a report stores each source's title, year and page, not only its id.

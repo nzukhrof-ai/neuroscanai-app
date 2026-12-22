@@ -817,6 +817,42 @@ What step 3 delivered:
 - After pulling: `uv sync` in `backend/`, `alembic upgrade head`, set the two folders in `.env`, restart the API and the
   worker. `GET /scans/analyzer` answers per kind of upload now.
 
+## Phase 3 - RAG integration
+
+Step 4: finish the retrieval work and put the real local LLM report writer into the app. Goal in simple words: the
+report is written by the local model (llama3.1:8b in Ollama, never a cloud model), using passages from the 40-paper
+library, and the app's own code makes sure every side, region and volume comes from the facts card. Branch
+`phase3-rag-integration`, from `main`. Decisions D161 to D164.
+Who did what: Ayesha Tariq built the RAG package (PR #19: `ml/rag/`, index, hybrid search, prompt, checks, 38 test
+cards). The strict retrieval test, the rating and the integration are by Zukhrof Naveed with Claude.
+
+If this was compacted or started fresh: read this section and `git log`, continue from the next open step. Never redo
+a finished step and never re-rate passages.
+
+Part A, retrieval:
+
+| Step | State |
+|---|---|
+| A1 `ml/rag/.venv` (Python 3.11), requirements, index built | Done: 40 papers, 728 chunks, same ids and text as the rated passages (only invisible characters differ) |
+| A2 Strict retrieval test scored once (D161) | Done: tumor cards v1 P@4 0.167, hit@4 0.667; v2 0.561, 1.000 (`ml/rag/strict_retrieval_results.json`) |
+| A3 Decision: v2 search without the look-alike slot; never side or region in a query (D161) | Recorded; the code changes in A5 |
+| A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Filter written, `--junk-report` shows its drops; **waiting for the owner's OK before the rebuild** |
+| A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Next |
+
+Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in D163); waits for the
+owner's "go".
+
+Open questions: none.
+
+Notes:
+- The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
+- ChromaDB's telemetry is switched off for every run: `ANONYMIZED_TELEMETRY=False` (set it before `build_index.py`;
+  the app's code will set it itself).
+- Junk filter proposal (A4), per paragraph block before chunking, so useful text beside junk stays: 1120 blocks
+  (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
+  fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of
+  their text on average; what goes from them is page headers and affiliation lines.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

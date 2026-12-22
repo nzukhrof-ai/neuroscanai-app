@@ -1,0 +1,37 @@
+{
+  "question_v1": {
+    "searches": 28,
+    "weighted_n": 28,
+    "precision_at_4": 0.196,
+    "hit_at_4": 0.607,
+    "mean_rating": 0.75
+  },
+  "card_v1": {
+    "searches": 4,
+    "weighted_n": 38,
+    "precision_at_4": 0.145,
+    "hit_at_4": 0.579,
+    "mean_rating": 0.796
+  },
+  "card_v2": {
+    "searches": 7,
+    "weighted_n": 38,
+    "precision_at_4": 0.487,
+    "hit_at_4": 0.868,
+    "mean_rating": 1.257
+  },
+  "card_v1_tumor_only": {
+    "searches": 3,
+    "weighted_n": 33,
+    "precision_at_4": 0.167,
+    "hit_at_4": 0.667,
+    "mean_rating": 0.917
+  },
+  "card_v2_tumor_only": {
+    "searches": 6,
+    "weighted_n": 33,
+    "precision_at_4": 0.561,
+    "hit_at_4": 1.0,
+    "mean_rating": 1.447
+  }
+}
