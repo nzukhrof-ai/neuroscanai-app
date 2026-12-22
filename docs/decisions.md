@@ -1636,3 +1636,8 @@ test sets (date, notebook). The app runs the model files produced by that run; t
 never "checksums match"). The file check refuses an evaluation date after the recorded date and a chosen model without
 its files. The limitations listed in the file include: the Cheng test set has no "no tumor" images; BRISC has no patient
 IDs; the healthy slices (IXI) were resized to 512; evaluation ran in fp16 on a GPU, the app runs fp32 on a CPU.
+
+**D160. Pillow CVE-2026-137940 is ignored in the CI audit, temporarily** (owner's decision, 2026-12-23).
+Pillow 13.0.0 is the newest release and has no fix yet. The CI pip-audit step passes
+`--ignore-vuln CVE-2026-137940`. Recheck weekly; remove the ignore as soon as a fixed Pillow is released (then update
+the lock file to it). No other advisory is ignored.

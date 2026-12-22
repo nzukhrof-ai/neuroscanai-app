@@ -812,8 +812,8 @@ What step 3 delivered:
   synthetic noise, black and ellipse pictures are refused by the gatekeeper; the same answer every time.
 - Tests: backend 1268 passed, 6 skipped (5 real-weights tests without `RUN_REAL_MODELS=1`, 1 Linux only); the real-weights
   test 5 passed locally; ruff, mypy, bandit clean; Semgrep (CI rule sets): 0 findings. Vitest 300; browser suite 67.
-- pip-audit: Pillow 13.0.0 has CVE-2026-137940 with no fixed version yet. Pillow is unchanged from `main`, so `main`'s
-  CI audit fails the same way. Not ignored; waiting on the owner.
+- pip-audit: Pillow 13.0.0 has CVE-2026-137940 with no fixed version yet (unchanged from `main`). Ignored in CI
+  temporarily by the owner's decision (D160): recheck weekly, remove when a fixed Pillow is released.
 - After pulling: `uv sync` in `backend/`, `alembic upgrade head`, set the two folders in `.env`, restart the API and the
   worker. `GET /scans/analyzer` answers per kind of upload now.
 
@@ -966,8 +966,8 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
 - Try the real Google sign-in in a browser: "Sign in with Google" on https://localhost:8443/sign-in.
   All the pages Google can return to exist now (M4 commit 5); the browser suite covers them only
   against a fake API.
-- Pillow CVE-2026-137940 (pip-audit, no fixed version yet): decide whether to ignore it in CI until a fix is
-  released (read the advisory first) or wait; until then the CI audit step fails on every branch, `main` included.
+- Weekly: check whether a Pillow release fixes CVE-2026-137940; when it does, update Pillow and remove the
+  `--ignore-vuln` from CI (D160).
 - Install the GitHub CLI and sign in (`winget install GitHub.cli`, then `gh auth login`), so CI results
   and the pull request can be handled from the terminal.
 - Branch protection on `main` once GitHub Pro is active (steps in the M0 hand-over).

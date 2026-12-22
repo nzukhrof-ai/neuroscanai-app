@@ -78,7 +78,9 @@ jobs:
         # the advisories of torch 2.x apply to its CPU build (D152).
         run: |
           uv export --locked --no-hashes --no-emit-project --format requirements-txt | sed -E 's/\+cpu//' > "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off
+          # CVE-2026-137940 (Pillow 13.0.0, the newest release) has no fix yet: ignored temporarily, rechecked
+          # weekly, removed as soon as a fixed Pillow is released (D160).
+          uv run pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off --ignore-vuln CVE-2026-137940
 
   frontend:
     name: Frontend (eslint, tsc, vitest, build, npm audit)
