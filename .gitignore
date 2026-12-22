@@ -45,6 +45,9 @@ masks/
 *.nii
 *.nii.gz
 ml/weights/
+# Model folders copied into the repository by mistake (they belong outside it, D152).
+/models/
+*.zip
 *.pt
 *.pth
 *.onnx

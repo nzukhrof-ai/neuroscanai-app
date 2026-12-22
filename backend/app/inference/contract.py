@@ -205,8 +205,11 @@ class FactsCard(BaseModel):
             if self.regions:
                 raise ValueError("no tumor: regions must be empty")
             return self
-        if self.hemisphere is None or self.mask_file is None:
-            raise ValueError("a tumor needs a hemisphere and a mask")
+        if self.hemisphere is None:
+            raise ValueError("a tumor needs a hemisphere")
+        if self.mask_file is None and self.input_type is not InputType.IMAGE_2D:
+            # A 2D image may have no outline: 2D segmentation is not trained yet (D155).
+            raise ValueError("a tumor in a 3D volume needs a mask")
         if self.input_type is InputType.IMAGE_2D:
             if self.hemisphere is not Hemisphere.CANNOT_VERIFY or self.volume_ml is not None:
                 raise ValueError("2D image: hemisphere is cannot_verify and volume_ml is null")
@@ -233,8 +236,9 @@ def build_facts_card(
     uncertain_threshold: float,
     orientation_missing: bool,
 ) -> FactsCard:
-    """Apply the contract's rules to a finding. `mask_id` must be given exactly when a tumor was
-    found; `orientation_missing` says that the file does not record its orientation. Raises
+    """Apply the contract's rules to a finding. `mask_id` is given only when a tumor was found,
+    and must be for a tumor in a 3D volume (a 2D image may have none, D155).
+    `orientation_missing` says that the file does not record its orientation. Raises
     InvalidFindingError if the finding cannot make a valid card."""
     if not finding.is_brain_mri:
         if mask_id is not None:
@@ -263,9 +267,10 @@ def build_facts_card(
             raise InvalidFindingError("a mask for a scan without a tumor")
         hemisphere, regions, volume_ml, mask_file = None, [], None, None
     else:
-        if mask_id is None:
+        if mask_id is None and input_type is not InputType.IMAGE_2D:
             raise InvalidFindingError("a tumor without a mask")
-        mask_file = mask_file_name(mask_id)
+        # A 2D tumor may come without an outline (D155): mask_file is then null.
+        mask_file = mask_file_name(mask_id) if mask_id is not None else None
         if input_type is InputType.IMAGE_2D:
             # Any 2D image, a single DICOM slice included (D70): a side or a lobe cannot be
             # checked against one slice, so neither is claimed; no volume either.

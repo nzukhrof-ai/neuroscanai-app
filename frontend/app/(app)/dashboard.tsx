@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { ApiClient } from "@/lib/api/client";
-import { scansApi, type AnalyzerInfo, type ScanSummary } from "@/lib/api/scans";
+import { scansApi, type AnalyzersInfo, type ScanSummary } from "@/lib/api/scans";
 import { useScanList } from "@/lib/results/use-scan-list";
 import { roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
@@ -27,9 +27,9 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-/** Which analyzer the API runs; null until known, or when it cannot be asked. */
-function useAnalyzer(client: ApiClient): AnalyzerInfo | null {
-  const [info, setInfo] = useState<AnalyzerInfo | null>(null);
+/** Which analyzers the API runs; null until known, or when it cannot be asked. */
+function useAnalyzer(client: ApiClient): AnalyzersInfo | null {
+  const [info, setInfo] = useState<AnalyzersInfo | null>(null);
   useEffect(() => {
     let current = true;
     scansApi(client)
@@ -106,6 +106,25 @@ function RecentAnalyses({ client }: { client: ApiClient }) {
   );
 }
 
+/** Names the kinds of upload a stand-in model still analyses (D85); nothing when none does. */
+export function TestModelNotice({ analyzers }: { analyzers: AnalyzersInfo }) {
+  const { image_2d: images, volume_3d: volumes } = analyzers;
+  let text: string | null = null;
+  if (images.mock && volumes.mock) {
+    text = `Analyses currently use a test model (${volumes.name}). Its results have no medical meaning.`;
+  } else if (volumes.mock) {
+    text = `3D scans currently use a test model (${volumes.name}). Its results have no medical meaning. 2D images use the trained models.`;
+  } else if (images.mock) {
+    text = `2D images currently use a test model (${images.name}). Its results have no medical meaning.`;
+  }
+  if (!text) return null;
+  return (
+    <Alert tone="info">
+      <AlertDescription className="text-text">{text}</AlertDescription>
+    </Alert>
+  );
+}
+
 export function Dashboard() {
   const { user, client } = useSession();
   const analyzer = useAnalyzer(client);
@@ -116,14 +135,7 @@ export function Dashboard() {
     <div className="grid grid-cols-1 gap-6">
       <h1 className="text-xl font-semibold text-text">Dashboard</h1>
 
-      {analyzer?.mock ? (
-        <Alert tone="info">
-          <AlertDescription className="text-text">
-            Analyses currently use a test model ({analyzer.name}). Its results have no medical
-            meaning.
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {analyzer ? <TestModelNotice analyzers={analyzer} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Count label="Analyses this month" value={summary?.analysed_since} href="/history?status=done" />

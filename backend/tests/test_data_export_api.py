@@ -47,6 +47,7 @@ from app.services.storage import FileStore
 from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
+from tests.fake_two_d import FakeTwoD
 from tests.helpers import PASSWORD, add_user, audit_events, turn_on_2fa
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
@@ -158,7 +159,7 @@ def test_files_come_out_as_they_went_in(
     assert result["files_that_could_not_be_read"] == []
     assert result["facts"]["volume_ml"] == 24.1
     assert result["disclaimer"] == DISCLAIMER
-    assert result["analyzer"] == {"name": "mock-1", "mock": True}
+    assert result["analyzer"] == {"name": "mock-1", "mock": True, "files": [], "gate": None}
 
 
 def test_a_report_is_inside_as_data_and_as_pdf(
@@ -233,7 +234,7 @@ def test_orientation_is_never_claimed_without_a_record(
     )
     assert response.status_code == 202
     scan = db.scalars(select(Scan)).one()
-    process_scan(db, store, scan.id)
+    process_scan(db, store, scan.id, two_d=FakeTwoD())  # 2D images: a stand-in for the models
     db.refresh(scan)
     archive = export(client)
     result = result_of(archive, scan)

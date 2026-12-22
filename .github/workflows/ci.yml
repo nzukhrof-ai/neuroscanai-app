@@ -73,7 +73,14 @@ jobs:
       - name: Tests
         run: uv run pytest
       - name: Known vulnerabilities in Python packages
-        run: uv run pip-audit --strict --progress-spinner off
+        # torch and torchvision come from the PyTorch CPU index as 2.x+cpu, which PyPI does not know, so
+        # --strict would fail on them. The lock file is exported with the "+cpu" removed and audited instead:
+        # the advisories of torch 2.x apply to its CPU build (D152).
+        run: |
+          uv export --locked --no-hashes --no-emit-project --format requirements-txt | sed -E 's/\+cpu//' > "$RUNNER_TEMP/requirements.txt"
+          # CVE-2026-137940 (Pillow 13.0.0, the newest release) has no fix yet: ignored temporarily, rechecked
+          # weekly, removed as soon as a fixed Pillow is released (D160).
+          uv run pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off --ignore-vuln CVE-2026-137940
 
   frontend:
     name: Frontend (eslint, tsc, vitest, build, npm audit)
@@ -146,6 +153,7 @@ jobs:
           persist-credentials: false
       - name: Scan
         # Replaces CodeQL, which is not free on private repositories (see docs/decisions.md).
+        # ml/training holds the Kaggle and Colab training scripts as they were run; the app never runs them (D154).
         run: >
           semgrep scan --error --metrics=off
           --config p/default
@@ -153,6 +161,7 @@ jobs:
           --config p/python
           --config p/typescript
           --config p/react
+          --exclude ml/training
           --exclude frontend/node_modules --exclude backend/.venv
 
   gitleaks:

@@ -1,10 +1,13 @@
 import { madeUpEvaluations } from "../support/synthetic-evaluations";
 import { expect, test } from "./fixtures";
 
-// The Benchmarks page (D128). No results file is committed until Phase 3 (D130), so the page shows
-// "none yet"; made-up figures test how it will show real ones.
+// The Benchmarks page (D128, D159). Made-up figures test the layout; "none yet" is what the page says
+// without a results file.
 
-const LABEL = "Offline evaluation on Kaggle, not the model running in this app";
+const LABEL =
+  "Offline evaluation on held-out test sets. The app runs the model files produced by that run; their SHA-256 is shown.";
+const ROW_LABEL =
+  "Offline evaluation on held-out test sets (15 Dec 2026, made-up notebook). The app runs the model files produced by that run; their SHA-256 is shown.";
 
 test.beforeEach(({ api }) => {
   api.signIn();
@@ -24,7 +27,9 @@ test("every figure carries its label and date, with the limitations below", asyn
   await expect(chosen).toBeVisible();
   const rows = api.evaluations.results.length;
   await expect(chosen.locator("tbody tr").or(compared.locator("tbody tr"))).toHaveCount(rows);
-  await expect(page.getByText(LABEL)).toHaveCount(rows + 1);
+  await expect(page.getByText(LABEL, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(ROW_LABEL, { exact: true })).toHaveCount(rows);
+  await expect(page.getByText("Model files (SHA-256)")).toHaveCount(rows);
   await expect(page.getByText("15 Dec 2026", { exact: true })).toHaveCount(rows);
   const limits = page.getByRole("region", { name: "Limitations" });
   for (const text of api.evaluations.limitations) await expect(limits.getByText(text)).toBeVisible();

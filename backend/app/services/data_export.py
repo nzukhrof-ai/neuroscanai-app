@@ -191,7 +191,9 @@ def _parts(db: Session, scan: Scan) -> _ScanParts:
     return _ScanParts(
         scan=scan,
         analysis=analysis,
-        image=scan_service.find_file(db, scan, FileKind.IMAGE) if done else None,
+        image=scan_service.find_file(db, scan, FileKind.IMAGE)
+        if scan_service.has_file(scan, FileKind.IMAGE)
+        else None,
         mask=scan_service.mask_of(db, scan, analysis) if done else None,
         report=report,
         report_file=report_service.file_of(db, report) if report else None,

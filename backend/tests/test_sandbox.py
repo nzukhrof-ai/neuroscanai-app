@@ -104,7 +104,7 @@ def test_memory_limit_stops_a_child_that_asks_for_too_much() -> None:
 # ---------------------------------------------------------------- the real child
 
 
-def test_real_child_cleans_and_analyses_an_upload_end_to_end() -> None:
+def test_real_child_cleans_a_2d_upload_and_sends_the_picture_not_a_finding() -> None:
     result = run_sandboxed(
         "app.worker.child",
         ["png", "mock-1"],
@@ -117,14 +117,30 @@ def test_real_child_cleans_and_analyses_an_upload_end_to_end() -> None:
     assert report.ok
     assert report.input_type is InputType.IMAGE_2D
     assert report.image_format is ImageFormat.PNG
-    assert report.model_name == "mock-1"
-    # The same answer in and out of the sandbox: the mock is deterministic.
-    in_process = MockAnalyzer().analyze(
-        clean_upload(UploadFormat.PNG, synthetic.png()).analysis_input
-    )
-    assert report.finding == in_process.finding
+    # 2D images are analysed by the real models in the worker's inference process (D152).
+    assert (report.model_name, report.finding) == (None, None)
     assert files["image"].startswith(b"\x89PNG")
     assert b"SYNTHETIC" not in files["image"]
+    cleaned = clean_upload(UploadFormat.PNG, synthetic.png()).analysis_input.pixels
+    assert report.picture_shape == cleaned.shape[:2]
+    assert files["picture"] == cleaned[:, :, 0].astype(np.uint8).tobytes()
+    assert "mask" not in files
+
+
+def test_real_child_cleans_and_analyses_a_3d_upload_end_to_end() -> None:
+    upload = synthetic.gz(synthetic.nifti())
+    result = run_sandboxed(
+        "app.worker.child", ["nifti_gz", "mock-1"], upload, timeout_seconds=60, memory_bytes=3 * GB
+    )
+    assert result.outcome is Outcome.FINISHED
+    report, files = decode(result.stdout)
+    assert report.ok
+    assert report.input_type is InputType.VOLUME_3D
+    assert report.model_name == "mock-1"
+    assert report.picture_shape is None and "picture" not in files
+    # The same answer in and out of the sandbox: the mock is deterministic.
+    in_process = MockAnalyzer().analyze(clean_upload(UploadFormat.NIFTI_GZ, upload).analysis_input)
+    assert report.finding == in_process.finding
 
 
 @pytest.mark.parametrize("args", [["png"], ["png", "no-such-model"], ["nope", "mock-1"]])
@@ -177,7 +193,7 @@ class _MaskWithoutTumor(Analyzer):
 
 @pytest.mark.parametrize("analyzer", [_Exploding(), _MaskWithoutTumor()])
 def test_a_failing_or_inconsistent_analyzer_is_a_fixed_code(analyzer: Analyzer) -> None:
-    output = child.run(UploadFormat.PNG, analyzer, synthetic.png())
+    output = child.run(UploadFormat.NIFTI_GZ, analyzer, synthetic.gz(synthetic.nifti()))
     assert b"SYNTHETIC" not in output
     report, files = decode(output)
     assert report == ChildReport(ok=False, error_code=ErrorCode.ANALYSIS_FAILED)
@@ -198,22 +214,41 @@ def test_child_sends_the_mask_on_the_image_grid() -> None:
 
 
 @pytest.mark.parametrize(
-    ("upload_format", "upload", "code"),
-    [
-        (UploadFormat.PNG, synthetic.png(), 0),
-        (UploadFormat.JPEG, synthetic.jpeg(), 0),
-        (UploadFormat.DICOM, synthetic.dicom_slice(geometry=False), 0),
-        (UploadFormat.DICOM, synthetic.dicom_slice(), 1),
-        (UploadFormat.NIFTI, synthetic.nifti(codes=(0, 0)), 0),
-        (UploadFormat.NIFTI, synthetic.nifti(), 1),
-    ],
+    ("upload", "code"), [(synthetic.nifti(codes=(0, 0)), 0), (synthetic.nifti(), 1)]
 )
 def test_an_outline_claims_an_orientation_only_when_the_upload_records_one(
-    upload_format: UploadFormat, upload: bytes, code: int
+    upload: bytes, code: int
 ) -> None:
-    _report, files = decode(child.run(upload_format, _AlwaysTumor(), upload))
+    _report, files = decode(child.run(UploadFormat.NIFTI, _AlwaysTumor(), upload))
     header = nib.Nifti1Image.from_bytes(gzip.decompress(files["mask"])).header
     assert (int(header["qform_code"]), int(header["sform_code"])) == (code, code)
+
+
+@pytest.mark.parametrize(
+    ("upload_format", "upload"),
+    [
+        (UploadFormat.PNG, synthetic.png()),
+        (UploadFormat.JPEG, synthetic.jpeg()),
+        (UploadFormat.DICOM, synthetic.dicom_slice(geometry=False)),
+        (UploadFormat.DICOM, synthetic.dicom_slice()),
+    ],
+)
+def test_a_2d_image_never_reaches_the_childs_analyzer(
+    upload_format: UploadFormat, upload: bytes
+) -> None:
+    report, files = decode(child.run(upload_format, _Refuses(), upload))
+    assert report.ok and report.finding is None
+    assert set(files) == {"image", "picture"}
+    assert report.picture_shape is not None
+    rows, columns = report.picture_shape
+    assert len(files["picture"]) == rows * columns
+
+
+class _Refuses(Analyzer):
+    name = "refuses"
+
+    def analyze(self, image: AnalysisInput) -> AnalyzerOutput:
+        raise AssertionError("a 2D image must not be analysed in the child")
 
 
 class _AlwaysTumor(Analyzer):

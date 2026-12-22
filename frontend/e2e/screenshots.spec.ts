@@ -68,7 +68,10 @@ async function signedIn(page: Page, theme: "light" | "dark") {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ name: "mock-1", mock: true }),
+      body: JSON.stringify({
+        image_2d: { name: "gate2-cls4-v1", mock: false },
+        volume_3d: { name: "mock-1", mock: true },
+      }),
     }),
   );
   return errors;

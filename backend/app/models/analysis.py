@@ -26,4 +26,8 @@ class Analysis(Base):
     # Validated against app.inference.contract.FactsCard before it is written.
     facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
     model_name: Mapped[str] = mapped_column(String(64))
+    # The real models' record (D157): every file used with its version and SHA-256, the gatekeeper's
+    # probability and threshold, the classifier's temperature and class probabilities. Null for
+    # the mock and for results made before migration 0008.
+    model_details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())

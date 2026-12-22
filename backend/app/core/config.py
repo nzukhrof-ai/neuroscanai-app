@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # Offline results measured on Kaggle, for the Benchmarks page (D128). Read and checked on
     # every request, so a corrected file shows without a restart.
     benchmarks_file: Path = REPO_ROOT / DEFAULT_BENCHMARKS_FILE
+    # Folders of the real 2D models, outside the repository (D152). Weights are never committed.
+    # GATE2_MODEL_DIR holds gate2_resnet18.zip and gate_results.json; CLS4_MODEL_DIR holds
+    # fold0/model.pt ... fold4/model.pt and results.json. Empty: 2D scans fail with
+    # "model not available"; there is no fallback to the mock.
+    gate2_model_dir: Path | None = None
+    cls4_model_dir: Path | None = None
 
     @field_validator("session_secret")
     @classmethod
@@ -91,6 +97,15 @@ class Settings(BaseSettings):
         """Empty means the default; a relative path is taken from the repository root."""
         if value is None or (isinstance(value, str) and not value.strip()):
             return REPO_ROOT / DEFAULT_BENCHMARKS_FILE
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
+
+    @field_validator("gate2_model_dir", "cls4_model_dir", mode="before")
+    @classmethod
+    def _empty_model_dir(cls, value: object) -> object:
+        """Empty means not configured. A relative path is taken from the repository root."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
         path = Path(str(value))
         return path if path.is_absolute() else REPO_ROOT / path
 

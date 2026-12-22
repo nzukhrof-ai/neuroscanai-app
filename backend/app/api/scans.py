@@ -39,10 +39,11 @@ from app.core.crypto import DecryptionError
 from app.core.permissions import Action
 from app.core.rate_limit import RateLimiter
 from app.inference.contract import TumorLabel
-from app.inference.registry import active_analyzer, is_mock
-from app.models import FileKind, ScanStatus
+from app.inference.registry import ANALYZER_FOR, is_mock
+from app.models import FileKind, InputType, ScanStatus
 from app.schemas.scans import (
     AnalyzerOut,
+    AnalyzersOut,
     ResultOut,
     ScanListItem,
     ScanListOut,
@@ -190,13 +191,17 @@ async def upload_scan(
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
 
 
-@router.get("/analyzer", response_model=AnalyzerOut)
-def get_analyzer_info(current: CurrentSessionDep) -> AnalyzerOut:
-    """The analyzer new uploads are analysed with, and whether it is a mock whose results mean
-    nothing medically. The interface shows a notice while it is (D85). Declared before
-    /{scan_id}, which would otherwise take the path."""
-    analyzer = active_analyzer()
-    return AnalyzerOut(name=analyzer.name, mock=analyzer.is_mock)
+@router.get("/analyzer", response_model=AnalyzersOut)
+def get_analyzer_info(current: CurrentSessionDep) -> AnalyzersOut:
+    """The analyzers new uploads get, for 2D images and for 3D volumes, and whether each is a mock
+    whose results mean nothing medically. The interface shows a notice while one is (D85).
+    Declared before /{scan_id}, which would otherwise take the path."""
+
+    def out(kind: InputType) -> AnalyzerOut:
+        name = ANALYZER_FOR[kind]
+        return AnalyzerOut(name=name, mock=is_mock(name))
+
+    return AnalyzersOut(image_2d=out(InputType.IMAGE_2D), volume_3d=out(InputType.VOLUME_3D))
 
 
 def _list_item(row: ScanRow) -> ScanListItem:

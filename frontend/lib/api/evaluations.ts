@@ -1,7 +1,14 @@
 import { apiClient, type ApiClient } from "./client";
 
 /** The metrics the API accepts (backend/app/schemas/benchmarks.py); nothing else can arrive. */
-export type MetricName = "balanced_accuracy" | "macro_f1" | "ece" | "accept_rate" | "reject_rate";
+export type MetricName =
+  | "balanced_accuracy"
+  | "macro_f1"
+  | "ece"
+  | "accept_rate"
+  | "reject_rate"
+  | "missed_tumor"
+  | "no_tumor_recall";
 
 export interface BenchmarkResult {
   id: string;
@@ -13,9 +20,14 @@ export interface BenchmarkResult {
   n_cases: number;
   n_per_class: Record<string, number> | null;
   metrics: Partial<Record<MetricName, number>>;
+  /** The day of the offline evaluation. */
+  evaluated_on: string;
   evaluated_in: string;
+  /** The files of that run the app loads, with their SHA-256 (D159). */
+  model_files: { file: string; sha256: string }[];
   note: string | null;
   recorded_on: string;
+  /** The owner's wording with this figure's date and notebook. */
   label: string;
 }
 

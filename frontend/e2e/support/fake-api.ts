@@ -440,7 +440,10 @@ export class FakeApi {
         return this.session() ?? json(200, this.evaluations);
 
       case "GET /scans/analyzer":
-        return this.session() ?? json(200, { name: "mock-1", mock: true });
+        return (
+          this.session() ??
+          json(200, { image_2d: { name: "gate2-cls4-v1", mock: false }, volume_3d: { name: "mock-1", mock: true } })
+        );
 
       case `GET /scans/${SCAN_ID}`: {
         const running = this.scan.status === "queued" || this.scan.status === "processing";

@@ -133,6 +133,29 @@ function TestModelNotice({ scan }: { scan: Scan }) {
   );
 }
 
+/** The real models that made this result, by name and version (D157). Nothing for the mock. */
+export function ModelsNote({ scan }: { scan: Scan }) {
+  const files = scan.analyzer?.files ?? [];
+  if (files.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    if (file.file.endsWith(".json")) continue; // the run's results file, not a model
+    const name = `${file.model} v${file.version}`;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} models)` : name));
+  return (
+    <p className="text-13 text-muted" data-testid="models-note">
+      Models: {names.join(", ")}. Their file checksums are stored with this result.
+    </p>
+  );
+}
+
+/** A tumor in a 2D image has no outline yet: said plainly, never drawn (D155). */
+function noOutline(scan: Scan): boolean {
+  return scan.facts?.tumor_present === true && scan.facts.mask_file === null;
+}
+
 function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
   if (state.state === "loading") {
@@ -209,6 +232,11 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-4">
           <Viewer client={client} scan={scan} />
+          {noOutline(scan) ? (
+            <p className="text-13 text-text" data-testid="no-outline">
+              No outline: 2D segmentation not available yet.
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-4">
           {scan.facts ? (
@@ -219,6 +247,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
             />
           ) : null}
           <TestModelNotice scan={scan} />
+          <ModelsNote scan={scan} />
           {scan.burned_in_text_warning ? (
             <Alert tone="info">
               <AlertTitle>Text in the image</AlertTitle>
@@ -231,8 +260,64 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
   );
 }
 
+/** The gatekeeper's score, four decimals, rounded down: a refused score never reads as enough. */
+function scoreText(value: number): string {
+  return (Math.floor(value * 10000 + 1e-6) / 10000).toFixed(4);
+}
+
+/** The gatekeeper's threshold, four decimals, rounded up. */
+function thresholdText(value: number): string {
+  return (Math.ceil(value * 10000 - 1e-6) / 10000).toFixed(4);
+}
+
+/**
+ * The gatekeeper could not confirm a brain MRI. The image is kept so it can be looked at (D156),
+ * with the score: about 0.8% of real brain MRIs are not confirmed, so this is not a final verdict.
+ * There is no result and no way to analyse it anyway.
+ */
+function NotConfirmed({ client, scan }: { client: ApiClient; scan: Scan }) {
+  const gate = scan.analyzer?.gate ?? null;
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-text">Scan not accepted</h1>
+          <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <DeleteButton client={client} scan={scan} />
+          <NewAnalysisButton primary />
+        </div>
+      </div>
+      <Alert tone="error">
+        <AlertDescription className="text-text">{scan.error}</AlertDescription>
+      </Alert>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-4">
+          <Viewer client={client} scan={scan} />
+        </div>
+        <div className="grid gap-3 text-13">
+          {gate ? (
+            <p className="text-text" data-testid="gate-score">
+              Brain MRI score {scoreText(gate.probability)}. A scan is accepted from {thresholdText(gate.threshold)}.
+            </p>
+          ) : null}
+          <p className="text-muted">
+            About 1 in 125 real brain MRIs is not confirmed. If this is a brain MRI, a specialist should review the
+            image. There is no result for this scan.
+          </p>
+          <TestModelNotice scan={scan} />
+          <ModelsNote scan={scan} />
+          <p className="text-text">{scan.disclaimer}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
   const rejected = scan.status === "rejected";
+  if (rejected && scan.facts?.is_brain_mri === false) return <NotConfirmed client={client} scan={scan} />;
   return (
     <PageMessage title={rejected ? "Scan not accepted" : "Analysis failed"}>
       <p className="-mt-3 text-13 text-muted">{scanSummary(scan)}</p>
