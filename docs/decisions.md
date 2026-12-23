@@ -1752,4 +1752,30 @@ the lock file to it). No other advisory is ignored.
   stays as the record. Run again: `retrieval_for_rating.csv`, 140 rows (112 question, 16 v1 card, 12 v2 card
   passages; 102 chunks), fingerprint a92f1f733c1a. v2 gives no-tumor cards no passages (the app writes no
   background), so its "all 38" line covers the 33 tumor cards. The card map now has keys `v1|<type>` and `v2|<type>`;
-  the A2 map for `retrieval_rated.csv` is in git history (26ed781). Result: pending.
+  the A2 map for `retrieval_rated.csv` is in git history (26ed781).
+- Result (A7, 2026-12-23): rated blind by the same kind of independent rater (Claude in a chat, not a radiologist),
+  rules unchanged; `retrieval_rated.csv` replaces the A2 file (the A2 file is in git history, commit 14840f0). 140
+  rated rows (the same 140 rows and ids that went out; one text differs only by invisible characters), 102 chunks;
+  ratings 25 x 2, 61 x 1, 54 x 0. Scored once with `python strict_retrieval_test.py score retrieval_rated.csv`
+  (`ml/rag/strict_retrieval_results.json`, the A2 results are in git history).
+
+  | Search | Cards | precision@4 | hit@4 | mean rating | rated 0 |
+  |---|---|---|---|---|---|
+  | v1 | 33 tumor cards | 0.053 | 0.212 | 0.667 | |
+  | v2 (the app's search) | 33 tumor cards | 0.364 | 1.000 | 1.258 | 0.106 |
+  | v1 | all 38 | 0.046 | 0.184 | 0.579 | |
+  | questions (v1 search) | 28 | 0.179 | 0.464 | 0.795 | 43 of 112 (50 of 112 before the filters) |
+
+  v2's "all 38" line equals its tumor-only line (no-tumor cards get no passages). v2 lists: glioma 1, 1, 2, 2;
+  meningioma 1, 2, 1, 1; pituitary 0, 1, 2, 0.
+- Decision (owner, 2026-12-23): keep v2 and both filters (references / affiliations / licence / tables, and
+  captions).
+- Honest record: v2 precision@4 for the tumor cards fell from 0.561 (D161, before the filters) to 0.364; hit@4 stays
+  1.000, so every tumor type still gets at least one useful passage. Why: useful caption text was removed by design
+  (single-case captions name sides and lobes), and the passages that replaced it were mostly rated 1. The two numbers
+  come from two rating sessions: of the 12 v2 passages, 2 texts were also rated in A2 and got the same rating (1 and
+  0); the other 10 are new texts (chunk borders moved), so the change mostly reflects different passages, but
+  variation between sessions cannot be ruled out. v1 fell too (0.167 to 0.053). The limits of D161 still apply: one
+  rater, not a radiologist; v2 was designed on the items it was scored on.
+- Pituitary is the weakest list (two passages rated 0). Filed as a later improvement in `docs/progress.md`; no change
+  now.

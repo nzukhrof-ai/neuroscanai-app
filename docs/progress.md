@@ -840,10 +840,9 @@ Part A, retrieval:
 | A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Done: `search.py`, `prompt.py` (fingerprint test: 5d3b76e0b6f6), `checks.py`, `tests/test_rag.py`; the rated-2 check gives identical output on old and new code |
 | A6 Caption filter (owner's decision on the D164 question), rebuild once, `strict_retrieval_test.py run` | Done: 383 caption blocks dropped, 668 -> 614 chunks. First rating file (156 rows, dc4185b4f83b) replaced before rating: v2 still had the look-alike slot |
 | A6b The test's v2 is the app's search (`search_card` imported from `backend/app/rag/search.py`); run again | Done: `retrieval_for_rating.csv` 140 rows (112 question, 16 v1 card, 12 v2 card passages; 102 chunks, new ids), fingerprint a92f1f733c1a, handed to the owner for the independent rater |
-| A7 Rated file scored once, result recorded in D164 | Waiting on the rater's scores |
+| A7 Rated file scored once, result recorded in D164 | Done: 33 tumor cards v1 P@4 0.053, hit@4 0.212; v2 0.364, 1.000 (was 0.561 before the filters); questions 0.179, 43 of 112 rated 0. Owner: keep v2 and both filters |
 
-Part A waits on A7. Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in
-D163); waits until the scored result is in D164, then the owner's "go".
+Part A is done. Part B, integration into the app: owner's "go" on 2026-12-23 (answers in D163).
 
 Open questions:
 - None. The D164 question (keep the junk filter?) is answered: keep it, also drop captions, rate the new passages.
@@ -981,6 +980,10 @@ Small known bugs outside the current step; each gets its own commit when picked 
 ## Later improvements (after the core system works)
 
 Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
+
+- **Pituitary background passages** (D164, owner 2026-12-23): the weakest v2 list, two of its four passages rated 0
+  (chunk_0473, chunk_0461 in the 614-chunk index). Options: a better pituitary query, more general pituitary imaging
+  papers in the library. Any change is rated again with the same blind rules.
 
 - **Account tiers**:
   - Demo / student: instant sign-up, built-in sample scans only, no own uploads.
