@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RedisContext
 from app.db.session import get_sessionmaker
+from app.reports.interfaces import ReportWriter
+from app.reports.registry import make_writer
 from app.services import job_queue
 from app.services.storage import FileStore
 from app.worker.inference_client import InferenceService, TwoDAnalysis
@@ -44,6 +46,7 @@ def run_job(
     *,
     queue: str,
     raw: str,
+    writer: ReportWriter,
     two_d: TwoDAnalysis | None = None,
 ) -> None:
     """One job from one of the two queues. Never raises: one bad job must not stop the worker, and
@@ -55,7 +58,7 @@ def run_job(
         return
     try:
         if is_report:
-            process_report(db, store, job_id)
+            process_report(db, store, job_id, writer=writer)
         else:
             process_scan(
                 db,
@@ -86,8 +89,11 @@ def main() -> None:
     logger.info("worker started; storage %s", settings.storage_dir)
     two_d = InferenceService(settings.gate2_model_dir, settings.cls4_model_dir)
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
+    # One writer for every report; the library opens with the first report (reports/registry.py).
+    writer = make_writer(settings)
+    logger.info("report writer: %s", writer.name)
     try:
-        _loop(sessions, store, redis, settings, queues, two_d)
+        _loop(sessions, store, redis, settings, queues, two_d, writer)
     finally:
         two_d.close()
 
@@ -99,6 +105,7 @@ def _loop(
     settings: Settings,
     queues: list[str],
     two_d: TwoDAnalysis,
+    writer: ReportWriter,
 ) -> None:
     last_sweep = 0.0
     while True:
@@ -115,7 +122,16 @@ def _loop(
         if item is None:
             continue
         with sessions() as db:
-            run_job(db, store, redis, settings, queue=str(item[0]), raw=str(item[1]), two_d=two_d)
+            run_job(
+                db,
+                store,
+                redis,
+                settings,
+                queue=str(item[0]),
+                raw=str(item[1]),
+                writer=writer,
+                two_d=two_d,
+            )
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ from app.models import (
     UploadFormat,
     User,
 )
+from app.reports.mock import MockReportWriter
 from app.services import reports as report_service
 from app.services import scans as scan_service
 from app.services.storage import FileStore
@@ -323,7 +324,7 @@ def test_deleting_while_a_report_is_asked_for_or_written_never_deadlocks(
                     .where(Analysis.scan_id == scan_id)
                 )
                 if record_id is not None:
-                    process_report(db, store, record_id)
+                    process_report(db, store, record_id, writer=MockReportWriter())
             except (report_service.NoResultError, scan_service.ScanNotFoundError):
                 pass  # the deletion was first
             except BaseException as exc:

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # "model not available"; there is no fallback to the mock.
     gate2_model_dir: Path | None = None
     cls4_model_dir: Path | None = None
+    # Who writes the report text (B5): "rag-report-1", the local LLM with the reference library,
+    # labelled fixed sentences when it is not available; or "mock-report-1", the test writer.
+    report_writer: Literal["rag-report-1", "mock-report-1"] = "rag-report-1"
     # The local LLM (Phase 3, D163). Only a loopback address is accepted: no prompt or report
     # leaves this machine (app/rag/llm.py). The models are pulled with `ollama pull`.
     ollama_host: str = "http://127.0.0.1:11434"

@@ -33,6 +33,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.reports.mock import MockReportWriter
 from app.services import account_deletion, sessions, two_factor, uploads
 from app.services import reports as report_service
 from app.services import scans as scan_service
@@ -276,7 +277,7 @@ def test_never_deadlocks_with_reports_and_renewed_sessions(
                     .where(Analysis.scan_id == scan_id)
                 )
                 if record_id is not None:
-                    process_report(db, store, record_id)
+                    process_report(db, store, record_id, writer=MockReportWriter())
 
         def renew(raw: str = raw) -> None:
             with Session(committed) as db:
