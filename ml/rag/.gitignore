@@ -19,3 +19,8 @@ report_outputs/
 retrieval_results.csv
 model_comparison.csv
 sources_library_old.csv
+
+# retrieval test files: they hold paper text or belong with files that do (owner, 2026-12-23); kept locally
+retrieval_for_rating.csv
+retrieval_rated*.csv
+retrieval_card_map.json

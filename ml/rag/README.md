@@ -22,7 +22,7 @@ facts card -> search query -> hybrid search (BM25 + exact vector search in numpy
 | `testset_reports/` | the 38 reports, one JSON per card (card, passage ids, raw model output, final report) |
 | `testset_summary.csv` | one row per card with the checks |
 | `test_retrieval.py`, `questions.csv` | 28 retrieval test questions (lenient topic check) |
-| `strict_retrieval_test.py`, `retrieval_rated.csv`, `retrieval_card_map.json`, `strict_retrieval_results.json` | the strict retrieval test: passages rated 0/1/2 blind, v1 versus v2 search (D161) |
+| `strict_retrieval_test.py`, `strict_retrieval_results.json` | the strict retrieval test: passages rated 0/1/2 blind, v1 versus v2 search (D161). The rating files (`retrieval_for_rating.csv`, `retrieval_rated*.csv`) and `retrieval_card_map.json` are kept locally and git-ignored: they hold paper text |
 | `extract_chapter.py` | cut one chapter out of a book PDF |
 | `requirements.txt` | Python packages |
 

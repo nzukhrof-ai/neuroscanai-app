@@ -881,6 +881,9 @@ Notes for the rater and the score (A7):
   decision line is tumor-only, as in D161.
 - `retrieval_card_map.json` now belongs to this rating file (keys `v1|<type>`, `v2|<type>`); the A2 map that goes with
   `retrieval_rated.csv` is in git history (commit 26ed781).
+- 2026-12-23 (owner): `retrieval_for_rating.csv`, `retrieval_rated*.csv` and `retrieval_card_map.json` are git-ignored
+  and kept locally only; `retrieval_rated.csv` and `retrieval_card_map.json` were untracked. Earlier versions stay in git
+  history (commits 5188009, 26ed781, 14840f0, 4ea77ae); removing them from history would need a history rewrite (owner's call).
 
 Notes:
 - The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
