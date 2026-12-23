@@ -861,6 +861,13 @@ Notes:
   timeout. Fixed: `make_engine` has a 10 s connect timeout, the fixture stops the run with one line when PostgreSQL
   does not answer, pytest-timeout gives every test 120 s, and a `real_llm` marker skips real-model tests unless
   RUN_REAL_LLM=1. After `docker compose up -d`: 1291 passed, 6 skipped in 11 min on this laptop (no test over 44 s).
+  The 10 s connect timeout, the 120 s test limit and the "PostgreSQL does not answer" stop stay (owner, 2026-12-23).
+- Postgres password rotated (owner's request, 2026-12-23): a new random password (`secrets.token_urlsafe(32)`) written
+  into `.env` for `POSTGRES_PASSWORD` and the password part of `DATABASE_URL`, never printed; then
+  `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
+  come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
+- Found while rotating, not fixed: `alembic heads` and `alembic history` fail with a NameError because
+  `migrations/versions/0006_reports.py` calls `op.f()` at import time (line 21). `upgrade` and `current` work.
 - `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
   list from `app/inference/contract.py`. The backend gained `rank-bm25`; chromadb is imported only where the index is
   opened (whether the app keeps embedded ChromaDB is a Part B question).
