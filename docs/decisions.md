@@ -1799,6 +1799,10 @@ the lock file to it). No other advisory is ignored.
    say "Written with fixed sentences because the local language model was not available." The fallback (mock)
    writer is fixed now, since it stays as the fallback: for a 2D image it no longer says "A tumor is outlined in the
    scan." but "A tumor is detected; no outline is available for a single 2D image."
+   - How (B4): the notice shown is titled "Written without the language model" and reads "The local language model
+     could not write this report, so it was written with fixed sentences from the scan result. It has no background
+     from the reference library." It covers every fallback reason (model not reachable, an invalid reply twice, a
+     report the app refused, the library missing or not matching), so it does not say only "not available".
 3. The app drops ChromaDB and ranks by exact cosine similarity in numpy (B2), approved. Reason: one file instead of a
    database folder, no ChromaDB and its dependencies in the backend, and exact instead of approximate search; on the
    614-chunk index it returns the same top 4 and the same 20 vector candidates in all 31 test searches (checked
@@ -1814,3 +1818,18 @@ the lock file to it). No other advisory is ignored.
 5. Firewall rule: not done; the in-code guard is enough. Removed from the to-do list; the note stays.
 6. Real-model test: the owner limits Docker's memory and runs it later. The code never stops Docker.
 Then B2, B3, B4 in order, a commit and a checkpoint after each; stop and report before B5.
+
+**D166. Paper text removed from the history of `phase3-rag-integration`** (2026-12-23, approved by the owner).
+- Why: `ml/rag/retrieval_rated.csv` (committed in A1-A3 and A7) holds passages of the copyrighted papers in the
+  reference library, the same text that is never committed in `chunks.jsonl` and `vectors.npz` (D165). Untracking it
+  (commit "Keep the retrieval rating files out of git") left it in the branch history.
+- What: only this branch, which is not merged, has no pull request and no forks. Every commit since `main` was
+  rewritten with `git filter-branch --index-filter` so that `ml/rag/retrieval_rated*.csv`,
+  `ml/rag/retrieval_for_rating.csv` and `ml/rag/retrieval_card_map.json` (ids only, removed too for consistency)
+  never appear. Every other change, message, author and date is identical; this was checked commit by commit by
+  comparing each tree without those files. `main` and other branches were not touched.
+- Heads: old `8d871f3`, rewritten `53de654`; this record is the next commit on top. A local backup branch
+  `backup/rag-before-clean` (at `8d871f3`) is kept and never pushed. The files stay on the owner's disk, git-ignored.
+- Pushed once with `git push --force-with-lease origin phase3-rag-integration`. The remote branch had only reached
+  `8e62640` (A4-A5), so the passages of `5188009` (A1-A3) had been on GitHub; GitHub can keep unreferenced commits
+  reachable by their id for a while, which only GitHub support can purge.
