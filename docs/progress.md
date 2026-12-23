@@ -836,18 +836,29 @@ Part A, retrieval:
 | A1 `ml/rag/.venv` (Python 3.11), requirements, index built | Done: 40 papers, 728 chunks, same ids and text as the rated passages (only invisible characters differ) |
 | A2 Strict retrieval test scored once (D161) | Done: tumor cards v1 P@4 0.167, hit@4 0.667; v2 0.561, 1.000 (`ml/rag/strict_retrieval_results.json`) |
 | A3 Decision: v2 search without the look-alike slot; never side or region in a query (D161) | Recorded; the code changes in A5 |
-| A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Filter written, `--junk-report` shows its drops; **waiting for the owner's OK before the rebuild** |
-| A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Next |
+| A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Done: rebuilt, 728 -> 668 chunks. Rated-2 check: all 27 still in the index; v2 card top 4 keeps 4 of 7 (each tumor type lost one to an unrated passage); all searches 20 of 27 (D164) |
+| A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Done: `search.py`, `prompt.py` (fingerprint test: 5d3b76e0b6f6), `checks.py`, `tests/test_rag.py`; the rated-2 check gives identical output on old and new code |
 
-Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in D163); waits for the
+Part A is done (waiting only on the open question below). Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in D163); waits for the
 owner's "go".
 
-Open questions: none.
+Open questions:
+- Keep the junk filter? After the rebuild the v2 top 4 holds 4 known rated-2 passages of 12 tumor-card slots (7
+  before) and 4 unrated ones, so D161's 0.561 no longer describes the index. Choices: keep it (cleaner index, unknown
+  precision), rate the 4 new passages with the same blind rules (owner's rater), or switch the filter off and rebuild.
 
 Notes:
 - The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
 - ChromaDB's telemetry is switched off for every run: `ANONYMIZED_TELEMETRY=False` (set it before `build_index.py`;
-  the app's code will set it itself).
+  `retrieve.py` and `backend/app/rag/search.py` switch it off themselves).
+- Test hang (2026-12-23): a backend run hung for over an hour because Docker Desktop lost its containers, images and
+  volumes mid-run (cause outside the repo; the local dev database is gone) and the test fixture connected with no
+  timeout. Fixed: `make_engine` has a 10 s connect timeout, the fixture stops the run with one line when PostgreSQL
+  does not answer, pytest-timeout gives every test 120 s, and a `real_llm` marker skips real-model tests unless
+  RUN_REAL_LLM=1. After `docker compose up -d`: 1291 passed, 6 skipped in 11 min on this laptop (no test over 44 s).
+- `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
+  list from `app/inference/contract.py`. The backend gained `rank-bm25`; chromadb is imported only where the index is
+  opened (whether the app keeps embedded ChromaDB is a Part B question).
 - Junk filter proposal (A4), per paragraph block before chunking, so useful text beside junk stays: 1120 blocks
   (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
   fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of

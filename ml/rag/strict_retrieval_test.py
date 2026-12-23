@@ -24,29 +24,36 @@ import csv, json, sys, hashlib
 from pathlib import Path
 
 K = 4
-TOPIC_FOR_LABEL = {"glioma": "glioma", "meningioma": "meningioma", "pituitary": "pituitary"}
+import retrieve as _retrieve  # noqa: F401  (puts backend/ on the path)
+from app.rag.search import SHARED_TOPICS, TYPE_QUERY, TYPE_TOPIC  # noqa: E402
+
+TOPIC_FOR_LABEL = TYPE_TOPIC
+
+
+# The two searches as they were rated (a record: the app uses v2 without the look-alike slot, D161;
+# its query words come from backend/app/rag/search.py, the one copy).
+def search_v1(card, k=K):
+    """Ayesha's search_for_card from PR #19 (before D161)."""
+    from retrieve import retrieve
+    label = card["tumor_type"]["label"]
+    if not card["tumor_present"] or label == "no_tumor":
+        query = "normal brain MRI appearance no tumor report findings impression"
+        topics = ["normal", "reporting", "general"]
+    else:
+        query = f"{label} MRI appearance imaging features report findings impression"
+        topics = [TOPIC_FOR_LABEL[label], "who2021", "anatomy", "reporting", "general"]
+    return retrieve(query, k=k, topics=topics)
+
 
 # v2: a richer query per tumor type; no anatomy topic (lobe passages invite location words in the background,
-# which must never name a region); for an uncertain result, one slot goes to look-alikes (differential).
-TYPE_QUERY = {
-    "glioma": "glioma typical MRI appearance enhancement necrosis edema infiltrative white matter",
-    "meningioma": "meningioma typical MRI appearance extra-axial dural-based homogeneous enhancement dural tail",
-    "pituitary": "pituitary adenoma typical MRI appearance sellar mass suprasellar extension enhancement",
-}
-
-
-def search_v1(card, k=K):
-    from generate_report import search_for_card
-    return search_for_card(card, k=k)
-
-
+# which must never name a region); for an uncertain result, one slot went to look-alikes (differential).
 def search_v2(card, k=K):
     from retrieve import retrieve
     label = card["tumor_type"]["label"]
     if not card["tumor_present"] or label == "no_tumor":
         return retrieve("normal brain MRI no mass no abnormal enhancement report findings impression", k=k,
                         topics=["normal", "reporting", "general"])
-    topics = [TOPIC_FOR_LABEL[label], "who2021", "reporting", "general"]
+    topics = [TOPIC_FOR_LABEL[label], *SHARED_TOPICS]
     if not card["tumor_type"]["uncertain"]:
         return retrieve(TYPE_QUERY[label], k=k, topics=topics)
     hits = retrieve(TYPE_QUERY[label], k=k - 1, topics=topics)

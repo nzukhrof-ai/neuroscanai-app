@@ -12,6 +12,8 @@ migrations once per test run. As a safety rule, its name must end in "_test".
   random key prefix and deletes exactly those keys afterwards; other keys are never touched.
 - `api`: a test client for the whole app, wired to `db`, `redis`, a fake mailbox (`outbox`) and
   a sleep function that records waits instead of waiting (`sleeps`).
+- Tests marked `real_llm` call the real local model (Ollama). They are skipped unless
+  RUN_REAL_LLM=1 is set, so CI and the normal run never need Ollama; there a fake client is used.
 """
 
 import base64
@@ -29,6 +31,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis import Redis
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.cookies import CSRF_HEADER
@@ -69,6 +72,15 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     return Settings(_env_file=None)
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if os.environ.get("RUN_REAL_LLM") == "1":
+        return
+    skip = pytest.mark.skip(reason="calls the real local LLM; set RUN_REAL_LLM=1 to run it")
+    for item in items:
+        if "real_llm" in item.keywords:
+            item.add_marker(skip)
+
+
 # ---------------------------------------------------------------- database
 
 
@@ -89,7 +101,15 @@ def _test_database_url() -> URL:
 
 def _create_database_if_missing(url: URL) -> None:
     admin = make_engine(url.set(database="postgres").render_as_string(hide_password=False))
-    with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+    try:
+        conn_cm = admin.connect()
+    except OperationalError:
+        # Stop the whole run with one clear line instead of an error per test.
+        pytest.exit(
+            f"PostgreSQL does not answer at {url.host}:{url.port}. Start it: docker compose up -d",
+            returncode=3,
+        )
+    with conn_cm.execution_options(isolation_level="AUTOCOMMIT") as conn:
         exists = conn.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": url.database}
         )

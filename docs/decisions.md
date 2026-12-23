@@ -1698,7 +1698,7 @@ the lock file to it). No other advisory is ignored.
 - The 38-card run reports the raw LLM numbers and the final numbers after the app's rules separately; the time of a
   second worker is measured.
 
-**D164. Junk paragraphs are dropped before chunking** (proposed 2026-12-23; waiting for the owner's OK before the rebuild).
+**D164. Junk paragraphs are dropped before chunking** (owner's OK 2026-12-23; index rebuilt the same day).
 - Why: in the strict retrieval test 50 of 112 question passages were useless (title pages, author and affiliation
   lists, reference lists, table fragments, licence text). The existing "References" heading cut misses many reference
   lists (headings that are not a block of their own, running headers like "Bink et al. Structured Reporting").
@@ -1711,3 +1711,24 @@ the lock file to it). No other advisory is ignored.
 - Effect: 1120 blocks dropped (22,446 words); 728 -> 668 chunks. The 27 passages rated useful keep 96% of their text.
 - `python build_index.py --junk-report` lists every kind with examples.
 - Chunk ids are renumbered by the rebuild, so a report stores each source's title, year and page, not only its id.
+- Rebuild: 40 papers, 728 -> 668 chunks (words per chunk min 121, average 415, max 585), 1120 blocks dropped as
+  proposed (reference 472, title/affiliation 254, table 244, licence/declaration 150).
+- Check after the rebuild (owner's request; no re-rating, ratings only read): every search that produced a passage
+  rated 2 was run again on the new index, and each rated-2 text was looked for in the new top 4 by text overlap (share
+  of its 8-word runs found in a new chunk, at least 0.5; ids changed).
+  - All 27 rated-2 passages are still in the index (26 of them with 0.6 or more of their text, most 0.99).
+  - v2 card search (the app's search; an uncertain card gets the same list): 4 of the 7 rated-2 passages are still in
+    the top 4. Each tumor type lost one: glioma chunk_0576 (now 5th), meningioma chunk_0572 (now 5th), pituitary
+    chunk_0534 (still 3rd in the keyword ranking, but two other chunks of the same paper now rank above it, and a paper
+    may fill at most 2 slots). Their slots went to passages never rated: glioma a general tumor-imaging page
+    ("Magnetic resonance imaging of primary adult brain tumors", p2); meningioma a figure caption (Dural masses p17,
+    names "left parietal region": a background sentence copying it would be dropped by the place-word check);
+    pituitary a methods/table passage and a treatment passage, and a third chunk once rated 0 or 1 moved up.
+  - All searches together: 20 of the 27 rated-2 passages are still in the top 4 of a search they were rated in. The 7
+    that dropped out: the 3 above and 4 from question searches (q06 chunk_0481, q12 chunk_0535, q15 chunk_0332, q25
+    chunk_0645; chunk_0534 also left q14). chunk_0482 left q07 but is still in the v2 meningioma list.
+  - In the rated v2 lists 7 of 12 tumor-card slots were rated 2 (certain cards). After the rebuild 4 of 12 are known
+    to be rated-2 texts and 4 are unrated, so the v2 precision@4 of 0.561 (D161) no longer describes the rebuilt index;
+    what it is now is not known without rating the new passages.
+  - The same check run on the old scripts and on the shared code of A5 gave identical output, so the move to
+    `backend/app/rag/` changed nothing in the search.
