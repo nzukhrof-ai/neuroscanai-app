@@ -1746,5 +1746,10 @@ the lock file to it). No other advisory is ignored.
   text. The 4 below lost their single-case caption text, as the rule intends: chunk_0481 (Meningioma_08 case
   captions; 0.09 of its text left anywhere), chunk_0532 (0.49), chunk_0535 (0.36), chunk_0576 (0.57 across chunks,
   0.49 in one). Ids are the rated (728-chunk) ids. The rater had rated these case-caption passages 2.
-- `python strict_retrieval_test.py run` on the rebuilt index: `retrieval_for_rating.csv`, 156 rows (112 question,
-  16 v1 card, 28 v2 card passages; 106 chunks), fingerprint dc4185b4f83b. Card map unchanged. Result: pending.
+- `python strict_retrieval_test.py run` on the rebuilt index first gave 156 rows (dc4185b4f83b), but its v2 was still
+  the A2 version with the look-alike slot and a no-tumor search. Before any rating (owner's request) the test's v2
+  became the app's own search: `search_card` imported from `backend/app/rag/search.py`, so the two cannot drift; v1
+  stays as the record. Run again: `retrieval_for_rating.csv`, 140 rows (112 question, 16 v1 card, 12 v2 card
+  passages; 102 chunks), fingerprint a92f1f733c1a. v2 gives no-tumor cards no passages (the app writes no
+  background), so its "all 38" line covers the 33 tumor cards. The card map now has keys `v1|<type>` and `v2|<type>`;
+  the A2 map for `retrieval_rated.csv` is in git history (26ed781). Result: pending.

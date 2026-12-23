@@ -838,7 +838,8 @@ Part A, retrieval:
 | A3 Decision: v2 search without the look-alike slot; never side or region in a query (D161) | Recorded; the code changes in A5 |
 | A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Done: rebuilt, 728 -> 668 chunks. Rated-2 check: all 27 still in the index; v2 card top 4 keeps 4 of 7 (each tumor type lost one to an unrated passage); all searches 20 of 27 (D164) |
 | A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Done: `search.py`, `prompt.py` (fingerprint test: 5d3b76e0b6f6), `checks.py`, `tests/test_rag.py`; the rated-2 check gives identical output on old and new code |
-| A6 Caption filter (owner's decision on the D164 question), rebuild once, `strict_retrieval_test.py run` | Done: 383 caption blocks dropped, 668 -> 614 chunks; `retrieval_for_rating.csv` written (156 rows, 106 chunks, new ids, fingerprint dc4185b4f83b), handed to the owner for the independent rater |
+| A6 Caption filter (owner's decision on the D164 question), rebuild once, `strict_retrieval_test.py run` | Done: 383 caption blocks dropped, 668 -> 614 chunks. First rating file (156 rows, dc4185b4f83b) replaced before rating: v2 still had the look-alike slot |
+| A6b The test's v2 is the app's search (`search_card` imported from `backend/app/rag/search.py`); run again | Done: `retrieval_for_rating.csv` 140 rows (112 question, 16 v1 card, 12 v2 card passages; 102 chunks, new ids), fingerprint a92f1f733c1a, handed to the owner for the independent rater |
 | A7 Rated file scored once, result recorded in D164 | Waiting on the rater's scores |
 
 Part A waits on A7. Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in
@@ -847,10 +848,13 @@ D163); waits until the scored result is in D164, then the owner's "go".
 Open questions:
 - None. The D164 question (keep the junk filter?) is answered: keep it, also drop captions, rate the new passages.
 
-Notes for the rater (A7), unchanged from A2: the card rows' `search`, `item` and `query` columns name v1/v2 and must
-be hidden from the rater. The test script still gives uncertain v2 searches the look-alike slot that D161 removed
-(chunk_0596 for glioma and meningioma, chunk_0565 for pituitary); its v2 score includes that slot, while the app gives
-an uncertain card the same 4 passages as a certain card.
+Notes for the rater and the score (A7):
+- As in A2, the card rows' `search`, `item` and `query` columns name v1/v2 and must be hidden from the rater.
+- v2 is now exactly the app's search: an uncertain card gets the same 4 passages as a certain one, and a no-tumor
+  card gets none (no rows). So the v2 "all 38" line covers the 33 tumor cards, the same as its tumor-only line; the
+  decision line is tumor-only, as in D161.
+- `retrieval_card_map.json` now belongs to this rating file (keys `v1|<type>`, `v2|<type>`); the A2 map that goes with
+  `retrieval_rated.csv` is in git history (commit 26ed781).
 
 Notes:
 - The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
@@ -866,8 +870,7 @@ Notes:
   into `.env` for `POSTGRES_PASSWORD` and the password part of `DATABASE_URL`, never printed; then
   `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
   come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
-- Found while rotating, not fixed: `alembic heads` and `alembic history` fail with a NameError because
-  `migrations/versions/0006_reports.py` calls `op.f()` at import time (line 21). `upgrade` and `current` work.
+- Found while rotating: the `alembic heads` / `alembic history` crash, filed under "Separate fixes for later".
 - `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
   list from `app/inference/contract.py`. The backend gained `rank-bm25`; chromadb is imported only where the index is
   opened (whether the app keeps embedded ChromaDB is a Part B question).
@@ -964,6 +967,16 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 - Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
   and never compare roles themselves, so the account tiers below change only that module.
+
+## Separate fixes for later
+
+Small known bugs outside the current step; each gets its own commit when picked up (owner, 2026-12-23: not now).
+
+- `alembic heads` and `alembic history` fail with "NameError: Can't invoke function 'f', as the proxy object has not
+  yet been established": `backend/migrations/versions/0006_reports.py` line 21 calls `op.f()` at import time
+  (`KIND = op.f("ck_stored_files_file_kind")`). `upgrade` and `current` work. Fix: build the names inside
+  `upgrade()`/`downgrade()` with the same resulting constraint names; check heads, history, and downgrade base then
+  upgrade head on a fresh database.
 
 ## Later improvements (after the core system works)
 
