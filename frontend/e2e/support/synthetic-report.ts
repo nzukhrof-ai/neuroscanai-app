@@ -42,6 +42,8 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
       ],
       sources: [],
       model: "mock-report-1",
+      background: [],
+      source_details: [],
     },
     checks: {
       findings: [
@@ -94,6 +96,9 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     uncertain: "Uncertain \u2014 specialist review recommended",
     verified_note:
       "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
+    background_title: "Background from the reference library",
+    background_note:
+      "General knowledge about this tumor type, not a finding about this scan. These sentences are not checked against the tumor outline.",
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: "2026-12-15T10:01:00Z",
     finished_at: "2026-12-15T10:01:05Z",
@@ -111,7 +116,7 @@ export function report2d(): ScanReport {
   ];
   const impression = ["The result suggests a glioma.", "Review by a qualified specialist is required."];
   return reportOf({
-    report: { findings, impression, sources: [], model: "mock-report-1" },
+    report: { findings, impression, sources: [], model: "mock-report-1", background: [], source_details: [] },
     checks: { findings: findings.map(() => NO_CLAIM), impression: impression.map(() => NO_CLAIM) },
     clinical_information: [
       "No clinical information was provided.",

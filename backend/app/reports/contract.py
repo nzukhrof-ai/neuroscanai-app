@@ -1,6 +1,13 @@
-"""The report format, shared with the RAG work package (docs/api.md, D106).
+"""The report format, shared with the RAG work package (docs/api.md, D106, D165).
 
-    {"findings": [sentences], "impression": [sentences], "sources": [chunk ids], "model": "<name>"}
+    {"findings": [sentences], "impression": [sentences], "sources": [chunk ids], "model": "<name>",
+     "background": [{"text": sentence, "source": chunk id}],
+     "source_details": [{"id": chunk id, "title": text, "year": number, "page": number}]}
+
+`background` (at most 2 general sentences from the reference library, each from one source) and
+`source_details` were added in D165; both are empty for reports written before, and for the mock
+writer. A background sentence gets no status: it is general knowledge about the tumor type and
+never names a side, hemisphere, lobe or region (checked in app/reports/build.py).
 
 One sentence per item, because each item gets one status: two sentences in one item could hide a
 contradicted one behind a verified one. A writer's output is untrusted text (an LLM in Phase 3),
@@ -24,6 +31,8 @@ MAX_FINDINGS = 30
 MAX_IMPRESSION = 10
 MAX_SOURCES = 50
 MAX_CLAIMS = 40
+MAX_BACKGROUND = 2
+MAX_TITLE = 300
 
 # A sentence end followed by the start of another one. "24.1 ml" and "approx. 24 ml" do not match.
 _SECOND_SENTENCE = re.compile(r"[.!?][\"')\]]*\s+[\"'(\[]*[A-Z]")
@@ -44,8 +53,34 @@ ChunkId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0
 ModelName = Annotated[str, Field(min_length=1, max_length=64)]
 
 
+def _plain_title(text: str) -> str:
+    if text != text.strip() or not text.isprintable():
+        raise ValueError("a title has no line breaks, control characters or outer spaces")
+    return text
+
+
+class SourceDetail(BaseModel):
+    """Where a passage comes from: the paper's title and year and the page of the passage."""
+
+    model_config = _STRICT
+
+    id: ChunkId
+    title: Annotated[str, Field(min_length=1, max_length=MAX_TITLE), AfterValidator(_plain_title)]
+    year: Annotated[int, Field(ge=1900, le=2100)]
+    page: Annotated[int, Field(ge=1, le=10_000)]
+
+
+class BackgroundSentence(BaseModel):
+    """One general sentence from the reference library and the passage it came from."""
+
+    model_config = _STRICT
+
+    text: Sentence
+    source: ChunkId
+
+
 class Report(BaseModel):
-    """What a writer returns. Exactly these four keys."""
+    """What a writer returns. The four original keys, and the two of D165, empty by default."""
 
     model_config = _STRICT
 
@@ -53,9 +88,26 @@ class Report(BaseModel):
     impression: Annotated[list[Sentence], Field(min_length=1, max_length=MAX_IMPRESSION)]
     sources: Annotated[list[ChunkId], Field(max_length=MAX_SOURCES)]
     model: ModelName
+    background: Annotated[list[BackgroundSentence], Field(max_length=MAX_BACKGROUND)] = []
+    source_details: Annotated[list[SourceDetail], Field(max_length=MAX_SOURCES)] = []
+
+    @model_validator(mode="after")
+    def _every_background_sentence_has_its_source(self) -> Self:
+        detailed = [d.id for d in self.source_details]
+        if len(set(detailed)) != len(detailed):
+            raise ValueError("a source is listed twice")
+        if any(i not in self.sources for i in detailed):
+            raise ValueError("source details are given only for listed sources")
+        if any(b.source not in detailed for b in self.background):
+            raise ValueError("every background sentence needs the details of its source")
+        return self
 
     def sentences(self) -> list[str]:
+        """The sentences that get a status; background sentences get none."""
         return [*self.findings, *self.impression]
+
+    def source_of(self, sentence: BackgroundSentence) -> SourceDetail:
+        return next(d for d in self.source_details if d.id == sentence.source)
 
 
 class SentenceStatus(StrEnum):

@@ -1,7 +1,7 @@
 """Write a report, refuse it if it breaks a rule that does not depend on the writer, check it."""
 
 from app.inference.contract import FactsCard, Hemisphere
-from app.reports.claims import names_location
+from app.reports.claims import names_location, names_place_word
 from app.reports.contract import StoredReport
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
 
@@ -23,6 +23,11 @@ def build_report(
         names_location(sentence) for sentence in report.sentences()
     ):
         raise InvalidReportError("a side or region was named, but location cannot be verified")
+    # The writer drops such background sentences itself (D165); this refuses one that got through.
+    if report.background and not facts.tumor_present:
+        raise InvalidReportError("a report without a tumor has no background")
+    if any(names_place_word(b.text) for b in report.background):
+        raise InvalidReportError("a background sentence names a place")
     checks = checker.check(report, facts, mask)
     try:
         return StoredReport(

@@ -1790,6 +1790,11 @@ the lock file to it). No other advisory is ignored.
      through the same claim extractor as the report (`app/reports/claims.py`); one with any location claim is
      dropped and logged (the kind of drop only, never the text), never shown.
    - A no-tumor report has no background at all (only the fixed caution sentences of D163).
+   - How (B3): the extractor alone misses "cerebral hemispheres", "often bilateral" and "a lobe", so the check is
+     `names_place_word` (`app/reports/claims.py`): a location claim of the extractor, or any side, hemisphere, lobe,
+     region or midline word in any use. It also drops pituitary sentences that say "sellar"; that is the rule.
+     The page and the PDF add one line under the heading: "General knowledge about this tumor type, not a finding
+     about this scan. These sentences are not checked against the tumor outline."
 2. Fallback label (B4), approved: the stored report records `fallback` with a fixed reason code; the page and PDF
    say "Written with fixed sentences because the local language model was not available." The fallback (mock)
    writer is fixed now, since it stays as the fallback: for a 2D image it no longer says "A tumor is outlined in the

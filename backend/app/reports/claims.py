@@ -587,6 +587,28 @@ def names_location(sentence: str) -> bool:
     return any(c.type is ClaimType.LOCATION for c in _extract(sentence, strict=True))
 
 
+# Any word that names a place, whatever its use: sides, hemispheres, lobes, every region word and
+# the midline words.
+_PLACE_WORD = re.compile(
+    r"\b(?:left|right|bilateral(?:ly)?|midline|hemispher\w*|lobes?|lobar|"
+    + _alternatives(
+        {w.lower() for words in REGION_WORDS.values() for w in words}
+        | {str(r) for r in Region}
+        | {w.lower() for w in MIDLINE_WORDS}
+    )
+    + r")\b",
+    re.IGNORECASE,
+)
+
+
+def names_place_word(sentence: str) -> bool:
+    """For background sentences (D165), stricter than names_location: true when the extractor
+    finds a location claim, or when any side, hemisphere, lobe or region word appears at all
+    ("cerebral hemispheres", "a lobe", "often bilateral", "the frontal horn"). Background text is
+    general knowledge about a tumor type, so it never needs a place word."""
+    return names_location(sentence) or bool(_PLACE_WORD.search(sentence))
+
+
 def _extract(sentence: str, *, strict: bool) -> list[Claim]:
     if _COMPARISON.search(sentence) and not strict:
         return []

@@ -153,7 +153,17 @@ def test_from_request_to_report(
     process_report(db, store, record.id)
     body = client.get(f"/scans/{scan.id}/report").json()
     assert body["status"] == "done"
-    assert list(body["report"]) == ["findings", "impression", "sources", "model"]
+    assert list(body["report"]) == [
+        "findings",
+        "impression",
+        "sources",
+        "model",
+        "background",
+        "source_details",
+    ]
+    assert body["report"]["background"] == [] and body["report"]["source_details"] == []
+    assert body["background_title"] == "Background from the reference library"
+    assert body["background_note"].startswith("General knowledge about this tumor type")
     assert len(body["checks"]["findings"]) == len(body["report"]["findings"])
     assert len(body["checks"]["impression"]) == len(body["report"]["impression"])
     assert body["writer"] == {"name": "mock-report-1", "mock": True}

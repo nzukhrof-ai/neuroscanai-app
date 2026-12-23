@@ -4,6 +4,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pypdf import PdfReader
@@ -235,3 +236,51 @@ def test_a_hedged_claim_says_so() -> None:
     assert '"cross the midline": crosses the midline, hedged. Cannot verify.' in text
     # "and measures" starts a phrase of its own, so the hedge does not reach it.
     assert '"3.2 x 2.8 cm": largest diameter 32 mm. Cannot verify.' in text
+
+
+# ---------------------------------------------------------------- background (D165)
+BACKGROUND: dict[str, Any] = {
+    "sources": ["chunk_0001", "chunk_0002", "other#1"],
+    "background": [
+        {"text": "Typically, gliomas show heterogeneous enhancement.", "source": "chunk_0001"},
+        {"text": "In general, <b>bold</b> & signs stay text.", "source": "chunk_0002"},
+    ],
+    "source_details": [
+        {"id": "chunk_0001", "title": "Glioma imaging review", "year": 2023, "page": 4},
+        {"id": "chunk_0002", "title": "A <i>title</i> & more", "year": 2019, "page": 12},
+    ],
+}
+
+
+def test_background_is_under_the_impression_with_its_note_and_sources() -> None:
+    text = text_of(report_with("A tumor is present.", **BACKGROUND))
+    impression = text.index("Impression")
+    background = text.index(schemas.BACKGROUND_TITLE)
+    assert impression < background < text.index(schemas.VERIFIED_NOTE)
+    assert schemas.BACKGROUND_NOTE in text
+    assert "Typically, gliomas show heterogeneous enhancement." in text
+    assert "Source: Glioma imaging review, 2023, page 4." in text
+    assert "In general, <b>bold</b> & signs stay text." in text
+    assert "Source: A <i>title</i> & more, 2019, page 12." in text
+    # Sources with details are shown under their sentence; only the others are listed.
+    sources = text[text.index("Sources") :]
+    assert "other#1" in sources and "chunk_0001" not in sources
+
+
+def test_no_background_part_without_background() -> None:
+    text = text_of(report_with("A tumor is present."))
+    assert schemas.BACKGROUND_TITLE not in text and schemas.BACKGROUND_NOTE not in text
+    assert "Sources" not in text
+
+
+def test_the_longest_background_fits() -> None:
+    title = "T" * 300
+    details = [{"id": f"c{n}", "title": title, "year": 2100, "page": 10_000} for n in range(2)]
+    out = report_with(
+        "A tumor is present.",
+        sources=["c0", "c1"],
+        background=[{"text": "W" * 500, "source": "c0"}, {"text": "W" * 500, "source": "c1"}],
+        source_details=details,
+    )
+    text = text_of(out)
+    assert text.replace(" ", "").count("T" * 300) == 2

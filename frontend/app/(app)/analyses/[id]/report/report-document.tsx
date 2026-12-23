@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import type { ClaimCheck, ScanReport, SentenceCheck, SentenceStatus } from "@/lib/api/scans";
+import { sourceLine, type ClaimCheck, type ScanReport, type SentenceCheck, type SentenceStatus } from "@/lib/api/scans";
 import { cn } from "@/lib/utils";
 
 // The same words, order and notices as the PDF (backend/app/reports/pdf.py). Every text from a
@@ -118,6 +118,8 @@ function Note({ title, children }: { title?: string; children: ReactNode }) {
 export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
   const { report, checks } = data;
   if (!report || !checks) return null;
+  // Sources with details are shown under their background sentence; only the others are listed.
+  const listed = report.sources.filter((source) => !report.source_details.some((d) => d.id === source));
   return (
     <article aria-label="Report" className="grid gap-6 rounded-md border border-border bg-surface p-5 sm:p-8">
       <div className="grid gap-3 empty:hidden">
@@ -152,16 +154,32 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       <Section title="Impression">
         <Sentences sentences={report.impression} checks={checks.impression} />
       </Section>
+      {report.background.length > 0 ? (
+        <Section title={data.background_title}>
+          <p className="text-13 text-muted">{data.background_note}</p>
+          <ul className="grid gap-3">
+            {report.background.map((item, index) => {
+              const detail = report.source_details.find((d) => d.id === item.source);
+              return (
+                <li key={index} className="grid gap-0.5">
+                  <p className="text-sm text-text">{item.text}</p>
+                  {detail ? <p className="text-13 text-muted">{sourceLine(detail)}</p> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      ) : null}
 
       <div className="grid gap-3">
         <p className="rounded-md bg-surface-muted px-4 py-3 text-sm font-medium text-text">{data.disclaimer}</p>
         <p className="text-13 text-muted">{data.verified_note}</p>
       </div>
 
-      {report.sources.length > 0 ? (
+      {listed.length > 0 ? (
         <Section title="Sources">
           <ul className="text-13 break-all text-muted">
-            {report.sources.map((source, index) => (
+            {listed.map((source, index) => (
               <li key={index}>{source}</li>
             ))}
           </ul>

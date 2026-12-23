@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.inference.contract import FactsCard
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus
-from app.reports.contract import Checks, Report, SentenceStatus
+from app.reports.contract import Checks, Report, SentenceStatus, SourceDetail
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.schemas.scans import (
     DISCLAIMER,
@@ -29,6 +29,18 @@ TEST_FAULT_NOTICE = (
     "The test model named the wrong side in this report on purpose, to show how a contradicted "
     "sentence looks. It is not a real error."
 )
+BACKGROUND_TITLE = "Background from the reference library"
+BACKGROUND_NOTE = (
+    "General knowledge about this tumor type, not a finding about this scan. "
+    "These sentences are not checked against the tumor outline."
+)
+
+
+def source_line(detail: SourceDetail) -> str:
+    """The source under a background sentence (D165); the page writes the same words."""
+    return f"Source: {detail.title}, {detail.year}, page {detail.page}."
+
+
 CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
 IMAGE_2D_NOTICE = "This is a single 2D image, so location cannot be verified."
 NO_CLINICAL_INFORMATION = "No clinical information was provided."
@@ -66,6 +78,8 @@ class ReportOut(BaseModel):
     location_warning: str | None
     uncertain: str | None
     verified_note: str = VERIFIED_NOTE
+    background_title: str = BACKGROUND_TITLE
+    background_note: str = BACKGROUND_NOTE
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None

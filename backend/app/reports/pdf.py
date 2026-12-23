@@ -41,7 +41,7 @@ from app.reports.contract import (
     SentenceCheck,
     SentenceStatus,
 )
-from app.schemas.reports import CONTRADICTED_HINT, ReportOut
+from app.schemas.reports import CONTRADICTED_HINT, ReportOut, source_line
 
 _FONTS = Path(__file__).parent / "fonts"
 REGULAR, BOLD = "IBMPlexSans", "IBMPlexSans-SemiBold"
@@ -198,11 +198,19 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
     yield _sentences(report.findings, checks.findings)
     yield from _heading("Impression")
     yield _sentences(report.impression, checks.impression)
+    if report.background:
+        yield from _heading(out.background_title)
+        yield _text(out.background_note, _SMALL)
+        for item in report.background:
+            yield Spacer(1, 4)
+            yield _text(item.text)
+            yield _text(source_line(report.source_of(item)), _SMALL)
     yield Spacer(1, 8)
     yield _text(out.verified_note, _SMALL)
-    if report.sources:
+    listed = [s for s in report.sources if s not in {d.id for d in report.source_details}]
+    if listed:
         yield from _heading("Sources")
-        for source in report.sources:
+        for source in listed:
             yield _text(source, _SMALL)
 
 

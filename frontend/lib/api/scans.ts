@@ -96,12 +96,42 @@ export interface SentenceCheck {
   claims: ClaimCheck[];
 }
 
+/** Where a background sentence comes from (D165). */
+export interface SourceDetail {
+  id: string;
+  title: string;
+  year: number;
+  page: number;
+}
+
+/** One general sentence from the reference library; it gets no status (D165). */
+export interface BackgroundSentence {
+  text: string;
+  /** The id of its entry in `source_details`. */
+  source: string;
+}
+
+/** The report text. `background` and `source_details` are empty for older reports. */
+export interface ReportText {
+  findings: string[];
+  impression: string[];
+  sources: string[];
+  model: string;
+  background: BackgroundSentence[];
+  source_details: SourceDetail[];
+}
+
+/** The line under a background sentence; the PDF writes the same words. */
+export function sourceLine(detail: SourceDetail): string {
+  return `Source: ${detail.title}, ${detail.year}, page ${detail.page}.`;
+}
+
 /** GET /scans/{id}/report. Every text is ready to show; null when it does not apply. */
 export interface ScanReport {
   status: ReportStatus;
   error: string | null;
   /** Null until the status is done, like `checks`. */
-  report: { findings: string[]; impression: string[]; sources: string[]; model: string } | null;
+  report: ReportText | null;
   /** One check per sentence, in the same order. */
   checks: { findings: SentenceCheck[]; impression: SentenceCheck[] } | null;
   contradicted: string | null;
@@ -111,6 +141,8 @@ export interface ScanReport {
   location_warning: string | null;
   uncertain: string | null;
   verified_note: string;
+  background_title: string;
+  background_note: string;
   disclaimer: string;
   created_at: string;
   finished_at: string | null;
