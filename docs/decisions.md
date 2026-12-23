@@ -1833,3 +1833,20 @@ Then B2, B3, B4 in order, a commit and a checkpoint after each; stop and report 
 - Pushed once with `git push --force-with-lease origin phase3-rag-integration`. The remote branch had only reached
   `8e62640` (A4-A5), so the passages of `5188009` (A1-A3) had been on GitHub; GitHub can keep unreferenced commits
   reachable by their id for a while, which only GitHub support can purge.
+
+**D167. B6 real run of the 38 synthetic cards on the owner's laptop** (2026-12-23; full result in `docs/b6_real_run.md`).
+- How: every card through the app's own path (`make_writer` with `REPORT_WRITER=rag-report-1`, then `build_report` with
+  the default checker `mock-check-1`), prompt and rules unchanged (fingerprint 5d3b76e0b6f6), the app's 180 s limit per
+  model call. CPU only (Intel i5-8365U, no GPU), Ollama 0.40.25 on 127.0.0.1, `llama3.1:8b` and `nomic-embed-text`.
+  Script `ml/rag/real_run.py`; raw replies kept locally in `ml/rag/real_run/` (git-ignored).
+- Result: the B1 real-model test passed (32 s). 6 of 38 reports were written by the model (all 5 no-tumor cards and
+  1 of 33 tumor cards); 32 fell back to the labelled fixed sentences, all because the model call passed 180 s. No
+  retries. Of 20 sentences the model wrote in the 6 reports, 19 were kept; 2 background sentences were kept, each with
+  its source; 0 sentences were marked contradicted (over 6 model-written reports only).
+- One diagnostic call outside the run (c03 with a 900 s limit): a tumor card needs about 378 s here, so the 180 s limit
+  cannot be met on this laptop. Not done: changing the prompt, the rules or the limit to improve the numbers.
+- Noted, not changed: a no-tumor background sentence is removed without a drop-log entry (c20); a kept background
+  sentence can be medically too general ("Typically, gliomas are high-grade and aggressive tumors.", c01): the rules
+  check place words, format and citation, not truth.
+- Open for the owner: how to get tumor reports written in time (a longer limit, a faster machine or GPU, or a smaller
+  model, which would change D163), then run B6 again. The run summary waits for the owner's review before any push or PR.

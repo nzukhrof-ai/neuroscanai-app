@@ -24,3 +24,6 @@ sources_library_old.csv
 retrieval_for_rating.csv
 retrieval_rated*.csv
 retrieval_card_map.json
+
+# B6 real run: raw model output may echo paper text
+real_run/

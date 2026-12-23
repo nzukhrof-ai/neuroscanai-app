@@ -1,0 +1,207 @@
+"""real_run.py - B6: the 38 synthetic facts cards through the app's real report path (D167).
+
+    cd backend
+    uv run python ../ml/rag/real_run.py            # all 38 cards
+    uv run python ../ml/rag/real_run.py --card c01 # one card
+
+Each card goes through exactly what the worker does: `make_writer(settings)` (REPORT_WRITER must be
+rag-report-1) -> `build_report(writer, default checker, facts, mask)`. Nothing of the prompt or the
+rules is changed here; the script only watches:
+  - the model's raw replies (a recording wrapper around the local Ollama client),
+  - the writer's drop log ("report writer dropped: <kind>", kinds only),
+  - the stored report: fallback reason, sentences, background with sources, check statuses.
+
+Synthetic cards only (ml/rag/cards.json), no patient data. The cards are prompt cards without
+`mask_file`; the facts-card contract needs one, so a 3D tumor card gets a placeholder name (the model
+never sees it, D162) and a 2D or no-tumor card gets null (D155). The default checker is still the
+mock checker (registry.DEFAULT_CHECKER), which compares each claim with the facts card.
+
+Writes ml/rag/real_run/<card>.json (raw model output: git-ignored, it may echo paper text) and
+ml/rag/real_run/summary.json, which docs/b6_real_run.md is written from.
+"""
+
+import argparse
+import json
+import logging
+import os
+import re
+import statistics
+import sys
+import time
+import uuid
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent / "backend"))
+
+os.environ["REPORT_WRITER"] = "rag-report-1"
+
+from app.core.config import Settings  # noqa: E402
+from app.inference.contract import FactsCard  # noqa: E402
+from app.rag.llm import LocalOllama  # noqa: E402
+from app.reports.build import build_report  # noqa: E402
+from app.reports.contract import SentenceStatus  # noqa: E402
+from app.reports.llm_writer import LlmReportWriter, _sentences  # noqa: E402
+from app.reports.registry import CHECKERS, DEFAULT_CHECKER, make_writer  # noqa: E402
+
+OUT = HERE / "real_run"
+CITATION = re.compile(r"\s*\[[^\]]*\]")
+
+
+class Recording:
+    """The local Ollama client, unchanged, with each chat reply and its time kept."""
+
+    def __init__(self, client: LocalOllama) -> None:
+        self.client = client
+        self.replies: list[str] = []
+        self.chat_seconds: list[float] = []
+
+    def chat_json(
+        self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
+    ) -> str:
+        start = time.perf_counter()
+        try:
+            reply = self.client.chat_json(model, messages, options)
+        finally:
+            self.chat_seconds.append(round(time.perf_counter() - start, 1))
+        self.replies.append(reply)
+        return reply
+
+    def embed(self, model: str, text: str) -> list[float]:
+        return self.client.embed(model, text)
+
+
+class Drops(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.kinds: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg == "report writer dropped: %s" and record.args:
+            self.kinds.append(str(record.args[0]))  # type: ignore[index]
+
+
+def norm(sentence: str) -> str:
+    return " ".join(CITATION.sub("", sentence).split()).rstrip(".").lower()
+
+
+def facts_of(card: dict[str, Any]) -> FactsCard:
+    card = dict(card)
+    three_d_tumor = card["tumor_present"] and card["input_type"] == "3d_volume"
+    card["mask_file"] = f"masks/{uuid.uuid4()}.nii.gz" if three_d_tumor else None
+    return FactsCard.model_validate_json(json.dumps(card))
+
+
+def model_sentences(reply: str | None) -> list[str]:
+    try:
+        raw = json.loads(reply or "")
+    except ValueError:
+        return []
+    if not isinstance(raw, dict):
+        return []
+    items = [s for key in ("findings", "impression", "background")
+             for s in (raw.get(key) or []) if isinstance(s, str)]  # fmt: skip
+    return _sentences(items)
+
+
+def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, drops: Drops) -> dict:  # type: ignore[type-arg]
+    rec.replies.clear()
+    rec.chat_seconds.clear()
+    drops.kinds.clear()
+    facts = facts_of(entry["card"])
+    start = time.perf_counter()
+    stored = build_report(writer, CHECKERS[DEFAULT_CHECKER](), facts, None)
+    seconds = round(time.perf_counter() - start, 1)
+    report, checks = stored.report, stored.checks
+    wrote = model_sentences(rec.replies[-1] if rec.replies else None)
+    said = {norm(s) for s in wrote}
+    final = [*report.findings, *report.impression, *(b.text for b in report.background)]
+    kept = [s for s in final if norm(s) in said]
+    statuses = [c.status for c in (*checks.findings, *checks.impression)]
+    contradicted = [s for s, c in zip(report.sentences(), statuses, strict=True)
+                    if c is SentenceStatus.CONTRADICTED]  # fmt: skip
+    return {
+        "id": entry["id"],
+        "note": entry["note"],
+        "written_by": "fallback" if stored.fallback else "model",
+        "fallback_reason": stored.fallback.value if stored.fallback else None,
+        "seconds": seconds,
+        "chat_seconds": list(rec.chat_seconds),
+        "retried": len(rec.replies) > 1,
+        "model_sentences": len(wrote) if not stored.fallback else 0,
+        "kept_sentences": len(kept) if not stored.fallback else 0,
+        "added_by_app": len(final) - len(kept) if not stored.fallback else len(final),
+        "dropped": [k.split(": ", 1)[1] if ": " in k else k for k in drops.kinds],
+        "dropped_where": list(drops.kinds),
+        "background": [
+            {"text": b.text, "source": report.source_of(b).model_dump()} for b in report.background
+        ],
+        "contradicted": contradicted,
+        "statuses": [s.value for s in statuses],
+        "report": {"findings": report.findings, "impression": report.impression},
+        "writer_details": stored.writer_details.model_dump() if stored.writer_details else None,
+        "raw_replies": list(rec.replies),  # git-ignored folder only
+    }
+
+
+def summary(rows: list[dict]) -> dict:  # type: ignore[type-arg]
+    seconds = [r["seconds"] for r in rows]
+    return {
+        "cards": len(rows),
+        "model": sum(r["written_by"] == "model" for r in rows),
+        "fallback": sum(r["written_by"] == "fallback" for r in rows),
+        "fallback_reasons": dict(
+            Counter(r["fallback_reason"] for r in rows if r["fallback_reason"])
+        ),
+        "retried": sum(r["retried"] for r in rows),
+        "median_seconds": statistics.median(seconds) if seconds else None,
+        "max_seconds": max(seconds) if seconds else None,
+        "model_sentences": sum(r["model_sentences"] for r in rows),
+        "kept_sentences": sum(r["kept_sentences"] for r in rows),
+        "added_by_app": sum(r["added_by_app"] for r in rows),
+        "dropped_by_rule": dict(Counter(k for r in rows for k in r["dropped"]).most_common()),
+        "background_kept": sum(len(r["background"]) for r in rows),
+        "contradicted": sum(len(r["contradicted"]) for r in rows),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--card")
+    args = ap.parse_args()
+    settings = Settings()  # .env is read, nothing of it is printed
+    assert settings.report_writer == LlmReportWriter.name
+    rec = Recording(LocalOllama(settings.ollama_host, timeout_s=settings.report_llm_timeout_s))
+    writer = make_writer(settings, client=rec)
+    assert isinstance(writer, LlmReportWriter)
+    drops = Drops()
+    logging.getLogger("app.reports.llm_writer").addHandler(drops)
+    logging.getLogger("app.reports.llm_writer").setLevel(logging.INFO)
+
+    cards = json.loads((HERE / "cards.json").read_text(encoding="utf-8"))
+    if args.card:
+        cards = [c for c in cards if c["id"] == args.card]
+    OUT.mkdir(exist_ok=True)
+    rows = []
+    for entry in cards:
+        row = run_card(entry, writer, rec, drops)
+        rows.append(row)
+        (OUT / f"{row['id']}.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
+        print(f"{row['id']} {row['written_by']:8} {row['fallback_reason'] or '':18} {row['seconds']:6.1f}s "
+              f"wrote {row['model_sentences']:2} kept {row['kept_sentences']:2} "
+              f"dropped {len(row['dropped'])} bg {len(row['background'])} "
+              f"contradicted {len(row['contradicted'])}", flush=True)  # fmt: skip
+    result = {"summary": summary(rows), "settings": {
+        "llm_model": settings.report_llm_model, "embed_model": settings.embed_model,
+        "checker": DEFAULT_CHECKER}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}
+                                             for r in rows]}  # fmt: skip
+    if not args.card:
+        (OUT / "summary.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    print(json.dumps(result["summary"], indent=1))
+
+
+if __name__ == "__main__":
+    main()
