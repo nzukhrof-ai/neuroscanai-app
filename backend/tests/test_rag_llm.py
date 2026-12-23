@@ -17,6 +17,7 @@ from app.rag.llm import (
     LocalOllama,
     NotLocalError,
     check_local_host,
+    check_local_model,
     local_only,
 )
 
@@ -59,6 +60,44 @@ def test_settings_refuse_a_non_local_ollama_host(settings: Settings) -> None:
     assert settings.ollama_host == "http://127.0.0.1:11434"
     with pytest.raises(ValidationError, match="loopback"):
         Settings(_env_file=None, ollama_host="http://10.1.2.3:11434")
+
+
+@pytest.mark.parametrize(
+    "name", ["gpt-oss:120b-cloud", "qwen3:CLOUD", "deepseek-v3.1:671b:cloud", "x:cloud"]
+)
+def test_cloud_model_names_are_refused(name: str) -> None:
+    with pytest.raises(NotLocalError, match="cloud"):
+        check_local_model(name)
+
+
+def test_settings_refuse_a_cloud_model(settings: Settings) -> None:
+    assert check_local_model(settings.report_llm_model) == "llama3.1:8b"
+    with pytest.raises(ValidationError, match="cloud"):
+        Settings(_env_file=None, report_llm_model="gpt-oss:120b-cloud")
+    with pytest.raises(ValidationError, match="cloud"):
+        Settings(_env_file=None, embed_model="nomic-embed-text:cloud")
+
+
+@pytest.mark.parametrize(
+    "name", ["llama3.1:8b", "nomic-embed-text", "nomic-embed-text:latest", "cloudy-model:7b"]
+)
+def test_local_model_names_pass(name: str) -> None:
+    assert check_local_model(name) == name
+
+
+def test_every_request_refuses_a_cloud_model_before_anything_is_sent() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json={})
+
+    client = _client(handler)
+    with pytest.raises(NotLocalError):
+        client.chat_json("gpt-oss:120b-cloud", [], {})
+    with pytest.raises(NotLocalError):
+        client.embed("nomic-embed-text:cloud", "q")
+    assert sent == []
 
 
 # ------------------------------------------------------------------ guard

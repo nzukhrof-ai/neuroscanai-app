@@ -849,14 +849,14 @@ rebuilt from D161 to D164 and the code, so the plan now lives here.
 
 | Step | State |
 |---|---|
-| B1 Local-only Ollama client `app/rag/llm.py`: loopback host checked at start-up, socket guard, no proxy, no redirects, timeouts; settings `OLLAMA_HOST`, `REPORT_LLM_MODEL`, `EMBED_MODEL`, `REPORT_LLM_TIMEOUT_S` | Done: `tests/test_rag_llm.py` 31 passed; the real-model test could not run (see notes) |
-| B2 The library in the app: open the index (chunks + vectors) from a configured folder; query embedding through the B1 client | Waiting on question Q3 |
-| B3 Report format: background sentences and source details (title, year, page) stored with the report; page and PDF show them | Waiting on question Q1 |
-| B4 `LlmReportWriter`: search (D161) -> frozen prompt (D162) -> local model -> one retry on invalid JSON -> the app's safety rules (D162 wording, D163 no-tumor lines, facts-card locations, background checks); fallback to the mock writer, labelled, never with the deliberate fault (D163) | Waiting on Q1 and Q2 |
+| B1 Local-only Ollama client `app/rag/llm.py`: loopback host checked at start-up, socket guard, no proxy, no redirects, timeouts; settings `OLLAMA_HOST`, `REPORT_LLM_MODEL`, `EMBED_MODEL`, `REPORT_LLM_TIMEOUT_S` | Done: `tests/test_rag_llm.py`; the real-model test waits for the owner's rerun (see notes). Follow-up (D165): cloud model names (":cloud", a "-cloud" tag) refused at start-up and per request |
+| B2 The library in the app: `build_index.py` writes a vectors file (embedding model name, chunk-file fingerprint); the app ranks it exactly in numpy and refuses a mismatch; no ChromaDB (D165) | Next |
+| B3 Report format: background sentences and source details (title, year, page) stored with the report; page and PDF show them | After B2 (D165 answer 1) |
+| B4 `LlmReportWriter`: search (D161) -> frozen prompt (D162) -> local model -> one retry on invalid JSON -> the app's safety rules (D162 wording, D163 no-tumor lines, facts-card locations, background checks); fallback to the mock writer, labelled, never with the deliberate fault (D163) | After B3 (D165 answers 1 and 2; the mock writer's 2D sentence is fixed here) |
 | B5 Default writer = LLM writer in the worker; tests with a fake client; real-model tests marked real_llm | After B4 |
 | B6 The 38-card run through the app's writer: raw LLM numbers and final numbers after the app's rules, apart; time of a second worker (D163) | After B5 |
 
-Open questions for Part B (asked 2026-12-23):
+Questions for Part B (asked 2026-12-23, answered in D165: all three approved, with extra rules there):
 - Q1 Background and sources in the stored report. D106's format has no background, and sources are bare chunk ids;
   D164 says a report keeps each source's title, year and page. Proposal: add `background` (at most 2 sentences, each
   citing one of its sources) and `source_details` ({id, title, year, page}) to the report, empty for older reports;
@@ -902,7 +902,8 @@ Notes:
   The embedding call passed; the client turned the chat's HTTP 500 into "the local model replied with HTTP 500"
   (LlmUnavailableError), which is what the D163 fallback catches. Run it again with more free memory (close other
   programs or stop Docker Desktop for the run).
-- OS-level block for the report worker (D163, documented only, nothing changed on the system). In an administrator
+- OS-level block for the report worker: not done, owner's decision (D165): the in-code guard is enough. Kept as a
+  note only. In an administrator
   PowerShell, block outbound traffic to every address except loopback for the Python that runs the worker:
   `New-NetFirewallRule -DisplayName "NeuroScanAI worker: local only" -Direction Outbound -Action Block
   -Program "<python.exe>" -RemoteAddress 0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff`.
@@ -1005,6 +1006,19 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 
 - Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
   and never compare roles themselves, so the account tiers below change only that module.
+
+## Notes for the SDS document
+
+Changes to the design the SDS must describe (the SDS itself is written outside this repository).
+
+- RAG library search (D165, 2026-12-23): ChromaDB is no longer used. `build_index.py` writes the chunks
+  (`chunks.jsonl`) and their embeddings (one vectors file holding the embedding model name and the chunk file's
+  fingerprint); the backend ranks the vectors by exact cosine similarity in numpy and merges that with BM25 keyword
+  ranking (Reciprocal Rank Fusion, at most 2 passages per paper). Reason: one file instead of a database, no ChromaDB
+  dependencies, exact search; same results on the rated test searches. Both files hold paper text and are built
+  locally, never committed.
+- Report format (D165): a report also has `background` (at most 2 general sentences from the library, each with its
+  source's title, year and page) and `source_details`; a fallback report is labelled.
 
 ## Separate fixes for later
 

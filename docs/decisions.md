@@ -1779,3 +1779,33 @@ the lock file to it). No other advisory is ignored.
   rater, not a radiologist; v2 was designed on the items it was scored on.
 - Pituitary is the weakest list (two passages rated 0). Filed as a later improvement in `docs/progress.md`; no change
   now.
+
+## Phase 3 step 4: RAG integration, part B (2026-12-23)
+
+**D165. Owner's answers to the Part B questions** (2026-12-23; the questions are in `docs/progress.md`).
+1. Background and sources (B3), approved. The report gains `background` (at most 2 sentences) and `source_details`
+   (id, title, year, page), empty for older reports. Shown as "Background from the reference library" under the
+   Impression; each background sentence shows its source (title, year, page). Extra rules:
+   - A background sentence must contain no side, hemisphere, lobe or region word. Every background sentence goes
+     through the same claim extractor as the report (`app/reports/claims.py`); one with any location claim is
+     dropped and logged (the kind of drop only, never the text), never shown.
+   - A no-tumor report has no background at all (only the fixed caution sentences of D163).
+2. Fallback label (B4), approved: the stored report records `fallback` with a fixed reason code; the page and PDF
+   say "Written with fixed sentences because the local language model was not available." The fallback (mock)
+   writer is fixed now, since it stays as the fallback: for a 2D image it no longer says "A tumor is outlined in the
+   scan." but "A tumor is detected; no outline is available for a single 2D image."
+3. The app drops ChromaDB and ranks by exact cosine similarity in numpy (B2), approved. Reason: one file instead of a
+   database folder, no ChromaDB and its dependencies in the backend, and exact instead of approximate search; on the
+   614-chunk index it returns the same top 4 and the same 20 vector candidates in all 31 test searches (checked
+   read-only). Conditions:
+   - The vectors file stores the embedding model name and the fingerprint of the chunk file; the app refuses to load
+     it if either does not match.
+   - The vectors and chunk files hold paper text: git-ignored, never committed, built locally by `build_index.py`.
+   - CLAUDE.md's stack line says so, with the reason; the change is noted for the SDS document.
+4. B1 follow-up: a model name containing ":cloud" (an Ollama cloud model, which would send the prompt off the machine)
+   is refused at start-up and on every request, with a test. Ollama also names cloud models with a "-cloud" tag
+   ("gpt-oss:120b-cloud"), which ":cloud" alone misses, so a name whose tag (after the last colon) contains "cloud"
+   is refused too; a model whose base name only contains the word ("cloudy-model:7b") is not.
+5. Firewall rule: not done; the in-code guard is enough. Removed from the to-do list; the note stays.
+6. Real-model test: the owner limits Docker's memory and runs it later. The code never stops Docker.
+Then B2, B3, B4 in order, a commit and a checkpoint after each; stop and report before B5.

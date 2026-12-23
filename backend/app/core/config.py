@@ -80,6 +80,13 @@ class Settings(BaseSettings):
 
         return check_local_host(value)
 
+    @field_validator("report_llm_model", "embed_model")
+    @classmethod
+    def _no_cloud_model(cls, value: str) -> str:
+        from app.rag.llm import check_local_model
+
+        return check_local_model(value)
+
     @field_validator("session_secret")
     @classmethod
     def _refuse_example_secret(cls, value: SecretStr) -> SecretStr:

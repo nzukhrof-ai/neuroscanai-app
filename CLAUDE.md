@@ -25,7 +25,9 @@ without changing the rest of the app.
 - Database: PostgreSQL 16. Redis for rate limiting and the job queue.
 - Background jobs: inference runs in a worker, never inside the web request.
 - Local services via Docker Compose: postgres, redis, mailpit (catches emails in development).
-  Ollama (local LLM) and ChromaDB (RAG) are added in Phase 3.
+  Ollama (local LLM) is added in Phase 3. The RAG library search ranks a local vectors file by exact cosine
+  similarity in numpy instead of ChromaDB (D165): one file instead of a database, no ChromaDB dependencies in the
+  backend, exact instead of approximate search, with the same results on the rated test searches.
 - PDF: ReportLab.
 - Tests: pytest (backend), Vitest + Playwright (frontend).
 - CI: GitHub Actions.

@@ -7,7 +7,10 @@ No scan data, report or prompt may leave the server (SECURITY.md sections 11 and
 2. While a request runs, a socket guard refuses every connection from this thread to an address
    that is not loopback, whatever library makes it (a redirect, a proxy, a later code change).
    It is a Python audit hook, installed once per process and active only inside `local_only()`.
-3. Proxy settings from the environment are ignored (`trust_env=False`), redirects are not
+3. A model name containing ":cloud" or a "-cloud" tag (an Ollama cloud model: the local Ollama
+   would forward the prompt to a remote service) is refused, at start-up and on every request
+   (D165).
+4. Proxy settings from the environment are ignored (`trust_env=False`), redirects are not
    followed, and every request has a timeout.
 
 This is a Python-level rule. An OS-level block (a Windows firewall rule for the worker's Python)
@@ -61,6 +64,16 @@ def check_local_host(url: str) -> str:
     elif not _is_loopback_ip(host):
         raise NotLocalError("the model host must be a loopback address (127.0.0.1, ::1)")
     return url.rstrip("/")
+
+
+def check_local_model(name: str) -> str:
+    """The model name, unless it names an Ollama cloud model: ":cloud" anywhere, or "cloud" in the
+    tag after the last colon ("gpt-oss:120b-cloud" is a cloud model too)."""
+    lowered = name.lower()
+    tag = lowered.rsplit(":", 1)[1] if ":" in lowered else ""
+    if ":cloud" in lowered or "cloud" in tag:
+        raise NotLocalError("cloud models are refused: the model must run on this machine")
+    return name
 
 
 # ------------------------------------------------------------------ socket guard
@@ -150,6 +163,7 @@ class LocalOllama:
         self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
     ) -> str:
         """The model's reply text, asked for as JSON (Ollama's format="json"). Not parsed here."""
+        check_local_model(model)
         data = self._post(
             "/api/chat",
             {
@@ -166,6 +180,7 @@ class LocalOllama:
         return content
 
     def embed(self, model: str, text: str) -> list[float]:
+        check_local_model(model)
         data = self._post("/api/embed", {"model": model, "input": [text]})
         vectors = data.get("embeddings")
         if not (isinstance(vectors, list) and vectors and isinstance(vectors[0], list)):
