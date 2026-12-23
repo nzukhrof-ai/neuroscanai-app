@@ -12,7 +12,11 @@
      "uncertain" and "cannot be determined" lines are dropped; the app adds its own (D162);
    - a report without a tumor ends with the app's fixed sentences (D163);
    - background: at most 2 sentences that pass the checks of PR #19 and name no place at all
-     (D165); each keeps the details (title, year, page) of the passage it came from.
+     (D165); each keeps the details (title, year, page) of the passage it came from. At least 60%
+     of its content words must be in the passage it cites, or it is dropped as
+     "unsupported_background" (D168);
+   - every kept sentence ends with a period (D168);
+   - every dropped sentence is logged with its rule, also background in a report without a tumor.
 5. Fallback (D163, D165): when the model is not available, times out, answers invalid JSON twice,
    the library cannot be opened, or the result breaks the report format, the mock writer writes the
    report, labelled as a fallback, and never with its deliberate wrong side.
@@ -32,7 +36,7 @@ from pydantic import ValidationError
 from app.inference.contract import FactsCard, Hemisphere
 from app.models import InputType
 from app.rag import checks as rag_checks
-from app.rag.llm import LlmUnavailableError
+from app.rag.llm import LlmUnavailableError, NotLocalError
 from app.rag.prompt import (
     MODEL_OPTIONS,
     UNCERTAIN_LINE,
@@ -105,6 +109,14 @@ def _sentences(items: list[str]) -> list[str]:
     return out
 
 
+def _with_period(sentence: str) -> str | None:
+    """The sentence ending with a period (D168); None for a question, which a report never asks."""
+    text = sentence.rstrip()
+    if text.endswith("?"):
+        return None
+    return text if text.endswith(".") else text.rstrip(" !;:,") + "."
+
+
 def _percent(confidence: float) -> int:
     return math.floor(confidence * 100 + 1e-6)
 
@@ -170,6 +182,20 @@ class LlmReportWriter(ReportWriter):
         self._model = model
         self._library = library  # opened on first use, so a missing index means a fallback
         self._embed_model = embed_model
+
+    def warm(self) -> bool:
+        """Load the model once, with the reports' num_ctx (D168). Called by the worker at start-up,
+        in the background; a failure only means the first report waits for the model to load."""
+        load = getattr(self._client, "warm", None)
+        if load is None:
+            return False
+        try:
+            load(self._model, {"num_ctx": MODEL_OPTIONS["num_ctx"]})
+        except (LlmUnavailableError, NotLocalError) as exc:
+            logger.warning("report model not loaded at start-up: %s", exc)
+            return False
+        logger.info("report model loaded: %s", self._model)
+        return True
 
     # ------------------------------------------------------------------ writing
     def write(self, facts: FactsCard) -> WrittenReport:
@@ -260,17 +286,23 @@ class LlmReportWriter(ReportWriter):
                     if not ok:
                         draft.dropped.append(f"{where}: claim not on the facts card")
                         continue
-                    if len(sentence) > 500 or not sentence.isprintable():
+                    ended = _with_period(sentence)
+                    if ended is None or len(ended) > 500 or not ended.isprintable():
                         draft.dropped.append(f"{where}: not a valid sentence")
                         continue
                     stated.update(said)
-                    kept.append(sentence)
+                    kept.append(ended)
             return kept
 
         findings = keep(list(raw["findings"]), "findings")
         impression = keep(list(raw["impression"]), "impression")
 
         if not facts.tumor_present:
+            # No background without a tumor (D165); each sentence is logged with what else is wrong
+            # with it, e.g. a passage id the model was never given (B6, c20).
+            for sentence in raw.get("background", []):
+                problems = rag_checks.background_problems(sentence, [])
+                draft.dropped.append(f"background: {', '.join(['no tumor', *problems])}")
             findings.append(NO_TUMOR_FINDING)
             impression += [*NO_TUMOR_IMPRESSION]
             if kind.uncertain:
@@ -329,18 +361,21 @@ class LlmReportWriter(ReportWriter):
         for sentence in raw.get("background", []):
             if len(kept) >= MAX_BACKGROUND:
                 draft.dropped.append("background: more than two")
-                break
+                continue
             problems = rag_checks.background_problems(sentence, ids, texts)
             if problems:
                 draft.dropped.append(f"background: {', '.join(problems)}")
                 continue
-            text = " ".join(_CITATION.sub("", sentence).split())
-            if text and text[-1] not in ".!?":
-                text += "."
+            text = _with_period(" ".join(_CITATION.sub("", sentence).split())) or ""
             if claims.names_place_word(text):
                 draft.dropped.append("background: place word")  # D165: logged, never shown
                 continue
-            if len(_sentences([text])) != 1 or len(text) > 500 or not text.isprintable():
+            if (
+                not text
+                or len(_sentences([text])) != 1
+                or len(text) > 500
+                or not text.isprintable()
+            ):
                 draft.dropped.append("background: not one valid sentence")
                 continue
             source = rag_checks.CHUNK_ID.findall(sentence)[0]

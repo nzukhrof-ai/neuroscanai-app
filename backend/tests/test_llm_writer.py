@@ -13,6 +13,7 @@ import pytest
 
 from app.inference.contract import FactsCard, Hemisphere, Region, TumorLabel
 from app.models import InputType
+from app.rag import checks as rag_checks
 from app.rag import search
 from app.rag.llm import LlmUnavailableError
 from app.rag.prompt import UNCERTAIN_LINE
@@ -349,3 +350,135 @@ def test_regions_listed_are_the_cards() -> None:
     model = FakeModel(reply(["A glioma is present in the left frontal lobe."], ["Glioma."]))
     report = writer(model).write(facts).report
     assert "It involves the insula." in report.findings
+
+
+# ------------------------------------------------------------------ D168 (after the B6 run)
+def _drops(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage().split("dropped: ", 1)[1]
+        for r in caplog.records
+        if "report writer dropped: " in r.getMessage()
+    ]
+
+
+OVERSTATED = "Typically, gliomas are high-grade and aggressive tumors [chunk_0001]."
+
+
+def test_background_the_cited_passage_does_not_support_is_dropped_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # PASSAGE_TEXT says nothing of gliomas being high-grade or aggressive: 2 of the 5 content
+    # words (gliomas, grade) are in it, under 60%.
+    model = FakeModel(reply(["A glioma is present."], ["Glioma."], [OVERSTATED, GOOD_BACKGROUND]))
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card()).report
+    assert [b.text for b in report.background] == [
+        "Typically, gliomas show heterogeneous enhancement."
+    ]
+    assert _drops(caplog) == ["background: unsupported_background"]
+    assert all("aggressive" not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "supported"),
+    [
+        # content words: gliomas, show, heterogeneous, enhancement, surrounding (5 of 5)
+        ("Typically, gliomas show heterogeneous enhancement surrounding [chunk_0001].", True),
+        # gliomas, show, enhancement in the passage; aggressive, lethal not: 3 of 5 = 60%, kept
+        ("Typically, gliomas show enhancement, aggressive and lethal [chunk_0001].", True),
+        # gliomas, show in the passage; aggressive, lethal, spread not: 2 of 5, dropped
+        ("Typically, gliomas show aggressive lethal spread [chunk_0001].", False),
+        # stop words and short words do not count: "are", "and", "the", "often", "most"
+        ("Typically, the gliomas are often the most heterogeneous [chunk_0001].", True),
+    ],
+)
+def test_background_support_is_sixty_percent_of_content_words(
+    sentence: str, supported: bool
+) -> None:
+    problems = rag_checks.background_problems(
+        sentence, ["chunk_0001"], {"chunk_0001": PASSAGE_TEXT}
+    )
+    assert ("unsupported_background" not in problems) is supported
+
+
+def test_background_in_a_report_without_a_tumor_is_logged_with_its_rule(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # B6 c20: the model wrote background for a no-tumor card and cited a passage it never got.
+    model = FakeModel(
+        reply(
+            ["No tumor is seen."],
+            ["Normal MRI."],
+            [
+                "Typically, normal brains show no mass [chunk_0612].",
+                "In general, a normal scan is reassuring.",
+            ],
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card(label=TumorLabel.NO_TUMOR)).report
+    assert report.background == []
+    assert _drops(caplog) == ["background: no tumor, bad_id", "background: no tumor, no_id"]
+    assert all("normal" not in r.getMessage().lower() for r in caplog.records)
+
+
+def test_every_dropped_sentence_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    extra = "In general, gliomas show heterogeneous enhancement on MRI [chunk_0002]."
+    model = FakeModel(
+        reply(
+            ["A glioma is present in the right frontal lobe.", "It shows ring enhancement."],
+            ["Is this a glioma?", "Glioma."],
+            [GOOD_BACKGROUND, extra, GOOD_BACKGROUND, extra],
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        writer(model).write(card()).report  # noqa: B018
+    assert _drops(caplog) == [
+        "findings: claim not on the facts card",
+        "findings: imaging detail",
+        "impression: not a valid sentence",
+        "background: more than two",
+        "background: more than two",
+    ]
+
+
+def test_every_kept_sentence_ends_with_a_period() -> None:
+    model = FakeModel(
+        reply(
+            ["A glioma is present in the left frontal lobe", "The volume is 24.1 ml;"],
+            ["Glioma confirmed by the model!", "Glioma,"],
+            ["Typically, gliomas show heterogeneous enhancement [chunk_0001]"],
+        )
+    )
+    report = writer(model).write(card(confidence=0.55)).report
+    assert report.findings[:2] == [
+        "A glioma is present in the left frontal lobe.",
+        "The volume is 24.1 ml.",
+    ]
+    assert report.impression[1:3] == ["Glioma confirmed by the model.", "Glioma."]
+    assert [b.text for b in report.background] == [
+        "Typically, gliomas show heterogeneous enhancement."
+    ]
+    # Every sentence but the app's uncertain label (fixed wording, CLAUDE.md) ends with a period.
+    assert report.impression[0] == UNCERTAIN_NOTICE
+    assert all(s.endswith(".") for s in report.sentences() if s != UNCERTAIN_NOTICE)
+
+
+class Warmable(FakeModel):
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
+        self.error = error
+        self.warmed: list[tuple[str, dict[str, Any]]] = []
+
+    def warm(self, model: str, options: Mapping[str, Any]) -> None:
+        self.warmed.append((model, dict(options)))
+        if self.error:
+            raise self.error
+
+
+def test_warm_loads_the_model_with_the_reports_context_size() -> None:
+    model = Warmable()
+    assert writer(model).warm() is True
+    assert model.warmed == [("llama3.1:8b", {"num_ctx": 4096})]  # the same num_ctx as a report
+    assert writer(Warmable(LlmUnavailableError("down"))).warm() is False  # logged, no crash
+    assert writer(FakeModel()).warm() is False  # a client that cannot warm

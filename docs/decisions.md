@@ -1850,3 +1850,40 @@ Then B2, B3, B4 in order, a commit and a checkpoint after each; stop and report 
   check place words, format and citation, not truth.
 - Open for the owner: how to get tumor reports written in time (a longer limit, a faster machine or GPU, or a smaller
   model, which would change D163), then run B6 again. The run summary waits for the owner's review before any push or PR.
+
+**D168. B6 follow-up: the timed run moves to a GPU laptop; timeout, keep-alive and the B6 findings** (2026-12-23,
+owner's decision).
+- Why: the slow speed in B6 (D167) is this laptop's CPU, not the app. The timed 38-card run is redone by Ayesha on her
+  laptop (RTX GPU, 4 GB) with `docs/ayesha_b6_run.md`; it is not run again here. `llama3.1:8b`, the prompt and the
+  rules stay as they are (fingerprint 5d3b76e0b6f6), apart from the points below.
+- `REPORT_LLM_TIMEOUT_S` default 180 -> 600 s (config and `.env.example`). Past it the report is still written with
+  the labelled fixed sentences.
+- Every request to Ollama sends `keep_alive` "30m"; the worker loads the report model once at start-up, in a
+  background thread so scans are not held up (`LocalOllama.warm`, `LlmReportWriter.warm`). The warm-up sends the
+  reports' `num_ctx`, because Ollama loads the model again when a request asks for another context size. A failed
+  warm-up is logged; the first report then waits for the model.
+- Context size, measured on the 614-chunk library: the longest tumor-card prompt is 3,275 tokens (c08, 15,096
+  characters; the shortest is 13,465 characters, c23), counted by Ollama with an 8,192 window so nothing could be cut.
+  The model's own limit is 131,072; the app sets `num_ctx` 4096 explicitly (unchanged). The longest of the 44 earlier
+  model replies is about 150 tokens, so prompt and reply fit with about 670 tokens to spare: `num_ctx` stays 4096 and
+  the fingerprint does not change. A larger window would also need more GPU memory, which a 4 GB card lacks.
+- Drop log: every dropped sentence is logged with its rule, kind only, never text. New: background in a report
+  without a tumor ("background: no tumor", plus "bad_id" for a passage the model never got, as in c20, or "no_id"),
+  and every background sentence past the second (before, only the first was logged).
+- Background support: a background sentence is kept only if at least 60% of its content words (4 letters or more,
+  stop words ignored) are in the passage it cites; otherwise it is dropped and logged "unsupported_background". The
+  check existed (PR #19) as "weak_support"; it is renamed and tested (a sentence "gliomas are high-grade and
+  aggressive" against a passage that does not say it is dropped; 60% exactly is kept).
+- Known limit, found while doing this: word overlap cannot see a qualifier moved into the claim. The c01 sentence
+  "Typically, gliomas are high-grade and aggressive tumors." has 5 of 5 content words in its passage (chunk_0043:
+  "high-grade gliomas (HGGs) are among the most aggressive ..."), so it is still kept. Not changed (the rules stay as
+  they are); a possible check, for the owner to decide: a qualifier written before the tumor word in the passage
+  ("high-grade gliomas") must stay before it in the sentence.
+- Every kept model sentence ends with a period: "!", ";", ":" or "," at the end becomes ".", a missing period is
+  added, a question is dropped ("not a valid sentence"). The app's uncertain label ("Uncertain — specialist review
+  recommended", CLAUDE.md wording) is not a model sentence and is left as it is.
+- Quick check here, once (not a timed run): c01 written by the model in 395.7 s (one call, 393.0 s), 8 sentences
+  kept, 2 background kept (the same two as in B6); c20 (no tumor) written by the model in 36.2 s, 2 kept, it wrote
+  no background this time. No fallback, no retry, 0 contradicted. Raw replies in `ml/rag/real_run/check/`
+  (git-ignored). The warm-up was skipped in this check (the run script's recording wrapper lacked `warm`; fixed and
+  then tested against the real Ollama: loaded, same context size, expiry 30 minutes ahead).

@@ -165,3 +165,12 @@ labelled fallback.
 - How the model's tumor reports behave across the 33 tumor cards (only c01 and the diagnostic c03 were model-written).
 - The real CGVM check (it needs real masks); the checker here compares claims with the facts card.
 - Anything about real scans: the cards are synthetic.
+
+## Follow-up (D168)
+
+- Points 2 and 4 above are fixed: every dropped sentence is logged with its rule (also background without a tumor),
+  and every kept sentence ends with a period.
+- Point 3: background is kept only if 60% of its content words are in the cited passage (`unsupported_background`
+  otherwise). The c01 sentence still passes (all its words are in the passage); see D168 for this limit.
+- Point 1: the limit is now 600 s, the model stays loaded (keep_alive 30m, warm-up at worker start), and the timed
+  run is redone on Ayesha's GPU laptop (`docs/ayesha_b6_run.md`). This page stays the record of the CPU run.

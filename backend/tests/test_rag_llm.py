@@ -166,16 +166,45 @@ def test_chat_asks_for_json_without_streaming_and_returns_the_text() -> None:
             "options": {"seed": 42},
             "format": "json",
             "stream": False,
+            "keep_alive": "30m",
         }
     ]
 
 
 def test_embed_returns_the_vector() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert json.loads(request.content) == {"model": "nomic-embed-text", "input": ["q"]}
+        assert json.loads(request.content) == {
+            "model": "nomic-embed-text",
+            "input": ["q"],
+            "keep_alive": "30m",
+        }
         return httpx2.Response(200, json={"embeddings": [[0.5, 1, -2]]})
 
     assert _client(handler).embed("nomic-embed-text", "q") == [0.5, 1.0, -2.0]
+
+
+def test_warm_loads_the_model_with_the_given_context_and_keeps_it() -> None:  # D168
+    sent: list[tuple[str, dict]] = []  # type: ignore[type-arg]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        return httpx2.Response(200, json={"done": True})
+
+    _client(handler).warm("llama3.1:8b", {"num_ctx": 4096})
+    assert sent == [
+        (
+            "/api/generate",
+            {
+                "model": "llama3.1:8b",
+                "options": {"num_ctx": 4096},
+                "keep_alive": "30m",
+                "stream": False,
+            },
+        )
+    ]
+    with pytest.raises(NotLocalError):
+        _client(handler).warm("gpt-oss:120b-cloud", {"num_ctx": 4096})
+    assert len(sent) == 1  # a cloud model is refused before anything is sent
 
 
 @pytest.mark.parametrize(

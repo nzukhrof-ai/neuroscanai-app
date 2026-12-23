@@ -13,6 +13,9 @@ No scan data, report or prompt may leave the server (SECURITY.md sections 11 and
 4. Proxy settings from the environment are ignored (`trust_env=False`), redirects are not
    followed, and every request has a timeout.
 
+Every request asks Ollama to keep the model loaded for KEEP_ALIVE after it (D168), so a report
+does not wait for the model to load again; `warm` loads it once when the worker starts.
+
 This is a Python-level rule. An OS-level block (a Windows firewall rule for the worker's Python)
 needs an administrator; the steps are in docs/progress.md and nothing on the system is changed.
 
@@ -31,6 +34,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 LOOPBACK_NAMES = frozenset({"localhost"})
+KEEP_ALIVE = "30m"  # how long Ollama keeps a model loaded after a request (D168)
 
 
 class LlmUnavailableError(RuntimeError):
@@ -126,10 +130,12 @@ class LocalOllama:
         host: str,
         *,
         timeout_s: float,
+        keep_alive: str = KEEP_ALIVE,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
         self.host = check_local_host(host)
         self._timeout = httpx2.Timeout(timeout_s, connect=min(10.0, timeout_s))
+        self._keep_alive = keep_alive
         self._transport = transport  # tests only
 
     def _post(self, path: str, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -172,6 +178,7 @@ class LocalOllama:
                 "options": dict(options),
                 "format": "json",
                 "stream": False,
+                "keep_alive": self._keep_alive,
             },
         )
         content = (data.get("message") or {}).get("content")
@@ -181,8 +188,26 @@ class LocalOllama:
 
     def embed(self, model: str, text: str) -> list[float]:
         check_local_model(model)
-        data = self._post("/api/embed", {"model": model, "input": [text]})
+        data = self._post(
+            "/api/embed", {"model": model, "input": [text], "keep_alive": self._keep_alive}
+        )
         vectors = data.get("embeddings")
         if not (isinstance(vectors, list) and vectors and isinstance(vectors[0], list)):
             raise LlmUnavailableError("the local model sent no embedding")
         return [float(v) for v in vectors[0]]
+
+    def warm(self, model: str, options: Mapping[str, Any]) -> None:
+        """Load the chat model now and keep it loaded (D168): a generate request without a prompt.
+
+        `options` must hold the same num_ctx as the reports, or Ollama loads the model again with
+        the first report."""
+        check_local_model(model)
+        self._post(
+            "/api/generate",
+            {
+                "model": model,
+                "options": dict(options),
+                "keep_alive": self._keep_alive,
+                "stream": False,
+            },
+        )

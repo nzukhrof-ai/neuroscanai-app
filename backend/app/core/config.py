@@ -73,8 +73,9 @@ class Settings(BaseSettings):
     ollama_host: str = "http://127.0.0.1:11434"
     report_llm_model: str = Field(default="llama3.1:8b", min_length=1, max_length=64)
     embed_model: str = Field(default="nomic-embed-text", min_length=1, max_length=64)
-    # One report call; a slow laptop CPU needs about a minute for llama3.1:8b.
-    report_llm_timeout_s: float = Field(default=180.0, gt=0, le=1800)
+    # One report call (D168). A tumor card took about 380 s on a laptop CPU (D167) and about 20 s
+    # on a 4 GB laptop GPU; past this limit the report is written with labelled fixed sentences.
+    report_llm_timeout_s: float = Field(default=600.0, gt=0, le=1800)
     # The reference library index from ml/rag/build_index.py: chunks.jsonl and vectors.npz (D165).
     # Holds paper text: git-ignored, built locally. A relative path is taken from the repo root.
     rag_index_dir: Path = REPO_ROOT / "ml" / "rag"

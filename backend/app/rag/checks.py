@@ -21,6 +21,7 @@ from app.rag.prompt import MAX_BACKGROUND, NO_LOCATION_LINE, SIDES, UNCERTAIN_LI
 BG_START = ("typically", "in general")
 CHUNK_ID = re.compile(r"chunk_\d{4}")
 BG_MIN_SUPPORT = 0.6  # share of a background sentence's content words found in its cited passage
+# Content words: 4 letters or more, not in STOP (so "are", "and", "the" never count).
 # Imaging details must come from the facts card only; the card has none of these, so findings and
 # impression must not contain them.
 IMAGING_TERMS = re.compile(
@@ -110,7 +111,7 @@ def background_problems(
         mine = content_words(CHUNK_ID.sub("", sentence))
         theirs = set().union(*(content_words(passage_text[i]) for i in ids))
         if mine and len(mine & theirs) / len(mine) < BG_MIN_SUPPORT:
-            probs.append("weak_support")  # the sentence says things the cited passage does not
+            probs.append("unsupported_background")  # under 60% of its words in the cited passage
         else:
             # a qualifier in the source sentence (a subtype, a grade, "some") must not be lost
             src = " ".join(best_source_sentence(sentence, passage_text[i]) for i in ids)

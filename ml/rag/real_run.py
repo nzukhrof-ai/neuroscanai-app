@@ -2,7 +2,11 @@
 
     cd backend
     uv run python ../ml/rag/real_run.py            # all 38 cards
-    uv run python ../ml/rag/real_run.py --card c01 # one card
+    uv run python ../ml/rag/real_run.py --card c01 # one card (repeat --card for more)
+    uv run python ../ml/rag/real_run.py --out ../ml/rag/real_run/gpu   # another output folder
+
+Before the first card the model is loaded once, as the worker does at start-up (D168), so the
+first card's time does not include loading the model; that time is recorded as `warm_seconds`.
 
 Each card goes through exactly what the worker does: `make_writer(settings)` (REPORT_WRITER must be
 rag-report-1) -> `build_report(writer, default checker, facts, mask)`. Nothing of the prompt or the
@@ -16,8 +20,9 @@ Synthetic cards only (ml/rag/cards.json), no patient data. The cards are prompt 
 never sees it, D162) and a 2D or no-tumor card gets null (D155). The default checker is still the
 mock checker (registry.DEFAULT_CHECKER), which compares each claim with the facts card.
 
-Writes ml/rag/real_run/<card>.json (raw model output: git-ignored, it may echo paper text) and
-ml/rag/real_run/summary.json, which docs/b6_real_run.md is written from.
+Writes <out>/<card>.json (raw model output: git-ignored, it may echo paper text) and, for a run
+of all cards, <out>/summary.json, which docs/b6_real_run.md is written from. <out> is
+ml/rag/real_run unless --out names another folder; keep it inside ml/rag/real_run/ (git-ignored).
 """
 
 import argparse
@@ -42,6 +47,7 @@ os.environ["REPORT_WRITER"] = "rag-report-1"
 from app.core.config import Settings  # noqa: E402
 from app.inference.contract import FactsCard  # noqa: E402
 from app.rag.llm import LocalOllama  # noqa: E402
+from app.rag.prompt import MODEL_OPTIONS, prompt_fingerprint  # noqa: E402
 from app.reports.build import build_report  # noqa: E402
 from app.reports.contract import SentenceStatus  # noqa: E402
 from app.reports.llm_writer import LlmReportWriter, _sentences  # noqa: E402
@@ -72,6 +78,9 @@ class Recording:
 
     def embed(self, model: str, text: str) -> list[float]:
         return self.client.embed(model, text)
+
+    def warm(self, model: str, options: Mapping[str, Any]) -> None:
+        self.client.warm(model, options)
 
 
 class Drops(logging.Handler):
@@ -170,8 +179,12 @@ def summary(rows: list[dict]) -> dict:  # type: ignore[type-arg]
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--card")
+    ap.add_argument("--card", action="append", help="card id, e.g. c01; may be repeated")
+    ap.add_argument("--out", type=Path, default=OUT, help="output folder (git-ignored)")
     args = ap.parse_args()
+    out = args.out.resolve()
+    if OUT.resolve() not in (out, *out.parents):
+        sys.exit("--out must be ml/rag/real_run or a folder inside it (git-ignored: raw replies)")
     settings = Settings()  # .env is read, nothing of it is printed
     assert settings.report_writer == LlmReportWriter.name
     rec = Recording(LocalOllama(settings.ollama_host, timeout_s=settings.report_llm_timeout_s))
@@ -183,24 +196,30 @@ def main() -> None:
 
     cards = json.loads((HERE / "cards.json").read_text(encoding="utf-8"))
     if args.card:
-        cards = [c for c in cards if c["id"] == args.card]
-    OUT.mkdir(exist_ok=True)
+        cards = [c for c in cards if c["id"] in set(args.card)]
+    out.mkdir(parents=True, exist_ok=True)
+    start = time.perf_counter()
+    warmed = writer.warm()  # as the worker does at start-up (D168)
+    warm_seconds = round(time.perf_counter() - start, 1)
+    print(f"model loaded: {warmed} ({warm_seconds} s)", flush=True)
     rows = []
     for entry in cards:
         row = run_card(entry, writer, rec, drops)
         rows.append(row)
-        (OUT / f"{row['id']}.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
+        (out / f"{row['id']}.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
         print(f"{row['id']} {row['written_by']:8} {row['fallback_reason'] or '':18} {row['seconds']:6.1f}s "
               f"wrote {row['model_sentences']:2} kept {row['kept_sentences']:2} "
               f"dropped {len(row['dropped'])} bg {len(row['background'])} "
               f"contradicted {len(row['contradicted'])}", flush=True)  # fmt: skip
     result = {"summary": summary(rows), "settings": {
         "llm_model": settings.report_llm_model, "embed_model": settings.embed_model,
-        "checker": DEFAULT_CHECKER}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}
+        "checker": DEFAULT_CHECKER, "timeout_s": settings.report_llm_timeout_s,
+        "num_ctx": MODEL_OPTIONS["num_ctx"], "prompt_fingerprint": prompt_fingerprint(),
+        "warmed": warmed, "warm_seconds": warm_seconds}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}
                                              for r in rows]}  # fmt: skip
     if not args.card:
-        (OUT / "summary.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
-    print(json.dumps(result["summary"], indent=1))
+        (out / "summary.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    print(json.dumps({**result["settings"], **result["summary"]}, indent=1))
 
 
 if __name__ == "__main__":
