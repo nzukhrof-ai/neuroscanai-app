@@ -152,6 +152,15 @@ describe("a finished report", () => {
     expect(screen.queryByText(data.background_note)).toBeNull();
   });
 
+  it("says when the report was written without the language model", async () => {
+    const fallback =
+      "The local language model could not write this report, so it was written with fixed sentences from the scan result. It has no background from the reference library.";
+    open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, fallback }) });
+    await theReport();
+    const note = within(screen.getByText(fallback).closest("[role=note]") as HTMLElement);
+    expect(note.getByText("Written without the language model")).toBeDefined();
+  });
+
   it("shows no notice that does not apply", async () => {
     open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null }) });
     await theReport();

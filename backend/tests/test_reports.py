@@ -1,5 +1,6 @@
 """The report format, the mock writer and the mock checker (no database)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from app.reports.build import InvalidReportError, build_report
 from app.reports.contract import (
     BackgroundSentence,
     Checks,
+    FallbackReason,
     Report,
     SentenceCheck,
     SentenceStatus,
@@ -439,3 +441,18 @@ def test_a_report_stored_before_d165_still_opens() -> None:
     )
     stored = StoredReport.model_validate_json(old)
     assert stored.report.background == [] and stored.report.source_details == []
+    assert stored.fallback is None and stored.writer_details is None
+
+
+def test_a_fallback_report_is_never_also_a_deliberate_test_mistake() -> None:
+    stored = build_report(MockReportWriter(), MockReportChecker(), sound_card(), unused_mask())
+    data = stored.model_dump(mode="json")
+
+    def read(**change: object) -> StoredReport:
+        return StoredReport.model_validate_json(json.dumps(data | change))
+
+    assert read(fallback="model_unavailable").fallback is FallbackReason.MODEL_UNAVAILABLE
+    with pytest.raises(ValidationError):
+        read(fallback="model_unavailable", test_fault=True)
+    with pytest.raises(ValidationError):
+        read(fallback="some_other_reason")

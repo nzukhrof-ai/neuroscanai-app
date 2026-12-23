@@ -136,6 +136,8 @@ export interface ScanReport {
   checks: { findings: SentenceCheck[]; impression: SentenceCheck[] } | null;
   contradicted: string | null;
   test_fault: string | null;
+  /** Set when the language model could not write the report and fixed sentences were used. */
+  fallback: string | null;
   test_model: string | null;
   clinical_information: string[];
   location_warning: string | null;

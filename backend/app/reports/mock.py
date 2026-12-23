@@ -41,6 +41,8 @@ _TYPES = {
     TumorLabel.PITUITARY: "a pituitary tumor",
 }
 SPECIALIST = "Review by a qualified specialist is required."
+OUTLINED = "A tumor is outlined in the scan."
+NO_OUTLINE_2D = "A tumor is detected; no outline is available for a single 2D image."
 UNCERTAIN = "The result is uncertain."
 
 
@@ -69,6 +71,10 @@ class MockReportWriter(ReportWriter):
     name = "mock-report-1"
     is_mock = True
 
+    def __init__(self, *, deliberate_faults: bool = True) -> None:
+        # Off when it stands in for the LLM writer: a fallback never has the mistake (D163).
+        self.deliberate_faults = deliberate_faults
+
     def write(self, facts: FactsCard) -> WrittenReport:
         kind = facts.tumor_type
         if kind is None:
@@ -80,12 +86,13 @@ class MockReportWriter(ReportWriter):
                 [f"No tumor was found ({confidence})."], ["No tumor was found.", *closing]
             )
 
-        fault = _has_fault(facts)
+        fault = self.deliberate_faults and _has_fault(facts)
         findings, impression = [], [f"The result suggests {_TYPES[kind.label]}."]
         side = facts.hemisphere
         if side is None or side is Hemisphere.CANNOT_VERIFY:
             findings += [
-                "A tumor is outlined in the scan.",
+                # A single 2D image has no outline yet (D155, D165).
+                NO_OUTLINE_2D if facts.input_type is InputType.IMAGE_2D else OUTLINED,
                 "The side and region of the tumor cannot be verified for this scan.",
             ]
         else:

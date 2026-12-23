@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from app.inference.contract import FactsCard
-from app.reports.contract import Checks, Report
+from app.reports.contract import Checks, FallbackReason, Report, WriterDetails
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,9 @@ class WrittenReport:
     report: Report
     # Set only by a mock that put a mistake into the report on purpose (D109).
     test_fault: bool = False
+    # Set by the LLM writer when the fixed-sentence writer wrote the report instead (D165).
+    fallback: FallbackReason | None = None
+    details: WriterDetails | None = None
 
 
 class ReportWriter(ABC):

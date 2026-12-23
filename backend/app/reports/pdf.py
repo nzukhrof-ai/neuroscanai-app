@@ -188,6 +188,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
         yield from _box([out.contradicted, CONTRADICTED_HINT], _RED)
     if out.test_fault:
         yield from _box(["Deliberate test mistake", out.test_fault], _GREY)
+    if out.fallback:
+        yield from _box(["Written without the language model", out.fallback], _GREY)
     if out.location_warning:
         yield from _box([out.location_warning], _GREY)
 

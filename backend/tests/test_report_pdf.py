@@ -12,7 +12,7 @@ from pypdf import PdfReader
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import InputType
 from app.reports import pdf
-from app.reports.contract import Report
+from app.reports.contract import FallbackReason, Report
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
 from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE, UNCERTAIN_NOTICE
@@ -284,3 +284,14 @@ def test_the_longest_background_fits() -> None:
     )
     text = text_of(out)
     assert text.replace(" ", "").count("T" * 300) == 2
+
+
+def test_a_fallback_report_says_so_and_is_not_called_a_test_model() -> None:
+    facts = sound_card()
+    content = mock_report(facts).model_copy(update={"fallback": FallbackReason.MODEL_UNAVAILABLE})
+    out = opened(facts, content)
+    assert out.fallback == schemas.FALLBACK_NOTICE
+    assert out.test_model is not None and "report text" not in out.test_model
+    text = text_of(out)
+    assert "Written without the language model" in text and schemas.FALLBACK_NOTICE in text
+    assert schemas.FALLBACK_NOTICE not in text_of(opened(facts, mock_report(facts)))

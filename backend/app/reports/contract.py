@@ -270,6 +270,26 @@ class Checks(BaseModel):
     impression: list[SentenceCheck]
 
 
+class FallbackReason(StrEnum):
+    """Why the LLM writer handed the report to the fixed-sentence writer (D163, D165)."""
+
+    MODEL_UNAVAILABLE = "model_unavailable"  # Ollama down, refused, timed out or replied an error
+    INVALID_REPLY = "invalid_reply"  # no valid JSON, twice
+    INVALID_REPORT = "invalid_report"  # the model's text could not be made into a valid report
+    LIBRARY_UNAVAILABLE = "library_unavailable"  # the reference library index is missing or wrong
+
+
+class WriterDetails(BaseModel):
+    """How an LLM report was made, so anyone can show which prompt and models wrote it (D162)."""
+
+    model_config = _STRICT
+
+    llm_model: ModelName
+    embed_model: ModelName
+    prompt_fingerprint: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
+    seed: int | None  # None for a fallback report
+
+
 class StoredReport(BaseModel):
     """The content of the encrypted report file."""
 
@@ -280,6 +300,10 @@ class StoredReport(BaseModel):
     checker: ModelName
     # The mock writer named a wrong side on purpose. Never a real error (D109).
     test_fault: bool
+    # Set when the fixed-sentence writer stood in for the LLM writer (D165); None otherwise and
+    # for reports written before.
+    fallback: FallbackReason | None = None
+    writer_details: WriterDetails | None = None
 
     @model_validator(mode="after")
     def _one_check_per_sentence(self) -> Self:
@@ -294,4 +318,6 @@ class StoredReport(BaseModel):
         for sentence, check in pairs:
             if any(claim.end > len(sentence) for claim in check.claims):
                 raise ValueError("a claim's span lies outside its sentence")
+        if self.fallback is not None and self.test_fault:
+            raise ValueError("a fallback report never has the deliberate mistake")
         return self

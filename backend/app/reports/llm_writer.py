@@ -1,0 +1,361 @@
+"""The real report writer: the local LLM with passages from the reference library (D161-D165).
+
+1. Search the library with the query of the tumor type (D161; never a side or region). A report
+   without a tumor gets no passages and no background.
+2. Ask the local model (Ollama on this machine only, app/rag/llm.py) with the frozen prompt (D162).
+   It sees the facts card without the mask file name, and the passages; nothing else.
+3. Parse its JSON. Invalid JSON: ask once more with the next seed; invalid again: fallback.
+4. Apply the app's rules, whatever the model wrote:
+   - every side, region and volume comes from the facts card: a sentence with a claim the card does
+     not confirm is dropped, and a fact the kept sentences do not state is added in the app's words;
+   - imaging details the card does not hold, the disclaimer, and the prompt's own wording of the
+     "uncertain" and "cannot be determined" lines are dropped; the app adds its own (D162);
+   - a report without a tumor ends with the app's fixed sentences (D163);
+   - background: at most 2 sentences that pass the checks of PR #19 and name no place at all
+     (D165); each keeps the details (title, year, page) of the passage it came from.
+5. Fallback (D163, D165): when the model is not available, times out, answers invalid JSON twice,
+   the library cannot be opened, or the result breaks the report format, the mock writer writes the
+   report, labelled as a fallback, and never with its deliberate wrong side.
+
+Report text, prompts and passages are never logged; only the kind of a drop or a failure.
+"""
+
+import logging
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from pydantic import ValidationError
+
+from app.inference.contract import FactsCard, Hemisphere
+from app.models import InputType
+from app.rag import checks as rag_checks
+from app.rag.llm import LlmUnavailableError
+from app.rag.prompt import (
+    MODEL_OPTIONS,
+    UNCERTAIN_LINE,
+    messages_for,
+    prompt_fingerprint,
+)
+from app.rag.search import IndexMismatchError, Library, search_card
+from app.reports import claims
+from app.reports.contract import (
+    MAX_BACKGROUND,
+    BackgroundSentence,
+    ClaimType,
+    FallbackReason,
+    Polarity,
+    Report,
+    SourceDetail,
+    WriterDetails,
+)
+from app.reports.interfaces import ReportWriter, WrittenReport
+from app.reports.mock import SPECIALIST, MockReportWriter
+from app.schemas.scans import UNCERTAIN_NOTICE
+
+logger = logging.getLogger(__name__)
+
+# The app's own sentences (D162, D163). The 2D and orientation lines are the mock writer's.
+NO_LOCATION_SENTENCE = "The side and region of the tumor cannot be verified for this scan."
+NO_TUMOR_FINDING = "No tumor detected by the model."
+NO_TUMOR_IMPRESSION = (
+    "A normal result does not rule out small lesions or lesions visible only on other sequences.",
+    "Specialist review is required.",
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]*[A-Z])")
+_CITATION = re.compile(r"\s*\[(?:chunk_\d{4}(?:\s*,\s*)?)+\]")
+_TYPES = {"glioma": "a glioma", "meningioma": "a meningioma", "pituitary": "a pituitary tumor"}
+
+
+class ChatModel(Protocol):
+    """What the writer needs from the model client (app.rag.llm.LocalOllama; a fake in tests)."""
+
+    def chat_json(
+        self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
+    ) -> str: ...
+
+
+@dataclass
+class Draft:
+    """Everything about one report, for the writer and for the 38-card run (B6)."""
+
+    passages: list[dict[str, Any]]
+    raw_text: str | None = None
+    raw: dict[str, Any] | None = None
+    retried: bool = False
+    seed: int = int(MODEL_OPTIONS["seed"])
+    report: Report | None = None
+    dropped: list[str] = field(default_factory=list)  # kinds of drops, never text
+
+
+def _card_for_prompt(facts: FactsCard) -> dict[str, Any]:
+    """The facts card without the mask file name: the model never sees anything of the mask."""
+    return facts.model_dump(mode="json", exclude={"mask_file"})
+
+
+def _sentences(items: list[str]) -> list[str]:
+    """One sentence per item, as the report format wants; whitespace tidied."""
+    out: list[str] = []
+    for item in items:
+        for part in _SENTENCE_END.split(" ".join(item.split())):
+            if part:
+                out.append(part)
+    return out
+
+
+def _percent(confidence: float) -> int:
+    return math.floor(confidence * 100 + 1e-6)
+
+
+def _volume_text(volume_ml: float) -> str:
+    return "less than 0.1 ml" if volume_ml < 0.1 else f"{volume_ml:.1f} ml"
+
+
+class _Facts:
+    """What a sentence may say about place and size, from the facts card only."""
+
+    def __init__(self, facts: FactsCard) -> None:
+        self.facts = facts
+        side = facts.hemisphere
+        self.location_known = facts.tumor_present is True and side not in (
+            None,
+            Hemisphere.CANNOT_VERIFY,
+        )
+
+    def confirms(self, sentence: str) -> tuple[bool, set[str]]:
+        """(the card confirms every claim, which facts the sentence states)."""
+        stated: set[str] = set()
+        if not self.location_known and claims.names_place_word(sentence):
+            return False, stated  # no side or region may be named (2D, unknown orientation)
+        for claim in claims.extract(sentence):
+            if claim.polarity is Polarity.NEGATED:
+                return False, stated  # the outline cannot confirm an absence
+            if claim.type in (ClaimType.SIZE, ClaimType.MIDLINE_CROSSING):
+                return False, stated  # not on the card
+            if claim.type is ClaimType.VOLUME:
+                volume = self.facts.volume_ml
+                if volume is None or claim.value_ml is None:
+                    return False, stated
+                if abs(claim.value_ml - volume) > max(0.1, 0.05 * volume) + 1e-9:
+                    return False, stated
+                stated.add("volume")
+                continue
+            if not self.location_known:
+                return False, stated
+            if claim.side is not None:
+                if claim.side is not self.facts.hemisphere:
+                    return False, stated
+                stated.add("side")
+            if claim.region is not None:
+                if claim.region not in (self.facts.regions or []):
+                    return False, stated
+                stated.add(f"region:{claim.region.value}")
+        return True, stated
+
+
+class LlmReportWriter(ReportWriter):
+    name = "rag-report-1"
+
+    def __init__(
+        self,
+        client: ChatModel,
+        model: str,
+        library: Callable[[], Library],
+        *,
+        embed_model: str,
+    ) -> None:
+        self._client = client
+        self._model = model
+        self._library = library  # opened on first use, so a missing index means a fallback
+        self._embed_model = embed_model
+
+    # ------------------------------------------------------------------ writing
+    def write(self, facts: FactsCard) -> WrittenReport:
+        if facts.tumor_type is None:
+            raise ValueError("no result to write about")
+        try:
+            draft = self.draft(facts)
+        except LlmUnavailableError:
+            return self._fallback(facts, FallbackReason.MODEL_UNAVAILABLE)
+        except (FileNotFoundError, IndexMismatchError):
+            return self._fallback(facts, FallbackReason.LIBRARY_UNAVAILABLE)
+        if draft.raw is None:
+            return self._fallback(facts, FallbackReason.INVALID_REPLY)
+        if draft.report is None:
+            return self._fallback(facts, FallbackReason.INVALID_REPORT)
+        for kind in draft.dropped:
+            logger.info("report writer dropped: %s", kind)
+        return WrittenReport(draft.report, details=self._details(draft.seed))
+
+    def draft(self, facts: FactsCard) -> Draft:
+        """Search, ask the model (one retry on invalid JSON), apply the app's rules."""
+        card = _card_for_prompt(facts)
+        passages = search_card(self._library(), card) if facts.tumor_present else []
+        draft = Draft(passages=passages)
+        messages = messages_for(card, passages)
+        for attempt in range(2):
+            options = dict(MODEL_OPTIONS, seed=int(MODEL_OPTIONS["seed"]) + attempt)
+            draft.raw_text = self._client.chat_json(self._model, messages, options)
+            draft.raw, ok = rag_checks.parse_report(draft.raw_text)
+            draft.retried, draft.seed = attempt > 0, int(options["seed"])
+            if ok:
+                break
+        if draft.raw is not None:
+            try:
+                draft.report = self._final(facts, draft)
+            except ValidationError:
+                draft.report = None
+        return draft
+
+    def _fallback(self, facts: FactsCard, reason: FallbackReason) -> WrittenReport:
+        logger.warning("report writer fell back to fixed sentences: %s", reason.value)
+        written = MockReportWriter(deliberate_faults=False).write(facts)
+        return WrittenReport(written.report, fallback=reason, details=self._details(None))
+
+    def _details(self, seed: int | None) -> WriterDetails:
+        return WriterDetails(
+            llm_model=self._model,
+            embed_model=self._embed_model,
+            prompt_fingerprint=prompt_fingerprint(),
+            seed=seed,
+        )
+
+    # ------------------------------------------------------------------ the app's rules
+    def _final(self, facts: FactsCard, draft: Draft) -> Report:
+        raw = draft.raw or {}
+        rules = _Facts(facts)
+        kind = facts.tumor_type
+        if kind is None:
+            raise ValueError("no result to write about")
+        stated: set[str] = set()
+
+        def keep(items: list[str], where: str) -> list[str]:
+            kept = []
+            # The disclaimer is three sentences: take it out before splitting (the app adds it).
+            disclaimer = re.compile(re.escape(rag_checks.DISCLAIMER), re.IGNORECASE)
+            cleaned = []
+            for item in items:
+                without = disclaimer.sub(" ", " ".join(item.split()))
+                if without != " ".join(item.split()):
+                    draft.dropped.append(f"{where}: disclaimer")
+                cleaned.append(without)
+            for sentence in _sentences(cleaned):
+                lowered = sentence.lower()
+                if rag_checks.DISCLAIMER.lower() in lowered:
+                    draft.dropped.append(f"{where}: disclaimer")
+                elif rag_checks.IMAGING_TERMS.search(sentence):
+                    draft.dropped.append(f"{where}: imaging detail")
+                elif "cannot be determined" in lowered or lowered.startswith(
+                    UNCERTAIN_LINE.lower().rstrip(".")
+                ):
+                    draft.dropped.append(f"{where}: prompt wording replaced")
+                elif not facts.tumor_present and (
+                    claims.extract(sentence) or claims.names_place_word(sentence)
+                ):
+                    draft.dropped.append(f"{where}: place or size without a tumor")
+                else:
+                    ok, said = rules.confirms(sentence)
+                    if not ok:
+                        draft.dropped.append(f"{where}: claim not on the facts card")
+                        continue
+                    if len(sentence) > 500 or not sentence.isprintable():
+                        draft.dropped.append(f"{where}: not a valid sentence")
+                        continue
+                    stated.update(said)
+                    kept.append(sentence)
+            return kept
+
+        findings = keep(list(raw["findings"]), "findings")
+        impression = keep(list(raw["impression"]), "impression")
+
+        if not facts.tumor_present:
+            findings.append(NO_TUMOR_FINDING)
+            impression += [*NO_TUMOR_IMPRESSION]
+            if kind.uncertain:
+                impression.insert(0, UNCERTAIN_NOTICE)
+            return Report(findings=findings, impression=impression, sources=[], model=self.name)
+
+        # Facts of the card that no kept sentence states, in the app's words.
+        side = facts.hemisphere
+        if rules.location_known and side is not None:
+            if "side" not in stated:
+                place = {
+                    Hemisphere.LEFT: "in the left hemisphere",
+                    Hemisphere.RIGHT: "in the right hemisphere",
+                    Hemisphere.BILATERAL: "in both hemispheres",
+                    Hemisphere.MIDLINE: "in the midline",
+                }[side]
+                findings.append(f"A tumor is outlined {place}.")
+            missing = [r.value for r in (facts.regions or []) if f"region:{r.value}" not in stated]
+            if missing:
+                names = missing[0] if len(missing) == 1 else (
+                    f"{', '.join(missing[:-1])} and {missing[-1]}")  # fmt: skip
+                findings.append(f"It involves the {names}.")
+        else:
+            findings.append(NO_LOCATION_SENTENCE)
+        if facts.volume_ml is not None and "volume" not in stated:
+            findings.append(f"The outlined volume is {_volume_text(facts.volume_ml)}.")
+        elif facts.input_type is InputType.IMAGE_2D:
+            findings.append("The volume cannot be measured on a 2D image.")
+        if not any(claims.names_tumor_type(s) for s in findings):
+            findings.append(
+                f"The appearance suggests {_TYPES[kind.label.value]} "
+                f"(model confidence {_percent(kind.confidence)}%)."
+            )
+        if kind.uncertain:
+            impression.insert(0, UNCERTAIN_NOTICE)
+        if SPECIALIST not in impression:
+            impression.append(SPECIALIST)
+
+        background, details = self._background(raw, draft)
+        return Report(
+            findings=findings,
+            impression=impression,
+            sources=[d.id for d in details],
+            model=self.name,
+            background=background,
+            source_details=details,
+        )
+
+    def _background(
+        self, raw: Mapping[str, Any], draft: Draft
+    ) -> tuple[list[BackgroundSentence], list[SourceDetail]]:
+        ids = [p["id"] for p in draft.passages]
+        texts = {p["id"]: p["text"] for p in draft.passages}
+        by_id = {p["id"]: p for p in draft.passages}
+        kept: list[BackgroundSentence] = []
+        for sentence in raw.get("background", []):
+            if len(kept) >= MAX_BACKGROUND:
+                draft.dropped.append("background: more than two")
+                break
+            problems = rag_checks.background_problems(sentence, ids, texts)
+            if problems:
+                draft.dropped.append(f"background: {', '.join(problems)}")
+                continue
+            text = " ".join(_CITATION.sub("", sentence).split())
+            if text and text[-1] not in ".!?":
+                text += "."
+            if claims.names_place_word(text):
+                draft.dropped.append("background: place word")  # D165: logged, never shown
+                continue
+            if len(_sentences([text])) != 1 or len(text) > 500 or not text.isprintable():
+                draft.dropped.append("background: not one valid sentence")
+                continue
+            source = rag_checks.CHUNK_ID.findall(sentence)[0]
+            kept.append(BackgroundSentence(text=text, source=source))
+        details: list[SourceDetail] = []
+        for item in kept:
+            if item.source in {d.id for d in details}:
+                continue
+            passage = by_id[item.source]
+            details.append(
+                SourceDetail(
+                    id=item.source,
+                    title=" ".join(str(passage["title"]).split()),
+                    year=int(passage["year"]),
+                    page=int(passage["page"]),
+                )
+            )
+        return kept, details

@@ -497,6 +497,7 @@ answers with the present status, and starts over only after `failed`.
   "checker": {"name": "mock-check-1", "mock": true},
   "contradicted": "1 sentence in this report is contradicted by the tumor outline, or null",
   "test_fault": "text to show, or null",
+  "fallback": "text to show, or null",
   "analyzer": {"name": "mock-1", "mock": true},
   "test_model": "which parts a test model made, or null when none",
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
@@ -542,13 +543,18 @@ because the facts card does not hold them. Reports written before claims were st
 `test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
 side, always the same ones). It is not a real error, and must not be counted as one (D109).
 
+`fallback` is set when the local language model could not write the report (not reachable, an invalid reply twice, a
+report the app refused, or the reference library missing or not matching) and the fixed sentences of the mock writer were
+used instead, never with the deliberate mistake (D163, D165). The stored report keeps the reason and the writer details
+(language model, embedding model, prompt fingerprint, seed); `test_model` then does not name the report text.
+
 404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
 report is in the audit log (`report.viewed`); polling an unfinished one is not.
 
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
-`test_fault` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
+`test_fault`, `fallback` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |

@@ -85,6 +85,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     contradicted: "1 sentence in this report is contradicted by the tumor outline",
     test_fault:
       "The test model named the wrong side in this report on purpose, to show how a contradicted sentence looks. It is not a real error.",
+    fallback: null,
     test_model:
       "Made with a test model: result (mock-1), report text (mock-report-1), sentence check (mock-check-1). It has no medical meaning.",
     clinical_information: [
@@ -109,7 +110,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
 /** About a 2D image: no location claim anywhere, and the reason. */
 export function report2d(): ScanReport {
   const findings = [
-    "A tumor is outlined in the scan.",
+    "A tumor is detected; no outline is available for a single 2D image.",
     "The side and region of the tumor cannot be verified for this scan.",
     "The volume cannot be measured on a 2D image.",
     "The appearance suggests a glioma (model confidence 93%).",

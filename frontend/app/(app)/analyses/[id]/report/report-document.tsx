@@ -137,6 +137,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
           </Alert>
         ) : null}
         {data.test_fault ? <Note title="Deliberate test mistake">{data.test_fault}</Note> : null}
+        {data.fallback ? <Note title="Written without the language model">{data.fallback}</Note> : null}
         {data.test_model ? <Note title="Test model">{data.test_model}</Note> : null}
         {data.location_warning ? <Note>{data.location_warning}</Note> : null}
       </div>

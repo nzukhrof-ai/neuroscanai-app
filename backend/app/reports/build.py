@@ -4,6 +4,7 @@ from app.inference.contract import FactsCard, Hemisphere
 from app.reports.claims import names_location, names_place_word
 from app.reports.contract import StoredReport
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
+from app.reports.mock import MockReportWriter
 
 
 class InvalidReportError(ValueError):
@@ -15,9 +16,11 @@ def build_report(
 ) -> StoredReport:
     written = writer.write(facts)
     report = written.report
-    if report.model != writer.name:
+    # A fallback report is the fixed-sentence writer's and says so (D165).
+    expected = MockReportWriter.name if written.fallback else writer.name
+    if report.model != expected:
         raise InvalidReportError("the report names another model")
-    if written.test_fault and not writer.is_mock:
+    if written.test_fault and (not writer.is_mock or written.fallback):
         raise InvalidReportError("only a mock may put a mistake in on purpose")
     if facts.hemisphere is Hemisphere.CANNOT_VERIFY and any(
         names_location(sentence) for sentence in report.sentences()
@@ -31,7 +34,12 @@ def build_report(
     checks = checker.check(report, facts, mask)
     try:
         return StoredReport(
-            report=report, checks=checks, checker=checker.name, test_fault=written.test_fault
+            report=report,
+            checks=checks,
+            checker=checker.name,
+            test_fault=written.test_fault,
+            fallback=written.fallback,
+            writer_details=written.details,
         )
     except ValueError as exc:
         raise InvalidReportError("the checks do not fit the report") from exc
