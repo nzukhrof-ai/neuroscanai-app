@@ -6,6 +6,7 @@ PARKED/
 openstax/
 chroma_db/
 chunks.jsonl
+vectors.npz
 
 # environments, secrets, models, scratch
 .venv/

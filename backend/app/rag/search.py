@@ -12,19 +12,30 @@ dropped, because the passage it returned was rated useless. The query is built f
 alone. It never holds the tumor's side or regions (assert_no_location checks every query), so the
 passages cannot steer a report towards a place. A no-tumor report has no background, so nothing is
 searched for it.
+
+The index is two files that ml/rag/build_index.py writes into one folder (D165): chunks.jsonl (the
+chunk texts and their paper, page and topic) and vectors.npz (one embedding per chunk, the name of
+the embedding model, and the fingerprint of chunks.jsonl). Vectors are ranked by exact cosine
+similarity in numpy; there is no ChromaDB. A vectors file made with another embedding model, or for
+another chunk file, is refused. Both files hold paper text: git-ignored, never committed.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+import numpy as np
+
 from app.inference.contract import Hemisphere, Region
 
-COLLECTION = "library"
+CHUNKS_FILE = "chunks.jsonl"
+VECTORS_FILE = "vectors.npz"
+VECTORS_FORMAT = 1
 K = 4  # passages per report
 CANDIDATES = 20  # how many results each search method contributes before merging
 RRF_K = 60  # the usual Reciprocal Rank Fusion constant
@@ -92,24 +103,100 @@ class VectorIndex(Protocol):
         ...
 
 
-class ChromaIndex:
-    """The chunk embeddings in an embedded ChromaDB folder, as ml/rag/build_index.py writes it."""
+class IndexMismatchError(ValueError):
+    """The vectors file does not belong to this chunk file or this embedding model, or is damaged.
+    Rebuild the index with ml/rag/build_index.py."""
 
-    def __init__(self, chroma_dir: Path) -> None:
-        import chromadb
-        from chromadb.config import Settings
 
-        client = chromadb.PersistentClient(
-            path=str(chroma_dir), settings=Settings(anonymized_telemetry=False)
+def file_fingerprint(path: Path) -> str:
+    """sha256 of the file's bytes, in hex."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_vectors(
+    path: Path,
+    ids: Sequence[str],
+    vectors: Sequence[Sequence[float]],
+    embed_model: str,
+    chunks_file: Path,
+) -> None:
+    """Write the vectors file for chunks_file (used by ml/rag/build_index.py)."""
+    array = np.asarray(vectors, dtype=np.float32)
+    if array.ndim != 2 or array.shape[0] != len(ids) or array.shape[1] == 0:
+        raise ValueError("one vector per chunk id is needed")
+    meta = {
+        "format": VECTORS_FORMAT,
+        "embed_model": embed_model,
+        "chunks_sha256": file_fingerprint(chunks_file),
+        "dim": int(array.shape[1]),
+    }
+    with open(path, "wb") as f:
+        np.savez(
+            f,
+            ids=np.asarray(list(ids), dtype=str),
+            vectors=array,
+            meta=np.asarray(json.dumps(meta)),
         )
-        self._collection = client.get_collection(COLLECTION)
+
+
+class VectorFile:
+    """The chunk embeddings of vectors.npz, checked against the chunk file and the model."""
+
+    def __init__(self, path: Path, chunks: Sequence[Chunk], chunks_file: Path, embed_model: str):
+        try:
+            # allow_pickle=False: the file holds plain arrays only, never Python objects.
+            with np.load(path, allow_pickle=False) as data:
+                ids = [str(i) for i in data["ids"]]
+                vectors = np.asarray(data["vectors"], dtype=np.float64)
+                meta = json.loads(str(data["meta"]))
+        except FileNotFoundError:
+            raise
+        except (OSError, ValueError, KeyError) as exc:
+            raise IndexMismatchError(f"{path.name} cannot be read ({type(exc).__name__})") from exc
+        if not isinstance(meta, dict) or meta.get("format") != VECTORS_FORMAT:
+            raise IndexMismatchError(f"{path.name} has an unknown format")
+        if meta.get("embed_model") != embed_model:
+            raise IndexMismatchError(
+                f"{path.name} was made with embedding model {meta.get('embed_model')!r}, "
+                f"not {embed_model!r}"
+            )
+        if meta.get("chunks_sha256") != file_fingerprint(chunks_file):
+            raise IndexMismatchError(f"{path.name} was made for another {chunks_file.name}")
+        if ids != [c["id"] for c in chunks]:
+            raise IndexMismatchError(f"{path.name} lists other chunk ids than {chunks_file.name}")
+        if vectors.ndim != 2 or vectors.shape != (len(ids), meta.get("dim")):
+            raise IndexMismatchError(f"{path.name} has vectors of the wrong shape")
+        norms = np.linalg.norm(vectors, axis=1)
+        if not np.all(np.isfinite(vectors)) or np.any(norms == 0):
+            raise IndexMismatchError(f"{path.name} has empty or invalid vectors")
+        self._ids = ids
+        self._unit = vectors / norms[:, None]
+        self._topics = [str(c["topic"]) for c in chunks]
+
+    @property
+    def dim(self) -> int:
+        return int(self._unit.shape[1])
 
     def rank(self, embedding: list[float], topics: frozenset[str] | None, n: int) -> list[str]:
-        kwargs: dict[str, Any] = {"query_embeddings": [embedding], "n_results": n}
-        if topics:
-            kwargs["where"] = {"topic": {"$in": sorted(topics)}}
-        result = self._collection.query(**kwargs)
-        return [str(i) for i in result["ids"][0]]
+        query = np.asarray(embedding, dtype=np.float64)
+        if query.shape != (self.dim,):
+            raise IndexMismatchError("the query embedding has another length than the index")
+        norm = float(np.linalg.norm(query))
+        if not np.isfinite(norm) or norm == 0:
+            return []
+        scores = self._unit @ (query / norm)
+        out: list[str] = []
+        for i in np.argsort(-scores, kind="stable"):
+            if topics and self._topics[i] not in topics:
+                continue
+            out.append(self._ids[i])
+            if len(out) >= n:
+                break
+        return out
 
 
 def read_chunks(chunks_file: Path) -> list[Chunk]:
@@ -130,10 +217,14 @@ class Library:
         self._embed = embed
 
     @classmethod
-    def open(cls, chroma_dir: Path, chunks_file: Path, embed: Embed) -> Library:
-        if not chunks_file.exists():
-            raise FileNotFoundError(f"{chunks_file} not found: build the index first")
-        return cls(read_chunks(chunks_file), ChromaIndex(chroma_dir), embed)
+    def open(cls, index_dir: Path, embed_model: str, embed: Embed) -> Library:
+        """The index ml/rag/build_index.py wrote into index_dir; refused if it does not match."""
+        chunks_file, vectors_file = index_dir / CHUNKS_FILE, index_dir / VECTORS_FILE
+        for needed in (chunks_file, vectors_file):
+            if not needed.exists():
+                raise FileNotFoundError(f"{needed} not found: build the index first")
+        chunks = read_chunks(chunks_file)
+        return cls(chunks, VectorFile(vectors_file, chunks, chunks_file, embed_model), embed)
 
     def bm25_ranking(
         self, query: str, topics: frozenset[str] | None, n: int = CANDIDATES

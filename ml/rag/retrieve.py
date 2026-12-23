@@ -13,7 +13,7 @@ Use from other code:
 
 How it works
   1. BM25 keyword search over chunks.jsonl  -> good for exact terms ("Knosp", "dural tail")
-  2. Vector search in ChromaDB              -> good for meaning ("what does it look like")
+  2. Vector search over vectors.npz (exact) -> good for meaning ("what does it look like")
   3. The two rankings are merged with Reciprocal Rank Fusion (RRF) and the best k are kept,
      with at most 2 chunks per paper so one paper cannot fill every slot.
 
@@ -22,17 +22,15 @@ script and the app always search the same way. This file opens the index built b
 and embeds queries with the local Ollama.
 """
 import argparse
-import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")  # ChromaDB: send nothing anywhere
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app.rag.search import Library  # noqa: E402  (after the path line above)
 
-CHROMA_DIR = Path("chroma_db")
-CHUNKS_JSONL = Path("chunks.jsonl")
+INDEX_DIR = Path(".")  # chunks.jsonl and vectors.npz, written by build_index.py
+CHUNKS_JSONL = INDEX_DIR / "chunks.jsonl"
 EMBED_MODEL = "nomic-embed-text"
 
 _state = {}
@@ -48,7 +46,7 @@ def library():
     if "library" not in _state:
         if not CHUNKS_JSONL.exists():
             raise SystemExit("chunks.jsonl not found. Run build_index.py first.")
-        _state["library"] = Library.open(CHROMA_DIR, CHUNKS_JSONL, embed)
+        _state["library"] = Library.open(INDEX_DIR, EMBED_MODEL, embed)
     return _state["library"]
 
 

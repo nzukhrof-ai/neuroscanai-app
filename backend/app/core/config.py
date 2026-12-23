@@ -72,6 +72,17 @@ class Settings(BaseSettings):
     embed_model: str = Field(default="nomic-embed-text", min_length=1, max_length=64)
     # One report call; a slow laptop CPU needs about a minute for llama3.1:8b.
     report_llm_timeout_s: float = Field(default=180.0, gt=0, le=1800)
+    # The reference library index from ml/rag/build_index.py: chunks.jsonl and vectors.npz (D165).
+    # Holds paper text: git-ignored, built locally. A relative path is taken from the repo root.
+    rag_index_dir: Path = REPO_ROOT / "ml" / "rag"
+
+    @field_validator("rag_index_dir", mode="before")
+    @classmethod
+    def _rag_index_dir_from_repo_root(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return REPO_ROOT / "ml" / "rag"
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
 
     @field_validator("ollama_host")
     @classmethod

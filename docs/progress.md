@@ -850,7 +850,7 @@ rebuilt from D161 to D164 and the code, so the plan now lives here.
 | Step | State |
 |---|---|
 | B1 Local-only Ollama client `app/rag/llm.py`: loopback host checked at start-up, socket guard, no proxy, no redirects, timeouts; settings `OLLAMA_HOST`, `REPORT_LLM_MODEL`, `EMBED_MODEL`, `REPORT_LLM_TIMEOUT_S` | Done: `tests/test_rag_llm.py`; the real-model test waits for the owner's rerun (see notes). Follow-up (D165): cloud model names (":cloud", a "-cloud" tag) refused at start-up and per request |
-| B2 The library in the app: `build_index.py` writes a vectors file (embedding model name, chunk-file fingerprint); the app ranks it exactly in numpy and refuses a mismatch; no ChromaDB (D165) | Next |
+| B2 The library in the app: `build_index.py` writes a vectors file (embedding model name, chunk-file fingerprint); the app ranks it exactly in numpy and refuses a mismatch; no ChromaDB (D165) | Done: `vectors.npz` (git-ignored) rebuilt, `chunks.jsonl` byte-identical; all 31 test searches (3 card searches, 28 questions) give exactly the rated top 4 (A7); the app refuses another embedding model, a changed chunk file, other ids, a damaged file or a pickle; setting `RAG_INDEX_DIR` (default `ml/rag`); ChromaDB left the backend and `ml/rag/requirements.txt` |
 | B3 Report format: background sentences and source details (title, year, page) stored with the report; page and PDF show them | After B2 (D165 answer 1) |
 | B4 `LlmReportWriter`: search (D161) -> frozen prompt (D162) -> local model -> one retry on invalid JSON -> the app's safety rules (D162 wording, D163 no-tumor lines, facts-card locations, background checks); fallback to the mock writer, labelled, never with the deliberate fault (D163) | After B3 (D165 answers 1 and 2; the mock writer's 2D sentence is fixed here) |
 | B5 Default writer = LLM writer in the worker; tests with a fake client; real-model tests marked real_llm | After B4 |
@@ -884,8 +884,8 @@ Notes for the rater and the score (A7):
 
 Notes:
 - The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
-- ChromaDB's telemetry is switched off for every run: `ANONYMIZED_TELEMETRY=False` (set it before `build_index.py`;
-  `retrieve.py` and `backend/app/rag/search.py` switch it off themselves).
+- ChromaDB is no longer used (B2, D165), so its telemetry setting is gone too. The old `ml/rag/chroma_db/` folder
+  (git-ignored) can be deleted by the owner.
 - Test hang (2026-12-23): a backend run hung for over an hour because Docker Desktop lost its containers, images and
   volumes mid-run (cause outside the repo; the local dev database is gone) and the test fixture connected with no
   timeout. Fixed: `make_engine` has a 10 s connect timeout, the fixture stops the run with one line when PostgreSQL
@@ -911,8 +911,8 @@ Notes:
   interpreter, and then it applies to every Python program run with it. A separate Python install for the worker
   avoids that. Remove with `Remove-NetFirewallRule -DisplayName "NeuroScanAI worker: local only"`.
 - `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
-  list from `app/inference/contract.py`. The backend gained `rank-bm25`; chromadb is imported only where the index is
-  opened (whether the app keeps embedded ChromaDB is a Part B question).
+  list from `app/inference/contract.py`. The backend gained `rank-bm25`; ChromaDB was dropped in B2 (D165) and left
+  `ml/rag/requirements.txt`.
 - Junk filter proposal (A4), per paragraph block before chunking, so useful text beside junk stays: 1120 blocks
   (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
   fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of

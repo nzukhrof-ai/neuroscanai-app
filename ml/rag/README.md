@@ -4,7 +4,7 @@ Turns a **facts card** (JSON from the models) into a short radiology-style repor
 The LLM sees only the facts card and the retrieved passages. It never sees the tumor mask. Only local models (Ollama) are used.
 
 ```
-facts card -> search query -> hybrid search (BM25 + vectors, ChromaDB) -> best 4 passages
+facts card -> search query -> hybrid search (BM25 + exact vector search in numpy, D165) -> best 4 passages
 -> local LLM (Ollama, llama3.1:8b) -> report JSON -> code checks and safety rules
 ```
 
@@ -13,7 +13,7 @@ facts card -> search query -> hybrid search (BM25 + vectors, ChromaDB) -> best 4
 | File | Purpose |
 | --- | --- |
 | `sources_library.csv` | the 40 library papers (title, link, license, year, topic, keep). **The PDFs are not in the repo (copyright).** |
-| `build_index.py` | read PDFs, drop junk paragraphs (references, title and affiliation lines, table fragments, licence text; D164; `--junk-report` lists them), chunk (300-500 words), embed, store in `chroma_db/` and `chunks.jsonl` |
+| `build_index.py` | read PDFs, drop junk paragraphs (references, title and affiliation lines, table fragments, licence text; D164; `--junk-report` lists them), chunk (300-500 words; figure and table captions dropped too), embed, store in `chunks.jsonl` and `vectors.npz` |
 | `retrieve.py` | `retrieve(query, k=4, topics=None)`: BM25 + vector search merged by Reciprocal Rank Fusion, max 2 chunks per paper (the search code is in `backend/app/rag/search.py`) |
 | `generate_report.py` | local LLM call and the test runs; the card search, prompt and checks come from `backend/app/rag/`; runs the 4 starter cards or a cards file |
 | `PROMPT.md` | the frozen prompt, written out (fingerprint `5d3b76e0b6f6`) |
@@ -53,7 +53,7 @@ python build_index.py --dry-run     # reads and chunks only, shows chunks per pa
 python build_index.py               # embeds and stores (about 5-10 minutes)
 ```
 
-Expected: 40 papers, 728 chunks. `chroma_db/` and `chunks.jsonl` are rebuilt by this script and are not committed.
+Expected: 40 papers, 614 chunks. `chunks.jsonl` and `vectors.npz` hold paper text: rebuilt by this script, never committed. The app refuses a `vectors.npz` made with another embedding model or for another `chunks.jsonl` (D165). The old `chroma_db/` folder is no longer used.
 
 ## Run a report
 

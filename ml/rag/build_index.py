@@ -12,11 +12,12 @@ What it does
      (reference entries, title and affiliation lines, table fragments, licence and declaration text; D164).
   3. Cuts the text into chunks of about 300-500 words (with a small overlap).
   4. Embeds each chunk with a local Ollama embedding model.
-  5. Stores chunks + metadata in ChromaDB (folder chroma_db/) and in chunks.jsonl
-     (chunks.jsonl is used later for BM25 keyword search).
+  5. Stores the chunks with their metadata in chunks.jsonl (also used for BM25 keyword search) and
+     the embeddings in vectors.npz, with the embedding model name and the fingerprint of
+     chunks.jsonl, so the app refuses a vectors file that does not match (D165). No ChromaDB.
 
 Chunk ids look like chunk_0001 so the report's "sources" field can point to them.
-Do NOT commit chroma_db/ or chunks.jsonl to Git. They are rebuilt by this script.
+Do NOT commit chunks.jsonl or vectors.npz to Git: they hold paper text and are rebuilt by this script.
 """
 import argparse
 import json
@@ -28,12 +29,15 @@ from pathlib import Path
 import pandas as pd
 import pymupdf  # PyMuPDF
 
+# The vectors file format lives in the app's shared code (D163, D165).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from app.rag.search import write_vectors  # noqa: E402
+
 # ------------------------------------------------------------------ settings
 LIBRARY_DIR = Path("library")
 SOURCES_CSV = Path("sources_library.csv")
-CHROMA_DIR = Path("chroma_db")
+VECTORS_NPZ = Path("vectors.npz")
 CHUNKS_JSONL = Path("chunks.jsonl")
-COLLECTION = "library"
 
 EMBED_MODEL = "nomic-embed-text"   # run: ollama pull nomic-embed-text
 KEEP_VALUES = {"yes", "maybe"}     # rows marked "no" are skipped
@@ -300,25 +304,10 @@ def main():
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
-    import chromadb
     print(f"\nEmbedding with {EMBED_MODEL} ...")
     vectors = embed_texts([r["text"] for r in records])
-
-    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-    try:
-        client.delete_collection(COLLECTION)  # rebuild from scratch every time
-    except Exception:
-        pass
-    col = client.create_collection(COLLECTION, metadata={"hnsw:space": "cosine"})
-    for i in range(0, len(records), 100):
-        part = records[i:i + 100]
-        col.add(
-            ids=[r["id"] for r in part],
-            documents=[r["text"] for r in part],
-            embeddings=vectors[i:i + 100],
-            metadatas=[{k: r[k] for k in ("file", "title", "topic", "year", "license", "page")} for r in part],
-        )
-    print(f"Done. {col.count()} chunks stored in {CHROMA_DIR}/ and {CHUNKS_JSONL}")
+    write_vectors(VECTORS_NPZ, [r["id"] for r in records], vectors, EMBED_MODEL, CHUNKS_JSONL)
+    print(f"Done. {len(records)} chunks stored in {CHUNKS_JSONL} and {VECTORS_NPZ}")
 
 
 if __name__ == "__main__":
