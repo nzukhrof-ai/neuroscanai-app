@@ -1,7 +1,9 @@
 # The report prompt (frozen)
 
 The prompt is built by `build_messages()` in `generate_report.py`. This file only documents it, so it can be read without running code.
-Prompt fingerprint: `5d3b76e0b6f6` | model: `llama3.1:8b` | temperature 0.2 | seed 42 | context 4096 | JSON output
+Prompt fingerprint: `52d919ef151c` | model: `llama3.1:8b` | temperature 0.2 | seed 42 | context 4096 | reply at most 400 tokens | JSON output
+
+The prompt text is unchanged since `5d3b76e0b6f6`; D169 added `num_predict` 400 to the model options, which the fingerprint includes.
 
 ## How it is built
 

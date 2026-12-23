@@ -1,8 +1,9 @@
 """The report prompt, frozen (D162): build_messages is Ayesha's function from PR #19, unchanged.
 
 Its fingerprint is the first 12 hex digits of sha256(source of build_messages + the model options)
-and is stored with every report, so anyone can show which prompt wrote it. It is 5d3b76e0b6f6; a
-test fails if one character of the function changes. That is why the function keeps its original
+and is stored with every report, so anyone can show which prompt wrote it. It is 52d919ef151c
+(5d3b76e0b6f6 before num_predict was added, D169: the prompt text is the same); a
+test fails if one character of the function or the options changes. That is why the function keeps its original
 formatting and has no type hints (formatting is switched off around it; mypy and the line length
 check skip this file, see pyproject.toml). The app does not edit the prompt to change wording: the
 report safety rules (Part B) replace the two sentences whose wording differs from the app's.
@@ -26,9 +27,17 @@ NO_LOCATION_LINE = "The location cannot be determined from a single image."
 SIDES = [h.value for h in Hemisphere if h is not Hemisphere.CANNOT_VERIFY]
 
 SEED = 42
-MODEL_OPTIONS: dict[str, Any] = {"temperature": 0.2, "num_ctx": 4096, "seed": SEED}
-MODEL_OPTIONS_TEXT = "temperature=0.2;num_ctx=4096;seed=42;format=json"
-FROZEN_FINGERPRINT = "5d3b76e0b6f6"
+# num_predict caps the reply so prompt and reply always fit in num_ctx (D169): the longest prompt is
+# 3,275 tokens and the longest reply seen about 150; a reply cut at 400 is invalid JSON, so the
+# writer asks once more and then falls back.
+MODEL_OPTIONS: dict[str, Any] = {
+    "temperature": 0.2,
+    "num_ctx": 4096,
+    "num_predict": 400,
+    "seed": SEED,
+}
+MODEL_OPTIONS_TEXT = "temperature=0.2;num_ctx=4096;num_predict=400;seed=42;format=json"
+FROZEN_FINGERPRINT = "52d919ef151c"  # 5d3b76e0b6f6 until D169 added num_predict
 
 
 # fmt: off

@@ -1887,3 +1887,36 @@ owner's decision).
   no background this time. No fallback, no retry, 0 contradicted. Raw replies in `ml/rag/real_run/check/`
   (git-ignored). The warm-up was skipped in this check (the run script's recording wrapper lacked `warm`; fixed and
   then tested against the real Ollama: loaded, same context size, expiry 30 minutes ahead).
+
+**D169. Background must keep the passage's qualifiers and generalising words; the reply is capped** (2026-12-23,
+owner's decision on the D168 weak spot). No change to the prompt text or the model.
+- Qualifier rule: when the passage sentence a background sentence comes from writes a qualifier before a tumor word
+  ("high-grade gliomas", "atypical meningiomas", "large pituitary adenomas"), every mention of that tumor word in
+  the background sentence must have one of those qualifiers before it (at most two words between); otherwise the
+  sentence is dropped and logged "qualifier_lost". Qualifiers: high/low/lower/higher-grade, (WHO) grade 1-4 or I-IV,
+  atypical, anaplastic, malignant, benign, large, giant, small, pediatric, childhood, adult, recurrent, diffuse,
+  invasive, (non-)functioning, (hormone-)secreting, IDH-mutant, IDH-wildtype. Tumor words: glioma, glioblastoma,
+  astrocytoma, oligodendroglioma, meningioma, adenoma, macroadenoma, microadenoma (singular or plural). The PR #19
+  check (a qualifier of the source sentence missing from the background sentence) now logs the same name; it was
+  "lost_qualifier".
+- Which part of the passage: the source sentence (the passage sentence sharing the most content words; on a tie,
+  every tied sentence), not the whole passage. Checked on the test passage: with the whole passage, "Typically,
+  gliomas show heterogeneous enhancement." would be dropped although it copies the passage's first sentence,
+  because "low-grade gliomas" appears in its second. The tie rule was added because "gliomas show no enhancement"
+  matched both sentences equally and the first one, without "Some low-grade", was taken.
+- Generalising words (typically, usually, generally, commonly, often, most, all, always, never) are allowed in a
+  background sentence only if the cited passage uses the same word; otherwise dropped, logged "overgeneralised".
+  The opening "Typically" is not counted: the frozen prompt requires every background sentence to start with
+  "Typically" or "In general" (D162), so counting it would drop nearly every sentence. "Typically" later in the
+  sentence counts.
+- On the real passage (chunk_0043, local library): c01's "Typically, gliomas are high-grade and aggressive tumors."
+  is now dropped ("qualifier_lost"); "Typically, high-grade gliomas are among the most aggressive primary brain
+  tumors." is kept. A test checks both when the local library is present and skips otherwise (CI); synthetic tests
+  cover the rules everywhere. c01's second sentence ("In general, gliomas are difficult to treat ...") is still
+  kept: its source sentence says "these tumors", which refers back to high-grade gliomas; a word rule cannot
+  resolve "these".
+- num_predict 400 in the model options: the longest prompt (3,275 tokens, D168) plus 400 is 3,675, under num_ctx
+  4096. Replies so far are at most about 150 tokens; a reply cut at 400 would be invalid JSON, asked again once,
+  then the labelled fallback. Because the fingerprint covers the model options, it changes from 5d3b76e0b6f6 to
+  52d919ef151c (the prompt text is the same). A library built from other PDF copies could make a longer prompt; the
+  prompt length is not checked by the app.

@@ -32,7 +32,8 @@ git switch -C phase3-rag-integration origin/phase3-rag-integration
 
 Never push an old copy of this branch: it still holds the rating files with paper text.
 
-Check: `git log --oneline -1` shows the commit named "B6 follow-up ... (D168)" or later.
+Check: `git log --oneline -1` shows the commit named "Background qualifiers ... (D169)" or later. In step 5
+the printed settings must show `"prompt_fingerprint": "52d919ef151c"` and `"timeout_s": 600.0`; if not, stop.
 
 ## 2. Install Ollama and the two models
 

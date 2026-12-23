@@ -46,6 +46,27 @@ QUALIFIERS = re.compile(
     re.IGNORECASE,
 )
 
+# D169: a qualifier the passage writes before a tumor word must stay before it.
+_QUALIFIER_WORDS = (
+    r"(?:high|low|lower|higher)[- ]grade|(?:WHO\s+)?grade\s*(?:[1-4]|I{1,3}|IV)|"
+    r"atypical|anaplastic|malignant|benign|large|giant|small|p(?:a)?ediatric|childhood|adult|recurrent|diffuse|"
+    r"invasive|(?:non[- ]?)?functioning|(?:hormone[- ])?secreting|IDH[- ](?:mutant|wild[- ]?type)"
+)
+_TUMOR_WORDS = (
+    r"glioma|glioblastoma|astrocytoma|oligodendroglioma|meningioma|adenoma|macroadenoma|"
+    r"microadenoma"
+)
+TUMOR_WORD = re.compile(rf"\b(?:{_TUMOR_WORDS})s?\b", re.IGNORECASE)
+# The qualifier, then at most two other words ("large pituitary adenomas"), then the tumor word.
+QUALIFIED_TUMOR = re.compile(
+    rf"\b(?P<qual>{_QUALIFIER_WORDS})\s+(?:[\w-]+\s+){{0,2}}?(?P<tumor>(?:{_TUMOR_WORDS})s?)\b",
+    re.IGNORECASE,
+)
+# D169: allowed in a background sentence only if the cited passage uses the same word.
+GENERALISING = (
+    "typically", "usually", "generally", "commonly", "often", "most", "all", "always", "never",
+)  # fmt: skip
+
 Report = dict[str, Any]
 
 
@@ -81,14 +102,19 @@ def content_words(text: str) -> set[str]:
 
 
 def best_source_sentence(sentence: str, text: str) -> str:
-    """The sentence of the passage that shares the most content words with the background one."""
+    """The sentence of the passage that shares the most content words with the background one.
+    On a tie, every tied sentence (joined): any of them may be the source, so the qualifiers of
+    each must be kept (D169)."""
     mine = content_words(CHUNK_ID.sub("", sentence))
-    best, best_n = "", 0
+    best: list[str] = []
+    best_n = 0
     for cand in re.split(r"(?<=[.!?])\s+", text):
         n = len(mine & content_words(cand))
         if n > best_n:
-            best, best_n = cand, n
-    return best
+            best, best_n = [cand], n
+        elif n == best_n and n > 0:
+            best.append(cand)
+    return " ".join(best)
 
 
 def background_problems(
@@ -112,14 +138,54 @@ def background_problems(
         theirs = set().union(*(content_words(passage_text[i]) for i in ids))
         if mine and len(mine & theirs) / len(mine) < BG_MIN_SUPPORT:
             probs.append("unsupported_background")  # under 60% of its words in the cited passage
-        else:
-            # a qualifier in the source sentence (a subtype, a grade, "some") must not be lost
-            src = " ".join(best_source_sentence(sentence, passage_text[i]) for i in ids)
-            had = {m.group(0).lower() for m in QUALIFIERS.finditer(src)}
-            kept = {m.group(0).lower() for m in QUALIFIERS.finditer(sentence)}
-            if had - kept:
-                probs.append("lost_qualifier")
+        # The passage sentence it came from: a qualifier there (a subtype, a grade, "some") must
+        # not be lost, and one written before the tumor word must stay before it (D169).
+        src = " ".join(best_source_sentence(sentence, passage_text[i]) for i in ids)
+        had = {m.group(0).lower() for m in QUALIFIERS.finditer(src)}
+        kept = {m.group(0).lower() for m in QUALIFIERS.finditer(sentence)}
+        if had - kept or qualifier_moved(sentence, src):
+            probs.append("qualifier_lost")
+        passage = " ".join(passage_text[i] for i in ids)
+        if generalising_words(sentence) - words_in(passage, GENERALISING):
+            probs.append("overgeneralised")  # D169
     return probs
+
+
+def _tumor_noun(word: str) -> str:
+    """glioma, gliomas -> glioma (the tumor word without its plural)."""
+    return word.lower().removesuffix("s")
+
+
+def qualified_tumor_words(text: str) -> dict[str, set[str]]:
+    """For each tumor word, the qualifiers written before it ("high-grade gliomas",
+    "atypical meningiomas", "large pituitary adenomas"): {"glioma": {"high-grade"}}."""
+    found: dict[str, set[str]] = {}
+    for m in QUALIFIED_TUMOR.finditer(text):
+        found.setdefault(_tumor_noun(m.group("tumor")), set()).add(
+            re.sub(r"\s+", " ", m.group("qual").lower())
+        )
+    return found
+
+
+def qualifier_moved(sentence: str, source: str) -> bool:
+    """True when the source puts a qualifier before a tumor word and the sentence names that
+    tumor word without one of those qualifiers before it (D169): "high-grade gliomas are among the
+    most aggressive" -> "gliomas are high-grade and aggressive"."""
+    required = qualified_tumor_words(source)
+    present = qualified_tumor_words(sentence)
+    for m in TUMOR_WORD.finditer(sentence):
+        noun = _tumor_noun(m.group(0))
+        if noun in required and not required[noun] & present.get(noun, set()):
+            return True
+    return False
+
+
+def generalising_words(sentence: str) -> set[str]:
+    """The generalising words of a background sentence, without its required opening word:
+    the prompt makes every sentence start "Typically" or "In general" (D162, D169)."""
+    text = CHUNK_ID.sub("", sentence).strip()
+    text = re.sub(r"^\s*typically\b", "", text, flags=re.IGNORECASE)
+    return words_in(text, GENERALISING)
 
 
 def check_report(

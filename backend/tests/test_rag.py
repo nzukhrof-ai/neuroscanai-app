@@ -41,7 +41,7 @@ def card(
 
 
 def test_prompt_fingerprint_is_the_frozen_one() -> None:
-    assert prompt.prompt_fingerprint() == prompt.FROZEN_FINGERPRINT == "5d3b76e0b6f6"
+    assert prompt.prompt_fingerprint() == prompt.FROZEN_FINGERPRINT == "52d919ef151c"
 
 
 def test_prompt_holds_only_the_card_and_the_passages() -> None:

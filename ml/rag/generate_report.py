@@ -20,8 +20,8 @@ The LLM never sees a tumor mask. It sees only the facts card and the retrieved t
 Only local models are used (Ollama). No external AI services.
 
 The search, the frozen prompt and the checks live in backend/app/rag/ (D163), shared with the app,
-so this script and the app write and check reports the same way. The prompt fingerprint is the
-same as before the move (5d3b76e0b6f6).
+so this script and the app write and check reports the same way. The prompt fingerprint was the
+same as before the move (5d3b76e0b6f6); it is 52d919ef151c since num_predict 400 was added (D169).
 """
 import argparse
 import csv

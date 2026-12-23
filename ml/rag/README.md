@@ -16,7 +16,7 @@ facts card -> search query -> hybrid search (BM25 + exact vector search in numpy
 | `build_index.py` | read PDFs, drop junk paragraphs (references, title and affiliation lines, table fragments, licence text; D164; `--junk-report` lists them), chunk (300-500 words; figure and table captions dropped too), embed, store in `chunks.jsonl` and `vectors.npz` |
 | `retrieve.py` | `retrieve(query, k=4, topics=None)`: BM25 + vector search merged by Reciprocal Rank Fusion, max 2 chunks per paper (the search code is in `backend/app/rag/search.py`) |
 | `generate_report.py` | local LLM call and the test runs; the card search, prompt and checks come from `backend/app/rag/`; runs the 4 starter cards or a cards file |
-| `PROMPT.md` | the frozen prompt, written out (fingerprint `5d3b76e0b6f6`) |
+| `PROMPT.md` | the frozen prompt, written out (fingerprint `52d919ef151c`; `5d3b76e0b6f6` before D169 added a 400-token reply cap) |
 | `make_cards.py` | makes the 38 test facts cards into `cards.json` (fixed seed) |
 | `cards.json` | the 38 test cards (c01-c38) |
 | `testset_reports/` | the 38 reports, one JSON per card (card, passage ids, raw model output, final report) |

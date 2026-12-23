@@ -7,6 +7,7 @@ synthetic passages. What is checked is the app's own rules around the model.
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -116,7 +117,7 @@ def test_a_good_reply_is_kept_with_its_background_and_sources() -> None:
     assert report.sources == ["chunk_0001"]
     detail = report.source_of(report.background[0])
     assert (detail.title, detail.year, detail.page) == ("Review glioma_01.pdf", 2023, 7)
-    assert written.details is not None and written.details.prompt_fingerprint == "5d3b76e0b6f6"
+    assert written.details is not None and written.details.prompt_fingerprint == "52d919ef151c"
     assert written.details.llm_model == "llama3.1:8b" and written.details.seed == 42
 
 
@@ -128,7 +129,7 @@ def test_the_prompt_holds_the_card_without_the_mask_file_and_the_passages() -> N
     text = json.dumps(messages)
     assert "mask" not in text and str(facts.mask_file) not in text
     assert "[chunk_0001]" in text and "[chunk_0003]" not in text  # glioma passages only
-    assert options == {"temperature": 0.2, "num_ctx": 4096, "seed": 42}
+    assert options == {"temperature": 0.2, "num_ctx": 4096, "num_predict": 400, "seed": 42}
 
 
 @pytest.mark.parametrize(
@@ -375,7 +376,8 @@ def test_background_the_cited_passage_does_not_support_is_dropped_and_logged(
     assert [b.text for b in report.background] == [
         "Typically, gliomas show heterogeneous enhancement."
     ]
-    assert _drops(caplog) == ["background: unsupported_background"]
+    # also "qualifier_lost": its source sentence says "Some low-grade gliomas" (D169)
+    assert _drops(caplog) == ["background: unsupported_background, qualifier_lost"]
     assert all("aggressive" not in r.getMessage() for r in caplog.records)
 
 
@@ -482,3 +484,115 @@ def test_warm_loads_the_model_with_the_reports_context_size() -> None:
     assert model.warmed == [("llama3.1:8b", {"num_ctx": 4096})]  # the same num_ctx as a report
     assert writer(Warmable(LlmUnavailableError("down"))).warm() is False  # logged, no crash
     assert writer(FakeModel()).warm() is False  # a client that cannot warm
+
+
+# ------------------------------------------------------------------ D169 (qualifiers, generalising)
+C01_SENTENCE = "Typically, gliomas are high-grade and aggressive tumors [chunk_0043]."
+C01_FAITHFUL = (
+    "Typically, high-grade gliomas are among the most aggressive primary brain tumors [chunk_0043]."
+)
+
+
+def _real_passage() -> str | None:
+    """chunk_0043 of the local library (git-ignored, paper text); None when it is not there or
+    is another passage (CI, another build of the library)."""
+    path = Path(__file__).resolve().parents[2] / "ml" / "rag" / "chunks.jsonl"
+    if not path.is_file():
+        return None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        chunk = json.loads(line)
+        if chunk.get("id") == "chunk_0043":
+            title = str(chunk.get("title", ""))
+            same_paper = title.startswith("Advances of MR imaging in glioma")
+            return str(chunk["text"]) if same_paper else None
+    return None
+
+
+def test_the_c01_sentence_is_dropped_against_its_real_passage() -> None:
+    text = _real_passage()
+    if text is None:
+        pytest.skip("needs the local library (ml/rag/chunks.jsonl, 614-chunk build)")
+    passages = {"chunk_0043": text}
+    assert rag_checks.background_problems(C01_SENTENCE, ["chunk_0043"], passages) == [
+        "qualifier_lost"
+    ]
+    assert rag_checks.background_problems(C01_FAITHFUL, ["chunk_0043"], passages) == []
+
+
+HGG = "High-grade gliomas grow fast and are among the most aggressive brain tumors in adults."
+
+
+@pytest.mark.parametrize(
+    ("passage_text", "sentence", "problems"),
+    [
+        # the c01 case in other words: the qualifier moved from the tumor word into the claim
+        (HGG, "Typically, gliomas are high-grade and aggressive brain tumors [chunk_0001].",
+         ["qualifier_lost"]),
+        (HGG, "Typically, high-grade gliomas are among the most aggressive brain tumors "
+              "[chunk_0001].", []),
+        ("Atypical meningiomas recur more often after surgery.",
+         "Typically, meningiomas recur more often after surgery [chunk_0001].",
+         ["qualifier_lost"]),
+        ("Atypical meningiomas recur more often after surgery.",
+         "Typically, atypical meningiomas recur more often after surgery [chunk_0001].", []),
+        ("Large pituitary adenomas compress the optic chiasm.",
+         "Typically, adenomas compress the optic chiasm [chunk_0001].", ["qualifier_lost"]),
+        ("Large pituitary adenomas compress the optic chiasm.",
+         "Typically, large pituitary adenomas compress the optic chiasm [chunk_0001].", []),
+    ],
+)  # fmt: skip
+def test_a_qualifier_before_the_tumor_word_must_stay_there(
+    passage_text: str, sentence: str, problems: list[str]
+) -> None:
+    passages = {"chunk_0001": passage_text}
+    assert rag_checks.background_problems(sentence, ["chunk_0001"], passages) == problems
+
+
+MENINGIOMA = "Meningiomas show a dural tail and most enhance on contrast MRI."
+
+
+@pytest.mark.parametrize(
+    ("sentence", "problems"),
+    [
+        # the opening word the prompt requires is not counted
+        ("Typically, meningiomas show a dural tail [chunk_0001].", []),
+        ("In general, meningiomas show a dural tail [chunk_0001].", []),
+        # "most" is in the passage: allowed
+        ("Typically, most meningiomas enhance on contrast MRI [chunk_0001].", []),
+        # words the passage does not use
+        ("Typically, meningiomas always show a dural tail [chunk_0001].", ["overgeneralised"]),
+        ("In general, all meningiomas show a dural tail [chunk_0001].", ["overgeneralised"]),
+        ("Typically, meningiomas usually show a dural tail [chunk_0001].", ["overgeneralised"]),
+        ("In general, meningiomas never lack a dural tail [chunk_0001].", ["overgeneralised"]),
+        ("In general, meningiomas commonly show a dural tail [chunk_0001].", ["overgeneralised"]),
+        # "Typically" later in the sentence is a generalising word like the others
+        ("In general, meningiomas typically show a dural tail [chunk_0001].", ["overgeneralised"]),
+    ],
+)
+def test_generalising_words_need_the_same_word_in_the_passage(
+    sentence: str, problems: list[str]
+) -> None:
+    passages = {"chunk_0001": MENINGIOMA}
+    assert rag_checks.background_problems(sentence, ["chunk_0001"], passages) == problems
+
+
+def test_qualifier_and_generalising_drops_are_logged_by_the_writer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel(
+        reply(
+            ["A glioma is present."],
+            ["Glioma."],
+            [
+                "Typically, gliomas always show heterogeneous enhancement [chunk_0001].",
+                "Typically, gliomas show no enhancement [chunk_0001].",  # "Some low-grade" lost
+                GOOD_BACKGROUND,
+            ],
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card()).report
+    assert [b.text for b in report.background] == [
+        "Typically, gliomas show heterogeneous enhancement."
+    ]
+    assert _drops(caplog) == ["background: overgeneralised", "background: qualifier_lost"]
