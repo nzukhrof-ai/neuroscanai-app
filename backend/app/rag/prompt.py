@@ -37,6 +37,9 @@ MODEL_OPTIONS: dict[str, Any] = {
     "seed": SEED,
 }
 MODEL_OPTIONS_TEXT = "temperature=0.2;num_ctx=4096;num_predict=400;seed=42;format=json"
+# The longest prompt that leaves room for the whole reply: 4096 - 400 = 3696 tokens (D169). A longer
+# one loses its lowest-ranked passages before it is sent; it is never sent too long.
+MAX_PROMPT_TOKENS = int(MODEL_OPTIONS["num_ctx"]) - int(MODEL_OPTIONS["num_predict"])
 FROZEN_FINGERPRINT = "52d919ef151c"  # 5d3b76e0b6f6 until D169 added num_predict
 
 

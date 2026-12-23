@@ -3,7 +3,9 @@
 1. Search the library with the query of the tumor type (D161; never a side or region). A report
    without a tumor gets no passages and no background.
 2. Ask the local model (Ollama on this machine only, app/rag/llm.py) with the frozen prompt (D162).
-   It sees the facts card without the mask file name, and the passages; nothing else.
+   It sees the facts card without the mask file name, and the passages; nothing else. The prompt is
+   counted first: over MAX_PROMPT_TOKENS the lowest-ranked passage is left out ("prompt_trimmed");
+   a prompt that does not fit or cannot be counted is never sent (D169).
 3. Parse its JSON. Invalid JSON: ask once more with the next seed; invalid again: fallback.
 4. Apply the app's rules, whatever the model wrote:
    - every side, region and volume comes from the facts card: a sentence with a claim the card does
@@ -38,6 +40,7 @@ from app.models import InputType
 from app.rag import checks as rag_checks
 from app.rag.llm import LlmUnavailableError, NotLocalError
 from app.rag.prompt import (
+    MAX_PROMPT_TOKENS,
     MODEL_OPTIONS,
     UNCERTAIN_LINE,
     messages_for,
@@ -80,6 +83,12 @@ class ChatModel(Protocol):
         self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
     ) -> str: ...
 
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int: ...
+
+
+class PromptTooLongError(LlmUnavailableError):
+    """The prompt does not fit even without passages: nothing is sent (D169)."""
+
 
 @dataclass
 class Draft:
@@ -92,6 +101,8 @@ class Draft:
     seed: int = int(MODEL_OPTIONS["seed"])
     report: Report | None = None
     dropped: list[str] = field(default_factory=list)  # kinds of drops, never text
+    prompt_tokens: int | None = None  # of the prompt that was sent
+    trimmed: list[int] = field(default_factory=list)  # token counts that were too long (D169)
 
 
 def _card_for_prompt(facts: FactsCard) -> dict[str, Any]:
@@ -220,7 +231,7 @@ class LlmReportWriter(ReportWriter):
         card = _card_for_prompt(facts)
         passages = search_card(self._library(), card) if facts.tumor_present else []
         draft = Draft(passages=passages)
-        messages = messages_for(card, passages)
+        messages = self._fit(card, draft)
         for attempt in range(2):
             options = dict(MODEL_OPTIONS, seed=int(MODEL_OPTIONS["seed"]) + attempt)
             draft.raw_text = self._client.chat_json(self._model, messages, options)
@@ -234,6 +245,26 @@ class LlmReportWriter(ReportWriter):
             except ValidationError:
                 draft.report = None
         return draft
+
+    def _fit(self, card: dict[str, Any], draft: Draft) -> list[dict[str, str]]:
+        """The prompt, counted before it is sent (D169): over MAX_PROMPT_TOKENS, the lowest-ranked
+        passage is left out and the prompt counted again. Never sent too long; a prompt that cannot
+        be counted is not sent either (both fall back)."""
+        while True:
+            messages = messages_for(card, draft.passages)
+            draft.prompt_tokens = self._client.prompt_tokens(self._model, messages)
+            if draft.prompt_tokens <= MAX_PROMPT_TOKENS:
+                return messages
+            if not draft.passages:
+                raise PromptTooLongError("the prompt does not fit the model's context")
+            draft.trimmed.append(draft.prompt_tokens)
+            logger.info(
+                "report writer prompt_trimmed: %d tokens (limit %d); %d passages left",
+                draft.prompt_tokens,
+                MAX_PROMPT_TOKENS,
+                len(draft.passages) - 1,
+            )
+            draft.passages = draft.passages[:-1]  # passages come best first
 
     def _fallback(self, facts: FactsCard, reason: FallbackReason) -> WrittenReport:
         logger.warning("report writer fell back to fixed sentences: %s", reason.value)

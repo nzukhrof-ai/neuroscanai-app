@@ -34,6 +34,8 @@ class LocalModel(Protocol):
 
     def embed(self, model: str, text: str) -> list[float]: ...
 
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int: ...
+
 
 class OpenOnce:
     """Opens the reference library on first use and keeps it for the life of the worker.

@@ -17,8 +17,9 @@ from app.models import InputType
 from app.rag import checks as rag_checks
 from app.rag import search
 from app.rag.llm import LlmUnavailableError
-from app.rag.prompt import UNCERTAIN_LINE
+from app.rag.prompt import MAX_PROMPT_TOKENS, UNCERTAIN_LINE
 from app.rag.search import IndexMismatchError
+from app.rag.tokens import UnsupportedTokenizerError
 from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
 from app.reports.llm_writer import (
@@ -64,9 +65,15 @@ class FakeModel:
     """Answers with the next scripted reply (a dict is sent as JSON, a str as it is, an exception
     is raised) and records every call."""
 
-    def __init__(self, *replies: object) -> None:
+    def __init__(self, *replies: object, tokens: list[int] | None = None) -> None:
         self.replies = list(replies)
         self.calls: list[tuple[str, list[dict[str, str]], dict[str, Any]]] = []
+        self.tokens = list(tokens or [])  # prompt token counts to report, in order (D169)
+        self.counted = 0
+
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
+        self.counted += 1
+        return self.tokens.pop(0) if self.tokens else 1000
 
     def chat_json(
         self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
@@ -596,3 +603,56 @@ def test_qualifier_and_generalising_drops_are_logged_by_the_writer(
         "Typically, gliomas show heterogeneous enhancement."
     ]
     assert _drops(caplog) == ["background: overgeneralised", "background: qualifier_lost"]
+
+
+# ------------------------------------------------------------------ D169 (prompt length)
+def test_an_over_long_prompt_loses_its_lowest_ranked_passages_first(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The glioma card gets chunk_0001, chunk_0002, chunk_0005 (best first). Too long with 3 and with
+    # 2 passages; fits with 1 (the counts are scripted).
+    passage_1 = "Typically, gliomas show heterogeneous enhancement [chunk_0001]."
+    cites_dropped = "In general, gliomas show heterogeneous enhancement [chunk_0002]."
+    model = FakeModel(
+        reply(["A glioma is present."], ["Glioma."], [passage_1, cites_dropped]),
+        tokens=[MAX_PROMPT_TOKENS + 300, MAX_PROMPT_TOKENS + 1, MAX_PROMPT_TOKENS],
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        written = writer(model).write(card())
+    sent = model.calls[0][1][1]["content"]
+    assert "[chunk_0001]" in sent
+    assert "[chunk_0002]" not in sent and "[chunk_0005]" not in sent
+    assert written.fallback is None
+    trims = [r.getMessage() for r in caplog.records if "prompt_trimmed" in r.getMessage()]
+    assert trims == [
+        f"report writer prompt_trimmed: {MAX_PROMPT_TOKENS + 300} tokens "
+        f"(limit {MAX_PROMPT_TOKENS}); 2 passages left",
+        f"report writer prompt_trimmed: {MAX_PROMPT_TOKENS + 1} tokens "
+        f"(limit {MAX_PROMPT_TOKENS}); 1 passages left",
+    ]
+    assert model.counted == 3
+    # background may cite only what was sent
+    assert [b.source for b in written.report.background] == ["chunk_0001"]
+    assert "background: bad_id" in _drops(caplog)
+
+
+def test_the_limit_leaves_room_for_the_whole_reply() -> None:
+    assert MAX_PROMPT_TOKENS == 4096 - 400 == 3696
+
+
+def test_a_prompt_that_never_fits_is_never_sent() -> None:
+    model = FakeModel(tokens=[MAX_PROMPT_TOKENS + 1] * 5)
+    written = writer(model).write(card())
+    assert model.calls == []  # nothing sent
+    assert written.fallback is FallbackReason.MODEL_UNAVAILABLE and not written.test_fault
+
+
+def test_a_prompt_that_cannot_be_counted_is_never_sent() -> None:
+    class Uncountable(FakeModel):
+        def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
+            raise UnsupportedTokenizerError("not the llama3 tokenizer")
+
+    model = Uncountable()
+    written = writer(model).write(card())
+    assert model.calls == []
+    assert written.fallback is FallbackReason.MODEL_UNAVAILABLE

@@ -58,6 +58,9 @@ class FakeLocalModel:
             raise answer
         return json.dumps(answer)
 
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
+        return 1000
+
     def embed(self, model: str, text: str) -> list[float]:
         self.embeds.append(model)
         if self.embed_fails:

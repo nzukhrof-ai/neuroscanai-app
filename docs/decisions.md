@@ -1920,3 +1920,18 @@ owner's decision on the D168 weak spot). No change to the prompt text or the mod
   then the labelled fallback. Because the fingerprint covers the model options, it changes from 5d3b76e0b6f6 to
   52d919ef151c (the prompt text is the same). A library built from other PDF copies could make a longer prompt; the
   prompt length is not checked by the app.
+- Prompt length guard (owner, 2026-12-24): every prompt is counted before it is sent. Over 3,696 tokens (num_ctx 4096
+  minus num_predict 400, `MAX_PROMPT_TOKENS`) the lowest-ranked passage is left out and the prompt counted again,
+  as often as needed; each time the writer logs "prompt_trimmed" with the count (numbers only). A prompt that does not
+  fit even without passages, or cannot be counted, is never sent: the report falls back ("model_unavailable", the
+  existing label). Background may cite only passages that were sent; one citing a left-out passage is "bad_id".
+- How it is counted: Ollama has no counting endpoint, and letting the model read the prompt takes minutes on a CPU.
+  `app/rag/tokens.py` rebuilds the model's own tokenizer (byte-level BPE, "llama-bpe") from the vocabulary and merges
+  the local Ollama gives (`/api/show`, verbose; nothing of it is stored in the repo) and adds the llama3.1 chat
+  template's fixed tokens. No new package. It matches Ollama's own count exactly: c08 3,275 = 3,275, c20 401 = 401,
+  a short prompt with accents, symbols and blank lines 42 = 42 (opt-in test `test_the_count_is_ollamas_own`). Another
+  tokenizer or chat template is refused (not counted, not sent).
+- Correction to D168: counted in tokens, the longest of the 38 prompts is c16 with 3,311 (c08 is the longest in
+  characters, 3,275 tokens). With the rated library no prompt is trimmed.
+- `real_run.py` prints the library's chunk count and stops before running anything if it is not 614 (the rated
+  library, D164); it also records each card's prompt tokens as sent and the number of trims.

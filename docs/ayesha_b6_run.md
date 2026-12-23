@@ -86,8 +86,10 @@ deactivate
 cd ..\..
 ```
 
-Expected: 40 papers, 614 chunks. If your numbers differ (another version of a PDF), go on, and send both
-numbers back. `chunks.jsonl` and `vectors.npz` hold paper text: they are git-ignored; never commit them.
+Expected: 40 papers, 614 chunks. Your library must match the rated one: if `build_index.py` reports another
+number, stop here and send its whole output to the owner (usually a PDF is missing, named differently, or another
+version). `real_run.py` checks this too: it prints `library: 614 chunks` and stops with a message if the number
+differs. `chunks.jsonl` and `vectors.npz` hold paper text: they are git-ignored; never commit them.
 
 ## 5. Quick check: one card
 

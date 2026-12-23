@@ -137,6 +137,7 @@ class LocalOllama:
         self._timeout = httpx2.Timeout(timeout_s, connect=min(10.0, timeout_s))
         self._keep_alive = keep_alive
         self._transport = transport  # tests only
+        self._tokenizers: dict[str, Any] = {}  # model name -> app.rag.tokens.Llama3Tokenizer
 
     def _post(self, path: str, body: Mapping[str, Any]) -> dict[str, Any]:
         with local_only():
@@ -195,6 +196,18 @@ class LocalOllama:
         if not (isinstance(vectors, list) and vectors and isinstance(vectors[0], list)):
             raise LlmUnavailableError("the local model sent no embedding")
         return [float(v) for v in vectors[0]]
+
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
+        """Tokens the model will read for these messages, counted here before sending (D169).
+        The tokenizer comes from the local Ollama once per model (`/api/show`, verbose)."""
+        from app.rag.tokens import Llama3Tokenizer  # app.rag.tokens imports this module
+
+        check_local_model(model)
+        tokenizer = self._tokenizers.get(model)
+        if tokenizer is None:
+            show = self._post("/api/show", {"model": model, "verbose": True})
+            tokenizer = self._tokenizers[model] = Llama3Tokenizer.from_show(show)
+        return int(tokenizer.chat_tokens(messages))
 
     def warm(self, model: str, options: Mapping[str, Any]) -> None:
         """Load the chat model now and keep it loaded (D168): a generate request without a prompt.

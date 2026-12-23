@@ -47,13 +47,14 @@ os.environ["REPORT_WRITER"] = "rag-report-1"
 from app.core.config import Settings  # noqa: E402
 from app.inference.contract import FactsCard  # noqa: E402
 from app.rag.llm import LocalOllama  # noqa: E402
-from app.rag.prompt import MODEL_OPTIONS, prompt_fingerprint  # noqa: E402
+from app.rag.prompt import MAX_PROMPT_TOKENS, MODEL_OPTIONS, prompt_fingerprint  # noqa: E402
 from app.reports.build import build_report  # noqa: E402
 from app.reports.contract import SentenceStatus  # noqa: E402
 from app.reports.llm_writer import LlmReportWriter, _sentences  # noqa: E402
 from app.reports.registry import CHECKERS, DEFAULT_CHECKER, make_writer  # noqa: E402
 
 OUT = HERE / "real_run"
+EXPECTED_CHUNKS = 614  # the rated library (D164, A7)
 CITATION = re.compile(r"\s*\[[^\]]*\]")
 
 
@@ -64,6 +65,7 @@ class Recording:
         self.client = client
         self.replies: list[str] = []
         self.chat_seconds: list[float] = []
+        self.prompt_counts: list[int] = []
 
     def chat_json(
         self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
@@ -82,15 +84,23 @@ class Recording:
     def warm(self, model: str, options: Mapping[str, Any]) -> None:
         self.client.warm(model, options)
 
+    def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
+        count = self.client.prompt_tokens(model, messages)
+        self.prompt_counts.append(count)
+        return count
+
 
 class Drops(logging.Handler):
     def __init__(self) -> None:
         super().__init__(logging.INFO)
         self.kinds: list[str] = []
+        self.trimmed = 0
 
     def emit(self, record: logging.LogRecord) -> None:
         if record.msg == "report writer dropped: %s" and record.args:
             self.kinds.append(str(record.args[0]))  # type: ignore[index]
+        elif str(record.msg).startswith("report writer prompt_trimmed"):
+            self.trimmed += 1
 
 
 def norm(sentence: str) -> str:
@@ -119,7 +129,9 @@ def model_sentences(reply: str | None) -> list[str]:
 def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, drops: Drops) -> dict:  # type: ignore[type-arg]
     rec.replies.clear()
     rec.chat_seconds.clear()
+    rec.prompt_counts.clear()
     drops.kinds.clear()
+    drops.trimmed = 0
     facts = facts_of(entry["card"])
     start = time.perf_counter()
     stored = build_report(writer, CHECKERS[DEFAULT_CHECKER](), facts, None)
@@ -140,6 +152,8 @@ def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, dro
         "seconds": seconds,
         "chat_seconds": list(rec.chat_seconds),
         "retried": len(rec.replies) > 1,
+        "prompt_tokens": rec.prompt_counts[-1] if rec.prompt_counts else None,  # as sent
+        "prompt_trimmed": drops.trimmed,  # passages left out to fit (D169)
         "model_sentences": len(wrote) if not stored.fallback else 0,
         "kept_sentences": len(kept) if not stored.fallback else 0,
         "added_by_app": len(final) - len(kept) if not stored.fallback else len(final),
@@ -166,6 +180,8 @@ def summary(rows: list[dict]) -> dict:  # type: ignore[type-arg]
             Counter(r["fallback_reason"] for r in rows if r["fallback_reason"])
         ),
         "retried": sum(r["retried"] for r in rows),
+        "max_prompt_tokens": max((r["prompt_tokens"] or 0) for r in rows) if rows else None,
+        "prompt_trimmed": sum(r["prompt_trimmed"] for r in rows),
         "median_seconds": statistics.median(seconds) if seconds else None,
         "max_seconds": max(seconds) if seconds else None,
         "model_sentences": sum(r["model_sentences"] for r in rows),
@@ -194,6 +210,21 @@ def main() -> None:
     logging.getLogger("app.reports.llm_writer").addHandler(drops)
     logging.getLogger("app.reports.llm_writer").setLevel(logging.INFO)
 
+    # Her library must be the rated one (D164, A7): 614 chunks.
+    chunks_file = settings.rag_index_dir / "chunks.jsonl"
+    count = (
+        sum(1 for line in chunks_file.read_text(encoding="utf-8").splitlines() if line.strip())
+        if chunks_file.is_file()
+        else 0
+    )
+    print(f"library: {count} chunks in {chunks_file}", flush=True)
+    if count != EXPECTED_CHUNKS:
+        sys.exit(
+            f"STOP: the library has {count} chunks, not {EXPECTED_CHUNKS}. It must match the rated "
+            "library: check that every PDF in sources_library.csv is in LIBRARY/ with the right file "
+            "name, rebuild with build_index.py, and send the build_index.py output to the owner. "
+            "Nothing was run."
+        )
     cards = json.loads((HERE / "cards.json").read_text(encoding="utf-8"))
     if args.card:
         cards = [c for c in cards if c["id"] in set(args.card)]
@@ -215,7 +246,8 @@ def main() -> None:
         "llm_model": settings.report_llm_model, "embed_model": settings.embed_model,
         "checker": DEFAULT_CHECKER, "timeout_s": settings.report_llm_timeout_s,
         "num_ctx": MODEL_OPTIONS["num_ctx"], "prompt_fingerprint": prompt_fingerprint(),
-        "warmed": warmed, "warm_seconds": warm_seconds}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}
+        "warmed": warmed, "warm_seconds": warm_seconds, "library_chunks": count,
+        "max_prompt_tokens_allowed": MAX_PROMPT_TOKENS}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}
                                              for r in rows]}  # fmt: skip
     if not args.card:
         (out / "summary.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
