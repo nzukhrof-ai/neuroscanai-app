@@ -106,6 +106,13 @@ JUNK_LICENCE = re.compile(r"Creative Commons|\blicen[cs]\w*|open access article|
                           r"|publisher'?s note|supplementary (?:information|material)|\bsponsor\w*", re.I)
 JUNK_NUMERIC_TOKEN = re.compile(r"[\d.,%\u00b1+\-\u2013/()<>=:;x]+|[A-Za-z]|\+{1,3}|-")
 JUNK_LONG_BLOCK = 60
+# Figure and table captions (owner's decision, 2026-12-23): most describe one patient and name a side or a lobe
+# ("a left parietal region" caption entered the v2 top 4). A block that starts with the label and number followed by
+# caption punctuation, a capital letter or a panel letter is a caption ("Figure 3.", "Fig. 5 Patient", "TABLE 1. Level",
+# "Fig. 4 a Sagittal", "Figures 1A-B. Five-year-old"); body text that starts with a reference and a lowercase verb
+# ("Table 2 shows ...") is kept.
+JUNK_CAPTION = re.compile(r"^\s*(?i:(?:supplementary\s+)?(?:fig(?:ure)?s?\.?|table))\s*S?\d+[A-Za-z]?"
+                          r"(?:[\u2013-][A-Za-z])?(?:\s*[.:|]|\s+[\u2013\u2014-]|\s+[A-Z(]|\s+[a-z]\s+[A-Z])")
 
 
 def junk_kind(text: str, page: int):
@@ -126,6 +133,8 @@ def junk_kind(text: str, page: int):
         return "licence/declaration"
     if numeric >= 0.40 or (not long_block and numeric >= 0.30):
         return "table"
+    if JUNK_CAPTION.match(text):
+        return "caption"
     return None
 
 

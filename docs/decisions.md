@@ -1732,3 +1732,19 @@ the lock file to it). No other advisory is ignored.
     what it is now is not known without rating the new passages.
   - The same check run on the old scripts and on the shared code of A5 gave identical output, so the move to
     `backend/app/rag/` changed nothing in the search.
+- Owner's answer to the open question (2026-12-23): keep the filter, also drop figure and table captions, rebuild once,
+  and have the independent rater score the new card searches blind. Part B waits until that score is recorded here.
+- Captions (`JUNK_CAPTION`, checked after the other kinds so the 1120 blocks above keep their kind): a block that
+  starts with "Fig." / "Figure" / "Table" and a number, followed by caption punctuation, a capital letter or a panel
+  letter ("Figure 3.", "Fig. 5 Patient", "Fig. 4 a Sagittal", "Figures 1A-B. Five-year-old"). Most describe one
+  patient and name a side or lobe (the "left parietal region" caption in the v2 meningioma top 4). Body text that
+  starts with a reference and a lowercase verb ("Table 2 shows ...", "Figure 4 shows ...") is kept; 2-3 word stubs
+  ("Table 1. Continued") are page leftovers and stay as before.
+- Rebuild: 1503 blocks dropped (caption 383, reference 472, title/affiliation 254, table 244, licence/declaration
+  150; 40,845 words); 668 -> 614 chunks (words per chunk min 70, average 418, max 585). Chunk ids renumbered again.
+- Rated-2 passages (ratings only read, nothing rated): 23 of 27 are still in one new chunk with 0.5 or more of their
+  text. The 4 below lost their single-case caption text, as the rule intends: chunk_0481 (Meningioma_08 case
+  captions; 0.09 of its text left anywhere), chunk_0532 (0.49), chunk_0535 (0.36), chunk_0576 (0.57 across chunks,
+  0.49 in one). Ids are the rated (728-chunk) ids. The rater had rated these case-caption passages 2.
+- `python strict_retrieval_test.py run` on the rebuilt index: `retrieval_for_rating.csv`, 156 rows (112 question,
+  16 v1 card, 28 v2 card passages; 106 chunks), fingerprint dc4185b4f83b. Card map unchanged. Result: pending.

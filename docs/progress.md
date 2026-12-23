@@ -838,14 +838,19 @@ Part A, retrieval:
 | A3 Decision: v2 search without the look-alike slot; never side or region in a query (D161) | Recorded; the code changes in A5 |
 | A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Done: rebuilt, 728 -> 668 chunks. Rated-2 check: all 27 still in the index; v2 card top 4 keeps 4 of 7 (each tumor type lost one to an unrated passage); all searches 20 of 27 (D164) |
 | A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Done: `search.py`, `prompt.py` (fingerprint test: 5d3b76e0b6f6), `checks.py`, `tests/test_rag.py`; the rated-2 check gives identical output on old and new code |
+| A6 Caption filter (owner's decision on the D164 question), rebuild once, `strict_retrieval_test.py run` | Done: 383 caption blocks dropped, 668 -> 614 chunks; `retrieval_for_rating.csv` written (156 rows, 106 chunks, new ids, fingerprint dc4185b4f83b), handed to the owner for the independent rater |
+| A7 Rated file scored once, result recorded in D164 | Waiting on the rater's scores |
 
-Part A is done (waiting only on the open question below). Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in D163); waits for the
-owner's "go".
+Part A waits on A7. Part B, integration into the app: planned (plan in the conversation of 2026-12-23, answers in
+D163); waits until the scored result is in D164, then the owner's "go".
 
 Open questions:
-- Keep the junk filter? After the rebuild the v2 top 4 holds 4 known rated-2 passages of 12 tumor-card slots (7
-  before) and 4 unrated ones, so D161's 0.561 no longer describes the index. Choices: keep it (cleaner index, unknown
-  precision), rate the 4 new passages with the same blind rules (owner's rater), or switch the filter off and rebuild.
+- None. The D164 question (keep the junk filter?) is answered: keep it, also drop captions, rate the new passages.
+
+Notes for the rater (A7), unchanged from A2: the card rows' `search`, `item` and `query` columns name v1/v2 and must
+be hidden from the rater. The test script still gives uncertain v2 searches the look-alike slot that D161 removed
+(chunk_0596 for glioma and meningioma, chunk_0565 for pituitary); its v2 score includes that slot, while the app gives
+an uncertain card the same 4 passages as a certain card.
 
 Notes:
 - The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
