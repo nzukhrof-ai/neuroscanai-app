@@ -844,7 +844,34 @@ Part A, retrieval:
 
 Part A is done. Part B, integration into the app: owner's "go" on 2026-12-23 (answers in D163).
 
-Open questions:
+Part B, integration. The plan of 2026-12-23 was agreed in a conversation and not written down; these steps are
+rebuilt from D161 to D164 and the code, so the plan now lives here.
+
+| Step | State |
+|---|---|
+| B1 Local-only Ollama client `app/rag/llm.py`: loopback host checked at start-up, socket guard, no proxy, no redirects, timeouts; settings `OLLAMA_HOST`, `REPORT_LLM_MODEL`, `EMBED_MODEL`, `REPORT_LLM_TIMEOUT_S` | Done: `tests/test_rag_llm.py` 31 passed; the real-model test could not run (see notes) |
+| B2 The library in the app: open the index (chunks + vectors) from a configured folder; query embedding through the B1 client | Waiting on question Q3 |
+| B3 Report format: background sentences and source details (title, year, page) stored with the report; page and PDF show them | Waiting on question Q1 |
+| B4 `LlmReportWriter`: search (D161) -> frozen prompt (D162) -> local model -> one retry on invalid JSON -> the app's safety rules (D162 wording, D163 no-tumor lines, facts-card locations, background checks); fallback to the mock writer, labelled, never with the deliberate fault (D163) | Waiting on Q1 and Q2 |
+| B5 Default writer = LLM writer in the worker; tests with a fake client; real-model tests marked real_llm | After B4 |
+| B6 The 38-card run through the app's writer: raw LLM numbers and final numbers after the app's rules, apart; time of a second worker (D163) | After B5 |
+
+Open questions for Part B (asked 2026-12-23):
+- Q1 Background and sources in the stored report. D106's format has no background, and sources are bare chunk ids;
+  D164 says a report keeps each source's title, year and page. Proposal: add `background` (at most 2 sentences, each
+  citing one of its sources) and `source_details` ({id, title, year, page}) to the report, empty for older reports;
+  shown as a separate "Background from the reference library" part under the Impression, with the sources listed.
+  Background sentences are general (no side or region may appear, D161) and get no location status.
+- Q2 How a fallback report is labelled. Proposal: the stored report records `fallback` with a fixed reason code
+  (model unavailable, timeout, invalid reply); the page and PDF say "Written with fixed sentences because the local
+  language model was not available."; the model name stays the mock writer's.
+- Q3 The library index in the app. Proposal: `build_index.py` also writes the chunk vectors to one file next to
+  `chunks.jsonl`, and the app ranks by exact cosine similarity in numpy, so the backend needs no ChromaDB. Checked
+  read-only on the 614-chunk index (vectors read from ChromaDB, 2026-12-23): in all 31 searches (the 3 card searches
+  and the 28 questions) exact cosine gives the same top 4 as ChromaDB and the same 20 vector candidates in the same
+  order, so the rated lists (A7) would not change.
+
+Open questions (Part A):
 - None. The D164 question (keep the junk filter?) is answered: keep it, also drop captions, rate the new passages.
 
 Notes for the rater and the score (A7):
@@ -870,6 +897,18 @@ Notes:
   `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
   come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
 - Found while rotating: the `alembic heads` / `alembic history` crash, filed under "Separate fixes for later".
+- B1 real-model test (2026-12-23): `RUN_REAL_LLM=1 pytest tests/test_rag_llm.py -k real` failed on this laptop because
+  Ollama could not load llama3.1:8b: "unable to allocate CPU_REPACK buffer" of 3.4 GB with 3.1 GB of 15.8 GB free.
+  The embedding call passed; the client turned the chat's HTTP 500 into "the local model replied with HTTP 500"
+  (LlmUnavailableError), which is what the D163 fallback catches. Run it again with more free memory (close other
+  programs or stop Docker Desktop for the run).
+- OS-level block for the report worker (D163, documented only, nothing changed on the system). In an administrator
+  PowerShell, block outbound traffic to every address except loopback for the Python that runs the worker:
+  `New-NetFirewallRule -DisplayName "NeuroScanAI worker: local only" -Direction Outbound -Action Block
+  -Program "<python.exe>" -RemoteAddress 0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff`.
+  Caveat: a uv or venv `python.exe` on Windows starts the base interpreter, so the rule must name the base
+  interpreter, and then it applies to every Python program run with it. A separate Python install for the worker
+  avoids that. Remove with `Remove-NetFirewallRule -DisplayName "NeuroScanAI worker: local only"`.
 - `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
   list from `app/inference/contract.py`. The backend gained `rank-bm25`; chromadb is imported only where the index is
   opened (whether the app keeps embedded ChromaDB is a Part B question).

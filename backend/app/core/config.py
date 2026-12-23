@@ -65,6 +65,20 @@ class Settings(BaseSettings):
     # "model not available"; there is no fallback to the mock.
     gate2_model_dir: Path | None = None
     cls4_model_dir: Path | None = None
+    # The local LLM (Phase 3, D163). Only a loopback address is accepted: no prompt or report
+    # leaves this machine (app/rag/llm.py). The models are pulled with `ollama pull`.
+    ollama_host: str = "http://127.0.0.1:11434"
+    report_llm_model: str = Field(default="llama3.1:8b", min_length=1, max_length=64)
+    embed_model: str = Field(default="nomic-embed-text", min_length=1, max_length=64)
+    # One report call; a slow laptop CPU needs about a minute for llama3.1:8b.
+    report_llm_timeout_s: float = Field(default=180.0, gt=0, le=1800)
+
+    @field_validator("ollama_host")
+    @classmethod
+    def _local_ollama_only(cls, value: str) -> str:
+        from app.rag.llm import check_local_host
+
+        return check_local_host(value)
 
     @field_validator("session_secret")
     @classmethod
