@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## M0 — repository setup (done, on main)
 
@@ -1022,6 +1022,20 @@ After the step 5 review (D184):
   figures that may be quoted; it also measures the calibration with nnU-Net's outlines (D180).
 - Tests: backend 1727 passed, 9 skipped (as before); frontend 326 unit and 71 browser tests passed.
 - Screenshots: `docs/screenshots/analysis-result-3d-study-no-t2-light.png` and `-dark.png` (synthetic head).
+
+## M-2D — real 2D pipeline: outline, crop classifier, cross-check (started 2026-12-25)
+
+Branch `phase3-2d`. Plan approved by the owner on 2026-12-25; decisions from D185. In simple words: detect, then locate, then name.
+gate2 (brain MRI?) and a skull check -> cls4 (tumor or not, nothing else) -> seg2d (the outline) -> cls2d_crop (the type, from the
+tumor only) -> a cross-check of cls4 against the outline.
+
+Steps, each committed and pushed:
+1. [ ] Models: manifest, loading, settings (`SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR`), `segmentation-models-pytorch==0.6.0`.
+2. [ ] Pipeline (`real2d/`): `segment.py`, `crop.py`, `skull_check.py`, `presence.py`, `predict.py`; label `cannot_determine` in the contract.
+3. [ ] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
+4. [ ] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
+5. [ ] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
+6. [ ] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
 
 ## Requirements for later milestones
 
