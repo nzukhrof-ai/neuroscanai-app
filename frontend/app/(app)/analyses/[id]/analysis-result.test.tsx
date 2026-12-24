@@ -1,4 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { niftiGz } from "@/e2e/support/synthetic-images";
@@ -10,14 +17,23 @@ import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
 import { AnalysisResult } from "./analysis-result";
 
 const push = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push }),
+}));
 vi.mock("next/link", () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
+  default: ({
+    href,
+    children,
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => <a href={href}>{children}</a>,
 }));
 
 const ID = "00000000-0000-4000-8000-0000000000aa";
 const CALL = `GET /scans/${ID}`;
-const DISCLAIMER = "Decision support only. Not a diagnosis. Review by a qualified specialist is required.";
+const DISCLAIMER =
+  "Decision support only. Not a diagnosis. Review by a qualified specialist is required.";
 
 const FACTS: FactsCard = {
   input_type: "2d_image",
@@ -51,12 +67,23 @@ function scan(changes: Partial<Scan> = {}): Scan {
   };
 }
 const waiting = (status: "queued" | "processing") =>
-  scan({ status, input_type: null, facts: null, analyzer: null, finished_at: null });
+  scan({
+    status,
+    input_type: null,
+    facts: null,
+    analyzer: null,
+    finished_at: null,
+  });
 
 const file = (bytes: Buffer) => new Uint8Array(bytes).buffer;
-const image = file(niftiGz(new Float32Array([0, 10, 20, 30, 40, 50]), [3, 2, 1]));
+const image = file(
+  niftiGz(new Float32Array([0, 10, 20, 30, 40, 50]), [3, 2, 1]),
+);
 const mask = file(niftiGz(new Uint8Array([0, 1, 0, 0, 0, 0]), [3, 2, 1]));
-const FILES: Record<string, Handler> = { [`${CALL}/image`]: () => image, [`${CALL}/mask`]: () => mask };
+const FILES: Record<string, Handler> = {
+  [`${CALL}/image`]: () => image,
+  [`${CALL}/mask`]: () => mask,
+};
 
 function open(handlers: Record<string, Handler>, id = ID) {
   const api = fakeApi(handlers);
@@ -85,16 +112,28 @@ describe("the report button", () => {
     push.mockClear();
     const accept: Handler = () => ({ status: 202, data: { status: "queued" } });
     const { sent } = open({ [CALL]: () => scan(), ...FILES, [write]: accept });
-    fireEvent.click(await screen.findByRole("button", { name: "Write report" }));
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith(`/analyses/${ID}/report`));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write report" }),
+    );
+    await vi.waitFor(() =>
+      expect(push).toHaveBeenCalledWith(`/analyses/${ID}/report`),
+    );
     expect(sent(write)).toHaveLength(1);
   });
 
   it("stays on the page and says why when it is refused", async () => {
     push.mockClear();
-    open({ [CALL]: () => scan(), ...FILES, [write]: refuse(503, "Try again shortly.") });
-    fireEvent.click(await screen.findByRole("button", { name: "Write report" }));
-    expect(await screen.findByText("The report was not started. Try again shortly.")).toBeDefined();
+    open({
+      [CALL]: () => scan(),
+      ...FILES,
+      [write]: refuse(503, "Try again shortly."),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write report" }),
+    );
+    expect(
+      await screen.findByText("The report was not started. Try again shortly."),
+    ).toBeDefined();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -111,7 +150,11 @@ describe("a finished 2D scan", () => {
     open({ [CALL]: () => scan(), ...FILES });
     const result = await screen.findByRole("region", { name: "Result" });
     expect(within(result).getByText("Glioma")).toBeDefined();
-    expect(within(result).getByRole("meter", { name: "Model confidence" }).getAttribute("aria-valuenow")).toBe("93");
+    expect(
+      within(result)
+        .getByRole("meter", { name: "Model confidence" })
+        .getAttribute("aria-valuenow"),
+    ).toBe("93");
     expect(within(result).getByText("93%")).toBeDefined();
     expect(within(result).getByText(DISCLAIMER)).toBeDefined();
     expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
@@ -123,20 +166,33 @@ describe("a finished 2D scan", () => {
 
   it("shows the viewer with the outline, which can be turned off, and marks no sides", async () => {
     open({ [CALL]: () => scan(), ...FILES });
-    expect(await screen.findByRole("img", { name: "The uploaded scan with the tumor outline" })).toBeDefined();
+    expect(
+      await screen.findByRole("img", {
+        name: "The uploaded scan with the tumor outline",
+      }),
+    ).toBeDefined();
     expect(screen.getByTestId("mask-layer").style.opacity).toBe("0.8");
-    fireEvent.change(screen.getByRole("slider", { name: "Outline opacity" }), { target: { value: "20" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Outline opacity" }), {
+      target: { value: "20" },
+    });
     expect(screen.getByTestId("mask-layer").style.opacity).toBe("0.2");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show tumor outline" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show tumor outline" }),
+    );
     expect(screen.queryByTestId("mask-layer")).toBeNull();
-    expect(screen.getByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(
+      screen.getByRole("img", { name: "The uploaded scan" }),
+    ).toBeDefined();
     expect(screen.queryByText(/^(L|R)$/)).toBeNull();
     expect(screen.getByText(/Left and right are not marked/)).toBeDefined();
   });
 
   it("an uncertain result has the banner and says so beside the type", async () => {
     const notice = "Uncertain — specialist review recommended";
-    const facts = { ...FACTS, tumor_type: { label: "glioma", confidence: 0.699, uncertain: true } } as FactsCard;
+    const facts = {
+      ...FACTS,
+      tumor_type: { label: "glioma", confidence: 0.699, uncertain: true },
+    } as FactsCard;
     open({ [CALL]: () => scan({ facts, uncertain: notice }), ...FILES });
     expect((await screen.findByRole("alert")).textContent).toContain(notice);
     const result = screen.getByRole("region", { name: "Result" });
@@ -152,7 +208,10 @@ describe("a finished 2D scan", () => {
       hemisphere: null,
       mask_file: null,
     };
-    const { sent } = open({ [CALL]: () => scan({ facts }), [`${CALL}/image`]: FILES[`${CALL}/image`]! });
+    const { sent } = open({
+      [CALL]: () => scan({ facts }),
+      [`${CALL}/image`]: FILES[`${CALL}/image`]!,
+    });
     expect(await screen.findByText("No tumor found")).toBeDefined();
     expect(screen.getByText(/It can miss one/)).toBeDefined();
     expect(screen.queryByText("Hemisphere")).toBeNull();
@@ -163,28 +222,64 @@ describe("a finished 2D scan", () => {
 
   it("passes on the burned-in text warning; a real model gets no test notice", async () => {
     const warning = "Check the image before sharing it.";
-    open({ [CALL]: () => scan({ burned_in_text_warning: warning, analyzer: { name: "real", mock: false } }), ...FILES });
+    open({
+      [CALL]: () =>
+        scan({
+          burned_in_text_warning: warning,
+          analyzer: { name: "real", mock: false },
+        }),
+      ...FILES,
+    });
     expect(await screen.findByText(warning)).toBeDefined();
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
   it("the trained 2D models: no outline, said plainly, and the models by name", async () => {
     const files = [
-      { model: "gate2-resnet18", version: "1", file: "gate2_resnet18.zip", sha256: "a".repeat(64) },
-      { model: "gate2-resnet18", version: "1", file: "gate_results.json", sha256: "b".repeat(64) },
+      {
+        model: "gate2-resnet18",
+        version: "1",
+        file: "gate2_resnet18.zip",
+        sha256: "a".repeat(64),
+      },
+      {
+        model: "gate2-resnet18",
+        version: "1",
+        file: "gate_results.json",
+        sha256: "b".repeat(64),
+      },
       ...[0, 1, 2, 3, 4].map((k) => ({
         model: "cls4-convnext-tiny",
         version: "1",
         file: `fold${k}/model.pt`,
         sha256: String(k).repeat(64),
       })),
-      { model: "cls4-convnext-tiny", version: "1", file: "results.json", sha256: "c".repeat(64) },
+      {
+        model: "cls4-convnext-tiny",
+        version: "1",
+        file: "results.json",
+        sha256: "c".repeat(64),
+      },
     ];
-    const analyzer = { name: "gate2-cls4-v1", mock: false, files, gate: { probability: 0.9991, threshold: 0.9976 } };
-    const { sent } = open({ [CALL]: () => scan({ analyzer, facts: { ...FACTS, mask_file: null } }), ...FILES });
-    expect((await screen.findByTestId("no-outline")).textContent).toBe("No outline: 2D segmentation not available yet.");
-    expect(await screen.findByRole("img", { name: "The uploaded scan" })).toBeDefined();
-    expect(screen.queryByRole("checkbox", { name: "Show tumor outline" })).toBeNull();
+    const analyzer = {
+      name: "gate2-cls4-v1",
+      mock: false,
+      files,
+      gate: { probability: 0.9991, threshold: 0.9976 },
+    };
+    const { sent } = open({
+      [CALL]: () => scan({ analyzer, facts: { ...FACTS, mask_file: null } }),
+      ...FILES,
+    });
+    expect((await screen.findByTestId("no-outline")).textContent).toBe(
+      "No outline: 2D segmentation not available yet.",
+    );
+    expect(
+      await screen.findByRole("img", { name: "The uploaded scan" }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("checkbox", { name: "Show tumor outline" }),
+    ).toBeNull();
     expect(sent(`${CALL}/mask`)).toHaveLength(0); // no outline is asked for, none is drawn
     expect(screen.getByTestId("models-note").textContent).toBe(
       "Models: gate2-resnet18 v1, cls4-convnext-tiny v1 (5 models). Their file checksums are stored with this result.",
@@ -192,38 +287,107 @@ describe("a finished 2D scan", () => {
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
+  it("the real 3D models: tumor core and whole tumor volume, the setting, and why no location", async () => {
+    const files = [
+      {
+        model: "nnunet3d-dataset501",
+        version: "1",
+        file: "fold_0/checkpoint_final.pth",
+        sha256: "a".repeat(64),
+      },
+    ];
+    const analyzer = {
+      name: "nnunet3d-cls3d-v1",
+      mock: false,
+      files,
+      gate: null,
+      segmentation: {
+        setting: "B",
+        description: "2 folds, left-right mirroring",
+        device: "cpu",
+        note: "The graphics card ran out of memory, so this scan was segmented once more on the processor.",
+      },
+      volumes: { tumor_core_ml: 44.32, whole_tumor_ml: 57.55 },
+      location_note:
+        "Side and regions cannot be verified for this scan: it is not on the brain atlas grid.",
+    };
+    const facts: FactsCard = {
+      ...FACTS,
+      input_type: "3d_volume",
+      volume_ml: 44.3,
+      regions: [],
+    };
+    open({
+      [CALL]: () => scan({ analyzer, facts, input_type: "3d_volume" }),
+      ...FILES,
+    });
+    expect(await screen.findByText("Tumor core volume")).toBeDefined();
+    expect(screen.getByText("44.3 ml")).toBeDefined();
+    expect(screen.getByText("Whole tumor volume")).toBeDefined();
+    expect(screen.getByText("57.5 ml")).toBeDefined();
+    expect(screen.queryByText("Volume")).toBeNull();
+    expect(screen.getByText(/not on the brain atlas grid/)).toBeDefined();
+    expect(screen.getByTestId("segmentation-setting").textContent).toBe(
+      "Segmentation: setting B (2 folds, left-right mirroring), on the processor.",
+    );
+    expect(screen.getByText(/ran out of memory/)).toBeDefined();
+  });
+
   it("a mock result with an outline has no such line", async () => {
     open({ [CALL]: () => scan(), ...FILES });
-    expect(await screen.findByRole("img", { name: /with the tumor outline/ })).toBeDefined();
+    expect(
+      await screen.findByRole("img", { name: /with the tumor outline/ }),
+    ).toBeDefined();
     expect(screen.queryByTestId("no-outline")).toBeNull();
     expect(screen.queryByTestId("models-note")).toBeNull();
   });
 
   it("a missing outline is said out loud, not hidden", async () => {
-    open({ [CALL]: () => scan(), ...FILES, [`${CALL}/mask`]: refuse(500, "The stored file could not be read.") });
+    open({
+      [CALL]: () => scan(),
+      ...FILES,
+      [`${CALL}/mask`]: refuse(500, "The stored file could not be read."),
+    });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("The tumor outline is missing from this image");
-    expect(screen.getByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(alert.textContent).toContain(
+      "The tumor outline is missing from this image",
+    );
+    expect(
+      screen.getByRole("img", { name: "The uploaded scan" }),
+    ).toBeDefined();
   });
 
   it("an image that cannot be loaded can be tried again; the result stays", async () => {
     let fails = true;
-    const answer: Handler = (body) => (fails ? refuse(500, "The stored file could not be read.")(body) : image);
+    const answer: Handler = (body) =>
+      fails ? refuse(500, "The stored file could not be read.")(body) : image;
     open({ [CALL]: () => scan(), ...FILES, [`${CALL}/image`]: answer });
-    expect((await screen.findByRole("alert")).textContent).toContain("The stored file could not be read.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The stored file could not be read.",
+    );
     expect(screen.getByText("Glioma")).toBeDefined();
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("img", { name: /The uploaded scan/ })).toBeDefined();
+    expect(
+      await screen.findByRole("img", { name: /The uploaded scan/ }),
+    ).toBeDefined();
   });
 });
 
 describe("a finished 3D scan", () => {
   // 4 x 3 x 6 voxels; the tumor covers axial slices 2 to 4 (largest on 3), x 0 to 1, y 1 to 2.
   const dims = [4, 3, 6] as const;
-  const voxel = ([x, y, z]: readonly [number, number, number]) => x + dims[0] * (y + dims[1] * z);
+  const voxel = ([x, y, z]: readonly [number, number, number]) =>
+    x + dims[0] * (y + dims[1] * z);
   const tumor = new Uint8Array(72);
-  for (const at of [[0, 1, 1], [0, 1, 2], [1, 1, 2], [0, 2, 2], [0, 1, 3]] as const) tumor[voxel(at)] = 1;
+  for (const at of [
+    [0, 1, 1],
+    [0, 1, 2],
+    [1, 1, 2],
+    [0, 2, 2],
+    [0, 1, 3],
+  ] as const)
+    tumor[voxel(at)] = 1;
   const facts: FactsCard = {
     ...FACTS,
     input_type: "3d_volume",
@@ -232,17 +396,34 @@ describe("a finished 3D scan", () => {
     volume_ml: 24.1,
   };
   const scan3d = (changes: Partial<FactsCard> = {}) =>
-    scan({ input_type: "3d_volume", upload_format: "dicom_zip", facts: { ...facts, ...changes } as FactsCard });
+    scan({
+      input_type: "3d_volume",
+      upload_format: "dicom_zip",
+      facts: { ...facts, ...changes } as FactsCard,
+    });
   const files: Record<string, Handler> = {
-    [`${CALL}/image`]: () => file(niftiGz(Float32Array.from(tumor, (_, i) => i), dims)),
+    [`${CALL}/image`]: () =>
+      file(
+        niftiGz(
+          Float32Array.from(tumor, (_, i) => i),
+          dims,
+        ),
+      ),
     [`${CALL}/mask`]: () => file(niftiGz(tumor, dims)),
   };
   const slice = () => screen.getByTestId("slice").textContent;
-  const letters = () => ["left", "right", "top", "bottom"].map((e) => screen.getByTestId(`letter-${e}`).textContent);
+  const letters = () =>
+    ["left", "right", "top", "bottom"].map(
+      (e) => screen.getByTestId(`letter-${e}`).textContent,
+    );
 
   it("shows its location and volume, and opens where the tumor is largest", async () => {
     open({ [CALL]: () => scan3d(), ...files });
-    expect(await screen.findByRole("img", { name: "Axial slice 3 of 6, with the tumor outline" })).toBeDefined();
+    expect(
+      await screen.findByRole("img", {
+        name: "Axial slice 3 of 6, with the tumor outline",
+      }),
+    ).toBeDefined();
     expect(screen.getByText("Left")).toBeDefined();
     expect(screen.getByText("Frontal lobe, insula")).toBeDefined();
     expect(screen.getByText("24.1 ml")).toBeDefined();
@@ -253,10 +434,15 @@ describe("a finished 3D scan", () => {
   it("goes through the slices with slider, keys and wheel, never past the ends, and jumps back", async () => {
     open({ [CALL]: () => scan3d(), ...files });
     const viewport = await screen.findByTestId("viewport");
-    fireEvent.change(screen.getByRole("slider", { name: "Slice" }), { target: { value: "6" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Slice" }), {
+      target: { value: "6" },
+    });
     expect(slice()).toBe("6 of 6");
-    expect(screen.getByRole("img", { name: "Axial slice 6 of 6" })).toBeDefined(); // no tumor on this one
-    const press = (key: string, more = {}) => fireEvent.keyDown(viewport, { key, ...more });
+    expect(
+      screen.getByRole("img", { name: "Axial slice 6 of 6" }),
+    ).toBeDefined(); // no tumor on this one
+    const press = (key: string, more = {}) =>
+      fireEvent.keyDown(viewport, { key, ...more });
     press("ArrowUp");
     expect(slice()).toBe("6 of 6");
     press("ArrowDown");
@@ -283,7 +469,9 @@ describe("a finished 3D scan", () => {
   it("each plane has its letters and keeps its slice; window and level stay", async () => {
     open({ [CALL]: () => scan3d(), ...files });
     await screen.findByTestId("viewport");
-    fireEvent.change(screen.getByRole("slider", { name: "Level" }), { target: { value: "20" } });
+    fireEvent.change(screen.getByRole("slider", { name: "Level" }), {
+      target: { value: "20" },
+    });
     fireEvent.keyDown(screen.getByTestId("viewport"), { key: "End" });
     fireEvent.click(screen.getByRole("button", { name: "Coronal" }));
     expect(slice()).toBe("2 of 3");
@@ -291,16 +479,26 @@ describe("a finished 3D scan", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sagittal" }));
     expect(slice()).toBe("1 of 4");
     expect(letters()).toEqual(["A", "P", "S", "I"]);
-    expect(screen.getByRole<HTMLInputElement>("slider", { name: "Level" }).value).toBe("20");
+    expect(
+      screen.getByRole<HTMLInputElement>("slider", { name: "Level" }).value,
+    ).toBe("20");
     fireEvent.click(screen.getByRole("button", { name: "Axial" }));
     expect(slice()).toBe("6 of 6");
   });
 
   it("a file without a recorded orientation: no side, no regions, no letters, and the reason", async () => {
-    const warning = "This file does not record its orientation, so location cannot be verified.";
-    const unknown = { ...scan3d({ hemisphere: "cannot_verify", regions: [] }), orientation_warning: warning };
+    const warning =
+      "This file does not record its orientation, so location cannot be verified.";
+    const unknown = {
+      ...scan3d({ hemisphere: "cannot_verify", regions: [] }),
+      orientation_warning: warning,
+    };
     open({ [CALL]: () => unknown, ...files });
-    expect(await screen.findByRole("img", { name: "Axial slice 3 of 6, with the tumor outline" })).toBeDefined();
+    expect(
+      await screen.findByRole("img", {
+        name: "Axial slice 3 of 6, with the tumor outline",
+      }),
+    ).toBeDefined();
     const result = screen.getByRole("region", { name: "Result" });
     expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
     expect(within(result).getByText("24.1 ml")).toBeDefined();
@@ -322,32 +520,57 @@ describe("a finished 3D scan", () => {
       volume_ml: null,
       mask_file: null,
     });
-    const { sent } = open({ [CALL]: () => none, [`${CALL}/image`]: files[`${CALL}/image`]! });
-    expect(await screen.findByRole("img", { name: "Axial slice 4 of 6" })).toBeDefined();
-    expect(screen.getByText("No tumor found, so there is no outline.")).toBeDefined();
+    const { sent } = open({
+      [CALL]: () => none,
+      [`${CALL}/image`]: files[`${CALL}/image`]!,
+    });
+    expect(
+      await screen.findByRole("img", { name: "Axial slice 4 of 6" }),
+    ).toBeDefined();
+    expect(
+      screen.getByText("No tumor found, so there is no outline."),
+    ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Jump to tumor" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(sent(`${CALL}/mask`)).toHaveLength(0);
   });
 
   it.each([
-    ["an empty outline", () => file(niftiGz(new Uint8Array(72), dims)), "The tumor outline is empty."],
-    ["an outline of another size", () => file(niftiGz(tumor, [3, 4, 6])), "The tumor outline does not fit the image."],
+    [
+      "an empty outline",
+      () => file(niftiGz(new Uint8Array(72), dims)),
+      "The tumor outline is empty.",
+    ],
+    [
+      "an outline of another size",
+      () => file(niftiGz(tumor, [3, 4, 6])),
+      "The tumor outline does not fit the image.",
+    ],
   ])("%s is reported, and never called no tumor", async (_, answer, text) => {
     open({ [CALL]: () => scan3d(), ...files, [`${CALL}/mask`]: answer });
     expect((await screen.findByRole("alert")).textContent).toContain(text);
-    expect(screen.getByRole("img", { name: "Axial slice 4 of 6" })).toBeDefined();
+    expect(
+      screen.getByRole("img", { name: "Axial slice 4 of 6" }),
+    ).toBeDefined();
     expect(screen.queryByText(/No tumor found/)).toBeNull();
   });
 
   it("an image that is not available says so and can be tried again; the result stays", async () => {
     let answer: Handler = refuse(404, "There is no image for this scan.");
-    open({ [CALL]: () => scan3d(), ...files, [`${CALL}/image`]: (body) => answer(body) });
-    expect((await screen.findByRole("alert")).textContent).toContain("There is no image for this scan.");
+    open({
+      [CALL]: () => scan3d(),
+      ...files,
+      [`${CALL}/image`]: (body) => answer(body),
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "There is no image for this scan.",
+    );
     expect(screen.getByText("24.1 ml")).toBeDefined();
     answer = files[`${CALL}/image`]!;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("img", { name: /Axial slice/ })).toBeDefined();
+    expect(
+      await screen.findByRole("img", { name: /Axial slice/ }),
+    ).toBeDefined();
   });
 });
 
@@ -360,7 +583,9 @@ describe("before and instead of a result", () => {
     const { sent } = open({ [CALL]: () => current, ...FILES });
     await tick(0);
     expect(screen.getByRole("timer").textContent).toBe("Elapsed time 0:07");
-    expect(screen.getByRole("status").textContent).toBe("Waiting to be analysed");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Waiting to be analysed",
+    );
     current = waiting("processing");
     await tick(2000);
     expect(screen.getByRole("status").textContent).toBe("Analysing the scan");
@@ -373,6 +598,24 @@ describe("before and instead of a result", () => {
     expect(sent(CALL)).toHaveLength(asked); // finished: no more questions
   });
 
+  it("a 3D study shows the step it is at", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:00:07Z") });
+    let current: Scan = {
+      ...waiting("processing"),
+      progress: "Checking the files",
+    };
+    open({ [CALL]: () => current, ...FILES });
+    await tick(0);
+    expect(screen.getByText("Checking the files")).toBeDefined();
+    current = {
+      ...waiting("processing"),
+      progress: "Segmenting: outlining the tumor",
+    };
+    await tick(2000);
+    expect(screen.getByText("Segmenting: outlining the tumor")).toBeDefined();
+    expect(screen.queryByText("Checking the files")).toBeNull();
+  });
+
   it("keeps checking when the connection drops, and stops when the page is left", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-15T10:00:07Z") });
     let answer: Handler = () => waiting("processing");
@@ -380,7 +623,9 @@ describe("before and instead of a result", () => {
     await tick(0);
     answer = refuse(0, "Cannot reach the server.");
     await tick(2000);
-    expect(screen.getByRole("alert").textContent).toContain("Cannot reach the server.");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Cannot reach the server.",
+    );
     expect(screen.getByRole("timer")).toBeDefined();
     answer = () => waiting("processing");
     await tick(2000);
@@ -399,19 +644,44 @@ describe("before and instead of a result", () => {
   });
 
   it("rejected and failed scans show the API's reason and the way on", async () => {
-    const reason = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
-    open({ [CALL]: () => scan({ status: "rejected", error: reason, facts: null, analyzer: null }) });
-    expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    const reason =
+      "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
+    open({
+      [CALL]: () =>
+        scan({
+          status: "rejected",
+          error: reason,
+          facts: null,
+          analyzer: null,
+        }),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Scan not accepted" }),
+    ).toBeDefined();
     expect(screen.getByRole("alert").textContent).toBe(reason);
-    expect(screen.getByRole("link", { name: "New analysis" }).getAttribute("href")).toBe("/analyses/new");
+    expect(
+      screen.getByRole("link", { name: "New analysis" }).getAttribute("href"),
+    ).toBe("/analyses/new");
     cleanup();
-    open({ [CALL]: () => scan({ status: "failed", error: "Reading the file took too long.", facts: null }) });
-    expect(await screen.findByRole("heading", { name: "Analysis failed" })).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toBe("Reading the file took too long.");
+    open({
+      [CALL]: () =>
+        scan({
+          status: "failed",
+          error: "Reading the file took too long.",
+          facts: null,
+        }),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Analysis failed" }),
+    ).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Reading the file took too long.",
+    );
   });
 
   it("not confirmed as a brain MRI: the image and the score for review, no result", async () => {
-    const reason = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
+    const reason =
+      "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
     const notBrain: FactsCard = {
       input_type: "2d_image",
       is_brain_mri: false,
@@ -422,18 +692,30 @@ describe("before and instead of a result", () => {
       volume_ml: null,
       mask_file: null,
     };
-    const analyzer = { name: "gate2-cls4-v1", mock: false, files: [], gate: { probability: 0.4237, threshold: 0.99755 } };
+    const analyzer = {
+      name: "gate2-cls4-v1",
+      mock: false,
+      files: [],
+      gate: { probability: 0.4237, threshold: 0.99755 },
+    };
     const { sent } = open({
-      [CALL]: () => scan({ status: "rejected", error: reason, facts: notBrain, analyzer }),
+      [CALL]: () =>
+        scan({ status: "rejected", error: reason, facts: notBrain, analyzer }),
       ...FILES,
     });
-    expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Scan not accepted" }),
+    ).toBeDefined();
     expect(screen.getByRole("alert").textContent).toBe(reason);
-    expect(await screen.findByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(
+      await screen.findByRole("img", { name: "The uploaded scan" }),
+    ).toBeDefined();
     expect(screen.getByTestId("gate-score").textContent).toBe(
       "Brain MRI score 0.4237. A scan is accepted from 0.9976.",
     );
-    expect(screen.getByText(/a specialist should review the image/)).toBeDefined();
+    expect(
+      screen.getByText(/a specialist should review the image/),
+    ).toBeDefined();
     expect(screen.getByText(DISCLAIMER)).toBeDefined();
     expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
@@ -443,17 +725,23 @@ describe("before and instead of a result", () => {
 
   it("an unknown scan is not found; a strange address never reaches the API", async () => {
     open({ [CALL]: refuse(404, "Scan not found.") });
-    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Scan not found" }),
+    ).toBeDefined();
     cleanup();
     const { calls } = open({}, "../auth/me");
-    expect(await screen.findByRole("heading", { name: "Scan not found" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Scan not found" }),
+    ).toBeDefined();
     expect(calls.filter(({ call }) => call !== "GET /auth/me")).toEqual([]);
   });
 
   it("a first load that fails can be tried again", async () => {
     let answer = refuse(0, "Cannot reach the server.");
     open({ [CALL]: (body) => answer(body), ...FILES });
-    expect((await screen.findByRole("alert")).textContent).toContain("Cannot reach the server.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Cannot reach the server.",
+    );
     answer = () => scan();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Glioma")).toBeDefined();
@@ -461,6 +749,13 @@ describe("before and instead of a result", () => {
 });
 
 it("writes percentages and times plainly", () => {
-  expect([0.57, 0.29, 0.6999, 0.7, 0.999, 1].map(percent)).toEqual([57, 29, 69, 70, 99, 100]);
-  expect([-5000, 7900, 750_000, 3_723_000].map(elapsedText)).toEqual(["0:00", "0:07", "12:30", "1:02:03"]);
+  expect([0.57, 0.29, 0.6999, 0.7, 0.999, 1].map(percent)).toEqual([
+    57, 29, 69, 70, 99, 100,
+  ]);
+  expect([-5000, 7900, 750_000, 3_723_000].map(elapsedText)).toEqual([
+    "0:00",
+    "0:07",
+    "12:30",
+    "1:02:03",
+  ]);
 });

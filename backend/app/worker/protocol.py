@@ -9,6 +9,10 @@ the child on stdin one after another, each after its length (pack_inputs).
 
 For a 2D image the child does not analyse: it sends "picture", the 8-bit image the real 2D
 models take (app/inference/real2d/slices.py), and the worker has it analysed (D152).
+For a study with the real 3D models (D178) the child does not analyse either: it sends the clean
+voxels, "t1c_voxels" and "t2_voxels" (float32, C order, in the closest RAS+ orientation), with
+their shape and grid (`volume_shape`, `affine`), and the worker's 3D inference process analyses
+them.
 
 The parent treats the child's output as untrusted: the header size is capped, the report is checked
 by a strict model (unknown fields refused; the analyzer's finding is validated in pydantic's strict
@@ -25,12 +29,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.inference.contract import Finding
 from app.models import InputType
 from app.worker.errors import ErrorCode
+from app.worker.limits import MAX_VOLUME_SIDE
 from app.worker.parsing.clean import ImageFormat
 
 MAX_HEADER_BYTES = 64 * 1024
-FILE_NAMES = frozenset({"image", "image_t2", "mask", "picture"})
+FILE_NAMES = frozenset({"image", "image_t2", "mask", "picture", "t1c_voxels", "t2_voxels"})
 MAX_PICTURE_SIDE = 8192  # the largest 2D image accepted (limits.MAX_IMAGE_SIDE)
 PictureSide = Annotated[int, Field(ge=1, le=MAX_PICTURE_SIDE)]
+VolumeSide = Annotated[int, Field(ge=1, le=MAX_VOLUME_SIDE)]
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class ProtocolError(Exception):
@@ -52,6 +59,10 @@ class ChildReport(BaseModel):
     picture_shape: tuple[PictureSide, PictureSide] | None = None
     # 3D studies only (D177); null for a single upload.
     study_match_checked: bool | None = None
+    # A study for the real 3D models (D178): the shape of the voxel files and the grid (4 x 4,
+    # row by row) of the clean T1C, on which the T2 and the mask lie too.
+    volume_shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None
+    affine: tuple[FiniteFloat, ...] | None = Field(default=None, min_length=16, max_length=16)
 
 
 def pack_inputs(files: list[bytes]) -> bytes:

@@ -113,9 +113,10 @@ def test_a_good_reply_is_kept_with_its_background_and_sources() -> None:
     report = written.report
     assert written.fallback is None and not written.test_fault
     assert report.model == "rag-report-1"
+    # the model's volume sentence gives way to the app's tumor core volume (D178)
     assert report.findings[:2] == [
         "A glioma is present in the left frontal lobe.",
-        "The volume is 24.1 ml.",
+        "The tumor core volume is 24.1 ml.",
     ]
     assert not any("outlined in the left" in s for s in report.findings)  # the side was stated
     assert report.impression[-1] == SPECIALIST
@@ -159,8 +160,11 @@ def test_a_claim_the_card_does_not_confirm_is_dropped_and_the_card_fact_added(wr
     assert wrong not in draft.report.findings
     assert "A tumor is outlined in the left hemisphere." in draft.report.findings
     assert "It involves the frontal lobe." in draft.report.findings
-    assert "The outlined volume is 24.1 ml." in draft.report.findings
-    assert any("claim not on the facts card" in d or "imaging detail" in d for d in draft.dropped)
+    assert "The tumor core volume is 24.1 ml." in draft.report.findings
+    assert any(
+        "claim not on the facts card" in d or "imaging detail" in d or "volume (the app's" in d
+        for d in draft.dropped
+    )
 
 
 def test_imaging_details_and_the_disclaimer_are_dropped() -> None:
@@ -470,7 +474,7 @@ def test_every_kept_sentence_ends_with_a_period() -> None:
     report = writer(model).write(card()).report
     assert report.findings[:2] == [
         "A glioma is present in the left frontal lobe.",
-        "The volume is 24.1 ml.",
+        "The tumor core volume is 24.1 ml.",
     ]
     assert report.impression[:2] == [
         "Glioma confirmed by the model.",
@@ -1048,3 +1052,31 @@ def test_without_a_tumor_it_after_a_dropped_sentence_is_dropped(
         report = writer(model, lambda: library()).write(card(label=TumorLabel.NO_TUMOR)).report
     assert report.findings == [NO_TUMOR_FINDING]
     assert "findings: points to a dropped sentence" in _drops(caplog)
+
+
+# ------------------------------------------------------------------ D178 (tumor core volume)
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The volume is 24.1 ml.",
+        "The tumor volume is 24.1 ml.",
+        "A glioma of 24.1 ml is present.",
+        "The total lesion volume is large.",
+    ],
+)
+def test_a_3d_volume_is_always_the_apps_tumor_core_sentence(
+    said: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    model = FakeModel(reply(["A glioma is present.", said], ["Glioma.", said]))
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card()).report
+    volume = [s for s in report.sentences() if "volume" in s.lower() or " ml" in s]
+    assert volume == ["The tumor core volume is 24.1 ml."]
+    assert _drops(caplog).count("findings: volume (the app's tumor core sentence)") == 1
+    assert "impression: volume (the app's tumor core sentence)" in _drops(caplog)
+
+
+def test_the_fallback_says_tumor_core_volume_too() -> None:
+    report = MockReportWriter(deliberate_faults=False).write(card()).report
+    assert "The tumor core volume is 24.1 ml." in report.findings
+    assert not any("outlined volume" in s for s in report.findings)

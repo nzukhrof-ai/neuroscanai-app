@@ -102,7 +102,8 @@ class MockReportWriter(ReportWriter):
         if facts.regions:
             findings.append(f"It involves the {_listed([r.value for r in facts.regions])}.")
         if facts.volume_ml is not None:
-            findings.append(f"The outlined volume is {_volume(facts.volume_ml)}.")
+            # The tumor core volume (D171, D178), so it is not taken for the whole lesion.
+            findings.append(f"The tumor core volume is {_volume(facts.volume_ml)}.")
         elif facts.input_type is InputType.IMAGE_2D:
             findings.append("The volume cannot be measured on a 2D image.")
         findings.append(f"The appearance suggests {_TYPES[kind.label]} ({confidence}).")

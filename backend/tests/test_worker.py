@@ -7,6 +7,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.rate_limit import RedisContext
 from app.core.time import utcnow
 from app.inference.contract import FactsCard, Finding, Hemisphere, Region, TumorLabel
+from app.inference.registry import REAL_3D_ANALYZER
 from app.models import (
     Analysis,
     FileKind,
@@ -36,6 +38,7 @@ from app.services import job_queue, uploads
 from app.services.storage import FileStore
 from app.worker import process, sweep
 from app.worker.errors import ErrorCode
+from app.worker.inference_client import InferenceError, StudyVolumes, ThreeDResult
 from app.worker.parsing.clean import ImageFormat
 from app.worker.protocol import ChildReport, encode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult
@@ -906,3 +909,221 @@ def test_upload_format_values_are_valid_child_arguments() -> None:
         "png",
         "jpeg",
     }
+
+
+# ---------------------------------------------------------------- real 3D models (D178)
+
+
+class FakeThreeD:
+    """The 3D inference process: records what it got and reports the three steps."""
+
+    def __init__(
+        self,
+        finding: Finding | None = None,
+        *,
+        core_voxels: int = 4,
+        error: ErrorCode | None = None,
+        labels: bytes | None = None,
+    ) -> None:
+        self.finding = TUMOR if finding is None else finding
+        self.core_voxels = core_voxels
+        self.error = error
+        self.labels = labels
+        self.volumes: list[StudyVolumes] = []
+        self.steps_seen: list[str | None] = []
+
+    def analyze_study(self, volumes: StudyVolumes, on_step: Callable[[str], None]) -> ThreeDResult:
+        self.volumes.append(volumes)
+        for step in ("segmenting", "classifying", "measuring"):
+            on_step(step)
+        if self.error is not None:
+            raise InferenceError(self.error)
+        labels = self.labels
+        if labels is None:
+            tumor = self.finding.label not in (None, TumorLabel.NO_TUMOR)
+            grid = np.zeros(volumes.shape, dtype=np.uint8)
+            if tumor:
+                grid.reshape(-1)[: self.core_voxels] = 1
+                grid.reshape(-1)[self.core_voxels : self.core_voxels + 3] = 2
+            labels = grid.tobytes() if tumor else b""
+        return ThreeDResult(
+            REAL_3D_ANALYZER,
+            self.finding,
+            {"analyzer": REAL_3D_ANALYZER, "segmentation": {"setting": "B"}},
+            labels,
+        )
+
+
+def _real_3d(
+    db: Session, scan: Scan, store: FileStore, three_d: FakeThreeD | None, **kwargs: object
+) -> None:
+    process.process_scan(
+        db,
+        store,
+        scan.id,
+        analyzer=REAL_3D_ANALYZER,
+        three_d=three_d,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def test_a_real_3d_study_is_analysed_by_the_3d_models(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    steps: list[str | None] = []
+    three_d = FakeThreeD()
+    original = process._set_step
+
+    def watch(db_: Session, scan_id: uuid.UUID, step: str) -> None:
+        original(db_, scan_id, step)
+        steps.append(db_.scalar(select(Scan.progress_step).where(Scan.id == scan_id)))
+
+    monkeypatch.setattr(process, "_set_step", watch)
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert steps == ["segmenting", "classifying", "measuring"]
+    assert scan.progress_step is None  # cleared when finished
+    [volumes] = three_d.volumes
+    assert volumes.shape == (6, 7, 5)
+    assert len(volumes.t1c) == len(volumes.t2) == 6 * 7 * 5 * 4
+    assert volumes.t1c != volumes.t2  # the T2 is its own file (offset 1000)
+    assert volumes.orientation_known is True
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_name == REAL_3D_ANALYZER
+    assert analysis.model_details == {
+        "analyzer": REAL_3D_ANALYZER,
+        "segmentation": {"setting": "B"},
+    }
+    card = _card(db, scan)
+    assert card["volume_ml"] == 24.1  # the tumor core volume, as the models measured it
+    [mask] = _files(db, scan, FileKind.MASK)
+    stored = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(mask, max_bytes=10**7)))
+    labels = np.asarray(stored.dataobj)
+    assert labels.shape == (6, 7, 5)
+    assert {int(v): int((labels == v).sum()) for v in np.unique(labels)} == {
+        0: 6 * 7 * 5 - 7,
+        1: 4,
+        2: 3,
+    }
+
+
+def test_a_real_3d_study_without_a_tumor_stores_no_mask(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    no_tumor = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.97)
+    _real_3d(db, scan, store, FakeThreeD(no_tumor))
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert _files(db, scan, FileKind.MASK) == []
+    assert _card(db, scan)["tumor_type"] == {
+        "label": "no_tumor",
+        "confidence": 0.97,
+        "uncertain": False,
+    }
+
+
+def test_a_real_3d_study_without_the_3d_models_is_model_unavailable(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, None)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.MODEL_UNAVAILABLE)
+    assert scan.progress_step is None
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        (ErrorCode.TOO_LARGE_TO_PROCESS, ScanStatus.REJECTED),  # GPU and CPU out of memory
+        (ErrorCode.ANALYSIS_FAILED, ScanStatus.FAILED),
+        (ErrorCode.TIMEOUT, ScanStatus.FAILED),
+    ],
+)
+def test_the_3d_models_error_code_is_the_scans(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    code: ErrorCode,
+    status: ScanStatus,
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, FakeThreeD(error=code))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (status, code)
+    assert _files(db, scan, FileKind.MASK) == []
+
+
+@pytest.mark.parametrize(
+    "three_d",
+    [
+        FakeThreeD(labels=b""),  # a tumor without voxels
+        FakeThreeD(labels=bytes([3]) * (6 * 7 * 5)),  # a label other than 0, 1, 2
+        FakeThreeD(labels=bytes(6 * 7 * 5)),  # a tumor whose label map is empty
+        FakeThreeD(  # voxels without a tumor
+            Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9),
+            labels=bytes([1]) * (6 * 7 * 5),
+        ),
+    ],
+)
+def test_a_3d_mask_that_does_not_fit_the_finding_fails(
+    db: Session, store: FileStore, redis: RedisContext, user: User, three_d: FakeThreeD
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.ANALYSIS_FAILED)
+
+
+def _voxel_answer(*, voxels: bool, shape: bool, **changes: object) -> process.Sandbox:
+    n = 6 * 7 * 5
+    report = ChildReport(
+        ok=True,
+        input_type=InputType.VOLUME_3D,
+        image_format=ImageFormat.NIFTI_GZ,
+        study_match_checked=False,
+        volume_shape=(6, 7, 5) if shape else None,
+        affine=tuple(float(v) for v in np.eye(4).reshape(-1)) if shape else None,
+        **changes,
+    )
+    files = {"image": IMAGE_BYTES, "image_t2": T2_BYTES}
+    if voxels:
+        files |= {"t1c_voxels": bytes(n * 4), "t2_voxels": bytes(n * 4)}
+    return _fake(Outcome.FINISHED, encode(report, files))
+
+
+@pytest.mark.parametrize(
+    "sandbox",
+    [
+        _voxel_answer(voxels=False, shape=True),  # a shape without voxels
+        _voxel_answer(voxels=False, shape=False),  # no voxels for the real models
+        _voxel_answer(voxels=True, shape=True, finding=TUMOR, model_name="mock-1"),  # analysed
+    ],
+)
+def test_a_malformed_3d_answer_for_the_real_models_fails(
+    db: Session, store: FileStore, redis: RedisContext, user: User, sandbox: process.Sandbox
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d, sandbox=sandbox)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+    assert three_d.volumes == []
+
+
+def test_voxels_for_the_mock_analyzer_fail(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    sandbox = _voxel_answer(voxels=True, shape=True, finding=TUMOR, model_name="mock-1")
+    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)

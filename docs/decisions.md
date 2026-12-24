@@ -2215,3 +2215,53 @@ Also asked: the result line with top class and runner-up (D175, step 4).
   file. If the T2 fails after the T1C arrived, "Upload T2 again" sends only the T2 into the waiting study; if the
   server no longer has it (404/409), sending again starts with the T1C. Choosing another T1C deletes the waiting
   study, so it does not hold a slot for 30 minutes.
+
+**D178. The real 3D worker** (2026-12-24; M-3D step 3; `app/inference/real3d/`, `app/worker/inference3d_*.py`).
+- Where it runs: a second inference process next to the 2D one (`inference3d_server`, started by the worker on the
+  first 3D study, not at start-up: it needs about 4 GB). nnU-Net and torch never run in the parsing child (D152). The
+  child now returns, for a study and the real analyzer only, the clean T1C and T2 voxels (float32, RAS+, on the
+  T1C's grid) with the shape and affine; the worker checks their sizes and sends them over the same length-prefixed
+  protocol as 2D. The process answers with the finding, the details and the label map; the worker validates the
+  reply strictly (a label other than 0, 1, 2, a tumor without voxels or voxels without a tumor fails the scan with
+  `analysis_failed`). Limits: 180 s between two messages, 45 min in all, 16 GB memory.
+- Segmentation (D174, D176): the 2-fold nnU-Net ensemble. On the CPU setting B (folds 0 and 1, left-right mirroring
+  only, about 6 min); with a GPU setting A (mirroring on all three axes). The setting, folds, mirroring axes, device
+  and time are stored with every result (`model_details.segmentation`) and shown on the page. A GPU out of memory runs
+  the scan once more on the CPU with setting B; logged, stored as note `gpu_out_of_memory` and shown in words. Out of
+  memory on the CPU as well: `too_large_to_process`. The probabilities are taken, not only the labels: channel 0 is the
+  whole tumor (region-based training, checked on the real files).
+- Cleaning: label 1 tumor core, 2 edema. Pieces (26-connected) under 0.1 mL are removed. A whole tumor under 0.1 mL
+  is "no tumor": the classifier is not run, no mask is stored, and the confidence is 1 minus the highest whole-tumor
+  probability anywhere.
+- Volumes: tumor core and whole tumor in mL (`model_details.volumes`, both shown). The facts card's `volume_ml` is the
+  tumor core (D171 answer 7).
+- Side and regions: `mask_facts` with the Dataset501 scheme (the core, or the whole tumor when the core is under
+  1 mL), on the SRI24 grid only. Another grid: `cannot_verify` with reason `not_atlas_grid` (the page explains that
+  registration is not available yet); no orientation recorded: `orientation_missing` (the existing warning). At most 8
+  regions (the facts card's limit), the most involved first; the rest are counted in `regions_left_out`.
+- Classifier input, copied from `ml/training/cls3d_train_tumoronly.py` with `NSA_TUMOR_ONLY=5`: the T1C z-scored inside
+  the brain, resampled as in training (float16 round trip), a 96 mm cube centred on the PREDICTED whole tumor (the
+  training used the ground truth; here only the prediction exists), multiplied by `binary_dilation(mask > 0,
+  iterations=5)`; the logits of the cube and of its left-right flip are averaged, then softmax (TTA). Below 0.70: uncertain. The
+  probabilities are plain softmax, not calibrated (`calibrated: false`, D175).
+- The report: the app writes the volume sentence itself, "The tumor core volume is X ml.", in the mock and in the LLM
+  writer. A model sentence that states a volume is dropped ("volume (the app's tumor core sentence)"), so the report
+  never calls the core volume something else. The prompt is unchanged, so the RAG prompt fingerprint stays
+  `52d919ef151c`. CGVM measures the stored mask with the same scheme (`MaskFile.labels = "dataset501"`), so the report
+  check and the facts card speak of the same part of the tumor.
+- Progress on the page (`scans.progress_step`): checking the files (at claim), segmenting, classifying, measuring,
+  then the report's own status. The 3D process sends a heartbeat every 30 s; each message refreshes
+  `scans.updated_at`, so the stale-scan sweep (10 min) does not fail a scan that is still being segmented.
+- Not yet: a 3D gatekeeper (step 5 trial); registration to SRI24; the top class and runner-up line (D175, step 4).
+- Owner's answers recorded (2026-12-24): the tumor-only run log (`train_log.csv`, `results_cls3d.json`) is in
+  `D:\models\cls3d_tumoronly\`; it has 29 epochs, best validation balanced accuracy 0.97676, the same as the results
+  file. The results file still lacks the tumor-only text, so that the run used the masking rests on the owner's word.
+  The pituitary "_T1" files (Pandit 2025) were used as the T1C channel; whether they are contrast-enhanced is
+  UNCONFIRMED. Some pituitary cases have no T2; nnU-Net was trained with a zero T2 channel for those
+  (`nnunet3d_kaggle.py`, `prep3d_kaggle.py`). Uploads still require T1C + T2.
+- Real-model check (`ml/evaluation/seg3d/run_case.py`, one BraTS case BraTS-GLI-00000-000, CPU, setting B): models load
+  in 9.7 s; segmentation 576 s (slowed by a test run at the same time; D174 measured 355 s alone); whole tumor
+  57.55 mL, core 44.32 mL; Dice against the label 0.942 whole tumor, 0.979 core; left; frontal lobe, insula, basal
+  ganglia, ventricles; glioma 0.9949 (0.9957 without the tumor-only masking: one case, not a measurement).
+- Skipped and noted: `cases.csv` and the test cases in `D:\testdata\3d\` are not there yet, so the duplicate pituitary
+  check and the local check on held-out cases wait for them (step 5).

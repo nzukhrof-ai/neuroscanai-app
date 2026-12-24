@@ -5,7 +5,10 @@
    which cleans it and runs the analyzer on the clean pixels. A 3D study (D177) has two quarantine
    files, T1C and T2, which go to the child together; it checks they belong together. A 2D image
    comes back as an 8-bit picture instead, which the worker's inference process analyses with the
-   real 2D models (D152).
+   real 2D models (D152). A study for the real 3D models comes back as clean voxels, which the
+   worker's 3D inference process analyses (D178): segmentation, classifier, side and regions. The
+   page follows the steps (`scans.progress_step`: checking_files, segmenting, classifying,
+   measuring).
 3. Build the facts card from the analyzer's finding (app/inference/contract.py: the uncertain
    threshold, 2D, missing orientation, "no tumor" and "not a brain MRI" rules). A finding that
    breaks the contract fails the scan before anything is stored.
@@ -33,9 +36,10 @@ from app.core.time import utcnow
 from app.inference.contract import (
     DEFAULT_UNCERTAIN_THRESHOLD,
     InvalidFindingError,
+    TumorLabel,
     build_facts_card,
 )
-from app.inference.registry import DEFAULT_ANALYZER
+from app.inference.registry import DEFAULT_ANALYZER, REAL_3D_ANALYZER
 from app.models import (
     Analysis,
     FileKind,
@@ -51,8 +55,16 @@ from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MAX_3D_BYTES, limit_for
 from app.worker import limits
 from app.worker.errors import ErrorCode
-from app.worker.inference_client import InferenceError, TwoDAnalysis, TwoDResult
+from app.worker.inference_client import (
+    InferenceError,
+    StudyVolumes,
+    ThreeDAnalysis,
+    ThreeDResult,
+    TwoDAnalysis,
+    TwoDResult,
+)
 from app.worker.parsing.clean import ImageFormat, image_format_for
+from app.worker.parsing.volume import nifti_gz
 from app.worker.protocol import ChildReport, ProtocolError, decode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult, run_sandboxed
 
@@ -60,6 +72,8 @@ logger = logging.getLogger(__name__)
 
 CHILD_MODULE = "app.worker.child"
 STUDY_SEQUENCES = (MriSequence.T1C, MriSequence.T2)  # the files of a 3D study, in this order
+CHECKING_FILES = "checking_files"  # the first step the page shows (then the 3D process's steps)
+MASK_LABELS = frozenset({0, 1, 2})  # the real 3D mask: 1 tumor core, 2 edema (D145, D178)
 
 Sandbox = Callable[..., SandboxResult]
 
@@ -93,6 +107,7 @@ def finish(
         store.delete(db, quarantine)
     scan.status = status
     scan.error_code = error.value if error else None
+    scan.progress_step = None
     scan.finished_at = utcnow()
     record_event(
         db,
@@ -117,7 +132,7 @@ def claim(db: Session, scan_id: uuid.UUID) -> bool:
     claimed = db.execute(
         update(Scan)
         .where(Scan.id == scan_id, Scan.status == ScanStatus.QUEUED)
-        .values(status=ScanStatus.PROCESSING, updated_at=utcnow())
+        .values(status=ScanStatus.PROCESSING, progress_step=CHECKING_FILES, updated_at=utcnow())
         .returning(Scan.id)
     ).first()
     db.commit()
@@ -128,6 +143,16 @@ def _locked_if_processing(db: Session, scan_id: uuid.UUID) -> Scan | None:
     db.expire_all()
     scan = db.scalar(select(Scan).where(Scan.id == scan_id).with_for_update())
     return scan if scan is not None and scan.status is ScanStatus.PROCESSING else None
+
+
+def _set_step(db: Session, scan_id: uuid.UUID, step: str) -> None:
+    """The step the page shows. Also marks the scan as alive for the stale-scan sweep."""
+    db.execute(
+        update(Scan)
+        .where(Scan.id == scan_id, Scan.status == ScanStatus.PROCESSING)
+        .values(progress_step=step, updated_at=utcnow())
+    )
+    db.commit()
 
 
 def _still_processing(db: Session, scan_id: uuid.UUID) -> bool:
@@ -158,11 +183,14 @@ def process_scan(
     uncertain_threshold: float = DEFAULT_UNCERTAIN_THRESHOLD,
     analyzer: str = DEFAULT_ANALYZER,
     two_d: TwoDAnalysis | None = None,
+    three_d: ThreeDAnalysis | None = None,
     sandbox: Sandbox = run_sandboxed,
 ) -> None:
-    """`analyzer` analyses 3D volumes in the parsing child; `two_d` analyses 2D images (the
-    worker's inference process, D152). Without `two_d`, every 2D scan fails with
-    `model_unavailable`: there is no fallback to a mock."""
+    """`analyzer` is the one for 3D studies: REAL_3D_ANALYZER (the worker) has them analysed by
+    `three_d`, the 3D inference process (D178); a stand-in such as the mock runs in the parsing
+    child (tests). `two_d` analyses 2D images (D152). Without `two_d` every 2D scan, and
+    without `three_d` every real 3D study, fails with `model_unavailable`: there is no fallback
+    to a mock."""
     if not claim(db, scan_id):
         return  # already taken by another worker, finished, or gone
     scan = db.get(Scan, scan_id)
@@ -194,6 +222,9 @@ def process_scan(
     decoded: tuple[ChildReport, dict[str, bytes]] | None = None
     two_d_result: TwoDResult | None = None
     two_d_error: ErrorCode | None = None
+    three_d_result: ThreeDResult | None = None
+    three_d_error: ErrorCode | None = None
+    real_3d = analyzer == REAL_3D_ANALYZER
     if result.outcome is Outcome.FINISHED:
         try:
             decoded = decode(result.stdout)
@@ -201,6 +232,10 @@ def process_scan(
             decoded = None
         if decoded is not None and decoded[0].ok and decoded[0].picture_shape is not None:
             two_d_result, two_d_error = _analyze_2d(decoded[0], decoded[1], two_d)
+        elif decoded is not None and decoded[0].ok and real_3d and scan.study_3d:
+            three_d_result, three_d_error = _analyze_3d(
+                decoded[0], decoded[1], three_d, lambda step: _set_step(db, scan_id, step)
+            )
 
     scan = _locked_if_processing(db, scan_id)
     if scan is None:
@@ -232,13 +267,29 @@ def process_scan(
         or scan.study_3d != (report.input_type is InputType.VOLUME_3D)
         or scan.study_3d != (image_t2 is not None)
         or scan.study_3d != (report.study_match_checked is not None)
+        # Voxels come exactly for a study with the real 3D models (checked in _analyze_3d).
+        or (real_3d and scan.study_3d) != (report.volume_shape is not None)
     ):
         _fail(db, store, scan, ErrorCode.WORKER_FAILED)
         return
 
     mask = files.get("mask")
     details: dict[str, JsonValue] | None = None
-    if report.picture_shape is not None:  # a 2D image, analysed by the real 2D models
+    if report.volume_shape is not None:  # a study, analysed by the real 3D models
+        if three_d_error is not None or three_d_result is None:
+            _fail(db, store, scan, three_d_error or ErrorCode.ANALYSIS_FAILED)
+            return
+        finding, model_name, details = (
+            three_d_result.finding,
+            three_d_result.model_name,
+            three_d_result.details,
+        )
+        fits, mask = _mask_3d(report, three_d_result)
+        if not fits:
+            logger.warning("scan %s: the 3D models' mask does not fit their finding", scan_id)
+            _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
+            return
+    elif report.picture_shape is not None:  # a 2D image, analysed by the real 2D models
         if two_d_error is not None or two_d_result is None:
             _fail(db, store, scan, two_d_error or ErrorCode.ANALYSIS_FAILED)
             return
@@ -372,3 +423,54 @@ def _analyze_2d(
         return two_d.analyze(picture), None
     except InferenceError as exc:
         return None, exc.code
+
+
+def _analyze_3d(
+    report: ChildReport,
+    files: dict[str, bytes],
+    three_d: ThreeDAnalysis | None,
+    on_step: Callable[[str], None],
+) -> tuple[ThreeDResult | None, ErrorCode | None]:
+    """The clean study through the real 3D models (D178). A malformed answer from the child fails
+    like a broken child."""
+    shape, affine = report.volume_shape, report.affine
+    t1c, t2 = files.get("t1c_voxels"), files.get("t2_voxels")
+    if shape is None or affine is None or t1c is None or t2 is None:
+        return None, ErrorCode.WORKER_FAILED
+    voxels = shape[0] * shape[1] * shape[2]
+    if (
+        len(t1c) != voxels * 4
+        or len(t2) != voxels * 4
+        or voxels > limits.MAX_VOLUME_VOXELS
+        or report.finding is not None
+        or report.model_name is not None
+        or "mask" in files
+    ):
+        return None, ErrorCode.WORKER_FAILED
+    if three_d is None:
+        logger.error("a 3D study arrived but this worker has no 3D models")
+        return None, ErrorCode.MODEL_UNAVAILABLE
+    volumes = StudyVolumes(t1c, t2, shape, affine, not report.orientation_missing)
+    try:
+        return three_d.analyze_study(volumes, on_step), None
+    except InferenceError as exc:
+        return None, exc.code
+
+
+def _mask_3d(report: ChildReport, result: ThreeDResult) -> tuple[bool, bytes | None]:
+    """(fits, mask): the label map as the stored mask (NIfTI on the T1C's grid; None without a
+    tumor). fits is False when it does not fit the finding: labels other than 0, 1, 2, or a tumor
+    without voxels, or voxels without a tumor."""
+    if report.volume_shape is None or report.affine is None:
+        return False, None
+    finding = result.finding
+    tumor = finding.is_brain_mri and finding.label not in (None, TumorLabel.NO_TUMOR)
+    if not result.labels:
+        return not tumor, None
+    if not tumor:
+        return False, None
+    labels = np.frombuffer(result.labels, dtype=np.uint8).reshape(report.volume_shape)
+    if not labels.any() or not {int(v) for v in np.unique(labels)} <= MASK_LABELS:
+        return False, None
+    affine = np.array(report.affine, dtype=np.float64).reshape(4, 4)
+    return True, nifti_gz(labels, affine, orientation_known=not report.orientation_missing)

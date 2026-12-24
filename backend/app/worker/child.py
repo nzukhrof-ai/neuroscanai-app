@@ -10,9 +10,11 @@ and writes the result (app/worker/protocol.py) to stdout. `<analyzer>` is the on
   worker's inference process analyses it (D152), so torch is never loaded next to an untrusted file.
   A single upload that turns out to be a 3D volume is refused (`needs_t2`): 3D analysis needs the
   T1C and the T2 of one study, never one of them alone (D171).
-- A study: both files cleaned and checked to belong together (app.worker.parsing.clean.clean_study),
-  the analyzer run on the clean pixels, and the clean T1C and T2, the finding and, when a tumor was
-  found, the mask sent back.
+- A study: both files cleaned and checked to belong together (app.worker.parsing.clean.clean_study).
+  With the real 3D models (D178) the child sends back the clean T1C and T2, as files to store and as
+  voxels for the worker's 3D inference process, so torch is never loaded next to an untrusted file.
+  With a stand-in analyzer that runs here (the mock, in tests), the clean T1C and T2, the finding
+  and, when a tumor was found, the mask are sent back.
 
 It is given nothing else: no database, no keys, no secrets in its environment, no network use.
 If a damaged or hostile file ever took over a parser, there would be nothing here to steal.
@@ -24,9 +26,11 @@ Errors are reported only as fixed codes. Nothing from the file, and no traceback
 
 import sys
 
+import numpy as np
+
 from app.inference.analyzer import Analyzer, check_output
 from app.inference.real2d.slices import model_slice
-from app.inference.registry import ANALYZERS, get_analyzer
+from app.inference.registry import ANALYZERS, REAL_3D_ANALYZER, get_analyzer
 from app.models import InputType, UploadFormat
 from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.clean import ImageFormat, clean_study, clean_upload
@@ -74,7 +78,10 @@ def run(upload_format: UploadFormat, data: bytes) -> bytes:
     return _failed(ErrorCode.NEEDS_T2)
 
 
-def run_study(formats: tuple[UploadFormat, UploadFormat], analyzer: Analyzer, data: bytes) -> bytes:
+def run_study(
+    formats: tuple[UploadFormat, UploadFormat], analyzer: Analyzer | None, data: bytes
+) -> bytes:
+    """`analyzer` None: the real 3D models analyse the study outside the child (D178)."""
     try:
         t1c_data, t2_data = unpack_inputs(data, 2)
     except ProtocolError:
@@ -88,6 +95,33 @@ def run_study(formats: tuple[UploadFormat, UploadFormat], analyzer: Analyzer, da
     except Exception:
         return _failed(ErrorCode.UNREADABLE)
     del t1c_data, t2_data
+
+    if analyzer is None:
+        try:
+            t1c_voxels = np.ascontiguousarray(study.t1c.pixels, dtype=np.float32)
+            t2_voxels = np.ascontiguousarray(study.t2_voxels, dtype=np.float32)
+            if t1c_voxels.ndim != 3 or t1c_voxels.shape != t2_voxels.shape:
+                return _failed(ErrorCode.STUDY_DIFFERENT_GRID)
+            x, y, z = t1c_voxels.shape
+            report = ChildReport(
+                ok=True,
+                input_type=InputType.VOLUME_3D,
+                burned_in_text=study.burned_in_text,
+                orientation_missing=study.orientation_missing,
+                image_format=ImageFormat.NIFTI_GZ,
+                study_match_checked=study.match_checked,
+                volume_shape=(x, y, z),
+                affine=tuple(float(v) for v in np.asarray(study.affine, dtype=np.float64).ravel()),
+            )
+            files = {
+                "image": study.t1c_image,
+                "image_t2": study.t2_image,
+                "t1c_voxels": t1c_voxels.tobytes(),
+                "t2_voxels": t2_voxels.tobytes(),
+            }
+        except MemoryError:
+            return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
+        return encode(report, files)
 
     try:
         output = analyzer.analyze(study.t1c)
@@ -124,9 +158,9 @@ def _formats(names: list[str]) -> list[UploadFormat] | None:
 
 def main() -> int:
     args = sys.argv[1:]
-    if not args or args[-1] not in ANALYZERS:
+    if not args or (args[-1] not in ANALYZERS and args[-1] != REAL_3D_ANALYZER):
         return 2
-    analyzer = get_analyzer(args[-1])
+    analyzer = None if args[-1] == REAL_3D_ANALYZER else get_analyzer(args[-1])
     if len(args) == 4 and args[0] == STUDY:
         formats = _formats(args[1:3])
         if formats is None:

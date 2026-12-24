@@ -941,8 +941,8 @@ Agreed answers (owner, 2026-12-24): see D171.
 |---|---|
 | 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Owner's answers and the two added scripts: D176 |
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done: `cba7e83` (D177) |
-| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Next |
-| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Open |
+| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done (D178), not pushed |
+| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Next |
 | 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Open |
 
 Step 1 notes:
@@ -973,6 +973,23 @@ Step 2 notes (D177):
 - For step 3: the analyzer still gets the T1C only (`CleanedStudy.t1c`); the T2 is in `CleanedStudy.t2_voxels`.
   `scans.progress_step` exists and is unused. nnU-Net and the classifier must not run in the parsing child (no torch
   next to an untrusted file, D152); the plan is the worker's inference process, as for 2D.
+
+Merge of `main` (PR #23, RAG) into `phase3-3d` (`e70a4ea`, 2026-12-24): merged, not rebased; one conflict in
+`docs/decisions.md`, both kept (the RAG D167 addendum 2 and D171-RAG first, then the 3D D171 to D177), nothing
+renumbered. Full backend suite after the merge: 1602 passed, 9 skipped.
+
+Step 3 notes (D178):
+- The worker starts a second inference process for 3D studies on the first study (`Study3dService`); the parsing
+  child sends the clean voxels. Needs `SEG3D_MODEL_DIR` and `CLS3D_MODEL_DIR` in `.env`; without them a 3D study fails
+  with `model_unavailable` (no mock fallback).
+- New: `app/inference/real3d/postprocess.py`, `classifier_input.py`, `predict.py`; `app/worker/inference3d_protocol.py`,
+  `inference3d_server.py`; `ml/evaluation/seg3d/run_case.py` (one case end to end, with Dice when a label is given).
+- The report says "The tumor core volume is X ml." (written by the app); the RAG prompt fingerprint is unchanged.
+- The page shows the progress text, the segmentation setting (and the GPU-out-of-memory note), both volumes and why a
+  result has no location (not on the atlas grid). The full results page is step 4.
+- Real-model check on one BraTS case: see D178 (Dice 0.942 whole tumor, 0.979 core, glioma 0.9949).
+- Skipped, waiting for the owner: `cases.csv` (duplicate pituitary check) and `D:\testdata\3d\` (step 5 cases).
+- Still open: is the pituitary T1 contrast-enhanced (D178); the tumor-only text missing from its results file.
 
 ## Requirements for later milestones
 

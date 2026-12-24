@@ -8,16 +8,19 @@ export function FactsPanel({
   facts,
   disclaimer,
   orientationWarning,
+  volumes = null,
 }: {
   facts: FactsCard;
   disclaimer: string;
   /** Why the location of a 3D scan cannot be verified, or null when it can. */
   orientationWarning: string | null;
+  /** The real 3D models' volumes: the whole tumor is shown beside the tumor core (D178). */
+  volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null;
 }) {
   const type = facts.tumor_type;
   if (!type) return null;
   const confidence = percent(type.confidence);
-  const location = locationFacts(facts);
+  const location = locationFacts(facts, volumes);
 
   return (
     <Panel title="Result">

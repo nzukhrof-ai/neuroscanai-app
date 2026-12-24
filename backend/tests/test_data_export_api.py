@@ -48,7 +48,7 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import OCTET, PASSWORD, add_user, audit_events, turn_on_2fa, upload_study
+from tests.helpers import NO_3D, OCTET, PASSWORD, add_user, audit_events, turn_on_2fa, upload_study
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, damage_image, finished_scan, sign_in
@@ -159,7 +159,13 @@ def test_files_come_out_as_they_went_in(
     assert result["files_that_could_not_be_read"] == []
     assert result["facts"]["volume_ml"] == 24.1
     assert result["disclaimer"] == DISCLAIMER
-    assert result["analyzer"] == {"name": "mock-1", "mock": True, "files": [], "gate": None}
+    assert result["analyzer"] == {
+        "name": "mock-1",
+        "mock": True,
+        "files": [],
+        "gate": None,
+        **NO_3D,
+    }
 
 
 def test_a_report_is_inside_as_data_and_as_pdf(

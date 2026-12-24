@@ -95,7 +95,9 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
       <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
-          <p className="text-sm font-medium text-text">{ANNOUNCED[scan.status]}</p>
+          <p className="text-sm font-medium text-text">
+            {(scan.status === "processing" && scan.progress) || ANNOUNCED[scan.status]}
+          </p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">
             Elapsed time {elapsedText(elapsed)}
@@ -153,10 +155,18 @@ export function ModelsNote({ scan }: { scan: Scan }) {
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const names = [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} models)` : name));
+  const segmentation = scan.analyzer?.segmentation;
   return (
-    <p className="text-13 text-muted" data-testid="models-note">
-      Models: {names.join(", ")}. Their file checksums are stored with this result.
-    </p>
+    <div className="grid gap-1 text-13 text-muted" data-testid="models-note">
+      <p>Models: {names.join(", ")}. Their file checksums are stored with this result.</p>
+      {segmentation ? (
+        <p data-testid="segmentation-setting">
+          Segmentation: setting {segmentation.setting} ({segmentation.description}), on the{" "}
+          {segmentation.device === "cuda" ? "graphics card" : "processor"}.
+        </p>
+      ) : null}
+      {segmentation?.note ? <p className="text-text">{segmentation.note}</p> : null}
+    </div>
   );
 }
 
@@ -252,7 +262,8 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
             <FactsPanel
               facts={scan.facts}
               disclaimer={scan.disclaimer}
-              orientationWarning={scan.orientation_warning}
+              orientationWarning={scan.orientation_warning ?? scan.analyzer?.location_note ?? null}
+              volumes={scan.analyzer?.volumes ?? null}
             />
           ) : null}
           <TestModelNotice scan={scan} />

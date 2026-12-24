@@ -307,6 +307,22 @@ def test_a_label_outside_the_binary_scheme_is_not_measured() -> None:
     assert (found.status, found.evidence) == (CV, UNREADABLE)
 
 
+def test_the_3d_models_mask_is_measured_on_its_tumor_core() -> None:
+    """The real 3D models' masks hold 1 tumor core and 2 edema (D178): the core is measured, as
+    for the facts card; the same mask as a binary one is refused (label 2)."""
+    core = box(blank(), (10, 20), (40, 49), (10, 19))  # 1.1 mL in the left frontal lobe
+    voxels = box(core, (35, 45), (40, 49), (10, 19), 2)  # edema in the right frontal lobe
+    data = nifti_gz(voxels.astype(np.uint8), np.eye(4), orientation_known=True)
+
+    def labelled(labels: str) -> MaskFile:
+        return MaskFile(path=Path("m"), read=lambda: data, labels=labels)
+
+    assert check("The tumor involves the left frontal lobe.", labelled("dataset501")).status is V
+    assert check("The tumor involves the right frontal lobe.", labelled("dataset501")).status is C
+    found = check("The tumor involves the left frontal lobe.", labelled("binary"))
+    assert (found.status, found.evidence) == (CV, UNREADABLE)
+
+
 def test_a_2d_image_is_never_read() -> None:
     def read() -> bytes:
         raise AssertionError("a 2D mask must not be read")

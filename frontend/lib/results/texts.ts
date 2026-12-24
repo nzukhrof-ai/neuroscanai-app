@@ -1,6 +1,12 @@
 // Words and numbers of the results page.
 
-import type { FactsCard, Hemisphere, Scan, ScanListItem, TumorLabel } from "@/lib/api/scans";
+import type {
+  FactsCard,
+  Hemisphere,
+  Scan,
+  ScanListItem,
+  TumorLabel,
+} from "@/lib/api/scans";
 
 export const TUMOR_NAMES: Record<TumorLabel, string> = {
   glioma: "Glioma",
@@ -38,13 +44,20 @@ export const STATUS_NAMES: Record<Scan["status"], string> = {
 
 /** "16 Dec 2026, 11:05", in the time zone of this computer. */
 export function whenText(iso: string): string {
-  return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 /** "2D image, PNG"; only the file type until the worker has read the file. */
-export function scanKind(scan: Pick<ScanListItem, "input_type" | "upload_format">): string {
+export function scanKind(
+  scan: Pick<ScanListItem, "input_type" | "upload_format">,
+): string {
   const format = FORMATS[scan.upload_format];
-  return scan.input_type ? `${scan.input_type === "2d_image" ? "2D image" : "3D scan"}, ${format}` : format;
+  return scan.input_type
+    ? `${scan.input_type === "2d_image" ? "2D image" : "3D scan"}, ${format}`
+    : format;
 }
 
 /** The first block of the scan's id: enough to match a row with "Scan reference" in a PDF. */
@@ -63,33 +76,64 @@ export function elapsedText(milliseconds: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor(total / 60) % 60;
-  return hours > 0 ? `${hours}:${two(minutes)}:${two(total % 60)}` : `${minutes}:${two(total % 60)}`;
+  return hours > 0
+    ? `${hours}:${two(minutes)}:${two(total % 60)}`
+    : `${minutes}:${two(total % 60)}`;
 }
 
 /** "2D image, PNG, analysed 15 Dec 2026, 11:05" */
 export function scanSummary(scan: Scan): string {
   const parts = [scanKind(scan)];
   if (scan.finished_at) {
-    parts.push(`${scan.status === "done" ? "analysed" : "stopped"} ${whenText(scan.finished_at)}`);
+    parts.push(
+      `${scan.status === "done" ? "analysed" : "stopped"} ${whenText(scan.finished_at)}`,
+    );
   }
   return parts.join(", ");
 }
 
 /** Where the tumor is and how big. Empty without a tumor. */
-export function locationFacts(facts: FactsCard): { term: string; value: string }[] {
+/**
+ * Side, regions and volume. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
+ * with the real 3D models the whole tumor (core + edema) is shown beside it.
+ */
+export function locationFacts(
+  facts: FactsCard,
+  volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null,
+): { term: string; value: string }[] {
   if (!facts.tumor_present) return [];
   const flat = facts.input_type === "2d_image";
   const unverified = facts.hemisphere === "cannot_verify";
   const regions = (facts.regions ?? []).join(", ");
   return [
-    { term: "Hemisphere", value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported" },
+    {
+      term: "Hemisphere",
+      value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported",
+    },
     {
       term: "Regions",
-      value: regions ? regions[0]!.toUpperCase() + regions.slice(1) : unverified ? "Cannot verify" : "Not reported",
+      value: regions
+        ? regions[0]!.toUpperCase() + regions.slice(1)
+        : unverified
+          ? "Cannot verify"
+          : "Not reported",
     },
     {
-      term: "Volume",
-      value: facts.volume_ml === null ? (flat ? "Cannot measure" : "Not reported") : `${facts.volume_ml.toFixed(1)} ml`,
+      term: flat ? "Volume" : "Tumor core volume",
+      value:
+        facts.volume_ml === null
+          ? flat
+            ? "Cannot measure"
+            : "Not reported"
+          : `${facts.volume_ml.toFixed(1)} ml`,
     },
+    ...(volumes && !flat
+      ? [
+          {
+            term: "Whole tumor volume",
+            value: `${volumes.whole_tumor_ml.toFixed(1)} ml`,
+          },
+        ]
+      : []),
   ];
 }

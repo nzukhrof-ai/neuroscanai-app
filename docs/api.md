@@ -342,7 +342,8 @@ undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 Signed in. 200, per kind of upload (D152):
 ```json
 {"image_2d": {"name": "gate2-cls4-v1", "mock": false, "files": [], "gate": null},
- "volume_3d": {"name": "mock-1", "mock": true, "files": [], "gate": null}}
+ "volume_3d": {"name": "nnunet3d-cls3d-v1", "mock": false, "files": [], "gate": null,
+               "segmentation": null, "volumes": null, "location_note": null}}
 ```
 The analyzer new uploads of each kind are analysed with, and whether it is a test model whose results mean nothing
 medically. The dashboard shows a notice while either `mock` is true (D85). `files` and `gate` are filled only on a result.
@@ -363,6 +364,7 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
   "uncertain": "Uncertain — specialist review recommended, or null",
   "analyzer": {"name": "mock-1", "mock": true},
   "report": "queued | processing | done | failed, or null when no report was asked for",
+  "progress": "Checking the files | Segmenting: outlining the tumor | Classifying the tumor type | Measuring side, regions and volume, or null (only while processing)",
   "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
   "created_at": "...", "finished_at": "... or null"
 }
@@ -381,6 +383,16 @@ to; say that the result has no medical meaning while its `mock` is true (D95). F
 ```
 `files` lists every model file with its SHA-256; `gate` is the gatekeeper's score and threshold, also on a scan it
 refused. Both are empty or null for the mock and older results.
+
+For the real 3D models (D178) `gate` is null (no 3D gatekeeper yet) and three more fields are set:
+```json
+{"segmentation": {"setting": "B", "description": "2 folds, left-right mirroring", "device": "cpu",
+                  "note": "text to show when the GPU ran out of memory and the CPU ran the scan, or null"},
+ "volumes": {"tumor_core_ml": 44.3, "whole_tumor_ml": 57.6},
+ "location_note": "text to show when side and regions cannot be verified because the scan is not on the atlas grid, or null"}
+```
+The facts card's `volume_ml` is the tumor core volume. A 3D study fails with `model_unavailable` when the 3D model
+files are not set up or fail their checks, and is rejected with `too_large_to_process` when it runs out of memory.
 
 A 2D upload fails with `The analysis model is not available on this server. Ask the administrator to check the model
 files, then upload the scan again.` when the model files are missing or fail their checks (`model_unavailable`); never

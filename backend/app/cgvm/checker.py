@@ -434,11 +434,14 @@ class CgvmReportChecker(ReportChecker):
         """Rule 6 (D144): raises ValueError (MaskReadError, GridError, EmptyMaskError or a label
         outside the scheme) when the mask cannot be measured."""
         voxels, affine, known = read_mask(mask.read())
-        # Stored masks are 0 and 1 for now (D72): the whole tumor is measured (D145).
+        # Masks of 0 and 1 (D72): the whole tumor is measured (D145), or the scheme the checker
+        # was made with (the evaluation's ground truth). The real 3D models' masks hold tumor core
+        # and edema: the core is measured, as for the facts card (D178).
+        scheme = self._scheme if mask.labels == "binary" else Scheme(mask.labels)
         return mask_facts(
             voxels,
             affine,
-            self._scheme,
+            scheme,
             orientation_known=known,
             atlas=self._atlas if self._atlas is not None or not known else load_atlas(),
             thresholds=self._t,

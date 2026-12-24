@@ -40,7 +40,7 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import PASSWORD, add_user, audit_events, upload_study
+from tests.helpers import NO_3D, PASSWORD, add_user, audit_events, upload_study
 
 MASTER = bytes(range(32))
 OCTET = {"Content-Type": "application/octet-stream"}
@@ -169,7 +169,13 @@ def test_files_from_the_real_worker_share_one_grid(
         scan_id = upload_study(client, *synthetic.study_niftis(shape=(size, 14, 12)))
         process_scan(db, store, uuid.UUID(scan_id))
         body = client.get(f"/scans/{scan_id}").json()
-        assert body["analyzer"] == {"name": "mock-1", "mock": True, "files": [], "gate": None}
+        assert body["analyzer"] == {
+            "name": "mock-1",
+            "mock": True,
+            "files": [],
+            "gate": None,
+            **NO_3D,
+        }
         image_bytes = client.get(f"/scans/{scan_id}/image").content
         mask_response = client.get(f"/scans/{scan_id}/mask")
         if body["facts"]["tumor_present"]:
@@ -346,7 +352,7 @@ def test_the_result_names_its_own_model_not_the_current_one(
         db.add(Analysis(scan_id=scan.id, facts=card, model_name=name))
         db.commit()
         got = client.get(f"/scans/{scan.id}").json()["analyzer"]
-        assert got == {"name": name, "mock": mock, "files": [], "gate": None}
+        assert got == {"name": name, "mock": mock, "files": [], "gate": None, **NO_3D}
 
 
 # ---------------------------------------------------------------- sequences (D94)

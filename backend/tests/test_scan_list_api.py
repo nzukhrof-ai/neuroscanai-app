@@ -34,7 +34,7 @@ from app.worker.process import process_scan
 from app.worker.report_job import process_report
 from tests import synthetic
 from tests.conftest import ApiFactory
-from tests.helpers import PASSWORD, add_user, audit_events
+from tests.helpers import NO_3D, PASSWORD, add_user, audit_events
 
 MASTER = bytes(range(32))
 
@@ -113,7 +113,7 @@ def test_the_list_is_newest_first_and_only_your_own(client: TestClient, db: Sess
         "upload_format": "png",
         "input_type": "2d_image",
         "result": {"label": "glioma", "confidence": 0.9, "uncertain": False},
-        "analyzer": {"name": "mock-1", "mock": True, "files": [], "gate": None},
+        "analyzer": {"name": "mock-1", "mock": True, "files": [], "gate": None, **NO_3D},
         "report": None,
         "created_at": body["scans"][0]["created_at"],
         "finished_at": body["scans"][0]["finished_at"],

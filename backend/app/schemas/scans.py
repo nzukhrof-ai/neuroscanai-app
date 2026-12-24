@@ -125,6 +125,23 @@ class GateOut(BaseModel):
     threshold: float
 
 
+class SegmentationOut(BaseModel):
+    """How the 3D segmentation ran (D176, D178): setting A on a GPU, B on the CPU."""
+
+    setting: str
+    description: str
+    device: str
+    # Set when the GPU ran out of memory and the scan was run once more on the CPU.
+    note: str | None
+
+
+class VolumesOut(BaseModel):
+    """The 3D result's volumes (D171 answer 7): the facts card's volume_ml is the tumor core."""
+
+    tumor_core_ml: float
+    whole_tumor_ml: float
+
+
 class AnalyzerOut(BaseModel):
     name: str
     mock: bool
@@ -132,6 +149,12 @@ class AnalyzerOut(BaseModel):
     # gatekeeper's probability, shown also when the scan was not accepted (D156).
     files: list[ModelFileOut] = []
     gate: GateOut | None = None
+    # The real 3D models only (D178).
+    segmentation: SegmentationOut | None = None
+    volumes: VolumesOut | None = None
+    # Why a 3D result has no side and no regions, when that is not the missing orientation
+    # (that one is orientation_warning).
+    location_note: str | None = None
 
 
 class AnalyzersOut(BaseModel):
@@ -141,13 +164,37 @@ class AnalyzersOut(BaseModel):
     volume_3d: AnalyzerOut
 
 
+class _StoredLocation(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    verified: bool
+    reason: str | None = None
+
+
 class _StoredDetails(BaseModel):
-    """analyses.model_details as written by app/inference/real2d/predict.py."""
+    """analyses.model_details as written by app/inference/real2d/predict.py and
+    app/inference/real3d/predict.py (no gate for 3D yet; segmentation, volumes, location)."""
 
     model_config = ConfigDict(extra="ignore")
 
     files: list[ModelFileOut]
-    gate: GateOut
+    gate: GateOut | None = None
+    segmentation: SegmentationOut | None = None
+    volumes: VolumesOut | None = None
+    location: _StoredLocation | None = None
+
+
+# Why a 3D tumor has no side and regions (app/inference/real3d/predict.py LocationReason).
+NOT_ATLAS_GRID_NOTICE = (
+    "Side and regions cannot be verified for this scan: it is not on the brain atlas grid the "
+    "location check uses (SRI24, 240 x 240 x 155 at 1 mm). Registration to that grid is not "
+    "available yet."
+)
+LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE}
+GPU_OUT_OF_MEMORY_NOTICE = (
+    "The graphics card ran out of memory, so this scan was segmented once more on the processor "
+    "(setting B: 2 folds, left-right mirroring)."
+)
 
 
 def analyzer_out(analysis: Analysis) -> AnalyzerOut:
@@ -158,7 +205,19 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
         details = _StoredDetails.model_validate(analysis.model_details)
     except ValidationError:
         return out  # written by this code, so not expected; the result itself is still valid
-    return out.model_copy(update={"files": details.files, "gate": details.gate})
+    location = details.location
+    segmentation = details.segmentation
+    if segmentation is not None and segmentation.note:
+        segmentation = segmentation.model_copy(update={"note": GPU_OUT_OF_MEMORY_NOTICE})
+    return out.model_copy(
+        update={
+            "files": details.files,
+            "gate": details.gate,
+            "segmentation": segmentation,
+            "volumes": details.volumes,
+            "location_note": LOCATION_NOTES.get(location.reason or "") if location else None,
+        }
+    )
 
 
 class ScanUploadedOut(BaseModel):
@@ -191,6 +250,8 @@ class ScanOut(BaseModel):
     analyzer: AnalyzerOut | None
     # The state of the report about this result; null until one is asked for.
     report: ReportStatus | None
+    # While the scan is processing: the step it is at, in words (D178); null otherwise.
+    progress: str | None = None
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None
@@ -274,6 +335,22 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
+        progress=progress_text(scan),
         created_at=scan.created_at,
         finished_at=scan.finished_at,
     )
+
+
+# The steps of a scan the page shows (app/worker/process.py, app/inference/real3d/predict.py).
+PROGRESS_TEXT = {
+    "checking_files": "Checking the files",
+    "segmenting": "Segmenting: outlining the tumor",
+    "classifying": "Classifying the tumor type",
+    "measuring": "Measuring side, regions and volume",
+}
+
+
+def progress_text(scan: Scan) -> str | None:
+    if scan.status is not ScanStatus.PROCESSING or scan.progress_step is None:
+        return None
+    return PROGRESS_TEXT.get(scan.progress_step)

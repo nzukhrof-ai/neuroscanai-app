@@ -17,8 +17,19 @@ export interface AnalyzerInfo {
   mock: boolean;
   /** The real models only; empty for the mock and in lists. */
   files?: ModelFile[];
-  /** The gatekeeper's answer: a brain MRI if probability >= threshold. Null for the mock. */
+  /** The gatekeeper's answer: a brain MRI if probability >= threshold. Null for the mock and 3D. */
   gate?: { probability: number; threshold: number } | null;
+  /** The real 3D models (D178): how the segmentation ran; `note` set after a GPU memory failure. */
+  segmentation?: {
+    setting: string;
+    description: string;
+    device: string;
+    note: string | null;
+  } | null;
+  /** The real 3D models: the facts card's volume_ml is the tumor core; the whole tumor is beside it. */
+  volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null;
+  /** Why a 3D tumor has no side or regions, other than a missing orientation. */
+  location_note?: string | null;
 }
 
 /** GET /scans/analyzer: what new uploads are analysed with, by kind of upload. */
@@ -45,7 +56,8 @@ export interface StudyInfo {
 }
 
 export type TumorLabel = "glioma" | "meningioma" | "pituitary" | "no_tumor";
-export type Hemisphere = "left" | "right" | "bilateral" | "midline" | "cannot_verify";
+export type Hemisphere =
+  "left" | "right" | "bilateral" | "midline" | "cannot_verify";
 export type InputType = "3d_volume" | "2d_image";
 
 /** The facts card (CLAUDE.md). Every key is always there; null when it does not apply. */
@@ -53,7 +65,11 @@ export interface FactsCard {
   input_type: InputType;
   is_brain_mri: boolean;
   tumor_present: boolean | null;
-  tumor_type: { label: TumorLabel; confidence: number; uncertain: boolean } | null;
+  tumor_type: {
+    label: TumorLabel;
+    confidence: number;
+    uncertain: boolean;
+  } | null;
   hemisphere: Hemisphere | null;
   regions: string[] | null;
   volume_ml: number | null;
@@ -62,7 +78,8 @@ export interface FactsCard {
 
 export interface Scan {
   id: string;
-  status: "awaiting_files" | "queued" | "processing" | "done" | "failed" | "rejected";
+  status:
+    "awaiting_files" | "queued" | "processing" | "done" | "failed" | "rejected";
   upload_format: "dicom" | "dicom_zip" | "nifti" | "nifti_gz" | "png" | "jpeg";
   input_type: InputType | null;
   /** Null for a single upload. */
@@ -79,6 +96,8 @@ export interface Scan {
   analyzer: AnalyzerInfo | null;
   /** The state of the report about this result; null until one is asked for. */
   report: ReportStatus | null;
+  /** While processing: the step it is at, in words (D178). */
+  progress?: string | null;
   created_at: string;
   finished_at: string | null;
 }
@@ -86,7 +105,8 @@ export interface Scan {
 export type ReportStatus = "queued" | "processing" | "done" | "failed";
 
 /** About the location claims in a sentence only: side, region, volume (D115). */
-export type SentenceStatus = "verified" | "contradicted" | "cannot_verify" | "no_location_claim";
+export type SentenceStatus =
+  "verified" | "contradicted" | "cannot_verify" | "no_location_claim";
 
 /** One checkable statement, found by the claim extractor (backend/app/reports/claims.py, D131). */
 export interface ClaimCheck {
@@ -203,7 +223,8 @@ export interface ScanSummary {
 /** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
 export const NO_REPORT_DETAIL = "There is no report for this scan.";
 
-const SCAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SCAN_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Whether this is a scan id. Check ids from the address bar first: they become part of an API
@@ -220,19 +241,29 @@ function scanPath(id: string): string {
 
 export function scansApi(client: ApiClient = apiClient()) {
   return {
-    analyzer: async () => (await client.request<AnalyzersInfo>("GET", "/scans/analyzer")).data,
+    analyzer: async () =>
+      (await client.request<AnalyzersInfo>("GET", "/scans/analyzer")).data,
     /** One's own scans, newest first. */
-    list: async (options: ScanFilters & { limit: number; after?: string }, signal?: AbortSignal) => {
+    list: async (
+      options: ScanFilters & { limit: number; after?: string },
+      signal?: AbortSignal,
+    ) => {
       const params = new URLSearchParams({ limit: String(options.limit) });
       if (options.status) params.set("status", options.status);
       if (options.result) params.set("result", options.result);
       if (options.uncertain) params.set("uncertain", "true");
       if (options.after) params.set("after", options.after);
-      return (await client.request<ScanPage>("GET", `/scans?${params}`, { signal })).data;
+      return (
+        await client.request<ScanPage>("GET", `/scans?${params}`, { signal })
+      ).data;
     },
     summary: async (since: Date) =>
-      (await client.request<ScanSummary>("GET", `/scans/summary?${new URLSearchParams({ since: since.toISOString() })}`))
-        .data,
+      (
+        await client.request<ScanSummary>(
+          "GET",
+          `/scans/summary?${new URLSearchParams({ since: since.toISOString() })}`,
+        )
+      ).data,
     /** Deletes the scan with its result, report and files. There is no undo. */
     remove: async (id: string) => {
       await client.request<void>("DELETE", scanPath(id));
@@ -245,19 +276,36 @@ export function scansApi(client: ApiClient = apiClient()) {
       (await client.upload<UploadedScan>("/scans/studies", file, options)).data,
     /** The T2 of a waiting 3D study; the study is then analysed. */
     addT2: async (id: string, file: Blob, options?: PostFileOptions) =>
-      (await client.upload<UploadedScan>(`${scanPath(id)}/sequences/t2`, file, { ...options, method: "PUT" }))
-        .data,
+      (
+        await client.upload<UploadedScan>(
+          `${scanPath(id)}/sequences/t2`,
+          file,
+          { ...options, method: "PUT" },
+        )
+      ).data,
     get: async (id: string, signal?: AbortSignal) =>
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
-    image: async (id: string, signal?: AbortSignal) => client.download(`${scanPath(id)}/image`, signal),
+    image: async (id: string, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/image`, signal),
     /** Asks for the report. Harmless when there is one already; starts again after a failed one. */
     writeReport: async (id: string) =>
-      (await client.request<{ status: ReportStatus }>("POST", `${scanPath(id)}/report`)).data,
+      (
+        await client.request<{ status: ReportStatus }>(
+          "POST",
+          `${scanPath(id)}/report`,
+        )
+      ).data,
     report: async (id: string, signal?: AbortSignal) =>
-      (await client.request<ScanReport>("GET", `${scanPath(id)}/report`, { signal })).data,
-    reportPdf: async (id: string) => client.download(`${scanPath(id)}/report/pdf`),
+      (
+        await client.request<ScanReport>("GET", `${scanPath(id)}/report`, {
+          signal,
+        })
+      ).data,
+    reportPdf: async (id: string) =>
+      client.download(`${scanPath(id)}/report/pdf`),
     /** NIfTI (.nii.gz) on the image's grid. */
-    mask: async (id: string, signal?: AbortSignal) => client.download(`${scanPath(id)}/mask`, signal),
+    mask: async (id: string, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/mask`, signal),
   };
 }
