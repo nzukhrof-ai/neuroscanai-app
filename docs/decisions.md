@@ -2065,3 +2065,18 @@ Peak memory of the process: 3.6 GB (setting C, measured by the script; about 3.2
 Each mirrored copy costs one more full pass: time grows with folds x mirrored copies (1, 2, 4, 8). The CPU default is
 the owner's choice (step 1 report); the GPU is expected to run setting A in under a minute (measured on Ayesha's laptop
 later).
+
+**D175. The result shows the top class and the runner-up** (owner's request, 2026-12-24; M-3D step 4, then 2D).
+- The facts panel shows the two most likely classes with their confidence, for example "Most likely glioma (62%);
+  meningioma also possible (30%)." Uncertain results (below `UNCERTAIN_THRESHOLD`) keep the amber banner
+  "Uncertain — specialist review recommended", with this line directly under it; certain results show the same
+  line small under the confidence bar.
+- Numbers come from the stored probabilities (`analyses.model_details`, D157), not from the facts card: the card and the
+  report prompt do not change (the LLM sees only the top class, as now). Percentages are rounded down, so "30%" is never
+  more than the model gave, and the two shown never add to more than 100%.
+- "Calibrated" only where it is true. The 2D classifier is temperature-scaled on its validation set (T 0.611, D153), so
+  its line may say "calibrated confidence". The 3D classifier is plain softmax (no temperature in `cls3d_train.py` or
+  `results_cls3d.json`), so its line says "model confidence" until a temperature is fitted on its validation
+  predictions (an open point for the owner; it needs the validation outputs from the training run).
+- Same rule for 2D later: the 2D classifier has four classes, so its runner-up may be "no tumor"; the line then reads
+  "no tumor also possible (N%)".

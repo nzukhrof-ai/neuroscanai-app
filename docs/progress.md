@@ -938,10 +938,10 @@ Agreed answers (owner, 2026-12-24): see D171.
 
 | Step | State |
 |---|---|
-| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done in code and tests; timing: see below. Stops here for the owner's choice of the CPU setting |
+| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Waiting for the owner's choice of the CPU setting (D174) |
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Next |
 | 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Open |
-| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; screenshots for the design review | Open |
+| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Open |
 | 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Open |
 
 Step 1 notes:
