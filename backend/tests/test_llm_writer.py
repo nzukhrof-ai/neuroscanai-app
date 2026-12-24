@@ -385,8 +385,11 @@ def test_background_the_cited_passage_does_not_support_is_dropped_and_logged(
     assert [b.text for b in report.background] == [
         "Typically, gliomas show heterogeneous enhancement."
     ]
-    # also "qualifier_lost": its source sentence says "Some low-grade gliomas" (D169)
-    assert _drops(caplog) == ["background: unsupported_background, loose_match, qualifier_lost"]
+    # also "qualifier_lost": its source sentence says "Some low-grade gliomas" (D169), and so the
+    # subject is not the source's (D171-RAG)
+    assert _drops(caplog) == [
+        "background: unsupported_background, loose_match, qualifier_lost, subject_mismatch"
+    ]
     assert all("aggressive" not in r.getMessage() for r in caplog.records)
 
 
@@ -534,6 +537,7 @@ def test_the_c01_sentence_is_dropped_against_its_real_passage() -> None:
     assert rag_checks.background_problems(C01_SENTENCE, ["chunk_0043"], passages) == [
         "loose_match",
         "qualifier_lost",
+        "subject_mismatch",  # D171-RAG: "gliomas" for the source's "high-grade gliomas"
     ]
     # D170: a short summary of the 18-word source sentence no longer matches it both ways.
     assert rag_checks.background_problems(C01_SHORT, ["chunk_0043"], passages) == ["loose_match"]
@@ -552,16 +556,17 @@ HGG = "High-grade gliomas grow fast and are among the most aggressive brain tumo
     [
         # the c01 case in other words: the qualifier moved from the tumor word into the claim
         (HGG, "Typically, gliomas are high-grade and aggressive brain tumors [chunk_0001].",
-         ["qualifier_lost"]),
+         ["qualifier_lost", "subject_mismatch"]),
         (HGG, "Typically, high-grade gliomas are among the most aggressive brain tumors "
               "[chunk_0001].", []),
         ("Atypical meningiomas recur more often after surgery.",
          "Typically, meningiomas recur more often after surgery [chunk_0001].",
-         ["qualifier_lost"]),
+         ["qualifier_lost", "subject_mismatch"]),
         ("Atypical meningiomas recur more often after surgery.",
          "Typically, atypical meningiomas recur more often after surgery [chunk_0001].", []),
         ("Large pituitary adenomas compress the optic chiasm.",
-         "Typically, adenomas compress the optic chiasm [chunk_0001].", ["qualifier_lost"]),
+         "Typically, adenomas compress the optic chiasm [chunk_0001].",
+         ["qualifier_lost", "subject_mismatch"]),
         ("Large pituitary adenomas compress the optic chiasm.",
          "Typically, large pituitary adenomas compress the optic chiasm [chunk_0001].", []),
     ],
@@ -620,7 +625,10 @@ def test_qualifier_and_generalising_drops_are_logged_by_the_writer(
     assert [b.text for b in report.background] == [
         "Typically, gliomas show heterogeneous enhancement."
     ]
-    assert _drops(caplog) == ["background: overgeneralised", "background: qualifier_lost"]
+    assert _drops(caplog) == [
+        "background: overgeneralised",
+        "background: qualifier_lost, subject_mismatch",
+    ]
 
 
 # ------------------------------------------------------------------ D169 (prompt length)
@@ -890,3 +898,153 @@ def test_c24_background_with_a_place_is_dropped(caplog: pytest.LogCaptureFixture
         report = writer(model, lambda: lib).write(synthetic("c24")).report
     assert report.background == []
     assert "background: place word" in _drops(caplog)
+
+
+# ------------------------------------------------------------------ D171-RAG (subject, It/This)
+def _real_chunk(cid: str, title_start: str) -> str | None:
+    """A passage of the local library (git-ignored, paper text); None in CI or another build."""
+    path = Path(__file__).resolve().parents[2] / "ml" / "rag" / "chunks.jsonl"
+    if not path.is_file():
+        return None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        chunk = json.loads(line)
+        if chunk.get("id") == cid:
+            return (
+                str(chunk["text"]) if str(chunk.get("title", "")).startswith(title_start) else None
+            )
+    return None
+
+
+def test_the_two_sentences_of_the_rerun_are_dropped_against_their_real_passages() -> None:
+    hgg = _real_chunk("chunk_0043", "Advances of MR imaging in glioma")
+    pit = _real_chunk("chunk_0447", "Imaging of pituitary tumors")
+    if hgg is None or pit is None:
+        pytest.skip("needs the local library (ml/rag/chunks.jsonl, 614-chunk build)")
+    # The rerun's sentences, built here from the local passages, so no paper text is in the repo.
+    hgg_source = rag_checks.best_source_sentence("high-grade gliomas aggressive lethal", hgg)
+    claim = hgg_source[hgg_source.index("high-grade gliomas (HGGs)") :].rstrip(".")
+    redefined = claim.replace("(HGGs) are", "(HGGs) that are")
+    c16 = f"Typically, gliomas are {redefined} [chunk_0043]."
+    found = rag_checks.background_problems(c16, ["chunk_0043"], {"chunk_0043": hgg})
+    assert {"redefinition", "subject_mismatch"} <= set(found)
+    faithful = f"Typically, {claim} [chunk_0043]."  # the source's own subject: kept
+    assert rag_checks.background_problems(faithful, ["chunk_0043"], {"chunk_0043": hgg}) == []
+    # The pituitary sentence: its source sentence is "half of them" (the macroadenomas before).
+    half = rag_checks.best_source_sentence("approximately half fluid level cyst hemorrhage", pit)
+    tail = half[0].lower() + half[1:].split(" (")[0].replace(" has ", " have ")
+    pituitary = (
+        f"In general, pituitary adenomas often present as cystic masses, and {tail} [chunk_0447]."
+    )
+    found = rag_checks.background_problems(pituitary, ["chunk_0447"], {"chunk_0447": pit})
+    assert "refers_back" in found
+    alone = "Typically, pituitary adenomas often present as cystic masses [chunk_0447]."
+    assert "subject_mismatch" in rag_checks.background_problems(
+        alone, ["chunk_0447"], {"chunk_0447": pit}
+    )
+
+
+MACRO = (
+    "Lactotroph macroadenomas often show cystic change. About half of them contain a fluid level "
+    "from bleeding."
+)
+
+
+@pytest.mark.parametrize(
+    ("passage_text", "sentence", "problems"),
+    [
+        # 1: the subject lost the source subject's qualifier, and "X are <qualifier> X"
+        (HGG, "Typically, gliomas are high-grade gliomas that grow fast [chunk_0001].",
+         {"redefinition", "subject_mismatch"}),
+        (HGG, "Typically, high-grade gliomas grow fast [chunk_0001].", set()),
+        # a qualifier the source subject does not have is not added either
+        (HGG, "Typically, large high-grade gliomas grow fast [chunk_0001].",
+         {"subject_mismatch"}),
+        # 2: another tumor word as subject (the source is about macroadenomas)
+        (MACRO, "Typically, pituitary adenomas often show cystic change [chunk_0001].",
+         {"subject_mismatch"}),
+        (MACRO, "Typically, macroadenomas often show cystic change [chunk_0001].", set()),
+        # 2: "half of them" refers back to the sentence before
+        (MACRO, "In general, about half of macroadenomas contain a fluid level from bleeding "
+                "[chunk_0001].", {"refers_back"}),
+    ],
+)  # fmt: skip
+def test_the_subject_must_be_the_source_subject(
+    passage_text: str, sentence: str, problems: set[str]
+) -> None:
+    found = rag_checks.background_problems(sentence, ["chunk_0001"], {"chunk_0001": passage_text})
+    assert set(found) & {"redefinition", "subject_mismatch", "refers_back"} == problems
+
+
+@pytest.mark.parametrize(
+    ("sentence", "subject"),
+    [
+        ("Typically, gliomas are high-grade gliomas [chunk_0001].", "gliomas"),
+        ("Meningiomas typically appear as lobular masses.", "Meningiomas"),
+        ("In the context of glial tumors, high-grade gliomas (HGGs) are aggressive.",
+         "high-grade gliomas (HGGs)"),
+        ("Approximately half of them has a fluid level.", "Approximately half of them"),
+        ("Large pituitary adenomas compress the optic chiasm.", "Large pituitary adenomas"),
+        ("No verb here at all.", None),
+    ],
+)  # fmt: skip
+def test_the_subject_is_before_the_first_verb(sentence: str, subject: str | None) -> None:
+    parsed = rag_checks.sentence_subject(sentence)
+    assert (parsed[0] if parsed else None) == subject
+
+
+@pytest.mark.parametrize(
+    ("sentence", "rewritten"),
+    [
+        ("It is located in the left lobe.", "The tumor is located in the left lobe."),
+        ("It involves the frontal lobe.", "The tumor involves the frontal lobe."),
+        ("This mass lies in the midline.", "The tumor lies in the midline."),
+        ("This tumor is in the left hemisphere.", "The tumor is in the left hemisphere."),
+        ("This is consistent with a glioma.", "The tumor is consistent with a glioma."),
+        ("This finding is common.", None),
+        ("This, however, is rare.", None),
+    ],
+)  # fmt: skip
+def test_it_or_this_becomes_the_tumor(sentence: str, rewritten: str | None) -> None:
+    assert llm_writer._the_tumor(sentence) == rewritten
+
+
+def test_a_sentence_after_a_dropped_one_does_not_open_with_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel(
+        reply(
+            # the first is dropped (imaging detail), so "This finding" cannot be rewritten and is
+            # dropped too, and "It" after it is written about "The tumor"
+            ["The tumor shows ring enhancement.", "This finding is common.", "It is a glioma."],
+            ["It is a glioma."],  # nothing dropped before it: kept as written
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card()).report
+    assert report.findings[0] == "The tumor is a glioma."
+    # the model's sentences only: the app's own "It involves the ..." follows its own sentence
+    assert "It is a glioma." not in report.findings
+    assert "This finding is common." not in report.findings
+    assert report.impression[0] == "It is a glioma."
+    assert "findings: points to a dropped sentence" in _drops(caplog)
+
+
+def test_c26_it_after_the_dropped_type_sentence_names_the_tumor() -> None:
+    facts = synthetic("c26")
+    region = (facts.regions or [Region.FRONTAL_LOBE])[0].value
+    model = FakeModel(
+        reply(["The tumor is a meningioma.", f"It is located in the {region}."], ["Tumor."])
+    )
+    report = writer(model).write(facts).report
+    assert f"The tumor is located in the {region}." in report.findings
+    assert f"It is located in the {region}." not in report.findings
+
+
+def test_without_a_tumor_it_after_a_dropped_sentence_is_dropped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel(reply(["The scan shows no enhancement.", "It is normal."], ["Normal MRI."]))
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model, lambda: library()).write(card(label=TumorLabel.NO_TUMOR)).report
+    assert report.findings == [NO_TUMOR_FINDING]
+    assert "findings: points to a dropped sentence" in _drops(caplog)

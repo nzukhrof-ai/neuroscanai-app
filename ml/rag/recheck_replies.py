@@ -1,4 +1,4 @@
-"""recheck_replies.py - apply the app's current rules to stored model replies, without the LLM (D170).
+"""recheck_replies.py - apply the app's current rules to stored model replies, no LLM (D170).
 
     cd backend
     uv run python ../ml/rag/recheck_replies.py ../ml/rag/real_run/gpu
@@ -9,8 +9,11 @@ as the worker) instead of asking the model again. It reports per card what chang
 stored report: sentences dropped (with the rule), sentences added by the app, background kept or
 dropped, and contradicted sentences.
 
-The passages are found again with the app's search (D161: the query depends only on the tumor
-type), which needs the embedding model (nomic-embed-text) but not the language model. The library
+The passages are the ones the run sent (`passage_ids`, stored since D170), taken from the local
+library in the run's order: the search is not repeated, because the 4th passage of a near tie can
+differ between machines (D171-RAG: the pituitary search gave chunk_0447 on Ayesha's GPU and
+chunk_0461 on the owner's CPU). Older runs without `passage_ids` are searched again with the app's
+search, which needs the embedding model (nomic-embed-text) but not the language model. The library
 must be the rated one (614 chunks), as in real_run.py. Synthetic cards only (cards.json).
 
 Writes <run folder>/recheck.json (git-ignored with the run: it holds model text).
@@ -24,7 +27,7 @@ import re
 import sys
 import uuid
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +38,7 @@ os.environ["REPORT_WRITER"] = "rag-report-1"
 from app.core.config import Settings  # noqa: E402
 from app.inference.contract import FactsCard  # noqa: E402
 from app.rag.llm import LocalOllama  # noqa: E402
-from app.rag.search import Library  # noqa: E402
+from app.rag.search import MAX_PER_PAPER, Chunk, K, Library  # noqa: E402
 from app.reports.build import build_report  # noqa: E402
 from app.reports.contract import SentenceStatus  # noqa: E402
 from app.reports.llm_writer import LlmReportWriter  # noqa: E402
@@ -60,6 +63,23 @@ class Replay:
 
     def prompt_tokens(self, model: str, messages: Sequence[Mapping[str, str]]) -> int:
         return 0
+
+
+class StoredPassages(Library):
+    """The library, answering a search with the passages the run sent when they are known."""
+
+    fixed: list[str] | None = None
+
+    def retrieve(
+        self,
+        query: str,
+        k: int = K,
+        topics: Iterable[str] | None = None,
+        max_per_paper: int = MAX_PER_PAPER,
+    ) -> list[Chunk]:
+        if self.fixed is None:
+            return super().retrieve(query, k=k, topics=topics, max_per_paper=max_per_paper)
+        return [{**self.by_id[cid], "score": 0.0} for cid in self.fixed]
 
 
 class Drops(logging.Handler):
@@ -96,7 +116,7 @@ def main() -> None:
     if count != EXPECTED_CHUNKS:
         sys.exit(f"STOP: the library has {count} chunks, not {EXPECTED_CHUNKS}.")
     ollama = LocalOllama(settings.ollama_host, timeout_s=settings.report_llm_timeout_s)
-    library = Library.open(
+    library = StoredPassages.open(
         settings.rag_index_dir,
         settings.embed_model,
         lambda text: ollama.embed(settings.embed_model, text),
@@ -118,6 +138,7 @@ def main() -> None:
             rows.append({"id": cid, "skipped": f"written by {stored.get('written_by')}"})
             continue
         replay.reply = stored["raw_replies"][-1]
+        library.fixed = stored.get("passage_ids")
         drops.kinds.clear()
         new = build_report(writer, CHECKERS[DEFAULT_CHECKER](), facts_of(cards[cid]["card"]), None)
         old_report = stored["report"]
@@ -137,17 +158,17 @@ def main() -> None:
             if st is SentenceStatus.CONTRADICTED
         ]  # fmt: skip
         change["fallback"] = new.fallback.value if new.fallback else None
-        # Runs since D170 store the passages they sent; they must be the ones found again.
+        # Runs since D170 store the passages they sent; those are replayed (checked here).
         sent = stored.get("passage_ids")
-        change["passages_match"] = None if sent is None else sent == replay.passage_ids
-        if change["passages_match"] is False:
-            print(f"   WARNING: passages differ from the run ({sent} vs {replay.passage_ids})")
+        change["passages"] = "stored" if sent is not None else "searched again"
+        if sent is not None and sent != replay.passage_ids:
+            sys.exit(f"{cid}: replayed passages {replay.passage_ids} are not the stored {sent}")
         change["rules"] = list(drops.kinds)
         change["report"] = now
         rows.append(change)
         changed = any(change[k] for k in change if k.endswith(("_removed", "_added")))
-        print(f"{cid} {cards[cid]['note']}: {'changed' if changed else 'unchanged'}"
-              f"{' (fallback ' + change['fallback'] + ')' if change['fallback'] else ''}")  # fmt: skip
+        fell_back = f" (fallback {change['fallback']})" if change["fallback"] else ""
+        print(f"{cid} {cards[cid]['note']}: {'changed' if changed else 'unchanged'}{fell_back}")
         for part in ("findings", "impression", "background"):
             for s in change[f"{part}_removed"]:
                 print(f"   - {part}: {s}")
@@ -159,9 +180,7 @@ def main() -> None:
     summary = {
         "cards": len(rows),
         "rechecked": len(checked),
-        "changed": sum(
-            any(r[k] for k in r if k.endswith(("_removed", "_added"))) for r in checked
-        ),
+        "changed": sum(any(r[k] for k in r if k.endswith(("_removed", "_added"))) for r in checked),
         "rules": dict(Counter(k for r in checked for k in r["rules"]).most_common()),
         "background_before": sum(
             len(json.loads((run / f"{r['id']}.json").read_text("utf-8")).get("background", []))

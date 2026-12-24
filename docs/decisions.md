@@ -1981,6 +1981,54 @@ so the offline re-check of D170 waits for her run folder.
    Ayesha's 38 replies: waiting for her run folder. `real_run.py` now stores each card's passage ids, and the
    re-check warns if the search finds other ones.
 
+**D167 addendum 2. Ayesha's rerun with the D170 code** (2026-12-24, her run folder `ml/rag/real_run/gpu`, git-ignored).
+Same laptop. Settings as printed: fingerprint 52d919ef151c, timeout 600 s, num_ctx 4096, library 614 chunks, model
+warmed in 13.8 s. 38 of 38 written by the model, 0 fallback, 1 retry (invalid JSON once), median 25.4 s, slowest
+84.6 s, fastest 3.7 s, 15.6 min in all. Longest prompt 3,311 tokens, 0 trimmed. 229 model sentences, 136 kept,
+96 added by the app; 16 background sentences kept; 0 contradicted.
+
+**D171-RAG. Subject rule, "them", and "It"/"This" after a dropped sentence** (2026-12-24, owner's decision; "-RAG"
+because D171 onward is used on the 3D branch). No prompt or model change (fingerprint stays 52d919ef151c).
+Two of the 16 background sentences of the rerun were still unfaithful:
+- c16 "Typically, gliomas are high-grade gliomas (HGGs) that are among the most aggressive ...". Its source
+  sentence (chunk_0043) is about high-grade gliomas. D169's qualifier check passed it because it pools every
+  "glioma" of the sentence: the later "high-grade gliomas" covered the bare subject "gliomas".
+- c13, c29, c31, c32 "In general, pituitary adenomas often present as cystic masses, and approximately half of them
+  have a fluid-fluid level within the cyst, reflecting hemorrhage." Its source sentence in chunk_0447 (printed
+  locally, not copied here: paper text stays out of the repo) says that about half "of them" have a fluid-fluid
+  level; the sentence before it says that macroadenomas often present as cystic masses, in the paper's section on
+  one subtype (somatotroph adenomas). So the source is about macroadenomas of one subtype, and "them" points back to
+  them; it says nothing of pituitary adenomas in general. The refers-back list of D170 did not have "them".
+Rules (app/rag/checks.py, app/reports/llm_writer.py):
+1. Subject rule: the subject of a background sentence (the words before its first verb or frequency word, after
+   the last comma, without the opening "Typically,"/"In general,"; with no such word, the words up to a tumor word
+   among the first six) must have the same tumor word and the same qualifiers as the subject of its source sentence
+   (every tied best sentence); else "subject_mismatch". "Gliomas" for "high-grade gliomas", "pituitary adenomas"
+   for "macroadenomas" and "large high-grade gliomas" for "high-grade gliomas" are dropped. A source subject without
+   a tumor word ("Approximately half of them") is left to the refers-back rule. "X are <qualifier> X" ("gliomas are
+   high-grade gliomas") is dropped as "redefinition".
+2. Refers back also on them, their, it, its in the source sentence. The pituitary sentence is dropped
+   ("refers_back"); a version without the "half of them" part is dropped as "subject_mismatch".
+3. In findings and impression, a kept model sentence that opens with "It" or "This" right after a dropped sentence
+   is written about "The tumor": "It is located in the cerebellum." -> "The tumor is located in the cerebellum."
+   (also "This tumor/mass/lesion ...", and "This is/shows/suggests ..."). "This" + another noun ("This finding is
+   common.") cannot be rewritten safely and is dropped, logged "points to a dropped sentence"; so is any "It"/"This"
+   after a dropped sentence in a report without a tumor. The app's own "It involves the <region>." is unchanged: it
+   always follows the app's or a kept sentence about the tumor, and the CGVM tests and the page use that wording.
+4. `recheck_replies.py` now replays the passages the run sent (`passage_ids`) instead of searching again: the
+   pituitary search ranks chunk_0447 4th on Ayesha's GPU laptop and chunk_0461 on the owner's CPU (a near tie of
+   the embeddings on two machines), so a repeated search turned her pituitary sentence into a false "bad_id". With
+   her passages, the D170 code reproduces all 38 of her reports exactly (0 changes). Runs without `passage_ids`
+   are searched again as before.
+Re-check of her 38 replies with these rules: 6 change, 32 unchanged. c13, c29, c31, c32 lose the pituitary sentence
+(refers_back); c16 loses the high-grade-glioma sentence (redefinition, subject_mismatch); c26 "It is located in the
+cerebellum." (after the dropped "The tumor is a meningioma.", uncertain) becomes "The tumor is located in the
+cerebellum.". Background 16 -> 11: the meningioma sentence in 9 cards and "high-grade gliomas are among the most
+aggressive ..." in c05 and c11 stay; their subjects are the source's. 0 contradicted, 0 fallback.
+Limit: the subject is found with a word list, not a parser; a sentence whose verb is not in the list and has no
+tumor word near the start gets no subject check (the other checks still apply). In the text her model wrote, the
+en dash of "fluid-fluid" is U+FFFD (a replacement character); it does not change any check.
+
 ## Phase 3 step 5: the 3D models in the app (2026-12-24)
 
 Branch `phase3-3d`, from `phase3-rag-integration` (rebased on `main` after the RAG pull request is merged). The RAG

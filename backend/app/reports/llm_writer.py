@@ -139,6 +139,16 @@ _PITUITARY_ALONE = re.compile(
     re.IGNORECASE,
 )
 _VOLUME_WORD = re.compile(r"\bvolumes?\b", re.IGNORECASE)
+# D171-RAG: a kept sentence that opens with "It" or "This" after a dropped sentence would point at
+# the dropped one: it is written about "The tumor" instead. "This" + another noun ("This finding")
+# cannot be rewritten safely and is dropped.
+_POINTS_BACK = re.compile(r"^(?:it|this)\b", re.IGNORECASE)
+_TO_THE_TUMOR = re.compile(
+    r"^(?:it|this(?:\s+(?:tumou?r|mass|lesion|neoplasm))?)(?=\s+(?:is|was|has|appears|may|could|"
+    r"can|might|seems|suggests|indicates|represents|shows|involves|measures|lies|extends|occupies|"
+    r"demonstrates|does|would)\b|\s+(?=[a-z]))",
+    re.IGNORECASE,
+)
 # Words that do not change what a sentence says, for finding duplicates (D170).
 _FILLER_WORDS = (
     "a an the is are was were be been there this that it seen present identified detected noted "
@@ -151,6 +161,24 @@ NEAR_DUPLICATE = 0.75  # share of words two sentences have in common (Jaccard) t
 def _pituitary_tumor(sentence: str) -> str:
     """Always "pituitary tumor": "The tumor is a pituitary." -> "... a pituitary tumor." (D170)."""
     return _PITUITARY_ALONE.sub(lambda m: f"{m.group(0)} tumor", sentence)
+
+
+def _the_tumor(sentence: str) -> str | None:
+    """ "It is in the left hemisphere." -> "The tumor is in the left hemisphere." (D171-RAG); None
+    when the sentence cannot be rewritten ("This finding is ..."). "It"/"This tumor" before any
+    word; "This" alone only before a verb."""
+    words = sentence.split(maxsplit=2)
+    if words[0].lower() == "it" or (
+        len(words) > 1 and words[1].lower() in {"tumor", "tumour", "mass", "lesion", "neoplasm"}
+    ):
+        rewritten = _TO_THE_TUMOR.sub("The tumor", sentence, count=1)
+    elif re.match(r"^this\s+(?:is|was|has|appears|may|could|can|might|seems|suggests|indicates|"
+                  r"represents|shows|involves|measures|lies|extends|occupies|demonstrates)\b",
+                  sentence, re.IGNORECASE):  # fmt: skip
+        rewritten = re.sub(r"^this", "The tumor", sentence, count=1, flags=re.IGNORECASE)
+    else:
+        return None
+    return rewritten if rewritten != sentence else None
 
 
 def _signature(sentence: str) -> frozenset[str]:
@@ -348,7 +376,7 @@ class LlmReportWriter(ReportWriter):
         stated: set[str] = set()
 
         def keep(items: list[str], where: str) -> list[str]:
-            kept = []
+            kept: list[str] = []
             # The disclaimer is three sentences: take it out before splitting (the app adds it).
             disclaimer = re.compile(re.escape(rag_checks.DISCLAIMER), re.IGNORECASE)
             cleaned = []
@@ -357,42 +385,54 @@ class LlmReportWriter(ReportWriter):
                 if without != " ".join(item.split()):
                     draft.dropped.append(f"{where}: disclaimer")
                 cleaned.append(without)
+            after_drop = False  # the sentence before this one was dropped (D171-RAG)
             for sentence in map(_pituitary_tumor, _sentences(cleaned)):
-                lowered = sentence.lower()
-                if rag_checks.DISCLAIMER.lower() in lowered:
-                    draft.dropped.append(f"{where}: disclaimer")
-                elif rag_checks.IMAGING_TERMS.search(sentence):
-                    draft.dropped.append(f"{where}: imaging detail")
-                elif "cannot be determined" in lowered or lowered.startswith(
-                    UNCERTAIN_LINE.lower().rstrip(".")
-                ):
-                    draft.dropped.append(f"{where}: prompt wording replaced")
-                elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
-                    # Low confidence is never shown as final (CLAUDE.md, D170)
-                    draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")
-                elif (
-                    facts.tumor_present
-                    and facts.input_type is InputType.IMAGE_2D
-                    and _VOLUME_WORD.search(sentence)
-                ):
-                    draft.dropped.append(f"{where}: volume on a 2D image (the app's sentence)")
-                elif not facts.tumor_present and (
-                    claims.extract(sentence) or claims.names_place_word(sentence)
-                ):
-                    draft.dropped.append(f"{where}: place or size without a tumor")
-                else:
-                    ok, said = rules.confirms(sentence)
-                    if not ok:
-                        draft.dropped.append(f"{where}: claim not on the facts card")
-                        continue
-                    ended = _with_period(sentence)
-                    if ended is None or len(ended) > 500 or not ended.isprintable():
-                        draft.dropped.append(f"{where}: not a valid sentence")
-                        continue
-                    stated.update(said)
-                    kept.append(ended)
+                count = len(draft.dropped)
+                keep_one(sentence, where, after_drop, kept)
+                after_drop = len(draft.dropped) > count
             from_model.update(kept)
             return kept
+
+        def keep_one(sentence: str, where: str, after_drop: bool, kept: list[str]) -> None:
+            if after_drop and _POINTS_BACK.match(sentence):
+                rewritten = _the_tumor(sentence) if facts.tumor_present else None
+                if rewritten is None:
+                    draft.dropped.append(f"{where}: points to a dropped sentence")
+                    return
+                sentence = rewritten
+            lowered = sentence.lower()
+            if rag_checks.DISCLAIMER.lower() in lowered:
+                draft.dropped.append(f"{where}: disclaimer")
+            elif rag_checks.IMAGING_TERMS.search(sentence):
+                draft.dropped.append(f"{where}: imaging detail")
+            elif "cannot be determined" in lowered or lowered.startswith(
+                UNCERTAIN_LINE.lower().rstrip(".")
+            ):
+                draft.dropped.append(f"{where}: prompt wording replaced")
+            elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
+                # Low confidence is never shown as final (CLAUDE.md, D170)
+                draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")
+            elif (
+                facts.tumor_present
+                and facts.input_type is InputType.IMAGE_2D
+                and _VOLUME_WORD.search(sentence)
+            ):
+                draft.dropped.append(f"{where}: volume on a 2D image (the app's sentence)")
+            elif not facts.tumor_present and (
+                claims.extract(sentence) or claims.names_place_word(sentence)
+            ):
+                draft.dropped.append(f"{where}: place or size without a tumor")
+            else:
+                ok, said = rules.confirms(sentence)
+                if not ok:
+                    draft.dropped.append(f"{where}: claim not on the facts card")
+                    return
+                ended = _with_period(sentence)
+                if ended is None or len(ended) > 500 or not ended.isprintable():
+                    draft.dropped.append(f"{where}: not a valid sentence")
+                    return
+                stated.update(said)
+                kept.append(ended)
 
         from_model: set[str] = set()
 
