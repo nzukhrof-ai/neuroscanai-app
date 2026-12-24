@@ -56,6 +56,7 @@ from app.reports.registry import CHECKERS, DEFAULT_CHECKER, make_writer  # noqa:
 OUT = HERE / "real_run"
 EXPECTED_CHUNKS = 614  # the rated library (D164, A7)
 CITATION = re.compile(r"\s*\[[^\]]*\]")
+PASSAGE_ID = re.compile(r"^\[(chunk_\d{4})\]", re.MULTILINE)
 
 
 class Recording:
@@ -66,10 +67,12 @@ class Recording:
         self.replies: list[str] = []
         self.chat_seconds: list[float] = []
         self.prompt_counts: list[int] = []
+        self.passage_ids: list[str] = []
 
     def chat_json(
         self, model: str, messages: Sequence[Mapping[str, str]], options: Mapping[str, Any]
     ) -> str:
+        self.passage_ids = PASSAGE_ID.findall(messages[-1]["content"])  # as sent (D170)
         start = time.perf_counter()
         try:
             reply = self.client.chat_json(model, messages, options)
@@ -130,6 +133,7 @@ def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, dro
     rec.replies.clear()
     rec.chat_seconds.clear()
     rec.prompt_counts.clear()
+    rec.passage_ids = []
     drops.kinds.clear()
     drops.trimmed = 0
     facts = facts_of(entry["card"])
@@ -154,6 +158,7 @@ def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, dro
         "retried": len(rec.replies) > 1,
         "prompt_tokens": rec.prompt_counts[-1] if rec.prompt_counts else None,  # as sent
         "prompt_trimmed": drops.trimmed,  # passages left out to fit (D169)
+        "passage_ids": list(rec.passage_ids),  # for recheck_replies.py (D170)
         "model_sentences": len(wrote) if not stored.fallback else 0,
         "kept_sentences": len(kept) if not stored.fallback else 0,
         "added_by_app": len(final) - len(kept) if not stored.fallback else len(final),

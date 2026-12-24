@@ -18,6 +18,11 @@
      of its content words must be in the passage it cites, or it is dropped as
      "unsupported_background" (D168);
    - every kept sentence ends with a period (D168);
+   - an uncertain result: no model sentence may name the tumor type as a fact; the app's "The
+     appearance suggests ... (model confidence N%)." and "The result suggests ..." are used (D170);
+   - "pituitary" alone becomes "pituitary tumor"; on a 2D image the model's volume sentences give
+     way to the app's; duplicate or near-duplicate sentences in a section are dropped, the app's
+     own sentence kept (D170);
    - every dropped sentence is logged with its rule, also background in a report without a tumor.
 5. Fallback (D163, D165): when the model is not available, times out, answers invalid JSON twice,
    the library cannot be opened, or the result breaks the report format, the mock writer writes the
@@ -126,6 +131,60 @@ def _with_period(sentence: str) -> str | None:
     if text.endswith("?"):
         return None
     return text if text.endswith(".") else text.rstrip(" !;:,") + "."
+
+
+_PITUITARY_ALONE = re.compile(
+    r"\bpituitary\b(?!\s+(?:tumou?rs?|adenomas?|macroadenomas?|microadenomas?|glands?|region|"
+    r"fossa|stalk|lesions?|mass(?:es)?|apoplexy|carcinomas?|neoplasms?)\b)",
+    re.IGNORECASE,
+)
+_VOLUME_WORD = re.compile(r"\bvolumes?\b", re.IGNORECASE)
+# Words that do not change what a sentence says, for finding duplicates (D170).
+_FILLER_WORDS = (
+    "a an the is are was were be been there this that it seen present identified detected noted "
+    "visible observed evident found shown located by model on in of"
+)
+_FILLER = frozenset(_FILLER_WORDS.split())
+NEAR_DUPLICATE = 0.75  # share of words two sentences have in common (Jaccard) to count as one
+
+
+def _pituitary_tumor(sentence: str) -> str:
+    """Always "pituitary tumor": "The tumor is a pituitary." -> "... a pituitary tumor." (D170)."""
+    return _PITUITARY_ALONE.sub(lambda m: f"{m.group(0)} tumor", sentence)
+
+
+def _signature(sentence: str) -> frozenset[str]:
+    words = (w.strip(".") for w in re.findall(r"[a-z0-9.%]+", sentence.lower()))
+    return frozenset(w for w in words if w and w not in _FILLER)
+
+
+def _same(a: frozenset[str], b: frozenset[str]) -> bool:
+    """Exact or near duplicates ("No tumor is seen." / "No tumor is present."); a different
+    number never is."""
+    if a == b:
+        return True
+    numbers = {w for w in a | b if any(c.isdigit() for c in w)}
+    if numbers - (a & b) or min(len(a), len(b)) < 3:
+        return False
+    return len(a & b) / len(a | b) >= NEAR_DUPLICATE
+
+
+def _dedupe(
+    sentences: list[str], from_model: set[str], where: str, dropped: list[str]
+) -> list[str]:
+    """Drops a model sentence that repeats an app sentence or an earlier sentence of the same
+    section; the app's own sentences are always kept (D170)."""
+    app = [_signature(s) for s in sentences if s not in from_model]
+    out: list[str] = []
+    seen: list[frozenset[str]] = []
+    for sentence in sentences:
+        sig = _signature(sentence)
+        if sentence in from_model and any(_same(sig, other) for other in [*app, *seen]):
+            dropped.append(f"{where}: duplicate")
+            continue
+        out.append(sentence)
+        seen.append(sig)
+    return out
 
 
 def _percent(confidence: float) -> int:
@@ -298,7 +357,7 @@ class LlmReportWriter(ReportWriter):
                 if without != " ".join(item.split()):
                     draft.dropped.append(f"{where}: disclaimer")
                 cleaned.append(without)
-            for sentence in _sentences(cleaned):
+            for sentence in map(_pituitary_tumor, _sentences(cleaned)):
                 lowered = sentence.lower()
                 if rag_checks.DISCLAIMER.lower() in lowered:
                     draft.dropped.append(f"{where}: disclaimer")
@@ -308,6 +367,15 @@ class LlmReportWriter(ReportWriter):
                     UNCERTAIN_LINE.lower().rstrip(".")
                 ):
                     draft.dropped.append(f"{where}: prompt wording replaced")
+                elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
+                    # Low confidence is never shown as final (CLAUDE.md, D170)
+                    draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")
+                elif (
+                    facts.tumor_present
+                    and facts.input_type is InputType.IMAGE_2D
+                    and _VOLUME_WORD.search(sentence)
+                ):
+                    draft.dropped.append(f"{where}: volume on a 2D image (the app's sentence)")
                 elif not facts.tumor_present and (
                     claims.extract(sentence) or claims.names_place_word(sentence)
                 ):
@@ -323,7 +391,10 @@ class LlmReportWriter(ReportWriter):
                         continue
                     stated.update(said)
                     kept.append(ended)
+            from_model.update(kept)
             return kept
+
+        from_model: set[str] = set()
 
         findings = keep(list(raw["findings"]), "findings")
         impression = keep(list(raw["impression"]), "impression")
@@ -338,6 +409,8 @@ class LlmReportWriter(ReportWriter):
             impression += [*NO_TUMOR_IMPRESSION]
             if kind.uncertain:
                 impression.insert(0, UNCERTAIN_NOTICE)
+            findings = _dedupe(findings, from_model, "findings", draft.dropped)
+            impression = _dedupe(impression, from_model, "impression", draft.dropped)
             return Report(findings=findings, impression=impression, sources=[], model=self.name)
 
         # Facts of the card that no kept sentence states, in the app's words.
@@ -368,9 +441,13 @@ class LlmReportWriter(ReportWriter):
                 f"(model confidence {_percent(kind.confidence)}%)."
             )
         if kind.uncertain:
+            if not any(claims.names_tumor_type(s) for s in impression):
+                impression.insert(0, f"The result suggests {_TYPES[kind.label.value]}.")
             impression.insert(0, UNCERTAIN_NOTICE)
         if SPECIALIST not in impression:
             impression.append(SPECIALIST)
+        findings = _dedupe(findings, from_model, "findings", draft.dropped)
+        impression = _dedupe(impression, from_model, "impression", draft.dropped)
 
         background, details = self._background(raw, draft)
         return Report(

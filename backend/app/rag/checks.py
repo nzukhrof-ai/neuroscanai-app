@@ -47,21 +47,31 @@ QUALIFIERS = re.compile(
 )
 
 # D169: a qualifier the passage writes before a tumor word must stay before it.
+# D170 adds the narrowing words of a subset ("cystic pituitary adenomas", "recurrent tumors").
 _QUALIFIER_WORDS = (
     r"(?:high|low|lower|higher)[- ]grade|(?:WHO\s+)?grade\s*(?:[1-4]|I{1,3}|IV)|"
-    r"atypical|anaplastic|malignant|benign|large|giant|small|p(?:a)?ediatric|childhood|adult|recurrent|diffuse|"
-    r"invasive|(?:non[- ]?)?functioning|(?:hormone[- ])?secreting|IDH[- ](?:mutant|wild[- ]?type)"
+    r"atypical|anaplastic|malignant|benign|large|giant|small|p(?:a)?ediatric|childhood|adult|"
+    r"recurrent|diffuse|invasive|(?:non[- ]?)?functioning|(?:hormone[- ])?secreting|"
+    r"IDH[- ](?:mutant|wild[- ]?type)|cystic|solid|necrotic|ha?emorrhagic|calcified|"
+    r"(?:non[- ]?)?enhancing|aggressive|multiple|residual|metastatic|incidental|(?:a)?symptomatic"
 )
+# The tumor types, and since D170 the general nouns a subset can narrow ("large tumors").
 _TUMOR_WORDS = (
     r"glioma|glioblastoma|astrocytoma|oligodendroglioma|meningioma|adenoma|macroadenoma|"
-    r"microadenoma"
+    r"microadenoma|tumou?r|lesion|neoplasm"
 )
-TUMOR_WORD = re.compile(rf"\b(?:{_TUMOR_WORDS})s?\b", re.IGNORECASE)
+_TUMOR_NOUN = rf"(?:(?:{_TUMOR_WORDS})s?|mass(?:es)?)"
+TUMOR_WORD = re.compile(rf"\b{_TUMOR_NOUN}\b", re.IGNORECASE)
 # The qualifier, then at most two other words ("large pituitary adenomas"), then the tumor word.
 QUALIFIED_TUMOR = re.compile(
-    rf"\b(?P<qual>{_QUALIFIER_WORDS})\s+(?:[\w-]+\s+){{0,2}}?(?P<tumor>(?:{_TUMOR_WORDS})s?)\b",
+    rf"\b(?P<qual>{_QUALIFIER_WORDS})\s+(?:[\w-]+\s+){{0,2}}?(?P<tumor>{_TUMOR_NOUN})\b",
     re.IGNORECASE,
 )
+# D170: a background sentence must closely match one source sentence in both directions: at least
+# this share of its content words in that sentence, and of that sentence's content words in it.
+BG_MATCH_BOTH_WAYS = 0.6
+# D170: a source sentence that refers back ("these tumors") is about something said before it.
+REFERS_BACK = re.compile(r"\b(?:these|this|such|those|they)\b", re.IGNORECASE)
 # D169: allowed in a background sentence only if the cited passage uses the same word.
 GENERALISING = (
     "typically", "usually", "generally", "commonly", "often", "most", "all", "always", "never",
@@ -143,8 +153,12 @@ def background_problems(
         src = " ".join(best_source_sentence(sentence, passage_text[i]) for i in ids)
         had = {m.group(0).lower() for m in QUALIFIERS.finditer(src)}
         kept = {m.group(0).lower() for m in QUALIFIERS.finditer(sentence)}
+        if not matches_both_ways(sentence, [passage_text[i] for i in ids]):
+            probs.append("loose_match")  # D170
         if had - kept or qualifier_moved(sentence, src):
             probs.append("qualifier_lost")
+        if REFERS_BACK.search(src):
+            probs.append("refers_back")  # D170: "these tumors ..." is about what came before
         passage = " ".join(passage_text[i] for i in ids)
         if generalising_words(sentence) - words_in(passage, GENERALISING):
             probs.append("overgeneralised")  # D169
@@ -152,8 +166,29 @@ def background_problems(
 
 
 def _tumor_noun(word: str) -> str:
-    """glioma, gliomas -> glioma (the tumor word without its plural)."""
-    return word.lower().removesuffix("s")
+    """gliomas -> glioma, masses -> mass, tumours -> tumor (the tumor word, singular)."""
+    lowered = word.lower().replace("tumour", "tumor")
+    return lowered.removesuffix("es") if lowered.endswith("masses") else lowered.removesuffix("s")
+
+
+def source_sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+
+
+def matches_both_ways(sentence: str, passages: Sequence[str]) -> bool:
+    """True when one sentence of the cited passages holds at least BG_MATCH_BOTH_WAYS of the
+    background sentence's content words, and the background sentence holds at least that share of
+    the source sentence's content words (D170): the meaning cannot drift from one sentence."""
+    mine = content_words(CHUNK_ID.sub("", sentence))
+    if not mine:
+        return False
+    for text in passages:
+        for source in source_sentences(text):
+            theirs = content_words(source)
+            shared = len(mine & theirs)
+            if theirs and min(shared / len(mine), shared / len(theirs)) >= BG_MATCH_BOTH_WAYS:
+                return True
+    return False
 
 
 def qualified_tumor_words(text: str) -> dict[str, set[str]]:

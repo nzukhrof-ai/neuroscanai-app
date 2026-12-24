@@ -591,6 +591,9 @@ def names_location(sentence: str) -> bool:
 # the midline words.
 _PLACE_WORD = re.compile(
     r"\b(?:left|right|bilateral(?:ly)?|midline|hemispher\w*|lobes?|lobar|"
+    # D170: places around the brain the region list does not name (B6 c24)
+    r"convexit(?:y|ies)|falx|falcine|tentori(?:um|al)|skull\s+base|sellar?|parasellar|"
+    r"suprasellar|intrasellar|cavernous\s+sinus(?:es)?|cerebellopontine|olfactory\s+groove|"
     + _alternatives(
         {w.lower() for words in REGION_WORDS.values() for w in words}
         | {str(r) for r in Region}

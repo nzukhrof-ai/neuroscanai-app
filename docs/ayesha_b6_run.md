@@ -127,8 +127,9 @@ stopped; do not change anything and do not run it again before we talk.
 
 Send these to the owner (by message, not in a commit):
 
-1. `ml\rag\real_run\gpu\summary.json` (one file). It holds the settings, the summary and one row per card with the
-   seconds per card. It has no raw model replies.
+1. The whole folder `ml\rag\real_run\gpu` as one zip (`summary.json` and the 38 card files). The card files keep
+   the model's raw replies, which the owner re-checks offline against the app's rules (`ml/rag/recheck_replies.py`,
+   D170); `summary.json` alone does not have them.
 2. The printed table: the 38 card lines and the summary at the end (copy from the PowerShell window).
 3. Seconds per card: already in `summary.json` (`seconds`, `chat_seconds` per row, `median_seconds`,
    `max_seconds`); nothing extra to do.
@@ -136,7 +137,7 @@ Send these to the owner (by message, not in a commit):
 5. Your machine: CPU, GPU model, RAM, Windows version, the Ollama version (`ollama -v`), and the chunk count from
    step 4.
 
-Do not send or commit the per-card files (`real_run\gpu\c01.json` and so on): they keep the model's raw replies,
-which may echo paper text. Do not commit anything from this run; the owner records the result.
+Send the zip only to the owner, privately: the card files may echo paper text. Do not commit or upload anything
+from this run anywhere else; the owner records the result.
 
 Decision support only. Not a diagnosis. Review by a qualified specialist is required.

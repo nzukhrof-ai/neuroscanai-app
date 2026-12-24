@@ -1935,3 +1935,48 @@ owner's decision on the D168 weak spot). No change to the prompt text or the mod
   characters, 3,275 tokens). With the rated library no prompt is trimmed.
 - `real_run.py` prints the library's chunk count and stops before running anything if it is not 614 (the rated
   library, D164); it also records each card's prompt tokens as sent and the number of trims.
+
+**D167 addendum. B6 on Ayesha's GPU laptop** (2026-12-24, numbers from the owner). i7-12650H, RTX 3050 Ti 4 GB,
+llama3.1:8b split 58% CPU / 42% GPU, 2.8 of 4 GB VRAM used. 38 of 38 reports written by the model, 0 fallback,
+median 25 s per card. Her stored replies are not on the owner's laptop (her guide asked for `summary.json` only),
+so the offline re-check of D170 waits for her run folder.
+
+**D170. Rules after the review of Ayesha's 38 reports** (2026-12-24, owner's decision). No prompt or model change
+(fingerprint stays 52d919ef151c).
+1. Uncertain result (`uncertain` true): a model sentence that names the tumor type (glioma, glioblastoma,
+   meningioma, pituitary, adenoma) is dropped, logged "tumor type stated as fact (uncertain)", even a hedged one
+   ("The appearance suggests a glioma."), so that only the app's wording remains: "The appearance suggests a <type>
+   (model confidence N%)." in the findings and "The result suggests a <type>." in the impression, after the
+   uncertain label. Low confidence is never shown as final (CLAUDE.md). Tested on c07, c16, c21, c26, c34, c36.
+   A certain result keeps the model's type sentence.
+2. Background faithfulness:
+   a. Two-way match: a background sentence is kept only if one sentence of the cited passage holds at least 60% of
+      its content words and it holds at least 60% of that sentence's content words; else "loose_match". In
+      practice a background sentence must stay close to one source sentence: a short summary of a long sentence is
+      dropped (the D169 "faithful" summary of chunk_0043 is now dropped; the source sentence itself, opened with
+      "Typically," is kept).
+   b. Refers back: dropped when its source sentence (the passage sentence sharing the most content words; on a
+      tie, every tied one) contains these, this, such, those or they; "refers_back". The glioma "difficult to
+      treat" sentence ("these tumors ...") is dropped.
+   c. Subset to general: the qualifier rule (D169, "qualifier_lost") now also knows the narrowing words cystic,
+      solid, necrotic, hemorrhagic, calcified, (non-)enhancing, aggressive, multiple, residual, metastatic,
+      incidental, (a)symptomatic, and the general nouns tumor, lesion, neoplasm, mass beside the tumor types:
+      "cystic pituitary adenomas ..." -> "pituitary adenomas often present as cystic masses" is dropped (here also
+      "overgeneralised" for "often" when the passage lacks it, and "loose_match").
+   d. Place words (all checks that use them: background, 2D or unknown-orientation findings, no-tumor findings):
+      convexity/convexities, falx, falcine, tentorium/tentorial, skull base, sella/sellar, parasellar, suprasellar,
+      intrasellar, cavernous sinus, cerebellopontine, olfactory groove (c24's background is dropped).
+3. "pituitary" alone in a model sentence becomes "pituitary tumor" ("The tumor is a pituitary." -> "The tumor is a
+   pituitary tumor."); "pituitary adenoma", "pituitary gland" and similar stay.
+4. Duplicates: on a 2D image every model sentence about volume is dropped (the app adds "The volume cannot be
+   measured on a 2D image."); within a section, a model sentence that repeats an app sentence or an earlier
+   sentence (same words after leaving out words like "is", "seen", "present", "identified", or at least 75% of
+   words shared, never with a different number) is dropped, "duplicate"; the app's own sentence is kept.
+   "No tumor is seen." and "No tumor is present." both give way to the app's "No tumor detected by the model."
+5. `ml/rag/recheck_replies.py`: today's rules applied to the stored replies of a run, without the language model
+   (the search runs again with the embedding model; the query depends only on the tumor type). Per card: sentences
+   removed and added, rules, background before and after, contradicted. On the 6 model-written reports of the CPU
+   run (D167): all 6 change; both c01 background sentences dropped (loose_match + qualifier_lost; loose_match +
+   refers_back); the model's "No tumor is seen." dropped as a duplicate in the 5 no-tumor reports; 0 contradicted.
+   Ayesha's 38 replies: waiting for her run folder. `real_run.py` now stores each card's passage ids, and the
+   re-check warns if the search finds other ones.

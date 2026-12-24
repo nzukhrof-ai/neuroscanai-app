@@ -20,6 +20,7 @@ from app.rag.llm import LlmUnavailableError
 from app.rag.prompt import MAX_PROMPT_TOKENS, UNCERTAIN_LINE
 from app.rag.search import IndexMismatchError
 from app.rag.tokens import UnsupportedTokenizerError
+from app.reports import claims, llm_writer
 from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
 from app.reports.llm_writer import (
@@ -30,7 +31,7 @@ from app.reports.llm_writer import (
 )
 from app.reports.mock import SPECIALIST, MockReportChecker, MockReportWriter
 from app.schemas.scans import UNCERTAIN_NOTICE
-from tests.test_reports import all_kinds_of_card, card, cards_with_sides, unused_mask
+from tests.test_reports import MASK, all_kinds_of_card, card, cards_with_sides, unused_mask
 
 PASSAGE_TEXT = (
     "Gliomas typically show heterogeneous enhancement and surrounding signal change on MRI. "
@@ -251,7 +252,8 @@ def test_no_tumor_gets_the_fixed_sentences_and_no_background_or_search() -> None
     written = writer(model, never).write(facts)
     report = written.report
     assert written.fallback is None
-    assert report.findings == ["No tumor is seen.", NO_TUMOR_FINDING]
+    # "No tumor is seen." repeats the app's fixed line, which is kept (D170)
+    assert report.findings == [NO_TUMOR_FINDING]
     assert report.impression == ["Normal MRI.", *NO_TUMOR_IMPRESSION]
     assert report.background == [] and report.sources == [] and report.source_details == []
     assert "PASSAGES:\n\n" in model.calls[0][1][1]["content"]  # the prompt got no passages
@@ -384,7 +386,7 @@ def test_background_the_cited_passage_does_not_support_is_dropped_and_logged(
         "Typically, gliomas show heterogeneous enhancement."
     ]
     # also "qualifier_lost": its source sentence says "Some low-grade gliomas" (D169)
-    assert _drops(caplog) == ["background: unsupported_background, qualifier_lost"]
+    assert _drops(caplog) == ["background: unsupported_background, loose_match, qualifier_lost"]
     assert all("aggressive" not in r.getMessage() for r in caplog.records)
 
 
@@ -427,7 +429,10 @@ def test_background_in_a_report_without_a_tumor_is_logged_with_its_rule(
     with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
         report = writer(model).write(card(label=TumorLabel.NO_TUMOR)).report
     assert report.background == []
-    assert _drops(caplog) == ["background: no tumor, bad_id", "background: no tumor, no_id"]
+    assert [d for d in _drops(caplog) if d.startswith("background")] == [
+        "background: no tumor, bad_id",
+        "background: no tumor, no_id",
+    ]
     assert all("normal" not in r.getMessage().lower() for r in caplog.records)
 
 
@@ -455,20 +460,26 @@ def test_every_kept_sentence_ends_with_a_period() -> None:
     model = FakeModel(
         reply(
             ["A glioma is present in the left frontal lobe", "The volume is 24.1 ml;"],
-            ["Glioma confirmed by the model!", "Glioma,"],
+            ["Glioma confirmed by the model!", "Findings are consistent with a glioma,"],
             ["Typically, gliomas show heterogeneous enhancement [chunk_0001]"],
         )
     )
-    report = writer(model).write(card(confidence=0.55)).report
+    report = writer(model).write(card()).report
     assert report.findings[:2] == [
         "A glioma is present in the left frontal lobe.",
         "The volume is 24.1 ml.",
     ]
-    assert report.impression[1:3] == ["Glioma confirmed by the model.", "Glioma."]
+    assert report.impression[:2] == [
+        "Glioma confirmed by the model.",
+        "Findings are consistent with a glioma.",
+    ]
     assert [b.text for b in report.background] == [
         "Typically, gliomas show heterogeneous enhancement."
     ]
-    # Every sentence but the app's uncertain label (fixed wording, CLAUDE.md) ends with a period.
+    assert all(s.endswith(".") for s in report.sentences())
+    # Uncertain: every sentence but the app's uncertain label (fixed wording, CLAUDE.md) too.
+    model = FakeModel(reply(["A tumor is present in the left frontal lobe"], ["Review it"]))
+    report = writer(model).write(card(confidence=0.55)).report
     assert report.impression[0] == UNCERTAIN_NOTICE
     assert all(s.endswith(".") for s in report.sentences() if s != UNCERTAIN_NOTICE)
 
@@ -495,7 +506,7 @@ def test_warm_loads_the_model_with_the_reports_context_size() -> None:
 
 # ------------------------------------------------------------------ D169 (qualifiers, generalising)
 C01_SENTENCE = "Typically, gliomas are high-grade and aggressive tumors [chunk_0043]."
-C01_FAITHFUL = (
+C01_SHORT = (
     "Typically, high-grade gliomas are among the most aggressive primary brain tumors [chunk_0043]."
 )
 
@@ -521,9 +532,16 @@ def test_the_c01_sentence_is_dropped_against_its_real_passage() -> None:
         pytest.skip("needs the local library (ml/rag/chunks.jsonl, 614-chunk build)")
     passages = {"chunk_0043": text}
     assert rag_checks.background_problems(C01_SENTENCE, ["chunk_0043"], passages) == [
-        "qualifier_lost"
+        "loose_match",
+        "qualifier_lost",
     ]
-    assert rag_checks.background_problems(C01_FAITHFUL, ["chunk_0043"], passages) == []
+    # D170: a short summary of the 18-word source sentence no longer matches it both ways.
+    assert rag_checks.background_problems(C01_SHORT, ["chunk_0043"], passages) == ["loose_match"]
+    # Its own source sentence, opened with "Typically," and cited, is kept: built here from the
+    # local passage, so no paper text is in the repository.
+    source = rag_checks.best_source_sentence(C01_SENTENCE, text).rstrip(".")
+    faithful = f"Typically, {source[0].lower()}{source[1:]} [chunk_0043]."
+    assert rag_checks.background_problems(faithful, ["chunk_0043"], passages) == []
 
 
 HGG = "High-grade gliomas grow fast and are among the most aggressive brain tumors in adults."
@@ -555,7 +573,7 @@ def test_a_qualifier_before_the_tumor_word_must_stay_there(
     assert rag_checks.background_problems(sentence, ["chunk_0001"], passages) == problems
 
 
-MENINGIOMA = "Meningiomas show a dural tail and most enhance on contrast MRI."
+MENINGIOMA = "Meningiomas show a dural tail. Most meningiomas enhance on contrast MRI."
 
 
 @pytest.mark.parametrize(
@@ -656,3 +674,219 @@ def test_a_prompt_that_cannot_be_counted_is_never_sent() -> None:
     written = writer(model).write(card())
     assert model.calls == []
     assert written.fallback is FallbackReason.MODEL_UNAVAILABLE
+
+
+# ------------------------------------------------------------------ D170 (review of the GPU run)
+CARDS = {
+    c["id"]: c["card"]
+    for c in json.loads(
+        (Path(__file__).resolve().parents[2] / "ml" / "rag" / "cards.json").read_text("utf-8")
+    )
+}
+
+
+def synthetic(card_id: str) -> FactsCard:
+    data = dict(CARDS[card_id])
+    three_d = data["tumor_present"] and data["input_type"] == "3d_volume"
+    data["mask_file"] = MASK if three_d else None
+    return FactsCard.model_validate_json(json.dumps(data))
+
+
+TYPE_AS_FACT = [
+    "The tumor is a glioma.",
+    "A meningioma is present.",
+    "The tumor is a pituitary.",
+    "The appearance suggests a glioma.",  # the model's own hedge goes too; the app's is used
+]
+
+
+@pytest.mark.parametrize("card_id", ["c07", "c16", "c21", "c26", "c34", "c36"])
+def test_an_uncertain_result_never_states_the_tumor_type_as_fact(
+    card_id: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    facts = synthetic(card_id)
+    kind = facts.tumor_type
+    assert kind is not None and kind.uncertain
+    model = FakeModel(
+        reply([*TYPE_AS_FACT, "A tumor is present."], ["Glioma identified.", "Tumor."])
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(facts).report
+    name = {"glioma": "a glioma", "meningioma": "a meningioma", "pituitary": "a pituitary tumor"}[
+        kind.label.value
+    ]
+    percent = int(kind.confidence * 100 + 1e-6)
+    assert f"The appearance suggests {name} (model confidence {percent}%)." in report.findings
+    assert report.impression[:2] == [UNCERTAIN_NOTICE, f"The result suggests {name}."]
+    named = [s for s in report.sentences() if claims.names_tumor_type(s)]
+    assert all(s.startswith(("The appearance suggests", "The result suggests")) for s in named)
+    assert "A tumor is present." in report.findings
+    assert _drops(caplog).count("findings: tumor type stated as fact (uncertain)") == 4
+    assert "impression: tumor type stated as fact (uncertain)" in _drops(caplog)
+
+
+def test_a_certain_result_keeps_the_models_type_sentence() -> None:
+    model = FakeModel(reply(["The tumor is a glioma."], ["Glioma identified."]))
+    report = writer(model).write(card()).report
+    assert report.findings[0] == "The tumor is a glioma."
+    assert report.impression[0] == "Glioma identified."
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("The tumor is a pituitary.", "The tumor is a pituitary tumor."),
+        ("Pituitary in the midline.", "Pituitary tumor in the midline."),
+        ("A pituitary adenoma is present.", "A pituitary adenoma is present."),
+        ("The pituitary tumor is in the midline.", "The pituitary tumor is in the midline."),
+    ],
+)
+def test_pituitary_is_always_a_pituitary_tumor(written: str, shown: str) -> None:
+    facts = card(label=TumorLabel.PITUITARY, hemisphere=Hemisphere.MIDLINE, regions=())
+    report = writer(FakeModel(reply([written], ["Review."]))).write(facts).report
+    assert report.findings[0] == shown
+
+
+def test_a_2d_report_uses_the_apps_volume_sentence_only(caplog: pytest.LogCaptureFixture) -> None:
+    model = FakeModel(
+        reply(["A glioma is present.", "The volume cannot be measured on this image."], ["Glioma."])
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card(input_type=InputType.IMAGE_2D)).report
+    volume = [s for s in report.findings if "volume" in s.lower()]
+    assert volume == ["The volume cannot be measured on a 2D image."]
+    assert "findings: volume on a 2D image (the app's sentence)" in _drops(caplog)
+
+
+def test_duplicates_in_a_section_are_dropped_and_the_apps_sentence_kept(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel(
+        reply(
+            ["No tumor is seen.", "No tumor is present."], ["No tumor.", "No tumor is identified."]
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model).write(card(label=TumorLabel.NO_TUMOR)).report
+    assert report.findings == [NO_TUMOR_FINDING]  # "No tumor detected by the model."
+    assert report.impression == ["No tumor.", *NO_TUMOR_IMPRESSION]
+    assert _drops(caplog).count("findings: duplicate") == 2
+    assert _drops(caplog).count("impression: duplicate") == 1
+    # A tumor report: the second of two near-identical model sentences goes.
+    model = FakeModel(reply(["A glioma is present.", "A glioma is seen."], ["Glioma."]))
+    report = writer(model).write(card()).report
+    assert report.findings[:2] == [
+        "A glioma is present.",
+        "A tumor is outlined in the left hemisphere.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("No tumor is seen.", "No tumor is present.", True),
+        ("The volume is 24.1 ml.", "The outlined volume is 24.1 ml.", True),
+        ("The volume is 24.1 ml.", "The volume is 24.0 ml.", False),  # numbers differ
+        ("A tumor is seen.", "No tumor is seen.", False),
+        (
+            "The glioma is in the left frontal lobe.",
+            "The glioma is in the right frontal lobe.",
+            False,
+        ),
+    ],
+)
+def test_near_duplicates(a: str, b: str, same: bool) -> None:
+    assert llm_writer._same(llm_writer._signature(a), llm_writer._signature(b)) is same
+
+
+HGG_LONG = (
+    "High-grade gliomas (HGGs) are among the most aggressive and lethal primary brain tumors, "
+    "posing significant diagnostic challenges."
+)
+
+
+@pytest.mark.parametrize(
+    ("passage_text", "sentence", "problem"),
+    [
+        # 2a, B6 c16: the meaning drifts from the one source sentence
+        (HGG_LONG, "Typically, gliomas are high-grade gliomas (HGGs) [chunk_0001].", "loose_match"),
+        # 2b: the source sentence refers back ("these tumors")
+        (
+            "Glioblastomas are common. These tumors remain difficult to treat due to their "
+            "infiltrative nature.",
+            "In general, gliomas remain difficult to treat due to their infiltrative nature "
+            "[chunk_0001].",
+            "refers_back",
+        ),
+        # 2c: the subset ("cystic") is made general
+        (
+            "Cystic pituitary adenomas present as masses with a fluid level.",
+            "Typically, pituitary adenomas often present as cystic masses [chunk_0001].",
+            "qualifier_lost",
+        ),
+        (
+            "Recurrent meningiomas grow faster after surgery.",
+            "Typically, meningiomas grow faster after surgery [chunk_0001].",
+            "qualifier_lost",
+        ),
+    ],
+)
+def test_background_must_match_one_source_sentence_faithfully(
+    passage_text: str, sentence: str, problem: str
+) -> None:
+    problems = rag_checks.background_problems(
+        sentence, ["chunk_0001"], {"chunk_0001": passage_text}
+    )
+    assert problem in problems
+
+
+def test_a_close_match_in_both_directions_is_kept() -> None:
+    passages = {"chunk_0001": HGG_LONG}
+    close = (
+        "Typically, high-grade gliomas (HGGs) are among the most aggressive and lethal primary "
+        "brain tumors, posing significant diagnostic challenges [chunk_0001]."
+    )
+    assert rag_checks.background_problems(close, ["chunk_0001"], passages) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Typically, meningiomas arise at the convexity.",
+        "Typically, meningiomas arise along the cerebral convexities.",
+        "In general, meningiomas attach to the falx.",
+        "Typically, meningiomas arise near the tentorium.",
+        "In general, meningiomas occur at the skull base.",
+        "Typically, adenomas grow from the sella.",
+        "Typically, adenomas are sellar masses.",
+        "In general, parasellar extension occurs.",
+        "Typically, adenomas invade the cavernous sinus.",
+        "Typically, adenomas show suprasellar growth.",
+        "In general, cerebellopontine angle tumors are schwannomas.",
+        "Typically, meningiomas arise in the olfactory groove.",
+    ],
+)
+def test_places_around_the_brain_are_place_words(sentence: str) -> None:
+    assert claims.names_place_word(sentence)
+
+
+def test_c24_background_with_a_place_is_dropped(caplog: pytest.LogCaptureFixture) -> None:
+    text = "Meningiomas commonly arise along the cerebral convexity."
+    chunks = [dict(c, text=text) if c["id"] == "chunk_0003" else c for c in CHUNKS]
+
+    class Ranked:
+        def rank(self, embedding: list[float], topics: frozenset[str] | None, n: int) -> list[str]:
+            return [c["id"] for c in chunks if not topics or c["topic"] in topics][:n]
+
+    lib = search.Library(chunks, Ranked(), lambda t: [1.0])
+    model = FakeModel(
+        reply(
+            ["A meningioma is present."],
+            ["Meningioma."],
+            ["Typically, meningiomas commonly arise along the cerebral convexity [chunk_0003]."],
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="app.reports.llm_writer"):
+        report = writer(model, lambda: lib).write(synthetic("c24")).report
+    assert report.background == []
+    assert "background: place word" in _drops(caplog)
