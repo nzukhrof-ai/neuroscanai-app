@@ -115,10 +115,10 @@ describe("a finished report", () => {
   });
 
   it("shows every notice before the text, and the disclaimer in the report itself", async () => {
-    const data = reportOf({ location_warning: "Why there is no side." });
+    const data = reportOf({ location_warning: "Why there is no side.", t2_warning: "The T2 is missing." });
     open({ [CALL]: () => data });
     const text = (await theReport()).textContent!;
-    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.location_warning]) {
+    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.location_warning, data.t2_warning]) {
       expect(text).toContain(notice!);
       expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Findings"));
     }

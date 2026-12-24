@@ -12,10 +12,12 @@ from app.inference.registry import is_mock
 from app.models import (
     Analysis,
     InputType,
+    MriSequence,
     ReportRecord,
     ReportStatus,
     Scan,
     ScanStatus,
+    T2State,
     UploadFormat,
 )
 from app.worker.errors import ErrorCode
@@ -28,6 +30,12 @@ BURNED_IN_NOTICE = (
     "Check the image before sharing it."
 )
 ORIENTATION_NOTICE = "This file does not record its orientation, so location cannot be verified."
+STUDY_MATCH_NOTICE = (
+    "These files do not record the patient or the study, so it could not be checked that the T1C "
+    "and the T2 belong to the same examination."
+)
+T2_NOTICE = "T2 is empty or missing; the outline may be less accurate."  # the owner's words, D181
+STUDY_WAIT_MINUTES = 30  # app/worker/sweep.py STUDY_WAIT
 
 # Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
 # from the file itself is ever shown. A test checks every code has a text.
@@ -40,6 +48,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
     ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
     ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
+    ErrorCode.STUDY_INCOMPLETE: (
+        f"The T2 file did not arrive within {STUDY_WAIT_MINUTES} minutes of the T1C, so the "
+        "3D study was deleted. Start the 3D study again with both files."
+    ),
     ErrorCode.MODEL_UNAVAILABLE: (
         "The analysis model is not available on this server. Ask the administrator to check the "
         "model files, then upload the scan again."
@@ -76,6 +88,25 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.ARCHIVE_TOO_LARGE: (
         "The archive unpacks to more than 1 GB or 2,000 files. Upload a smaller series."
     ),
+    ErrorCode.NEEDS_T2: (
+        "This is a 3D scan. A 3D analysis needs the T1C and the T2 of the same examination. "
+        "Start a 3D study and upload both files."
+    ),
+    ErrorCode.STUDY_NOT_3D: (
+        "One of the files is a 2D image. A 3D study needs two 3D volumes: the T1C and the T2."
+    ),
+    ErrorCode.STUDY_MISMATCH: (
+        "The T1C and T2 files record different patients or examinations. "
+        "Upload two series from the same examination."
+    ),
+    ErrorCode.STUDY_SAME_IMAGE: (
+        "The same series was uploaded as the T1C and as the T2. "
+        "Upload the T2 series as the second file."
+    ),
+    ErrorCode.STUDY_DIFFERENT_GRID: (
+        "The T1C and T2 are not on the same voxel grid (size, spacing, position or orientation "
+        "differ). Upload co-registered files, for example BraTS-preprocessed NIfTI."
+    ),
 }
 GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
 
@@ -96,6 +127,30 @@ class GateOut(BaseModel):
     threshold: float
 
 
+class SegmentationOut(BaseModel):
+    """How the 3D segmentation ran (D176, D178): setting A on a GPU, B on the CPU."""
+
+    setting: str
+    description: str
+    device: str
+    # Set when the GPU ran out of memory and the scan was run once more on the CPU.
+    note: str | None
+
+
+class VolumesOut(BaseModel):
+    """The 3D result's volumes (D171 answer 7): the facts card's volume_ml is the tumor core."""
+
+    tumor_core_ml: float
+    whole_tumor_ml: float
+
+
+class ClassOut(BaseModel):
+    """One class of the classifier with its probability (D175)."""
+
+    label: TumorLabel
+    probability: float
+
+
 class AnalyzerOut(BaseModel):
     name: str
     mock: bool
@@ -103,6 +158,17 @@ class AnalyzerOut(BaseModel):
     # gatekeeper's probability, shown also when the scan was not accepted (D156).
     files: list[ModelFileOut] = []
     gate: GateOut | None = None
+    # The real 3D models only (D178).
+    segmentation: SegmentationOut | None = None
+    volumes: VolumesOut | None = None
+    # Every class of the classifier, most likely first (D175); empty when it did not run. Both
+    # classifiers are calibrated (temperature-scaled, D153, D180); a 3D result from before D180
+    # says false; null without a classifier.
+    classes: list[ClassOut] = []
+    calibrated: bool | None = None
+    # Why a 3D result has no side and no regions, when that is not the missing orientation
+    # (that one is orientation_warning).
+    location_note: str | None = None
 
 
 class AnalyzersOut(BaseModel):
@@ -112,13 +178,51 @@ class AnalyzersOut(BaseModel):
     volume_3d: AnalyzerOut
 
 
+class _StoredLocation(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    verified: bool
+    reason: str | None = None
+
+
+class _StoredClassifier(BaseModel):
+    """Both store their temperature; the 3D models also say `calibrated` (false before D180)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    probabilities: dict[TumorLabel, float]
+    temperature: float | None = None
+    calibrated: bool | None = None
+
+
 class _StoredDetails(BaseModel):
-    """analyses.model_details as written by app/inference/real2d/predict.py."""
+    """analyses.model_details as written by app/inference/real2d/predict.py and
+    app/inference/real3d/predict.py (no gate for 3D, D183; segmentation, volumes, location)."""
 
     model_config = ConfigDict(extra="ignore")
 
     files: list[ModelFileOut]
-    gate: GateOut
+    gate: GateOut | None = None
+    segmentation: SegmentationOut | None = None
+    volumes: VolumesOut | None = None
+    classifier: _StoredClassifier | None = None
+    location: _StoredLocation | None = None
+
+
+# Why a 3D tumor has no side and regions (app/inference/real3d/predict.py LocationReason).
+NOT_ATLAS_GRID_NOTICE = (
+    "Side and regions cannot be verified for this scan, because it is not aligned to the brain "
+    "atlas the location check uses."
+)
+# Set by app/worker/process.py: the outline may be in the wrong place (D184).
+NO_T2_LOCATION_NOTICE = (
+    "Side and regions cannot be verified for this scan, because its T2 is empty or missing."
+)
+LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE, "no_t2": NO_T2_LOCATION_NOTICE}
+GPU_OUT_OF_MEMORY_NOTICE = (
+    "The graphics card ran out of memory, so this scan was segmented once more on the processor "
+    "(setting B: 2 folds, left-right mirroring)."
+)
 
 
 def analyzer_out(analysis: Analysis) -> AnalyzerOut:
@@ -129,7 +233,37 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
         details = _StoredDetails.model_validate(analysis.model_details)
     except ValidationError:
         return out  # written by this code, so not expected; the result itself is still valid
-    return out.model_copy(update={"files": details.files, "gate": details.gate})
+    location = details.location
+    classifier = details.classifier
+    classes: list[ClassOut] = []
+    calibrated: bool | None = None
+    if classifier is not None:
+        # sorted() keeps the stored order of equal ones, like the models' own choice of the top.
+        classes = [
+            ClassOut(label=label, probability=probability)
+            for label, probability in sorted(
+                classifier.probabilities.items(), key=lambda item: -item[1]
+            )
+        ]
+        calibrated = (
+            classifier.temperature is not None
+            if classifier.calibrated is None
+            else classifier.calibrated
+        )
+    segmentation = details.segmentation
+    if segmentation is not None and segmentation.note:
+        segmentation = segmentation.model_copy(update={"note": GPU_OUT_OF_MEMORY_NOTICE})
+    return out.model_copy(
+        update={
+            "files": details.files,
+            "gate": details.gate,
+            "segmentation": segmentation,
+            "volumes": details.volumes,
+            "classes": classes,
+            "calibrated": calibrated,
+            "location_note": LOCATION_NOTES.get(location.reason or "") if location else None,
+        }
+    )
 
 
 class ScanUploadedOut(BaseModel):
@@ -137,11 +271,24 @@ class ScanUploadedOut(BaseModel):
     status: ScanStatus
 
 
+class StudyOut(BaseModel):
+    """A 3D study (D177): its sequences, which it still waits for, and what could be checked."""
+
+    sequences: list[MriSequence]  # only the T1C when the study was started without a T2
+    waiting_for: list[MriSequence]
+    wait_minutes: int  # from the T1C's upload; then the study is deleted
+    # Set when the files could not show they are of the same patient and study (NIfTI).
+    match_warning: str | None
+    # Set when the study was analysed with an empty T2, or without one (D181).
+    t2_warning: str | None
+
+
 class ScanOut(BaseModel):
     id: uuid.UUID
     status: ScanStatus
     upload_format: UploadFormat
     input_type: InputType | None
+    study: StudyOut | None  # null for a single upload
     burned_in_text_warning: str | None
     orientation_warning: str | None
     error: str | None
@@ -151,6 +298,8 @@ class ScanOut(BaseModel):
     analyzer: AnalyzerOut | None
     # The state of the report about this result; null until one is asked for.
     report: ReportStatus | None
+    # While the scan is processing: the step it is at, in words (D178); null otherwise.
+    progress: str | None = None
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None
@@ -204,6 +353,27 @@ def is_uncertain(card: FactsCard | None) -> bool:
     return card is not None and card.tumor_type is not None and card.tumor_type.uncertain
 
 
+def t2_warning(scan: Scan) -> str | None:
+    """Shown on the result page, in the report and in its PDF (D181, D184)."""
+    return T2_NOTICE if scan.study_t2 in (T2State.EMPTY, T2State.MISSING) else None
+
+
+def study_out(scan: Scan) -> StudyOut | None:
+    if not scan.study_3d:
+        return None
+    waiting = scan.status is ScanStatus.AWAITING_FILES
+    return StudyOut(
+        sequences=[MriSequence.T1C]
+        if scan.study_t2 is T2State.MISSING
+        else [MriSequence.T1C, MriSequence.T2],
+        # The T1C starts a study, so a waiting study waits for its T2.
+        waiting_for=[MriSequence.T2] if waiting else [],
+        wait_minutes=STUDY_WAIT_MINUTES,
+        match_warning=STUDY_MATCH_NOTICE if scan.study_match_checked is False else None,
+        t2_warning=t2_warning(scan),
+    )
+
+
 def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None) -> ScanOut:
     """A scan with its result and everything that must be said next to it. The API and the data
     export both use this, so they say the same."""
@@ -213,6 +383,7 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         status=scan.status,
         upload_format=scan.upload_format,
         input_type=scan.input_type,
+        study=study_out(scan),
         burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
         orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
         error=error_message(scan.error_code),
@@ -220,6 +391,22 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
+        progress=progress_text(scan),
         created_at=scan.created_at,
         finished_at=scan.finished_at,
     )
+
+
+# The steps of a scan the page shows (app/worker/process.py, app/inference/real3d/predict.py).
+PROGRESS_TEXT = {
+    "checking_files": "Checking the files",
+    "segmenting": "Segmenting: outlining the tumor",
+    "classifying": "Classifying the tumor type",
+    "measuring": "Measuring side, regions and volume",
+}
+
+
+def progress_text(scan: Scan) -> str | None:
+    if scan.status is not ScanStatus.PROCESSING or scan.progress_step is None:
+        return None
+    return PROGRESS_TEXT.get(scan.progress_step)

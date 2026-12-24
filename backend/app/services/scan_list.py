@@ -20,14 +20,14 @@ Columns = TypeVarTuple("Columns")
 
 
 class StatusFilter(StrEnum):
-    ACTIVE = "active"  # waiting or being analysed
+    ACTIVE = "active"  # waiting for files (a 3D study), waiting, or being analysed
     DONE = "done"
     FAILED = "failed"
     REJECTED = "rejected"
 
 
 _STATUSES = {
-    StatusFilter.ACTIVE: (ScanStatus.QUEUED, ScanStatus.PROCESSING),
+    StatusFilter.ACTIVE: (ScanStatus.AWAITING_FILES, ScanStatus.QUEUED, ScanStatus.PROCESSING),
     StatusFilter.DONE: (ScanStatus.DONE,),
     StatusFilter.FAILED: (ScanStatus.FAILED,),
     StatusFilter.REJECTED: (ScanStatus.REJECTED,),

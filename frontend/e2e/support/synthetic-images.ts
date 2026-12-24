@@ -88,6 +88,32 @@ export function headVolume({ dims: [nx, ny, nz] }: HeadSize): { image: Float32Ar
   return { image, mask };
 }
 
+/**
+ * The same head as a 3D study: a T2 (fluid bright, white matter dark) and the two-part mask of the
+ * real 3D models: 1 tumor core, 2 a rim of edema round it.
+ */
+export function headStudy({ dims: [nx, ny, nz] }: HeadSize): { t2: Float32Array; labels: Uint8Array } {
+  const { image, mask } = headVolume({ dims: [nx, ny, nz], spacing: [1, 1, 1] });
+  const t2 = image.map((grey) => (grey > 780 ? 300 : grey > 200 ? 900 - grey : grey < 60 ? grey : 850));
+  const labels = Uint8Array.from(mask);
+  let i = 0;
+  for (let k = 0; k < nz; k += 1) {
+    for (let j = 0; j < ny; j += 1) {
+      for (let h = 0; h < nx; h += 1, i += 1) {
+        const [x, y, z] = [1 - (h + 0.5) / nx, 1 - (j + 0.5) / ny, 1 - (k + 0.5) / nz];
+        const rim =
+          ((x - TUMOR_3D[0]) / 0.13) ** 2 + ((y - TUMOR_3D[1] - 0.02) / 0.15) ** 2 + ((z - TUMOR_3D[2]) / 0.13) ** 2;
+        if (mask[i]) t2[i] = image[i]! < 500 ? 820 : 560;
+        else if (rim <= 1 && image[i]! > 380 && image[i]! < 700) {
+          labels[i] = 2;
+          t2[i] = 700;
+        }
+      }
+    }
+  }
+  return { t2, labels };
+}
+
 export function greyPng(pixels: Uint8Array, width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, "latin1"), data]);

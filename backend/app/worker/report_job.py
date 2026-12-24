@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.crypto import DecryptionError
 from app.core.time import utcnow
+from app.inference.registry import REAL_3D_ANALYZER
 from app.models import Analysis, FileKind, ReportRecord, ReportStatus, Scan
 from app.reports.build import InvalidReportError, build_report
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
@@ -86,7 +87,10 @@ def _mask_file(db: Session, store: FileStore, scan: Scan, analysis: Analysis) ->
         return None
     db.expunge(stored)  # read() is called after the transaction has ended
     return MaskFile(
-        path=store.path_for(stored.id), read=lambda: store.read_all(stored, max_bytes=MAX_3D_BYTES)
+        path=store.path_for(stored.id),
+        read=lambda: store.read_all(stored, max_bytes=MAX_3D_BYTES),
+        # The real 3D models store tumor core (1) and edema (2); older masks are 0 and 1 (D178).
+        labels="dataset501" if analysis.model_name == REAL_3D_ANALYZER else "binary",
     )
 
 

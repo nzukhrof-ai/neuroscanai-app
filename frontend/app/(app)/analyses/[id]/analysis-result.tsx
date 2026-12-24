@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DeleteScanDialog } from "@/components/scans/delete-scan-dialog";
 import { PageMessage } from "@/components/page-message";
@@ -13,16 +13,19 @@ import { ImageViewer } from "@/components/viewer/image-viewer";
 import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
-import type { Scan } from "@/lib/api/scans";
-import { elapsedText, scanSummary, whenText } from "@/lib/results/texts";
+import { scansApi, type Scan } from "@/lib/api/scans";
+import { classificationLine, elapsedText, scanSummary, whenText } from "@/lib/results/texts";
 import { isRunning, useScan } from "@/lib/results/use-scan";
-import { useScanImage } from "@/lib/results/use-scan-image";
+import { imageProblem, useScanImage } from "@/lib/results/use-scan-image";
 import { useWriteReport } from "@/lib/results/use-write-report";
 import { useSession } from "@/lib/session/session-provider";
+import { readSecondVolume, type GreyVolume } from "@/lib/viewer/volume-3d";
 
 import { FactsPanel } from "./facts-panel";
 
 const SLOW_AFTER_MS = 2 * 60 * 1000;
+/** A 3D study normally takes minutes, so it is called slow later. */
+const SLOW_STUDY_AFTER_MS = 20 * 60 * 1000;
 
 function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
   return (
@@ -88,22 +91,34 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
   }, []);
   const elapsed = now - Date.parse(scan.created_at); // from the server, so a reload does not restart it
   const queued = scan.status === "queued";
+  const waitingForT2 = scan.status === "awaiting_files";
+  const slow = elapsed > (scan.study ? SLOW_STUDY_AFTER_MS : SLOW_AFTER_MS);
 
   return (
-    <PageMessage title="Analysis in progress">
+    <PageMessage title={waitingForT2 ? "3D study waiting for its T2" : "Analysis in progress"}>
       <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
-          <p className="text-sm font-medium text-text">{queued ? "Waiting to be analysed" : "Analysing the scan"}</p>
+          <p className="text-sm font-medium text-text">
+            {stepText(scan)}
+          </p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">
             Elapsed time {elapsedText(elapsed)}
           </p>
         </div>
-        <p className="text-13 text-muted">
-          The result appears here by itself. You can also leave and open it from History later.
-        </p>
-        {elapsed > SLOW_AFTER_MS ? (
+        {waitingForT2 ? (
+          <p className="text-13 text-text">
+            The T1C has arrived, the T2 has not. Without the T2 the study is deleted{" "}
+            {scan.study?.wait_minutes ?? 30} minutes after the T1C was uploaded. To try again, start a new
+            analysis with both files.
+          </p>
+        ) : (
+          <p className="text-13 text-muted">
+            {scan.study ? "A 3D study usually takes several minutes. " : ""}The result appears here by itself. You can also leave and open it from History later.
+          </p>
+        )}
+        {slow && !waitingForT2 ? (
           <p className="text-13 text-text">
             {queued
               ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
@@ -127,27 +142,9 @@ function TestModelNotice({ scan }: { scan: Scan }) {
     <Alert tone="info">
       <AlertTitle>Test model</AlertTitle>
       <AlertDescription className="text-text">
-        This result was made by a test model ({scan.analyzer.name}). It has no medical meaning.
+        This result was made by a test model. It has no medical meaning.
       </AlertDescription>
     </Alert>
-  );
-}
-
-/** The real models that made this result, by name and version (D157). Nothing for the mock. */
-export function ModelsNote({ scan }: { scan: Scan }) {
-  const files = scan.analyzer?.files ?? [];
-  if (files.length === 0) return null;
-  const counts = new Map<string, number>();
-  for (const file of files) {
-    if (file.file.endsWith(".json")) continue; // the run's results file, not a model
-    const name = `${file.model} v${file.version}`;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} models)` : name));
-  return (
-    <p className="text-13 text-muted" data-testid="models-note">
-      Models: {names.join(", ")}. Their file checksums are stored with this result.
-    </p>
   );
 }
 
@@ -156,8 +153,25 @@ function noOutline(scan: Scan): boolean {
   return scan.facts?.tumor_present === true && scan.facts.mask_file === null;
 }
 
+/** A missing T2 cannot be shown, and an empty one is only black (D181). */
+function hasT2(scan: Scan): boolean {
+  return scan.study !== null && scan.study.t2_warning === null;
+}
+
 function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
+  const scans = useMemo(() => scansApi(client), [client]);
+  const { id } = scan;
+  const loadT2 = useCallback(
+    async (t1c: GreyVolume, signal: AbortSignal) => {
+      try {
+        return await readSecondVolume(await scans.imageT2(id, signal), t1c);
+      } catch (error) {
+        throw new Error(imageProblem(error), { cause: error }); // ready to show
+      }
+    },
+    [scans, id],
+  );
   if (state.state === "loading") {
     return (
       <ViewerMessage>
@@ -197,6 +211,8 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
           mask={state.picture.mask}
           noTumor={scan.facts?.tumor_present === false}
           oriented={scan.orientation_warning === null}
+          divided={Boolean(scan.analyzer?.volumes)}
+          loadT2={hasT2(scan) ? loadT2 : undefined}
         />
       ) : (
         <ImageViewer image={state.picture.image} mask={state.picture.mask} />
@@ -224,8 +240,16 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
         <Alert tone="warning">
           <AlertTitle>{scan.uncertain}</AlertTitle>
           <AlertDescription className="text-text">
-            The model is not confident enough for this result to stand on its own.
+            {scan.study?.t2_warning
+              ? "Without a usable T2, this result cannot stand on its own."
+              : "The model is not confident enough for this result to stand on its own."}
           </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {scan.study?.t2_warning ? (
+        <Alert tone="warning">
+          <AlertDescription className="text-text">{scan.study.t2_warning}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -243,11 +267,18 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
             <FactsPanel
               facts={scan.facts}
               disclaimer={scan.disclaimer}
-              orientationWarning={scan.orientation_warning}
+              orientationWarning={scan.orientation_warning ?? scan.analyzer?.location_note ?? null}
+              volumes={scan.analyzer?.volumes ?? null}
+              classification={classificationLine(scan.analyzer?.classes, scan.uncertain)}
             />
           ) : null}
           <TestModelNotice scan={scan} />
-          <ModelsNote scan={scan} />
+          {scan.study?.match_warning ? (
+            <Alert tone="info">
+              <AlertTitle>Same examination not confirmed</AlertTitle>
+              <AlertDescription className="text-text">{scan.study.match_warning}</AlertDescription>
+            </Alert>
+          ) : null}
           {scan.burned_in_text_warning ? (
             <Alert tone="info">
               <AlertTitle>Text in the image</AlertTitle>
@@ -307,7 +338,6 @@ function NotConfirmed({ client, scan }: { client: ApiClient; scan: Scan }) {
             image. There is no result for this scan.
           </p>
           <TestModelNotice scan={scan} />
-          <ModelsNote scan={scan} />
           <p className="text-text">{scan.disclaimer}</p>
         </div>
       </div>
@@ -338,12 +368,18 @@ function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
 }
 
 const ANNOUNCED: Record<Scan["status"], string> = {
+  awaiting_files: "Waiting for the T2 file",
   queued: "Waiting to be analysed",
   processing: "Analysing the scan",
   done: "Analysis finished",
   failed: "Analysis failed",
   rejected: "Scan not accepted",
 };
+
+/** What is happening now: the worker's step while it runs, otherwise the state. */
+function stepText(scan: Scan): string {
+  return (scan.status === "processing" && scan.progress) || ANNOUNCED[scan.status];
+}
 
 /** One scan from upload to result (DESIGN.md: viewer on the left, facts on the right). */
 export function AnalysisResult({ id }: { id: string }) {
@@ -385,7 +421,7 @@ export function AnalysisResult({ id }: { id: string }) {
     <>
       {/* Stays in the page while its content changes, so screen readers hear each step once. */}
       <p role="status" className="sr-only">
-        {state.state === "ready" ? ANNOUNCED[state.value.status] : ""}
+        {state.state === "ready" ? stepText(state.value) : ""}
       </p>
       {content}
     </>

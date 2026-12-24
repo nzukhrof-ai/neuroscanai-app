@@ -8,16 +8,22 @@ export function FactsPanel({
   facts,
   disclaimer,
   orientationWarning,
+  volumes = null,
+  classification = null,
 }: {
   facts: FactsCard;
   disclaimer: string;
   /** Why the location of a 3D scan cannot be verified, or null when it can. */
   orientationWarning: string | null;
+  /** The real 3D models' volumes: the whole tumor is shown beside the tumor core (D178). */
+  volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null;
+  /** The most likely type and the runner-up in words (D175). */
+  classification?: string | null;
 }) {
   const type = facts.tumor_type;
   if (!type) return null;
   const confidence = percent(type.confidence);
-  const location = locationFacts(facts);
+  const location = locationFacts(facts, volumes);
 
   return (
     <Panel title="Result">
@@ -26,7 +32,8 @@ export function FactsPanel({
           <p className="text-xl font-medium text-text" data-testid="tumor-type">
             {TUMOR_NAMES[type.label]}
           </p>
-          {type.uncertain ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
+          {/* The line below says it when there is one. */}
+          {type.uncertain && !classification ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
         </div>
         <div className="grid gap-1.5">
           <div className="flex justify-between text-13">
@@ -48,6 +55,11 @@ export function FactsPanel({
             />
           </div>
         </div>
+        {classification ? (
+          <p className="text-13 text-text" data-testid="classification">
+            {classification}
+          </p>
+        ) : null}
         {facts.tumor_present ? null : (
           <p className="text-13 text-muted">
             The model found no tumor in this scan, so there is no outline, location or volume. It can miss one.

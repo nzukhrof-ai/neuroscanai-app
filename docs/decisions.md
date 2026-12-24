@@ -2028,3 +2028,414 @@ aggressive ..." in c05 and c11 stay; their subjects are the source's. 0 contradi
 Limit: the subject is found with a word list, not a parser; a sentence whose verb is not in the list and has no
 tumor word near the start gets no subject check (the other checks still apply). In the text her model wrote, the
 en dash of "fluid-fluid" is U+FFFD (a replacement character); it does not change any check.
+
+## Phase 3 step 5: the 3D models in the app (2026-12-24)
+
+Branch `phase3-3d`, from `phase3-rag-integration` (rebased on `main` after the RAG pull request is merged). The RAG
+code is not changed in this step.
+
+**D171. Plan and the owner's answers** (2026-12-24).
+- A 3D study is T1C + T2 of the same patient (NIfTI or DICOM series). Both are checked (same patient where the files
+  can show it, same space); a missing T2 is refused with a clear message, never guessed (changed by D181). 2D uploads are unchanged.
+- Worker: nnU-Net (Dataset501, 2-fold ensemble) -> mask with labels 1 tumor core, 2 edema (D145), encrypted ->
+  tumor core and whole tumor volumes -> side and regions from the SRI24 map (D137 to D140) -> a 96 mm cube around the
+  PREDICTED tumor -> the 3D classifier. No tumor found: said so, the classifier is not run. Below 0.70: "Uncertain".
+- Model files outside the repository (`SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR`), checked by SHA-256 in
+  `app/inference/real3d/manifest.py` like the 2D models (D153); no fallback to the mock.
+- Owner's answers:
+  1. Honest numbers. nnU-Net was trained only on the "trainval" cases of prep3d `cases.csv`; the 474 "test" cases (the
+     classifier's locked test set) went to imagesTs/labelsTs and were seen by neither fold. Checked in
+     `ml/training/nnunet3d_kaggle.py` (test `test_the_locked_test_cases_are_not_in_the_nnunet_training_folders`): the
+     split is case by case from the same `cases.csv`. The local functional check uses three fold-0 validation cases,
+     labelled "fold-0 validation case" (each was trained on by fold 1, so the ensemble's number on them is not honest).
+     The honest end-to-end number (nnU-Net mask -> classifier) is run later on the locked test set; the owner provides
+     those cases.
+  2. Pituitary data: checked on PIT_90 (its fold-0 prediction file has the input's header): 251 x 201 x 172 voxels,
+     1 mm, RAS, sform only. Not the SRI24 grid (240 x 240 x 155), so pituitary scans get `cannot_verify` and no regions
+     until registration exists. Skull-stripping is checked once the T1C file is in `D:\testdata\3d` (cls3d_train.py
+     notes that the pituitary scans keep a band of non-brain tissue).
+  3. Registration to SRI24 is postponed (a later step, listed in progress.md). Other scans get no side and no regions;
+     the page says why.
+  4. 3D gate: the 2D gatekeeper is tried on 5 middle T1C slices of the 3 local cases; if it refuses any real BraTS case
+     it is dropped and the result says "no image gate for 3D; file and shape checks only".
+  5. Smallest tumor: connected pieces under 0.1 mL are removed before measuring; a whole tumor under 0.1 mL is "no
+     tumor".
+  6. Training code committed: `ml/training/cls3d_train.py`, `nnunet3d_kaggle.py`, `nnunet3d_colab.py`.
+  7. The facts card's `volume_ml` becomes the tumor core volume (the part CGVM measures, D140); the report must say
+     "tumor core volume" so a reader does not take it for the whole lesion. Both volumes are shown on the page.
+  8. An optional `gpu` dependency extra (CUDA torch) for Ayesha's laptop; the code uses the GPU when present, the CPU
+     otherwise; a GPU out-of-memory error runs the scan once on the CPU, logged and shown.
+
+**D172. New packages: nnunetv2 2.8.1 and MONAI; timm goes back to 1.0.22** (2026-12-24).
+- `nnunetv2==2.8.1`, exactly the version the folds were trained with (the Kaggle script installs it), so the app runs
+  nnU-Net's own preprocessing, sliding window and region handling instead of a copy. `monai>=1.5` (1.6.2) for the
+  classifier's DenseNet121, as in `cls3d_train.py`. 37 packages come with them (SimpleITK, scikit-image, pandas,
+  batchgenerators, dynamic-network-architectures, ...). pip-audit as in CI: no known vulnerabilities (the Pillow
+  ignore of D160 unchanged).
+- nnunetv2 2.8.1 needs dynamic-network-architectures 0.4.4, which requires timm below 1.0.23; the lock had 1.0.32.
+  Before accepting 1.0.22 the real 2D models were run under both versions on the same 6 pictures (noise, an ellipse,
+  4 axial slices of a BraTS case): the gatekeeper probability and all 4 class probabilities are bit-for-bit identical
+  (largest difference 0.0). No override is used.
+- timm 1.0.22 calls `torch.jit.interface`, which torch 2.15 deprecates; pytest turns every warning into an error, so
+  that one message is ignored by its exact text in `pyproject.toml` (remove when nnunetv2 allows a newer timm).
+  nnunetv2 ships no type information: mypy accepts its imports (`[[tool.mypy.overrides]]`), as for scipy.
+
+**D173. Checked loading of the 3D models** (2026-12-24; `app/inference/real3d/loading.py`).
+- SHA-256 first for all 7 nnU-Net files (plans, dataset, fingerprint, 2 checkpoints) and the 2 classifier files.
+- nnU-Net's checkpoints do not load with plain `weights_only=True`: their training log holds numpy numbers. Exactly
+  numpy's scalar and dtype types (`torch.serialization.get_unsafe_globals_in_checkpoint` lists only these two) are
+  allowed for that load; no code can run, anything else is still refused. nnU-Net's own loader uses
+  `weights_only=False` and imports the trainer class named in the checkpoint; the app does neither: the network is built
+  from plans.json with nnU-Net's standard builder. `nnUNetTrainer_NSA250` only sets 250 epochs and a checkpoint every 10
+  epochs (both training scripts), so the architecture is the standard one.
+- Each checkpoint must be the final one (epoch 250), name the trainer and `3d_fullres`, carry exactly the plans and
+  dataset description of the files beside it, and fit the network with every key (strict). dataset.json must say
+  channels T1C then T2, the region labels, regions order [2, 1] and the reorienting reader.
+- On the real files: both folds pass, mirroring allowed on all 3 axes, loading takes about 57 s on this laptop
+  (hashing about 500 MB plus importing torch, nnU-Net and MONAI).
+- Tests: `tests/test_real3d_loading.py` (a tiny nnU-Net plan and DenseNet121 with random weights, every refusal) and
+  `tests/test_real3d_local.py` (the real files, `RUN_REAL_MODELS=1`).
+
+**D174. Segmentation time on this laptop's CPU** (2026-12-24; `ml/evaluation/seg3d/time_inference.py`).
+Intel i5-8365U (4 cores, 8 threads, low-power laptop chip), 16 GB, no GPU; 4 torch threads (as the 2D process, D152).
+One case: BraTS-GLI-00000-000 from `BRATS_DIR` (240 x 240 x 155, 1 mm, T1C + T2). This case was probably in the
+training data, so its Dice is a sanity check of the code path, not a result. nnU-Net's sliding window, step 0.5,
+Gaussian weighting; models loaded once beforehand (57 s the first time, 3 s when the files are in the disk cache).
+
+| Setting | Time | Whole tumor / core (mL) | Dice vs label WT / TC | Dice vs A WT / TC |
+|---|---|---|---|---|
+| D 1 fold, no mirroring | 94 s (1.6 min) | 56.58 / 44.22 | 0.945 / 0.979 | 0.979 / 0.994 |
+| C 2 folds, no mirroring | 183 s (3.1 min); 170 s on a second run | 57.61 / 44.32 | 0.941 / 0.979 | 0.989 / 0.997 |
+| B 2 folds, left-right mirroring | 355 s (5.9 min) | 57.55 / 44.32 | 0.942 / 0.979 | 0.992 / 0.997 |
+| A 2 folds, mirroring on 3 axes (validation setting) | 1474 s (24.6 min) | 57.87 / 44.36 | 0.943 / 0.979 | (reference) |
+
+Peak memory of the process: 3.6 GB (setting C, measured by the script; about 3.2 GB seen from outside during D).
+Each mirrored copy costs one more full pass: time grows with folds x mirrored copies (1, 2, 4, 8). The CPU default is
+the owner's choice (step 1 report); the GPU is expected to run setting A in under a minute (measured on Ayesha's laptop
+later).
+
+**D175. The result shows the top class and the runner-up** (owner's request, 2026-12-24; M-3D step 4, then 2D).
+- The facts panel shows the two most likely classes with their confidence, for example "Most likely glioma (62%);
+  meningioma also possible (30%)." Uncertain results (below `UNCERTAIN_THRESHOLD`) keep the amber banner
+  "Uncertain — specialist review recommended", with this line directly under it; certain results show the same
+  line small under the confidence bar.
+- Numbers come from the stored probabilities (`analyses.model_details`, D157), not from the facts card: the card and the
+  report prompt do not change (the LLM sees only the top class, as now). Percentages are rounded down, so "30%" is never
+  more than the model gave, and the two shown never add to more than 100%.
+- "Calibrated" only where it is true. The 2D classifier is temperature-scaled on its validation set (T 0.611, D153), so
+  its line may say "calibrated confidence". The 3D classifier is plain softmax (no temperature in `cls3d_train.py` or
+  `results_cls3d.json`), so its line says "model confidence" until a temperature is fitted on its validation
+  predictions (an open point for the owner; it needs the validation outputs from the training run).
+- Same rule for 2D later: the 2D classifier has four classes, so its runner-up may be "no tumor"; the line then reads
+  "no tumor also possible (N%)".
+
+**D176. Owner's answers to the step 1 questions; the two scripts added by the owner checked** (2026-12-24).
+1. Segmentation setting: on the CPU setting B of D174 (2 folds, left-right mirroring only, about 6 min); with a GPU
+   setting A (2 folds, mirroring on 3 axes, as validated). The setting used is stored with every result
+   (`analyses.model_details`) and shown with it. The demo runs on Ayesha's RTX 3050 Ti (setting A).
+2. Classifier: `ml/training/cls3d_train_tumoronly.py` is the script behind `cls3d_tumoronly`, run with
+   `NSA_TUMOR_ONLY=5`. Its only changes against `cls3d_train.py`: the `NSA_IN` input folder, `weights_only` on the two
+   loads, the results text, and one line in the data loader. The app copies its preprocessing exactly (step 3):
+   T1C and mask turned to the closest RAS orientation; resampled to 1 mm (linear for the image, nearest for the mask)
+   only if a voxel side differs from 1 mm by more than 0.05; brain = voxels above 0; z-score over the brain, 0 outside;
+   centre = the rounded mean position of the whole-tumor voxels (labels above 0); padded by 56 voxels, a 112 cube cut
+   round the centre and stored as float16; the central 96 cube taken (offset 8, no shift at test time); then
+   `x * binary_dilation(m > 0, iterations=5)` on that 96 cube (scipy's default cross: everything within 5 steps along
+   the axes, not a 5 mm ball); the model run on the cube and on its left-right flip (axis 2 of the batch), logits
+   averaged, then softmax. Training took the mask from the ground truth; the app takes the predicted whole tumor
+   (core + edema), so the cube and the kept region can differ from training where the prediction differs.
+   **Not consistent:** `results_cls3d.json` in `D:\models\cls3d_tumoronly` (checksum in the manifest) does not
+   contain the text ", TUMOR-ONLY input (outside tumor + 5 mm set to 0)", which this script writes into the "model"
+   field whenever `NSA_TUMOR_ONLY` is above 0. So that results file was written by another version of the script, or
+   by a run without the variable. The weights cannot show which. The app follows the owner's statement (masking on);
+   the owner is asked for the run's log or notebook to confirm. A quick check in step 3: the classifier on the local
+   BraTS case with and without the masking (one case only, not a measurement).
+3. Split and pituitary preparation: `ml/training/prep3d_kaggle.py`. Checked:
+   - Patients: BraTS `patient_id` is the tag and number (`GLI-00000`), so all time points of one patient share it;
+     pituitary `PIT-<id>`, one per scan. `StratifiedGroupKFold(5, shuffle=True, random_state=42)` over patients, the
+     first fold is the locked test set (about 20 %); the trainval patients get 5 folds the same way. Both asserts are
+     there (each patient in one split; each trainval patient in one fold). nnU-Net's `splits_final.json` is made from
+     the same `cases.csv`, test cases excluded (matches D171 answer 1).
+   - Labels: BraTS 1 and 3 -> tumor core 1, 2 -> edema 2; pituitary tumor -> 1 (no edema label).
+   - Pituitary skull-stripping: HD-BET 2.0.1 on the T1 file, then the brain mask grown by one margin for all cases;
+     the T1 and T2 are multiplied by it. The margin is the smallest of 0, 2, ..., 30 mm at which at least 98 % of the
+     pituitary cases keep at least 99 % of their tumor. Recorded weak points: the margin is chosen from the tumor masks
+     of all pituitary cases, test cases included (one number for the whole dataset, no per-case use of a mask); the
+     T2 is masked with the T1's brain mask and saved with the T1's affine without checking that the two grids agree
+     (only that the shapes match, or numpy would fail); a pituitary case without T2 was trained with an all-zero T2
+     channel (`has_t2`).
+   - Open question for the owner: the pituitary channel 0 is the dataset's `*_T1.nii*` file. The script does not show
+     whether it is contrast-enhanced; the models call the channel T1C. If those scans are plain T1, the classifier
+     can tell pituitary partly by the missing contrast, which a real pituitary T1C upload would not have.
+   - For the app: every training image was skull-stripped (BraTS by its own pipeline, pituitary by HD-BET). An upload
+     that is not skull-stripped is outside what the models saw, and the app has no skull-stripping. Handled in
+     step 3 or 5 (a check or a warning), decided with the test cases.
+4. Duplicate pituitary pairs (PIT_124 = PIT_125, PIT_2 = PIT_87): different `patient_id`s, so the split can put one of
+   a pair in test and the other in trainval. Checked when the owner sends `cases.csv`; the effect is recorded (at most
+   2 of the 28 pituitary test cases).
+5. The 2D gatekeeper on skull-stripped slices scoring just above its threshold: decided in step 5, as planned.
+Also asked: the result line with top class and runner-up (D175, step 4).
+
+**D177. 3D study upload: T1C + T2 in two requests, checked to belong together** (2026-12-24; M-3D step 2).
+- Two requests, not one: the upload body is the raw file, encrypted as it arrives (D50); a form with two files would
+  be spooled to a plaintext temp file. `POST /scans/studies` (the T1C) creates the scan with status `awaiting_files`
+  and `study_3d`; `PUT /scans/{id}/sequences/t2` adds the T2 and queues it. The T1C comes first, so a study always
+  has a known main image (`scans.upload_format` is the T1C's; each quarantine file keeps its own format,
+  `stored_files.upload_format`). Only a DICOM zip or NIfTI is taken (a single DICOM file is one slice).
+- A waiting study holds one of the user's two active slots (so drafts cannot pile up); the T2 needs no slot of its
+  own. The T2 must arrive within 30 minutes of the T1C (`sweep.STUDY_WAIT`), else the study fails with
+  `study_incomplete` and the T1C is deleted (unless the user starts it without a T2, D181). Shorter than the hour a raw upload may stay in quarantine (D50),
+  because that hour counts from the T1C: a completed study still has time in the queue.
+- A single upload that turns out to be a 3D volume is refused (`needs_t2`, a rejection): 3D analysis never runs on
+  one sequence (D171). The worker also refuses a 3D answer from the child for a single upload. Tests that made 3D
+  scans from one NIfTI file now upload studies. The upload page refuses a series or NIfTI in its 2D mode before
+  sending (the worker would refuse it after a long upload).
+- Checks in the sandboxed child, on both files together (`clean_study`): both 3D; where both files record them
+  (DICOM), the same PatientID and StudyInstanceUID (`study_mismatch`); not the same SeriesInstanceUID or identical
+  voxels (`study_same_image`); after turning both to RAS+, the same shape and affine within 0.001 mm per voxel step
+  and 0.05 mm at the origin, and both or neither recording an orientation (`study_different_grid`). The identity
+  fields are read, compared and dropped in the child; they are never stored, logged or sent to the parent (the tests
+  look for them in every stored file). A series whose slices disagree on patient, study or frame of reference is
+  refused as `multiple_series`.
+- Different grids are refused, never resampled. Raw scanner series are almost never on one grid (other slice
+  thickness or field of view), so today only co-registered uploads work, such as BraTS-preprocessed NIfTI. Two
+  DICOM series with the same FrameOfReferenceUID could be resampled onto the T1C grid without registration (later
+  step, with registration to SRI24 and skull-stripping; D171 answer 3, D176 point 3).
+- `scans.study_match_checked`: true only when both files recorded patient and study and both matched; false for
+  NIfTI (which records neither). The page then says "These files do not record the patient or the study, so it
+  could not be checked that the T1C and the T2 belong to the same examination."
+- Stored: the T1C image (sequence `t1c`, labelled by the user, unlike the single upload's assumed default, D94) and
+  the T2 image (sequence `t2`), written on the T1C's affine (equal within the tolerances). A study the gatekeeper
+  does not accept keeps both images, as D156. The mask stays on the same grid. Until step 3 the 3D analyzer (still
+  the mock) sees the T1C only. "Export my data" adds `image_t2.nii.gz` and marks the sequence as known.
+- Migration 0009: the `awaiting_files` status, `scans.study_3d`, `study_match_checked`, `progress_step` (used from
+  step 3), `stored_files.upload_format`, and one quarantine file per sequence (unique index). Undoing it deletes
+  unfinished studies, which the old worker cannot process.
+- Upload page: a choice "2D image" / "3D study (T1C + T2)", blocked during an upload; the study has one drop zone per
+  file. If the T2 fails after the T1C arrived, "Upload T2 again" sends only the T2 into the waiting study; if the
+  server no longer has it (404/409), sending again starts with the T1C. Choosing another T1C deletes the waiting
+  study, so it does not hold a slot for 30 minutes.
+
+**D178. The real 3D worker** (2026-12-24; M-3D step 3; `app/inference/real3d/`, `app/worker/inference3d_*.py`).
+- Where it runs: a second inference process next to the 2D one (`inference3d_server`, started by the worker on the
+  first 3D study, not at start-up: it needs about 4 GB). nnU-Net and torch never run in the parsing child (D152). The
+  child now returns, for a study and the real analyzer only, the clean T1C and T2 voxels (float32, RAS+, on the
+  T1C's grid) with the shape and affine; the worker checks their sizes and sends them over the same length-prefixed
+  protocol as 2D. The process answers with the finding, the details and the label map; the worker validates the
+  reply strictly (a label other than 0, 1, 2, a tumor without voxels or voxels without a tumor fails the scan with
+  `analysis_failed`). Limits: 180 s between two messages, 45 min in all, 16 GB memory.
+- Segmentation (D174, D176): the 2-fold nnU-Net ensemble. On the CPU setting B (folds 0 and 1, left-right mirroring
+  only, about 6 min); with a GPU setting A (mirroring on all three axes). The setting, folds, mirroring axes, device
+  and time are stored with every result (`model_details.segmentation`) and shown on the page. A GPU out of memory runs
+  the scan once more on the CPU with setting B; logged, stored as note `gpu_out_of_memory` and shown in words. Out of
+  memory on the CPU as well: `too_large_to_process`. The probabilities are taken, not only the labels: channel 0 is the
+  whole tumor (region-based training, checked on the real files).
+- Cleaning: label 1 tumor core, 2 edema. Pieces (26-connected) under 0.1 mL are removed. A whole tumor under 0.1 mL
+  is "no tumor": the classifier is not run, no mask is stored, and the confidence is 1 minus the highest whole-tumor
+  probability anywhere.
+- Volumes: tumor core and whole tumor in mL (`model_details.volumes`, both shown). The facts card's `volume_ml` is the
+  tumor core (D171 answer 7).
+- Side and regions: `mask_facts` with the Dataset501 scheme (the core, or the whole tumor when the core is under
+  1 mL), on the SRI24 grid only. Another grid: `cannot_verify` with reason `not_atlas_grid` (the page explains that
+  registration is not available yet); no orientation recorded: `orientation_missing` (the existing warning). At most 8
+  regions (the facts card's limit), the most involved first; the rest are counted in `regions_left_out`.
+- Classifier input, copied from `ml/training/cls3d_train_tumoronly.py` with `NSA_TUMOR_ONLY=5`: the T1C z-scored inside
+  the brain, resampled as in training (float16 round trip), a 96 mm cube centred on the PREDICTED whole tumor (the
+  training used the ground truth; here only the prediction exists), multiplied by `binary_dilation(mask > 0,
+  iterations=5)`; the logits of the cube and of its left-right flip are averaged, then softmax (TTA). Below 0.70: uncertain. The
+  probabilities are plain softmax, not calibrated (`calibrated: false`, D175; calibrated since D180).
+- The report: the app writes the volume sentence itself, "The tumor core volume is X ml.", in the mock and in the LLM
+  writer. A model sentence that states a volume is dropped ("volume (the app's tumor core sentence)"), so the report
+  never calls the core volume something else. The prompt is unchanged, so the RAG prompt fingerprint stays
+  `52d919ef151c`. CGVM measures the stored mask with the same scheme (`MaskFile.labels = "dataset501"`), so the report
+  check and the facts card speak of the same part of the tumor.
+- Progress on the page (`scans.progress_step`): checking the files (at claim), segmenting, classifying, measuring,
+  then the report's own status. The 3D process sends a heartbeat every 30 s; each message refreshes
+  `scans.updated_at`, so the stale-scan sweep (10 min) does not fail a scan that is still being segmented.
+- Not yet: a 3D gatekeeper (step 5 trial; dropped, D183); registration to SRI24; the top class and runner-up line (D175, step 4).
+- Owner's answers recorded (2026-12-24): the tumor-only run log (`train_log.csv`, `results_cls3d.json`) is in
+  `D:\models\cls3d_tumoronly\`; it has 29 epochs, best validation balanced accuracy 0.97676, the same as the results
+  file. The results file still lacks the tumor-only text, so that the run used the masking rests on the owner's word
+  (supporting evidence: see the step 3 review below).
+  The pituitary "_T1" files (Pandit 2025) were used as the T1C channel; they are contrast-enhanced (confirmed, see the
+  step 3 review below). Some pituitary cases have no T2; nnU-Net was trained with a zero T2 channel for those
+  (`nnunet3d_kaggle.py`, `prep3d_kaggle.py`). Uploads still require T1C + T2.
+- Real-model check (`ml/evaluation/seg3d/run_case.py`, one BraTS case BraTS-GLI-00000-000, CPU, setting B): models load
+  in 9.7 s; segmentation 576 s (slowed by a test run at the same time; D174 measured 355 s alone); whole tumor
+  57.55 mL, core 44.32 mL; Dice against the label 0.942 whole tumor, 0.979 core; left; frontal lobe, insula, basal
+  ganglia, ventricles; glioma 0.9949 (0.9957 without the tumor-only masking: one case, not a measurement).
+- Skipped and noted: `cases.csv` and the test cases in `D:\testdata\3d\` are not there yet, so the duplicate pituitary
+  check and the local check on held-out cases wait for them (step 5).
+- Step 3 review (owner, 2026-12-24):
+  - The pituitary T1 is contrast-enhanced. Source: the dataset paper, Pandit et al. 2025, Scientific Data, doi
+    10.1038/s41597-024-04218-8: "high-resolution T1 contrast-enhanced MR scans of 136 patients". This answers the open
+    question of D176 point 3: glioma, meningioma and pituitary all reach the classifier as T1C.
+  - Tumor-only masking, supporting evidence besides the owner's word: in the results file of `cls3d_tumoronly` the balanced
+    accuracy with the tumor blacked out is 0.667 (read from `results_cls3d.json`), against 0.785 for the whole-cube run in
+    `cls3d` (the owner's figure; that file is not on this laptop). Masking removes most of the surroundings, so a lower
+    figure is what one expects. It is support, not proof. 0.667 is still well above chance (0.333): with the tumor and
+    3 voxels round it blacked out, a thin shell remains, whose size and shape still say something about the type.
+  - BraTS-GLI-00000-000 has split "test" in `cases.csv` (checked). Neither nnU-Net nor the classifier was trained or tuned
+    on it, so the Dice of 0.942 (whole tumor) and 0.979 (core) is an honest unseen result. This corrects D174, which
+    called the case "probably in the training data". It is one case, not an estimate of the average.
+  - Duplicate pituitary scans (`cases.csv`: 2387 cases, 474 test, of which 28 pituitary; no patient id in both splits):
+
+    | Pair | Split | Effect |
+    |---|---|---|
+    | PIT_124 = PIT_125 | PIT_124 test, PIT_125 trainval fold 0: **split across test and trainval** | see below |
+    | PIT_2 = PIT_87 | both trainval fold 0 | none on the test set; counted twice in the validation fold |
+
+    nnU-Net: no effect, `nnunet3d_kaggle.py` leaves out PIT_125 and PIT_87. Classifier: `cls3d_train_tumoronly.py` trains on
+    folds 1 to 4 and uses fold 0 only to choose the best epoch, so its weights never saw PIT_125; the scan had a part
+    only in choosing the epoch. Without PIT_124 the pituitary recall is 27 of 27 instead of 28 of 28 (all were right), so the
+    test balanced accuracy stays 0.9857. If PIT_124 were counted as wrong it would be 0.9738. The figure can be reported as
+    it is, with this note. The two copies carry different tumor masks (PIT_124 9.9 mL and PIT_125 6.4 mL; PIT_2 1.0 mL and
+    PIT_87 2.3 mL), so the dataset's own outlines disagree on the same image. That the images are the same comes from the
+    owner's audit (correlation 0.9999998); the scans are not on this laptop.
+  - `results_cls3d.json` holds its confusion matrix with the outer key as the PREDICTED class (the column sums are the 252,
+    194 and 28 true cases). Read it that way when it goes to the Benchmarks page.
+  - `D:\testdata\3d\` now has 6 cases: GLI_01666_000, MEN_01431_000, PIT_90 (fold 0) and GLI_00000_000, MEN_00010_000, PIT_101
+    (test); splits checked in `cases.csv`. The full runs are step 5. PIT_90 has no T2 (`has_t2` false; its T2 file is
+    151 kB and holds only zeros), as 36 of the 136 pituitary cases.
+
+**D179. The 3D results page** (2026-12-24; M-3D step 4).
+- Outline in two colours, tumor core cyan (as before) and edema yellow. Yellow and cyan stay apart for red-green colour-blind
+  people; no status colour is cyan, and the legend names both. Each has a checkbox that is also the legend. One
+  line separates the two parts (the core's). "Edema: none found" when the mask has none. Older and 2D masks, which have no
+  parts, keep the single "Show tumor outline".
+- T1C / T2 switch: the T2 is fetched only when chosen, once (`GET /scans/{id}/image/t2`, audited as `image_t2`). Until it has
+  arrived the screen shows, and says, T1C. Slice, plane, zoom and outline stay; window and level are kept per sequence.
+- Cine: Play / Pause beside the slice slider, 10 slices a second (155 slices in about 15 s), stops at the last slice; Play
+  at the end starts from the first. Choosing a slice or a plane stops it. Keyboard: the button, or Space on the image.
+- Classification line (D175), 3D and 2D: "Most likely glioma (62%); meningioma also possible (30%). Uncertain — specialist
+  review recommended." The last sentence only below the threshold. A runner-up under 1% is not named: "every other type is
+  below 1%". A 3D scan without a tumor has no line (the classifier did not run).
+- **The 3D confidence is not calibrated.** The owner asked for calibrated confidence; the 3D classifier has no temperature
+  (D175), so its numbers are plain softmax (changed by D180: calibrated since). The page says "Model confidence" and never "calibrated"; the stored result
+  and the export say `calibrated: false`. To calibrate it, the validation outputs (logits) of the training run are needed. The 2D numbers are calibrated.
+- Owner's rule: no model names, CPU/GPU setting or technical notes on the clinical page. Removed there: the models line, the
+  segmentation setting, the GPU-out-of-memory note (this replaces "shown with it" in D176 and "shown in words" in D178),
+  the mock's name in the "Test model" notice (the notice itself stays: it is a safety warning), and the grid sizes in the
+  "not aligned to the brain atlas" reason. They are kept in `analyses.model_details`, in the audit log entry
+  `scan.finished` (analyzer, models, setting, device, note) and in full in the export (`technical_details` in result.json).
+  The brain MRI score on a refused scan stays: it is the owner's earlier decision (D156).
+- Found and fixed: the text that a study's files do not record the patient (D177 says the page shows it) was in the API but
+  not on the page.
+- Progress text while a scan runs only, also read out by screen readers. A study is called slow after 20 minutes instead
+  of 2, because several minutes are normal.
+
+**D180. The 3D classifier is calibrated** (2026-12-24; M-3D step 5; replaces "not calibrated" in D175, D178, D179).
+- Probabilities = softmax(mean logits / T) with T = 0.7584; mean logits = the average of the cube's and its left-right flip's
+  logits, the same flip averaging as before. T below 1 makes the model more confident: it was slightly underconfident.
+- The owner fitted T on the 370 validation scans (fold 0) and checked it once on the 474 locked test scans:
+
+  | | ECE | Accuracy | Share below 0.70 |
+  |---|---|---|---|
+  | Validation, before / after | 0.0205 / 0.0096 | unchanged | 0.049 / 0.035 |
+  | Locked test, before / after | 0.0275 / 0.0119 | 0.981 / 0.981 | 0.032 / 0.015 |
+
+  A temperature never changes which type comes first, only how sure the number is.
+- **Limit: T was fitted on cubes cut with the expert's outline; the app cuts them with nnU-Net's outline.** Where
+  that outline is off, the input differs from what T was fitted on, so in the app the calibration is an approximation.
+  Its error with nnU-Net's outlines has not been measured; that needs the end-to-end run on the locked test set
+  (D171 answer 1). Fold 0 also chose the classifier's epoch, so the validation figures are a little optimistic.
+- `calibration_cls3d.json` is in the manifest with its SHA-256 (`33ac2c87...`) and the expected temperature; a missing,
+  changed or different file makes the 3D models unavailable. There is no fallback to uncalibrated numbers.
+- Stored with each result: `calibrated: true` and `temperature`. The page keeps the words "Model confidence" for 2D and 3D.
+  Results from before keep `calibrated: false`.
+
+**D181. A 3D study with an empty or missing T2 is analysed, with a warning** (owner's decision, 2026-12-24; changes D171 and
+D177, which refused a missing T2).
+- The page says "T2 is empty or missing; the outline may be less accurate." above the result, in the warning style.
+- Empty: a T2 file whose voxels all have one value. Missing: the user ticks "This examination has no T2" on the upload page
+  (`POST /scans/{id}/sequences/t2/missing`). Never by itself: a T2 that was lost on the way still ends in
+  `study_incomplete` after 30 minutes, because the app cannot tell "there is none" from "it did not arrive".
+- In both cases the models get a T2 of zeros, as nnU-Net was trained on the pituitary cases without a T2 (36 of 136).
+  **It never saw a glioma or meningioma without a T2.** Edema is seen mainly on T2, so expect the edema part, and with it the
+  whole-tumor volume, to suffer (tried on two cases in D182; on one the outline was mostly wrong). The classifier uses the T1C only, but its cube
+  is cut with that outline.
+- `scans.study_t2` (present, empty, missing; migration 0010). Audit log: `scan.study_without_t2`, and `t2` in
+  `scan.finished`. The export's result.json has the same warning. A study without a T2 has no "same examination"
+  warning, since there is nothing to match, and no T1C / T2 switch in the viewer.
+- Also in the report and its PDF, and no side, no regions and "Uncertain" with it: since D184.
+- Zip-bomb guard, found with PIT_90: its all-zero T2 packs 229:1 and was refused as unsafe (limit 100:1). A `.nii.gz`
+  may now pass that ratio while it unpacks to at most 128 MB, which a 1.3 MB file could reach before as well. Above that
+  the ratio applies as before; the 1 GB limit and the limits for zips are unchanged.
+
+**D182. Functional check, not an evaluation: the six local real cases through the app's 3D analysis** (2026-12-24; M-3D step 5; `ml/evaluation/seg3d/run_cases.py`, numbers in
+`results/six_cases.json`). Cleaned as the parsing child does, analysed as the inference process does, CPU, setting B, one case at a time.
+
+| Case | Set | Dice whole / core | Core volume, app / expert | Class, nnU-Net outline | Class, expert outline | Time |
+|---|---|---|---|---|---|---|
+| GLI_01666_000 | fold-0 validation | 0.920 / 0.758 | 52.67 / 60.13 | glioma 0.990 | glioma 0.993 | 3.3 min |
+| MEN_01431_000 | fold-0 validation | 0.781 / 0.889 | 1.77 / 2.14 | **glioma 0.793, wrong** | **glioma 0.906, wrong** | 8.7 min |
+| PIT_90 (empty T2) | fold-0 validation | 0.891 / 0.889 | 3.66 / 3.77 | pituitary >0.999 | pituitary >0.999 | 10.1 min |
+| GLI_00000_000 | locked test | 0.942 / 0.979 | 44.32 / 44.47 | glioma 0.999 | glioma 0.998 | 6.9 min |
+| MEN_00010_000 | locked test | 0.954 / 0.954 | 4.91 / 5.03 | meningioma >0.999 | meningioma >0.999 | 9.0 min |
+| PIT_101 | locked test | **0.335 / 0.323** | 1.28 / 1.27 | pituitary >0.999 | pituitary >0.999 | 14.2 min |
+
+- **What this is:** a check that the app runs the real models as intended, on six cases only. It says nothing about how often the
+  models are right. The evaluation comes later: a larger run on the locked test set, on a GPU, is planned (end to end, with nnU-Net's
+  outlines, as D171 answer 1 asks). Do not quote these numbers as results.
+- Known weak spots, both explained below: **PIT_101** (outline mostly in the wrong place) and **MEN_01431_000** (confident wrong type).
+- Class = the type with its calibrated confidence (D180). Volumes in mL. Time = cleaning and analysis, without loading the models.
+- Type right in 5 of 6: validation 2 of 3, locked test 3 of 3.
+- The fold-0 numbers are optimistic: nnU-Net's fold 1 trained on those cases, and the classifier's epoch and temperature were chosen on
+  fold 0. The test cases were seen by no model. Six cases show that the app runs the models; they do not measure how good they are.
+- **MEN_01431_000 is called a glioma with 0.793, above 0.70, so the page does not mark it uncertain.** nnU-Net's outline is not the cause: with
+  the expert's outline the classifier says glioma too (0.906). A small tumor (2.1 mL core) with much edema (8.3 mL) near the midline.
+- **PIT_101: the volume is right and the outline is mostly in the wrong place.** A small tumor (1.3 mL) beside the normal gland; the expert's
+  outline was looked at on the scan and lies where it should, so it is the model's error, not a shifted file. A correct volume
+  does not mean a correct outline. The type does not suffer.
+- **Pituitary scans look different from all others.** They show skin, skull and eyes (4.0 and 4.4 L that is not zero, against 1.4 to 1.5 L in the
+  four BraTS scans), because their brain mask was grown by a wide margin to keep the tumor (D176 point 3). The models can partly
+  recognise a pituitary case by its preparation, so the pituitary figures (28 of 28 on the test set) are probably too good for a
+  scan prepared like BraTS. The tumor-only cube hides most of it, but the z-score still uses the whole head. Not measured here.
+- Side and regions: the correct side (left) for three BraTS cases; MEN_01431_000 lies across the midline without enough on each side for "bilateral", so
+  "cannot verify"; the pituitary scans are not on the atlas grid (D171).
+- Time: 3 to 14 minutes, more than the "about 6" of D174, because of the bigger pituitary scans and a laptop that slows down when hot.
+- What a missing T2 costs (D181): two cases with their real T2 replaced by zeros (`results/zero_t2.json`):
+
+  | Case | Dice whole / core | Whole-tumor mL (expert) | Type | Side |
+  |---|---|---|---|---|
+  | GLI_00000_000 | 0.942 / 0.979 -> 0.839 / 0.943 | 57.6 -> 50.4 (57.3) | glioma 0.999 -> 0.977 | left, unchanged |
+  | MEN_01431_000 | 0.781 / 0.889 -> **0.164 / 0.428** | 7.9 -> 3.3 (10.4) | glioma 0.793 -> meningioma 0.643 (uncertain) | cannot verify -> midline, with "brainstem" |
+
+  The glioma stays usable. On the small meningioma the outline is mostly wrong, and side and regions follow the wrong outline. The right type there
+  is luck: the classifier saw a cube cut with a wrong outline. This is why the app gives no side or regions without a T2 and marks
+  the type uncertain (D184); the table shows what the models measured, before that rule.
+
+**D183. No image gate for 3D** (2026-12-24; the trial of D171 answer 4).
+- Tried: five middle axial T1C slices of each of the six local cases (40 to 60 % of the brain's height, fixed before the run),
+  made into pictures as for a single DICOM slice, scored by the 2D gatekeeper with its own threshold (0.99755). A case
+  passes with at least 3 of 5 slices. `ml/evaluation/seg3d/gate_trial.py`, `results/gate_trial.csv`.
+
+  | Case | Slices accepted | Lowest score |
+  |---|---|---|
+  | GLI_01666_000 | **2 of 5: refused** | 0.98943 |
+  | GLI_00000_000 | 4 of 5 | 0.99565 |
+  | MEN_01431_000, MEN_00010_000, PIT_90, PIT_101 | 5 of 5 each | 0.99803 |
+
+- A real BraTS glioma is refused, so by the rule agreed beforehand the gate is dropped. The slices score high (0.989
+  and more) but the threshold is very strict. Lowering it to fit these six cases would be tuning on them.
+- Consequence: **the app does not check that a 3D upload shows a brain.** `is_brain_mri` is true for every 3D result without
+  having been tested. The result stores "No image gate for 3D; file and shape checks only." (`image_check`, in the export; not on
+  the results page, D179), and the upload page says "The app cannot check that a 3D file shows a brain. Upload brain MRI only."
+
+**D184. Without a T2: no side, no regions, and always "Uncertain"** (owner's decision, 2026-12-24, after D182; adds to D181).
+- For a 3D study with an empty or missing T2, `hemisphere` is `cannot_verify` and `regions` is `[]`, with the reason "Side and regions cannot
+  be verified for this scan, because its T2 is empty or missing." The type is marked uncertain whatever its confidence; the
+  confidence itself is not changed. The volumes and the outline stay, with the warning of D181.
+- Why: without its T2, MEN_01431_000 got an outline mostly in the wrong place (Dice 0.164), and with it a wrong side and "brainstem".
+- "No tumor" without a T2 is uncertain too: a model that misplaces a tumor can also miss one. The owner spoke of the
+  classification; this goes one step further, on the safe side.
+- Applied in `build_facts_card`, so the page, the history, the report, the checks and the export follow the same card. The stored
+  `location` reason is `no_t2`; what the models measured there is not kept.
+- The report and its PDF show the T2 warning at the top (`t2_warning`), and the reason why no side is named (`location_warning`).
+- The volume sentence in the report is still compared with the outline and can read "Location verified": that means it matches the
+  outline, not that the outline is right (the note under every report says so).
+- Found on the way: the frozen prompt (D169) tells the language model "This is a single 2D image" for every card without a location, also
+  a 3D one. The prompt stays as it is; the writer now drops a sentence that calls a 3D scan a 2D image or a single image.
+- The "Uncertain" banner on the page then says "Without a usable T2, this result cannot stand on its own.", not that the model is not
+  confident enough: its confidence may be high.
+- Results from before this decision keep their old card.

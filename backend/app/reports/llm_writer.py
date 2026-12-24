@@ -23,7 +23,10 @@
    - "pituitary" alone becomes "pituitary tumor"; on a 2D image the model's volume sentences give
      way to the app's; duplicate or near-duplicate sentences in a section are dropped, the app's
      own sentence kept (D170);
-   - every dropped sentence is logged with its rule, also background in a report without a tumor.
+   - every dropped sentence is logged with its rule, also background in a report without a tumor;
+   - a 3D result's volume is the tumor core volume (D171, D178): every model sentence that states
+     or mentions a volume gives way to the app's "The tumor core volume is N ml.", so a reader does
+     not take it for the whole lesion. The prompt is unchanged (fingerprint 52d919ef151c).
 5. Fallback (D163, D165): when the model is not available, times out, answers invalid JSON twice,
    the library cannot be opened, or the result breaks the report format, the mock writer writes the
    report, labelled as a fallback, and never with its deliberate wrong side.
@@ -76,6 +79,8 @@ NO_TUMOR_IMPRESSION = (
     "A normal result does not rule out small lesions or lesions visible only on other sequences.",
     "Specialist review is required.",
 )
+# The frozen prompt calls every card without a location "a single 2D image" (app/rag/prompt.py).
+_CALLS_IT_2D = re.compile(r"\b(?:2D|two-dimensional|single (?:image|slice))\b", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]*[A-Z])")
 _CITATION = re.compile(r"\s*\[(?:chunk_\d{4}(?:\s*,\s*)?)+\]")
 _TYPES = {"glioma": "a glioma", "meningioma": "a meningioma", "pituitary": "a pituitary tumor"}
@@ -233,6 +238,11 @@ class _Facts:
             None,
             Hemisphere.CANNOT_VERIFY,
         )
+
+    @staticmethod
+    def states_volume(sentence: str) -> bool:
+        """A volume in the sentence ("44 ml"), with or without the word."""
+        return any(claim.type is ClaimType.VOLUME for claim in claims.extract(sentence))
 
     def confirms(self, sentence: str) -> tuple[bool, set[str]]:
         """(the card confirms every claim, which facts the sentence states)."""
@@ -409,6 +419,8 @@ class LlmReportWriter(ReportWriter):
                 UNCERTAIN_LINE.lower().rstrip(".")
             ):
                 draft.dropped.append(f"{where}: prompt wording replaced")
+            elif facts.input_type is not InputType.IMAGE_2D and _CALLS_IT_2D.search(sentence):
+                draft.dropped.append(f"{where}: calls a 3D scan a 2D image")
             elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
                 # Low confidence is never shown as final (CLAUDE.md, D170)
                 draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")
@@ -418,6 +430,10 @@ class LlmReportWriter(ReportWriter):
                 and _VOLUME_WORD.search(sentence)
             ):
                 draft.dropped.append(f"{where}: volume on a 2D image (the app's sentence)")
+            elif facts.volume_ml is not None and (
+                _VOLUME_WORD.search(sentence) or rules.states_volume(sentence)
+            ):
+                draft.dropped.append(f"{where}: volume (the app's tumor core sentence)")
             elif not facts.tumor_present and (
                 claims.extract(sentence) or claims.names_place_word(sentence)
             ):
@@ -471,8 +487,8 @@ class LlmReportWriter(ReportWriter):
                 findings.append(f"It involves the {names}.")
         else:
             findings.append(NO_LOCATION_SENTENCE)
-        if facts.volume_ml is not None and "volume" not in stated:
-            findings.append(f"The outlined volume is {_volume_text(facts.volume_ml)}.")
+        if facts.volume_ml is not None:  # always the app's words (D178)
+            findings.append(f"The tumor core volume is {_volume_text(facts.volume_ml)}.")
         elif facts.input_type is InputType.IMAGE_2D:
             findings.append("The volume cannot be measured on a 2D image.")
         if not any(claims.names_tumor_type(s) for s in findings):

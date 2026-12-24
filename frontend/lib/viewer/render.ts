@@ -2,8 +2,10 @@
 
 import type { GreyImage, GreyWindow, MaskImage } from "./image-2d";
 
-/** The tumor colour: cyan, which no status uses and no MRI contains. */
+/** The tumor (3D: the tumor core): cyan, which no status uses and no MRI contains. */
 export const MASK_COLOUR = [34, 211, 238] as const;
+/** The edema round the core: yellow, which stays apart from cyan for colour-blind people too. */
+export const EDEMA_COLOUR = [250, 204, 21] as const;
 /** The inside is fainter than the edge, so the tissue stays visible. Times the user's opacity. */
 const INSIDE_ALPHA = 56;
 
@@ -21,23 +23,48 @@ export function drawGrey(image: GreyImage, window: GreyWindow, out: Uint8Clamped
   }
 }
 
-/** The tumor: a solid edge and a fainter inside. Everything else stays transparent. */
-export function drawMask(mask: MaskImage, width: number, height: number, out: Uint8ClampedArray): void {
+/** The real 3D models' mask has two parts (D145): 1 tumor core, 2 edema. */
+export interface MaskParts {
+  core: boolean;
+  edema: boolean;
+}
+export const CORE = 1;
+export const EDEMA = 2;
+
+/**
+ * The tumor: a solid edge and a fainter inside. Everything else stays transparent. With `parts` the
+ * core and the edema get their own colour, and only the parts asked for are drawn.
+ */
+export function drawMask(
+  mask: MaskImage,
+  width: number,
+  height: number,
+  out: Uint8ClampedArray,
+  parts?: MaskParts,
+): void {
+  const part = (i: number): number => {
+    const label = mask[i]!;
+    if (!parts) return label ? CORE : 0;
+    return (label === CORE && parts.core) || (label === EDEMA && parts.edema) ? label : 0;
+  };
   const edge = Math.max(1, Math.round(Math.max(width, height) / 256)); // as thick on screen for any size
   for (let row = 0; row < height; row += 1) {
     for (let column = 0; column < width; column += 1) {
       const i = row * width + column;
-      if (!mask[i]) continue;
+      const own = part(i);
+      if (!own) continue;
+      // The core draws the line between the two, so there is one line there and not two.
+      const same = (at: number) => (own === CORE ? part(at) === CORE : part(at) !== 0);
       const inside =
         row >= edge &&
         row < height - edge &&
         column >= edge &&
         column < width - edge &&
-        mask[i - edge] &&
-        mask[i + edge] &&
-        mask[i - edge * width] &&
-        mask[i + edge * width];
-      out.set(MASK_COLOUR, i * 4);
+        same(i - edge) &&
+        same(i + edge) &&
+        same(i - edge * width) &&
+        same(i + edge * width);
+      out.set(own === CORE ? MASK_COLOUR : EDEMA_COLOUR, i * 4);
       out[i * 4 + 3] = inside ? INSIDE_ALPHA : 255;
     }
   }

@@ -7,6 +7,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,23 +21,27 @@ from sqlalchemy.orm import Session
 from app.core.rate_limit import RedisContext
 from app.core.time import utcnow
 from app.inference.contract import FactsCard, Finding, Hemisphere, Region, TumorLabel
+from app.inference.registry import REAL_3D_ANALYZER
 from app.models import (
     Analysis,
     FileKind,
     InputType,
+    MriSequence,
     Scan,
     ScanStatus,
     StoredFile,
+    T2State,
     UploadFormat,
     User,
 )
-from app.schemas.scans import ERROR_MESSAGES
+from app.schemas.scans import ERROR_MESSAGES, STUDY_WAIT_MINUTES
 from app.services import job_queue, uploads
 from app.services.storage import FileStore
 from app.worker import process, sweep
 from app.worker.errors import ErrorCode
+from app.worker.inference_client import InferenceError, StudyVolumes, ThreeDResult
 from app.worker.parsing.clean import ImageFormat
-from app.worker.protocol import ChildReport, encode
+from app.worker.protocol import ChildReport, encode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult
 from tests import synthetic
 from tests.fake_two_d import GLIOMA, FakeTwoD
@@ -63,6 +68,35 @@ def _upload(db: Session, store: FileStore, redis: RedisContext, user: User, data
     scan = db.get(Scan, accepted.scan_id)
     assert scan is not None
     return scan
+
+
+def _study(
+    db: Session, store: FileStore, redis: RedisContext, user: User, t1c: bytes, t2: bytes
+) -> Scan:
+    """A 3D study through the upload service: the T1C, then the T2 (D177)."""
+    accepted = uploads.start_study(
+        db, store, user=user, chunks=iter([t1c]), declared_bytes=len(t1c)
+    )
+    uploads.add_sequence(
+        db,
+        store,
+        redis,
+        user=user,
+        scan_id=accepted.scan_id,
+        sequence=MriSequence.T2,
+        chunks=iter([t2]),
+        declared_bytes=len(t2),
+    )
+    scan = db.get(Scan, accepted.scan_id)
+    assert scan is not None
+    return scan
+
+
+def _image(db: Session, store: FileStore, scan: Scan, sequence: MriSequence) -> nib.Nifti1Image:
+    [stored] = [f for f in _files(db, scan, FileKind.IMAGE) if f.sequence is sequence]
+    raw = gzip.decompress(store.read_all(stored, max_bytes=10**7))
+    assert [v for v in IDENTIFYING if v in raw] == []
+    return nib.Nifti1Image.from_bytes(raw)
 
 
 def _files(db: Session, scan: Scan, kind: FileKind) -> list[StoredFile]:
@@ -131,23 +165,148 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
-    assert event.details == {"scan_id": str(scan.id), "status": "done", "error_code": None}
+    assert event.details == {
+        "scan_id": str(scan.id),
+        "status": "done",
+        "error_code": None,
+        # Which models made it: in the audit log, not on the page (D179).
+        "analyzer": "gate2-cls4-v1",
+        "models": "gate2-resnet18 v1, cls4-convnext-tiny v1",
+    }
 
 
-def test_dicom_series_is_stored_as_a_clean_volume(
+def test_a_dicom_study_is_stored_as_two_clean_volumes_on_one_grid(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
-    archive = synthetic.zip_of([(f"{i}.dcm", f) for i, f in enumerate(synthetic.dicom_series(5))])
-    scan = _upload(db, store, redis, user, archive)
+    t1c = synthetic.series_zip(synthetic.dicom_series(5))
+    t2 = synthetic.series_zip(synthetic.t2_series(5))
+    scan = _study(db, store, redis, user, t1c, t2)
     process.process_scan(db, store, scan.id)
     db.refresh(scan)
     assert scan.status is ScanStatus.DONE
     assert scan.input_type is InputType.VOLUME_3D
     assert scan.burned_in_text_warning is False
-    [image] = _files(db, scan, FileKind.IMAGE)
-    raw = gzip.decompress(store.read_all(image, max_bytes=10**7))
-    assert [v for v in IDENTIFYING if v in raw] == []
-    assert nib.Nifti1Image.from_bytes(raw).shape == (5, 6, 5)
+    assert scan.study_match_checked is True  # same patient and study, recorded in both
+    first, second = (
+        _image(db, store, scan, MriSequence.T1C),
+        _image(db, store, scan, MriSequence.T2),
+    )
+    assert first.shape == second.shape == (5, 6, 5)
+    assert (first.affine == second.affine).all()
+    assert not np.array_equal(first.get_fdata(), second.get_fdata())
+    assert _files(db, scan, FileKind.QUARANTINE) == []
+
+
+def test_a_nifti_study_cannot_show_it_is_one_examination(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _study(db, store, redis, user, *synthetic.study_niftis())
+    process.process_scan(db, store, scan.id)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert scan.study_match_checked is False  # NIfTI records no patient or study
+    assert len(_files(db, scan, FileKind.IMAGE)) == 2
+
+
+@pytest.mark.parametrize(
+    ("t2", "code"),
+    [
+        # another patient, or another examination of the same patient
+        (synthetic.series_zip(synthetic.t2_series(5, patient_id="OTHER-1")), "study_mismatch"),
+        (synthetic.series_zip(synthetic.t2_series(5, study_uid="1.2.3.4")), "study_mismatch"),
+        # the T1C series again
+        (synthetic.series_zip(synthetic.dicom_series(5)), "study_same_image"),
+        # another grid: one slice fewer, or other slice positions
+        (synthetic.series_zip(synthetic.t2_series(4)), "study_different_grid"),
+        (
+            synthetic.series_zip(
+                [
+                    synthetic.dicom_slice(
+                        index=i, z=i * 2.0 + 1, series_uid=synthetic.T2_SERIES_UID
+                    )
+                    for i in range(5)
+                ]
+            ),
+            "study_different_grid",
+        ),
+        # a single slice is not a 3D volume
+        (
+            synthetic.series_zip([synthetic.dicom_slice(series_uid=synthetic.T2_SERIES_UID)]),
+            "study_not_3d",
+        ),
+    ],
+)
+def test_a_study_whose_files_do_not_belong_together_is_refused(
+    db: Session, store: FileStore, redis: RedisContext, user: User, t2: bytes, code: str
+) -> None:
+    t1c = synthetic.series_zip(synthetic.dicom_series(5))
+    scan = _study(db, store, redis, user, t1c, t2)
+    process.process_scan(db, store, scan.id)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, code)
+    assert db.scalars(select(StoredFile)).all() == []
+    assert db.scalars(select(Analysis)).all() == []
+    assert _on_disk(store) == []
+
+
+@pytest.mark.parametrize(
+    "t2",
+    [
+        synthetic.gz(synthetic.nifti(offset=1000.0, affine=np.diag([1.0, 1.0, 2.5, 1.0]))),
+        synthetic.gz(synthetic.nifti((6, 7, 6), offset=1000.0)),
+        synthetic.gz(synthetic.nifti(offset=1000.0, codes=(0, 0))),  # one records no orientation
+    ],
+)
+def test_nifti_files_on_different_grids_are_refused_never_resampled(
+    db: Session, store: FileStore, redis: RedisContext, user: User, t2: bytes
+) -> None:
+    t1c = synthetic.gz(synthetic.nifti(codes=(1, 1)))
+    scan = _study(db, store, redis, user, t1c, t2)
+    process.process_scan(db, store, scan.id)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, "study_different_grid")
+
+
+def test_the_same_nifti_twice_is_refused(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    t1c, _ = synthetic.study_niftis()
+    scan = _study(db, store, redis, user, t1c, t1c)
+    process.process_scan(db, store, scan.id)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, "study_same_image")
+
+
+@pytest.mark.parametrize(
+    "upload",
+    [
+        synthetic.gz(synthetic.nifti()),
+        synthetic.nifti(),
+        synthetic.series_zip(synthetic.dicom_series(5)),
+    ],
+)
+def test_a_single_3d_upload_is_refused_and_never_analysed(
+    db: Session, store: FileStore, redis: RedisContext, user: User, upload: bytes
+) -> None:
+    """3D analysis needs the T1C and the T2 (D171); one volume alone is never analysed."""
+    scan = _upload(db, store, redis, user, upload)
+    two_d = FakeTwoD()
+    process.process_scan(db, store, scan.id, two_d=two_d)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NEEDS_T2)
+    assert db.scalars(select(StoredFile)).all() == []
+    assert db.scalars(select(Analysis)).all() == []
+    assert two_d.pictures == []
+
+
+def test_a_3d_answer_for_a_single_upload_is_not_trusted(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+    process.process_scan(db, store, scan.id, sandbox=_answer(TUMOR, mask=True, study=False))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+    assert db.scalars(select(Analysis)).all() == []
 
 
 def test_a_ct_scan_is_rejected_and_nothing_is_kept(
@@ -216,6 +375,7 @@ TUMOR = Finding(
 )
 IMAGE_BYTES = b"clean image bytes"
 MASK_BYTES = b"mask bytes"
+T2_BYTES = b"clean t2 bytes"
 
 
 def _answer(
@@ -224,20 +384,28 @@ def _answer(
     mask: bool,
     input_type: InputType = InputType.VOLUME_3D,
     model: str = "mock-1",
+    study: bool = True,
 ) -> process.Sandbox:
+    """The child's answer for a 3D study (`study`), or one without the study's parts."""
     report = ChildReport(
         ok=True,
         input_type=input_type,
         image_format=ImageFormat.NIFTI_GZ,
         model_name=model,
         finding=finding,
+        study_match_checked=False if study else None,
     )
-    files = {"image": IMAGE_BYTES, **({"mask": MASK_BYTES} if mask else {})}
+    files = {"image": IMAGE_BYTES}
+    if study:
+        files["image_t2"] = T2_BYTES
+    if mask:
+        files["mask"] = MASK_BYTES
     return _fake(Outcome.FINISHED, encode(report, files))
 
 
 def _nifti_scan(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:
-    return _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+    """A 3D study of two NIfTI files (the fake child does not read them)."""
+    return _study(db, store, redis, user, *synthetic.study_niftis())
 
 
 def _card(db: Session, scan: Scan) -> dict[str, object]:
@@ -252,9 +420,11 @@ def test_a_tumor_stores_image_mask_and_facts_card(
     process.process_scan(db, store, scan.id, sandbox=_answer(TUMOR, mask=True))
     db.refresh(scan)
     assert scan.status is ScanStatus.DONE
-    [image] = _files(db, scan, FileKind.IMAGE)
+    images = {f.sequence: f for f in _files(db, scan, FileKind.IMAGE)}
     [mask] = _files(db, scan, FileKind.MASK)
-    assert store.read_all(image, max_bytes=1000) == IMAGE_BYTES
+    assert store.read_all(images[MriSequence.T1C], max_bytes=1000) == IMAGE_BYTES
+    assert store.read_all(images[MriSequence.T2], max_bytes=1000) == T2_BYTES
+    assert scan.study_match_checked is False
     assert store.read_all(mask, max_bytes=1000) == MASK_BYTES  # encrypted at rest, own key
     assert store.path_for(mask.id).read_bytes().find(MASK_BYTES) == -1
     assert _card(db, scan) == {
@@ -301,7 +471,7 @@ def test_no_tumor_stores_no_mask(
     db.refresh(scan)
     assert scan.status is ScanStatus.DONE
     assert _files(db, scan, FileKind.MASK) == []
-    assert len(_files(db, scan, FileKind.IMAGE)) == 1
+    assert len(_files(db, scan, FileKind.IMAGE)) == 2
     assert _card(db, scan) == {
         "input_type": "3d_volume",
         "is_brain_mri": True,
@@ -323,10 +493,11 @@ def test_not_a_brain_mri_is_rejected_and_keeps_the_card_and_the_image(
     )
     db.refresh(scan)
     assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NOT_BRAIN_MRI)
-    # The image stays, so the user can look at what could not be confirmed (D156); no mask.
-    [image] = db.scalars(select(StoredFile)).all()
-    assert image.kind is FileKind.IMAGE
-    assert store.read_all(image, max_bytes=1000) == IMAGE_BYTES
+    # The images stay, so the user can look at what could not be confirmed (D156); no mask.
+    stored = {f.sequence: f for f in db.scalars(select(StoredFile))}
+    assert set(stored) == {MriSequence.T1C, MriSequence.T2}
+    assert {f.kind for f in stored.values()} == {FileKind.IMAGE}
+    assert store.read_all(stored[MriSequence.T1C], max_bytes=1000) == IMAGE_BYTES
     assert _card(db, scan) == {
         "input_type": "3d_volume",
         "is_brain_mri": False,
@@ -404,7 +575,7 @@ def test_a_2d_image_the_gatekeeper_refuses_keeps_its_image_and_the_score(
     assert analysis.model_details["gate"]["probability"] == 0.42
 
 
-def test_a_3d_volume_still_uses_the_mock_and_not_the_2d_models(
+def test_a_3d_study_still_uses_the_mock_and_not_the_2d_models(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
     scan = _nifti_scan(db, store, redis, user)
@@ -481,7 +652,7 @@ def test_a_real_3d_scan_gets_a_mask_on_its_own_grid(
     """The real child and the real mock. Different volumes until the mock finds a tumor, so
     the test does not depend on which input the mock happens to call a tumor."""
     for size in range(6, 40):
-        scan = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti((size, 7, 5))))
+        scan = _study(db, store, redis, user, *synthetic.study_niftis(shape=(size, 7, 5)))
         process.process_scan(db, store, scan.id)
         db.refresh(scan)
         assert scan.status is ScanStatus.DONE
@@ -490,9 +661,11 @@ def test_a_real_3d_scan_gets_a_mask_on_its_own_grid(
             break
     else:
         pytest.fail("the mock found no tumor in 34 volumes")
-    [image] = _files(db, scan, FileKind.IMAGE)
+    stored = _image(db, store, scan, MriSequence.T1C)
+    t2 = _image(db, store, scan, MriSequence.T2)
+    assert t2.shape == stored.shape
+    assert (t2.affine == stored.affine).all()
     [mask] = _files(db, scan, FileKind.MASK)
-    stored = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(image, max_bytes=10**7)))
     segmentation = nib.Nifti1Image.from_bytes(
         gzip.decompress(store.read_all(mask, max_bytes=10**7))
     )
@@ -511,8 +684,8 @@ def test_location_needs_a_recorded_orientation(
 
     def analysed(size: int, codes: tuple[int, int]) -> tuple[Scan, FactsCard]:
         voxel = np.diag([10.0, 10.0, 10.0, 1.0])  # 1 ml, so no tumor rounds to 0.0 ml
-        upload = synthetic.gz(synthetic.nifti((size, 7, 5), affine=voxel, codes=codes))
-        scan = _upload(db, store, redis, user, upload)
+        files = synthetic.study_niftis(shape=(size, 7, 5), affine=voxel, codes=codes)
+        scan = _study(db, store, redis, user, *files)
         process.process_scan(db, store, scan.id)
         db.refresh(scan)
         assert scan.status is ScanStatus.DONE
@@ -558,9 +731,32 @@ def test_the_child_gets_the_plaintext_and_the_agreed_limits(
         "memory_bytes": 3 * 1024**3,
     }
 
-    scan3d = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+    t1c, t2 = synthetic.study_niftis()
+    scan3d = _study(db, store, redis, user, t1c, t2)
     process.process_scan(db, store, scan3d.id, sandbox=sandbox)
+    assert seen["args"] == ["study", "nifti_gz", "nifti_gz", "mock-1"]
+    assert seen["stdin"] == pack_inputs([t1c, t2])  # T1C first, whatever order they arrived in
     assert seen["timeout_seconds"] == 180
+
+
+def test_a_study_with_a_missing_file_fails_without_running_the_child(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    calls: list[int] = []
+
+    def counting(*_: object, **__: object) -> SandboxResult:
+        calls.append(1)
+        return SandboxResult(Outcome.TIMEOUT)
+
+    scan = _study(db, store, redis, user, *synthetic.study_niftis())
+    [t2] = [f for f in _files(db, scan, FileKind.QUARANTINE) if f.sequence is MriSequence.T2]
+    store.delete(db, t2)
+    db.commit()
+    process.process_scan(db, store, scan.id, sandbox=counting)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.EXPIRED)
+    assert calls == []
+    assert db.scalars(select(StoredFile)).all() == []
 
 
 def test_a_tampered_quarantine_file_fails_safely(
@@ -653,6 +849,27 @@ def test_sweep_gives_up_on_stale_and_expired_scans(
     assert _on_disk(store) == []
 
 
+def test_sweep_gives_up_on_a_study_whose_t2_did_not_arrive(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    t1c, _ = synthetic.study_niftis()
+    accepted = uploads.start_study(db, store, user=user, chunks=iter([t1c]), declared_bytes=None)
+    waiting = db.get(Scan, accepted.scan_id)
+    assert waiting is not None
+    _age(db, waiting, minutes=29)
+    assert sweep.sweep(db, store, redis).studies_incomplete == 0
+    _age(db, waiting, minutes=31)
+    assert sweep.sweep(db, store, redis).studies_incomplete == 1
+    db.refresh(waiting)
+    assert (waiting.status, waiting.error_code) == (ScanStatus.FAILED, ErrorCode.STUDY_INCOMPLETE)
+    assert db.scalars(select(StoredFile)).all() == []  # the T1C and its key are gone
+    assert _on_disk(store) == []
+
+
+def test_the_study_wait_shown_to_users_is_the_sweeps() -> None:
+    assert timedelta(minutes=STUDY_WAIT_MINUTES) == sweep.STUDY_WAIT
+
+
 def test_sweep_removes_old_orphan_files_only(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
@@ -700,3 +917,323 @@ def test_upload_format_values_are_valid_child_arguments() -> None:
         "png",
         "jpeg",
     }
+
+
+# ---------------------------------------------------------------- real 3D models (D178)
+
+
+class FakeThreeD:
+    """The 3D inference process: records what it got and reports the three steps."""
+
+    def __init__(
+        self,
+        finding: Finding | None = None,
+        *,
+        core_voxels: int = 4,
+        error: ErrorCode | None = None,
+        labels: bytes | None = None,
+    ) -> None:
+        self.finding = TUMOR if finding is None else finding
+        self.core_voxels = core_voxels
+        self.error = error
+        self.labels = labels
+        self.volumes: list[StudyVolumes] = []
+        self.steps_seen: list[str | None] = []
+
+    def analyze_study(self, volumes: StudyVolumes, on_step: Callable[[str], None]) -> ThreeDResult:
+        self.volumes.append(volumes)
+        for step in ("segmenting", "classifying", "measuring"):
+            on_step(step)
+        if self.error is not None:
+            raise InferenceError(self.error)
+        labels = self.labels
+        if labels is None:
+            tumor = self.finding.label not in (None, TumorLabel.NO_TUMOR)
+            grid = np.zeros(volumes.shape, dtype=np.uint8)
+            if tumor:
+                grid.reshape(-1)[: self.core_voxels] = 1
+                grid.reshape(-1)[self.core_voxels : self.core_voxels + 3] = 2
+            labels = grid.tobytes() if tumor else b""
+        return ThreeDResult(
+            REAL_3D_ANALYZER,
+            self.finding,
+            {
+                "analyzer": REAL_3D_ANALYZER,
+                "segmentation": {"setting": "B", "device": "cpu", "note": "gpu_out_of_memory"},
+            },
+            labels,
+        )
+
+
+def _real_3d(
+    db: Session, scan: Scan, store: FileStore, three_d: FakeThreeD | None, **kwargs: object
+) -> None:
+    process.process_scan(
+        db,
+        store,
+        scan.id,
+        analyzer=REAL_3D_ANALYZER,
+        three_d=three_d,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def test_a_real_3d_study_is_analysed_by_the_3d_models(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    steps: list[str | None] = []
+    three_d = FakeThreeD()
+    original = process._set_step
+
+    def watch(db_: Session, scan_id: uuid.UUID, step: str) -> None:
+        original(db_, scan_id, step)
+        steps.append(db_.scalar(select(Scan.progress_step).where(Scan.id == scan_id)))
+
+    monkeypatch.setattr(process, "_set_step", watch)
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert steps == ["segmenting", "classifying", "measuring"]
+    assert scan.progress_step is None  # cleared when finished
+    [volumes] = three_d.volumes
+    assert volumes.shape == (6, 7, 5)
+    assert len(volumes.t1c) == len(volumes.t2) == 6 * 7 * 5 * 4
+    assert volumes.t1c != volumes.t2  # the T2 is its own file (offset 1000)
+    assert volumes.orientation_known is True
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_name == REAL_3D_ANALYZER
+    assert analysis.model_details == {
+        "analyzer": REAL_3D_ANALYZER,
+        "segmentation": {"setting": "B", "device": "cpu", "note": "gpu_out_of_memory"},
+    }
+    event = audit_events(db)[-1]
+    assert event.event_type == "scan.finished"
+    assert event.details == {
+        "scan_id": str(scan.id),
+        "status": "done",
+        "error_code": None,
+        "analyzer": REAL_3D_ANALYZER,
+        "setting": "B",
+        "device": "cpu",
+        "note": "gpu_out_of_memory",
+    }
+    card = _card(db, scan)
+    assert card["volume_ml"] == 24.1  # the tumor core volume, as the models measured it
+    [mask] = _files(db, scan, FileKind.MASK)
+    stored = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(mask, max_bytes=10**7)))
+    labels = np.asarray(stored.dataobj)
+    assert labels.shape == (6, 7, 5)
+    assert {int(v): int((labels == v).sum()) for v in np.unique(labels)} == {
+        0: 6 * 7 * 5 - 7,
+        1: 4,
+        2: 3,
+    }
+
+
+def _study_without_t2(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:
+    t1c, _ = synthetic.study_niftis()
+    accepted = uploads.start_study(db, store, user=user, chunks=iter([t1c]), declared_bytes=None)
+    uploads.start_without_t2(db, redis, user=user, scan_id=accepted.scan_id)
+    scan = db.get(Scan, accepted.scan_id)
+    assert scan is not None
+    return scan
+
+
+def test_a_study_without_a_t2_is_analysed_with_zeros_and_marked(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _study_without_t2(db, store, redis, user)
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert scan.study_t2 is T2State.MISSING
+    assert scan.study_match_checked is None
+    [volumes] = three_d.volumes
+    assert volumes.t2 == bytes(6 * 7 * 5 * 4)
+    assert any(volumes.t1c)
+    assert [f.sequence for f in _files(db, scan, FileKind.IMAGE)] == [MriSequence.T1C]
+    assert len(_files(db, scan, FileKind.MASK)) == 1
+    assert _files(db, scan, FileKind.QUARANTINE) == []
+    details = audit_events(db)[-1].details
+    assert details is not None
+    assert details["t2"] == "missing"
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], 24.1)
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": True}
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_details is not None
+    assert analysis.model_details["location"] == {"verified": False, "reason": "no_t2"}
+
+
+def test_an_empty_t2_is_analysed_with_zeros_and_marked(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    t1c, _ = synthetic.study_niftis()
+    scan = _study(db, store, redis, user, t1c, synthetic.empty_t2())
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert scan.study_t2 is T2State.EMPTY
+    assert three_d.volumes[0].t2 == bytes(6 * 7 * 5 * 4)
+    assert len(_files(db, scan, FileKind.IMAGE)) == 2  # the empty file is kept as uploaded
+    details = audit_events(db)[-1].details
+    assert details is not None
+    assert details["t2"] == "empty"
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], 24.1)
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": True}
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_details is not None
+    assert analysis.model_details["location"] == {"verified": False, "reason": "no_t2"}
+
+
+def test_a_full_t2_is_marked_present_and_not_in_the_audit_details(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, FakeThreeD())
+    db.refresh(scan)
+    assert scan.study_t2 is T2State.PRESENT
+    assert "t2" not in (audit_events(db)[-1].details or {})
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"]) == ("left", ["frontal lobe"])
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": False}
+
+
+@pytest.mark.parametrize("t2_empty", [False, True])
+def test_a_child_that_sends_a_t2_for_a_study_without_one_is_a_worker_failure(
+    db: Session, store: FileStore, redis: RedisContext, user: User, t2_empty: bool
+) -> None:
+    scan = _study_without_t2(db, store, redis, user)
+    _real_3d(
+        db,
+        scan,
+        store,
+        FakeThreeD(),
+        sandbox=_voxel_answer(voxels=True, shape=True, t2_empty=t2_empty),
+    )
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+
+
+def test_a_real_3d_study_without_a_tumor_stores_no_mask(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    no_tumor = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.97)
+    _real_3d(db, scan, store, FakeThreeD(no_tumor))
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert _files(db, scan, FileKind.MASK) == []
+    assert _card(db, scan)["tumor_type"] == {
+        "label": "no_tumor",
+        "confidence": 0.97,
+        "uncertain": False,
+    }
+
+
+def test_a_real_3d_study_without_the_3d_models_is_model_unavailable(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, None)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.MODEL_UNAVAILABLE)
+    assert scan.progress_step is None
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        (ErrorCode.TOO_LARGE_TO_PROCESS, ScanStatus.REJECTED),  # GPU and CPU out of memory
+        (ErrorCode.ANALYSIS_FAILED, ScanStatus.FAILED),
+        (ErrorCode.TIMEOUT, ScanStatus.FAILED),
+    ],
+)
+def test_the_3d_models_error_code_is_the_scans(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    code: ErrorCode,
+    status: ScanStatus,
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, FakeThreeD(error=code))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (status, code)
+    assert _files(db, scan, FileKind.MASK) == []
+
+
+@pytest.mark.parametrize(
+    "three_d",
+    [
+        FakeThreeD(labels=b""),  # a tumor without voxels
+        FakeThreeD(labels=bytes([3]) * (6 * 7 * 5)),  # a label other than 0, 1, 2
+        FakeThreeD(labels=bytes(6 * 7 * 5)),  # a tumor whose label map is empty
+        FakeThreeD(  # voxels without a tumor
+            Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9),
+            labels=bytes([1]) * (6 * 7 * 5),
+        ),
+    ],
+)
+def test_a_3d_mask_that_does_not_fit_the_finding_fails(
+    db: Session, store: FileStore, redis: RedisContext, user: User, three_d: FakeThreeD
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.ANALYSIS_FAILED)
+
+
+def _voxel_answer(*, voxels: bool, shape: bool, **changes: object) -> process.Sandbox:
+    n = 6 * 7 * 5
+    report = ChildReport(
+        ok=True,
+        input_type=InputType.VOLUME_3D,
+        image_format=ImageFormat.NIFTI_GZ,
+        study_match_checked=False,
+        volume_shape=(6, 7, 5) if shape else None,
+        affine=tuple(float(v) for v in np.eye(4).reshape(-1)) if shape else None,
+        **changes,
+    )
+    files = {"image": IMAGE_BYTES, "image_t2": T2_BYTES}
+    if voxels:
+        files |= {"t1c_voxels": bytes(n * 4), "t2_voxels": bytes(n * 4)}
+    return _fake(Outcome.FINISHED, encode(report, files))
+
+
+@pytest.mark.parametrize(
+    "sandbox",
+    [
+        _voxel_answer(voxels=False, shape=True),  # a shape without voxels
+        _voxel_answer(voxels=False, shape=False),  # no voxels for the real models
+        _voxel_answer(voxels=True, shape=True, finding=TUMOR, model_name="mock-1"),  # analysed
+    ],
+)
+def test_a_malformed_3d_answer_for_the_real_models_fails(
+    db: Session, store: FileStore, redis: RedisContext, user: User, sandbox: process.Sandbox
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d, sandbox=sandbox)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+    assert three_d.volumes == []
+
+
+def test_voxels_for_the_mock_analyzer_fail(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    sandbox = _voxel_answer(voxels=True, shape=True, finding=TUMOR, model_name="mock-1")
+    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)

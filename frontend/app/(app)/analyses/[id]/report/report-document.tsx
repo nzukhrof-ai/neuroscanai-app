@@ -128,6 +128,11 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
             <AlertTitle>{data.uncertain}</AlertTitle>
           </Alert>
         ) : null}
+        {data.t2_warning ? (
+          <Alert tone="warning">
+            <AlertDescription className="text-text">{data.t2_warning}</AlertDescription>
+          </Alert>
+        ) : null}
         {data.contradicted ? (
           <Alert tone="error">
             <AlertTitle>{data.contradicted}</AlertTitle>

@@ -1,0 +1,265 @@
+[
+  {
+    "case": "GLI_01666_000",
+    "set": "validation (fold 0)",
+    "t2_empty": false,
+    "true_type": "glioma",
+    "predicted_type": "glioma",
+    "calibrated_confidence": 0.9897038340568542,
+    "probabilities": {
+      "glioma": 0.9897038340568542,
+      "meningioma": 0.010296100750565529,
+      "pituitary": 1.6515097911451448e-07
+    },
+    "probabilities_expert_outline": {
+      "glioma": 0.9926900267601013,
+      "meningioma": 0.007309915963560343,
+      "pituitary": 3.101191303755968e-09
+    },
+    "dice_whole_tumor": 0.92,
+    "dice_tumor_core": 0.758,
+    "core_ml": 52.67,
+    "whole_ml": 122.85,
+    "label_core_ml": 60.126,
+    "label_whole_ml": 135.746,
+    "side": "left",
+    "regions": [
+      "frontal lobe",
+      "insula",
+      "basal ganglia"
+    ],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 3.6,
+    "segmentation_seconds": 188.9,
+    "analysis_seconds": 194.6
+  },
+  {
+    "case": "MEN_01431_000",
+    "set": "validation (fold 0)",
+    "t2_empty": false,
+    "true_type": "meningioma",
+    "predicted_type": "glioma",
+    "calibrated_confidence": 0.7926561832427979,
+    "probabilities": {
+      "glioma": 0.7926561832427979,
+      "meningioma": 0.14094726741313934,
+      "pituitary": 0.066396564245224
+    },
+    "probabilities_expert_outline": {
+      "glioma": 0.9057469367980957,
+      "meningioma": 0.09425048530101776,
+      "pituitary": 2.5561444090271834e-06
+    },
+    "dice_whole_tumor": 0.781,
+    "dice_tumor_core": 0.889,
+    "core_ml": 1.77,
+    "whole_ml": 7.93,
+    "label_core_ml": 2.135,
+    "label_whole_ml": 10.435,
+    "side": "cannot_verify",
+    "regions": [],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 3.5,
+    "segmentation_seconds": 512.0,
+    "analysis_seconds": 515.7
+  },
+  {
+    "case": "PIT_90",
+    "set": "validation (fold 0)",
+    "t2_empty": true,
+    "true_type": "pituitary",
+    "predicted_type": "pituitary",
+    "calibrated_confidence": 0.9999774694442749,
+    "probabilities": {
+      "glioma": 4.733796998834805e-08,
+      "meningioma": 2.2444295609602705e-05,
+      "pituitary": 0.9999774694442749
+    },
+    "probabilities_expert_outline": {
+      "glioma": 3.4087406675098464e-08,
+      "meningioma": 2.0999332264182158e-05,
+      "pituitary": 0.9999790191650391
+    },
+    "dice_whole_tumor": 0.891,
+    "dice_tumor_core": 0.889,
+    "core_ml": 3.66,
+    "whole_ml": 3.71,
+    "label_core_ml": 3.769,
+    "label_whole_ml": 3.769,
+    "side": "cannot_verify",
+    "regions": [],
+    "location": {
+      "verified": false,
+      "reason": "not_atlas_grid"
+    },
+    "pieces_removed": 0,
+    "shape": [
+      251,
+      201,
+      172
+    ],
+    "setting": "B",
+    "cleaning_seconds": 3.9,
+    "segmentation_seconds": 597.8,
+    "analysis_seconds": 599.6
+  },
+  {
+    "case": "GLI_00000_000",
+    "set": "locked test",
+    "t2_empty": false,
+    "true_type": "glioma",
+    "predicted_type": "glioma",
+    "calibrated_confidence": 0.999060332775116,
+    "probabilities": {
+      "glioma": 0.999060332775116,
+      "meningioma": 0.0009393710643053055,
+      "pituitary": 4.124158579088544e-07
+    },
+    "probabilities_expert_outline": {
+      "glioma": 0.9979842901229858,
+      "meningioma": 0.002013622084632516,
+      "pituitary": 2.01892908080481e-06
+    },
+    "dice_whole_tumor": 0.942,
+    "dice_tumor_core": 0.979,
+    "core_ml": 44.32,
+    "whole_ml": 57.55,
+    "label_core_ml": 44.469,
+    "label_whole_ml": 57.305,
+    "side": "left",
+    "regions": [
+      "frontal lobe",
+      "insula",
+      "basal ganglia",
+      "ventricles"
+    ],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 2.1,
+    "segmentation_seconds": 403.9,
+    "analysis_seconds": 412.0
+  },
+  {
+    "case": "MEN_00010_000",
+    "set": "locked test",
+    "t2_empty": false,
+    "true_type": "meningioma",
+    "predicted_type": "meningioma",
+    "calibrated_confidence": 0.9999732971191406,
+    "probabilities": {
+      "glioma": 3.3573883229109924e-06,
+      "meningioma": 0.9999732971191406,
+      "pituitary": 2.336560282856226e-05
+    },
+    "probabilities_expert_outline": {
+      "glioma": 3.630917490227148e-06,
+      "meningioma": 0.9999834299087524,
+      "pituitary": 1.296216851187637e-05
+    },
+    "dice_whole_tumor": 0.954,
+    "dice_tumor_core": 0.954,
+    "core_ml": 4.91,
+    "whole_ml": 4.95,
+    "label_core_ml": 5.029,
+    "label_whole_ml": 5.029,
+    "side": "left",
+    "regions": [
+      "frontal lobe"
+    ],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 2.9,
+    "segmentation_seconds": 530.4,
+    "analysis_seconds": 534.8
+  },
+  {
+    "case": "PIT_101",
+    "set": "locked test",
+    "t2_empty": false,
+    "true_type": "pituitary",
+    "predicted_type": "pituitary",
+    "calibrated_confidence": 0.9999556541442871,
+    "probabilities": {
+      "glioma": 2.4608252715552226e-06,
+      "meningioma": 4.187428567092866e-05,
+      "pituitary": 0.9999556541442871
+    },
+    "probabilities_expert_outline": {
+      "glioma": 5.818669160362333e-05,
+      "meningioma": 0.00013912770373281091,
+      "pituitary": 0.9998026490211487
+    },
+    "dice_whole_tumor": 0.335,
+    "dice_tumor_core": 0.323,
+    "core_ml": 1.28,
+    "whole_ml": 1.31,
+    "label_core_ml": 1.269,
+    "label_whole_ml": 1.269,
+    "side": "cannot_verify",
+    "regions": [],
+    "location": {
+      "verified": false,
+      "reason": "not_atlas_grid"
+    },
+    "pieces_removed": 0,
+    "shape": [
+      251,
+      211,
+      172
+    ],
+    "setting": "B",
+    "cleaning_seconds": 5.3,
+    "segmentation_seconds": 845.6,
+    "analysis_seconds": 849.2
+  }
+]

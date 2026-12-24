@@ -1,6 +1,12 @@
 // Words and numbers of the results page.
 
-import type { FactsCard, Hemisphere, Scan, ScanListItem, TumorLabel } from "@/lib/api/scans";
+import type {
+  FactsCard,
+  Hemisphere,
+  Scan,
+  ScanListItem,
+  TumorLabel,
+} from "@/lib/api/scans";
 
 export const TUMOR_NAMES: Record<TumorLabel, string> = {
   glioma: "Glioma",
@@ -28,6 +34,7 @@ const FORMATS: Record<Scan["upload_format"], string> = {
 
 /** For a scan without a result, in lists. */
 export const STATUS_NAMES: Record<Scan["status"], string> = {
+  awaiting_files: "Waiting for the T2",
   queued: "Waiting",
   processing: "Being analysed",
   done: "Analysed",
@@ -37,13 +44,20 @@ export const STATUS_NAMES: Record<Scan["status"], string> = {
 
 /** "16 Dec 2026, 11:05", in the time zone of this computer. */
 export function whenText(iso: string): string {
-  return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 /** "2D image, PNG"; only the file type until the worker has read the file. */
-export function scanKind(scan: Pick<ScanListItem, "input_type" | "upload_format">): string {
+export function scanKind(
+  scan: Pick<ScanListItem, "input_type" | "upload_format">,
+): string {
   const format = FORMATS[scan.upload_format];
-  return scan.input_type ? `${scan.input_type === "2d_image" ? "2D image" : "3D scan"}, ${format}` : format;
+  return scan.input_type
+    ? `${scan.input_type === "2d_image" ? "2D image" : "3D scan"}, ${format}`
+    : format;
 }
 
 /** The first block of the scan's id: enough to match a row with "Scan reference" in a PDF. */
@@ -56,39 +70,95 @@ export function percent(confidence: number): number {
   return Math.floor(confidence * 100 + 1e-6);
 }
 
+const IN_A_SENTENCE: Record<TumorLabel, string> = {
+  glioma: "glioma",
+  meningioma: "meningioma",
+  pituitary: "pituitary tumor",
+  no_tumor: "no tumor",
+};
+
+/**
+ * "Most likely glioma (62%); meningioma also possible (30%)." with the notice behind it when the
+ * result is uncertain (D175). Null when no classifier ran, for example a 3D scan without a tumor.
+ */
+export function classificationLine(
+  classes: { label: TumorLabel; probability: number }[] | undefined,
+  uncertain: string | null,
+): string | null {
+  const [first, second] = classes ?? [];
+  if (!first) return null;
+  const share = second ? percent(second.probability) : 0;
+  const other =
+    second && share >= 1
+      ? `${IN_A_SENTENCE[second.label]} also possible (${share}%).`
+      : "every other type is below 1%.";
+  const line = `Most likely ${IN_A_SENTENCE[first.label]} (${percent(first.probability)}%); ${other}`;
+  return uncertain ? `${line} ${uncertain}.` : line;
+}
+
 /** "0:07", "12:30", "1:02:03". Never negative, if this computer's clock is behind the server's. */
 export function elapsedText(milliseconds: number): string {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
   const two = (n: number) => String(n).padStart(2, "0");
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor(total / 60) % 60;
-  return hours > 0 ? `${hours}:${two(minutes)}:${two(total % 60)}` : `${minutes}:${two(total % 60)}`;
+  return hours > 0
+    ? `${hours}:${two(minutes)}:${two(total % 60)}`
+    : `${minutes}:${two(total % 60)}`;
 }
 
 /** "2D image, PNG, analysed 15 Dec 2026, 11:05" */
 export function scanSummary(scan: Scan): string {
   const parts = [scanKind(scan)];
   if (scan.finished_at) {
-    parts.push(`${scan.status === "done" ? "analysed" : "stopped"} ${whenText(scan.finished_at)}`);
+    parts.push(
+      `${scan.status === "done" ? "analysed" : "stopped"} ${whenText(scan.finished_at)}`,
+    );
   }
   return parts.join(", ");
 }
 
-/** Where the tumor is and how big. Empty without a tumor. */
-export function locationFacts(facts: FactsCard): { term: string; value: string }[] {
+/**
+ * Side, regions and volume; empty without a tumor. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
+ * with the real 3D models the whole tumor (core + edema) is shown beside it.
+ */
+export function locationFacts(
+  facts: FactsCard,
+  volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null,
+): { term: string; value: string }[] {
   if (!facts.tumor_present) return [];
   const flat = facts.input_type === "2d_image";
   const unverified = facts.hemisphere === "cannot_verify";
   const regions = (facts.regions ?? []).join(", ");
   return [
-    { term: "Hemisphere", value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported" },
+    {
+      term: "Hemisphere",
+      value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported",
+    },
     {
       term: "Regions",
-      value: regions ? regions[0]!.toUpperCase() + regions.slice(1) : unverified ? "Cannot verify" : "Not reported",
+      value: regions
+        ? regions[0]!.toUpperCase() + regions.slice(1)
+        : unverified
+          ? "Cannot verify"
+          : "Not reported",
     },
     {
-      term: "Volume",
-      value: facts.volume_ml === null ? (flat ? "Cannot measure" : "Not reported") : `${facts.volume_ml.toFixed(1)} ml`,
+      term: flat ? "Volume" : "Tumor core volume",
+      value:
+        facts.volume_ml === null
+          ? flat
+            ? "Cannot measure"
+            : "Not reported"
+          : `${facts.volume_ml.toFixed(1)} ml`,
     },
+    ...(volumes && !flat
+      ? [
+          {
+            term: "Whole tumor volume",
+            value: `${volumes.whole_tumor_ml.toFixed(1)} ml`,
+          },
+        ]
+      : []),
   ];
 }

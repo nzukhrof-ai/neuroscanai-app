@@ -119,3 +119,65 @@ test("no tumor: the middle slice, and no outline controls", async ({ page, api }
   await expect(page.getByRole("button", { name: "Jump to tumor" })).toHaveCount(0);
   expect(api.count(`GET /scans/${SCAN_ID}/mask`)).toBe(0);
 });
+
+/** How many pixels of the outline are cyan (tumor core) and yellow (edema). */
+function coloursOf(page: Page) {
+  return page.getByTestId("mask-layer").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    let [core, edema] = [0, 0];
+    for (let at = 0; at < data.length; at += 4) {
+      if (data[at + 3]! < 255) continue;
+      if (data[at]! > data[at + 2]!) edema += 1;
+      else core += 1;
+    }
+    return { core, edema };
+  });
+}
+
+test("a 3D study: T1C and T2, and tumor core and edema in two colours, each switched on its own", async ({ page, api }) => {
+  api.use3dStudy(SIZE);
+  await page.goto(PAGE);
+  await expect(page.getByRole("img", { name: /^T1C, Axial slice .* the tumor core and the edema$/ })).toBeVisible();
+  const both = await coloursOf(page);
+  expect(both.core).toBeGreaterThan(0);
+  expect(both.edema).toBeGreaterThan(0);
+  await page.getByRole("checkbox", { name: "Edema" }).click();
+  await expect.poll(() => coloursOf(page)).toEqual({ core: both.core, edema: 0 });
+  await page.getByRole("checkbox", { name: "Edema" }).click();
+  await page.getByRole("checkbox", { name: "Tumor core" }).click();
+  await expect.poll(async () => (await coloursOf(page)).core).toBe(0);
+
+  const picture = () => page.getByTestId("image-layer").evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  const t1c = await picture();
+  expect(api.count(`GET /scans/${SCAN_ID}/image/t2`)).toBe(0);
+  await page.getByRole("button", { name: "T2", exact: true }).click();
+  await expect(page.getByRole("img", { name: /^T2, Axial slice/ })).toBeVisible();
+  await expect.poll(picture).not.toBe(t1c);
+  await page.getByRole("button", { name: "T1C", exact: true }).click();
+  await expect.poll(picture).toBe(t1c);
+  expect(api.count(`GET /scans/${SCAN_ID}/image/t2`)).toBe(1);
+
+  await expect(page.getByTestId("classification")).toHaveText("Most likely glioma (93%); meningioma also possible (6%).");
+  await expect(page.getByText(/nnunet|setting B|left-right mirroring/i)).toHaveCount(0);
+});
+
+test("plays the slices from the keyboard and stops at the last one", async ({ page, api }) => {
+  api.use3dStudy(SIZE);
+  await page.goto(PAGE);
+  const slice = page.getByTestId("slice");
+  await page.getByRole("slider", { name: "Slice" }).fill("12");
+  await page.getByRole("button", { name: "Play slices" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Pause slices" })).toBeFocused();
+  await expect(slice).toHaveText("20 of 20");
+  await expect(page.getByRole("button", { name: "Play slices" })).toBeFocused();
+  await page.getByTestId("viewport").focus();
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Space"); // from the start again
+  await expect(page.getByRole("button", { name: "Pause slices" })).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Play slices" })).toBeVisible();
+  await expect(slice).not.toHaveText("20 of 20");
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+});

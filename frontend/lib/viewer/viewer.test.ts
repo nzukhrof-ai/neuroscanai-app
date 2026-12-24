@@ -6,7 +6,7 @@ import { nifti, niftiGz, pngMask } from "@/e2e/support/synthetic-images";
 
 import { greyImage, maskPixels, singleSlice } from "./image-2d";
 import { ImageError, parseNifti, readNiftiGz, type Volume } from "./nifti";
-import { drawGrey, drawMask, fitSize, limitView, limitWindow, MASK_COLOUR, windowLimits, zoomAt } from "./render";
+import { drawGrey, drawMask, EDEMA_COLOUR, fitSize, limitView, limitWindow, MASK_COLOUR, windowLimits, zoomAt } from "./render";
 
 const buffer = (bytes: Buffer): ArrayBuffer => new Uint8Array(bytes).buffer;
 const volume = (data: number[], dims: Volume["dims"], spacing: Volume["spacing"] = [1, 1, 1]) => ({
@@ -130,6 +130,30 @@ it("draws the tumor with a solid edge and a fainter inside, and nothing elsewher
   expect(alpha(2, 2)).toBeGreaterThan(0);
   expect(alpha(2, 2)).toBeLessThan(255);
   expect([...out.slice(24, 27)]).toEqual([...MASK_COLOUR]);
+});
+
+it("draws tumor core and edema in two colours, with one line between them, and each alone", () => {
+  // 7 x 7: a 5 x 5 tumor, its middle 3 x 3 the core (1), the rest edema (2).
+  const mask = new Uint8Array(49);
+  for (let row = 1; row <= 5; row += 1)
+    for (let column = 1; column <= 5; column += 1)
+      mask[row * 7 + column] = row >= 2 && row <= 4 && column >= 2 && column <= 4 ? 1 : 2;
+  const draw = (core: boolean, edema: boolean) => {
+    const out = new Uint8ClampedArray(196);
+    drawMask(mask, 7, 7, out, { core, edema });
+    return (row: number, column: number) => [...out.slice((row * 7 + column) * 4, (row * 7 + column) * 4 + 4)];
+  };
+  const both = draw(true, true);
+  expect(both(1, 1)).toEqual([...EDEMA_COLOUR, 255]);
+  expect(both(2, 3)).toEqual([...MASK_COLOUR, 255]); // the line between the two is the core's
+  expect(both(3, 3).slice(0, 3)).toEqual([...MASK_COLOUR]);
+  expect(both(3, 3)[3]).toBeLessThan(255);
+  expect(both(0, 0)[3]).toBe(0);
+  expect(draw(true, false)(1, 3)[3]).toBe(0);
+  expect(draw(true, false)(2, 2)).toEqual([...MASK_COLOUR, 255]);
+  expect(draw(false, true)(3, 3)[3]).toBe(0);
+  expect(draw(false, true)(1, 3)).toEqual([...EDEMA_COLOUR, 255]);
+  expect(draw(false, false)(2, 2)[3]).toBe(0);
 });
 
 describe("zoom and position", () => {

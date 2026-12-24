@@ -4,8 +4,8 @@ section 11, D122, D123).
     README.txt                 what is inside and what must not be read into it
     account.json               the account, linked Google account, sessions
     security-log.json          the user's own entries of the security log
-    scans/<date>_<scan id>/    result.json, image.png or image.nii.gz, outline.nii.gz,
-                               report.json, report.pdf
+    scans/<date>_<scan id>/    result.json, image.png or image.nii.gz, image_t2.nii.gz (a 3D
+                               study), outline.nii.gz, report.json, report.pdf
 
 The zip is made while it is sent and never stored, so there is no second copy to encrypt or delete.
 Files are decrypted piece by piece, so the size of the account does not matter for memory. Each file
@@ -37,6 +37,7 @@ from app.models import (
     Analysis,
     ExternalIdentity,
     FileKind,
+    MriSequence,
     RefreshToken,
     ReportRecord,
     ReportStatus,
@@ -62,6 +63,10 @@ SEQUENCE_NOTE = (
     "The MRI sequence is not known. The label t1c is only the app's default, "
     "not something read from the scan."
 )
+STUDY_SEQUENCE_NOTE = (
+    "A 3D study: image.nii.gz is the T1C and image_t2.nii.gz the T2, as labelled at upload. "
+    "Both are on the same grid as the outline."
+)
 ORIENTATION_RECORDED = "The orientation comes from the uploaded file."
 ORIENTATION_ASSUMED = (
     "The uploaded file does not record its orientation, so the one in the image is assumed: "
@@ -83,8 +88,10 @@ What is inside
   downloads of your data, with the network (IP) address where it was recorded. Failed sign-ins and
   locks have no address: it may belong to somebody else.
 - scans/<date>_<scan id>/: one folder for each scan. Times are in UTC.
-    result.json       the result, with all notices that belong to it
+    result.json       the result, with all notices that belong to it, and under
+                      "technical_details" which models made it and how they ran
     image.png or image.nii.gz   the stored image, without patient details
+    image_t2.nii.gz   a 3D study only: its T2 (image.nii.gz is then its T1C)
     outline.nii.gz    the tumor outline, if a tumor was found
     report.json, report.pdf     the report, if one was written
 
@@ -93,8 +100,8 @@ Before you use the files
   medical meaning.
 - Orientation: some scans do not record which side is left or right. "orientation" in result.json
   says whether it is known. If "known" is false, do not read any side from the files.
-- MRI sequence: not known for any scan (T1, T1 with contrast, T2 or FLAIR). The label "t1c" is only
-  the app's default.
+- MRI sequence: for a 3D study, the T1C and T2 as labelled at upload. For any other scan it is not
+  known (T1, T1 with contrast, T2 or FLAIR); the label "t1c" is only the app's default.
 - Images can have names or dates printed into the picture. Check them before sharing.
 - These files are not encrypted. Keep them in a safe place.
 
@@ -112,6 +119,7 @@ class _ScanParts:
     scan: Scan
     analysis: Analysis | None
     image: StoredFile | None
+    image_t2: StoredFile | None  # a 3D study only
     mask: StoredFile | None
     report: ReportRecord | None
     report_file: StoredFile | None
@@ -188,11 +196,13 @@ def _parts(db: Session, scan: Scan) -> _ScanParts:
     analysis = scan_service.latest_analysis(db, scan)
     done = scan.status is ScanStatus.DONE
     report = report_service.report_of(db, analysis)
+    images = scan_service.has_file(scan, FileKind.IMAGE)
     return _ScanParts(
         scan=scan,
         analysis=analysis,
-        image=scan_service.find_file(db, scan, FileKind.IMAGE)
-        if scan_service.has_file(scan, FileKind.IMAGE)
+        image=scan_service.find_file(db, scan, FileKind.IMAGE) if images else None,
+        image_t2=scan_service.find_file(db, scan, FileKind.IMAGE, MriSequence.T2)
+        if images and scan.study_3d
         else None,
         mask=scan_service.mask_of(db, scan, analysis) if done else None,
         report=report,
@@ -220,11 +230,14 @@ def _result(shown: ScanOut, parts: _ScanParts, files: list[str], left_out: list[
             "orientation": orientation_of(parts.scan),
             "mri_sequence": {
                 "label": image.sequence.value,
-                "known": False,
-                "note": SEQUENCE_NOTE,
+                "known": parts.scan.study_3d,  # labelled by the user at upload (D177)
+                "note": STUDY_SEQUENCE_NOTE if parts.scan.study_3d else SEQUENCE_NOTE,
             }
             if image and image.sequence
             else None,
+            # Everything the models stored with the result: settings, device, times, raw numbers.
+            # The page leaves these out (owner's rule, D179).
+            "technical_details": parts.analysis.model_details if parts.analysis else None,
             "files": files,
             "files_that_could_not_be_read": left_out,
         }
@@ -279,7 +292,11 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
     files: list[str] = []
     left_out: list[str] = []
     image_name = "image.png" if is_2d_format(scan.upload_format) else "image.nii.gz"
-    for name, stored in ((image_name, parts.image), ("outline.nii.gz", parts.mask)):
+    for name, stored in (
+        (image_name, parts.image),
+        ("image_t2.nii.gz", parts.image_t2),
+        ("outline.nii.gz", parts.mask),
+    ):
         if stored is None:
             continue
         if _is_intact(store, stored):

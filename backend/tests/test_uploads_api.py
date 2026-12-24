@@ -42,7 +42,7 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import PASSWORD, add_user, audit_events
+from tests.helpers import NO_3D, PASSWORD, add_user, audit_events
 
 OCTET = {"Content-Type": "application/octet-stream"}
 SECRET = b"SYNTHETIC^PATIENT^NAME"
@@ -409,14 +409,18 @@ def test_status_needs_a_signed_in_user(client: TestClient) -> None:
     assert client.get(f"/scans/{uuid.uuid4()}").status_code == 401
 
 
-def test_analyzer_info_says_2d_is_real_and_3d_still_the_mock(
-    client: TestClient, db: Session
-) -> None:
+def test_analyzer_info_says_2d_and_3d_are_real(client: TestClient, db: Session) -> None:
     assert client.get("/scans/analyzer").status_code == 401
     sign_in(client, db)
     assert client.get("/scans/analyzer").json() == {
-        "image_2d": {"name": "gate2-cls4-v1", "mock": False, "files": [], "gate": None},
-        "volume_3d": {"name": "mock-1", "mock": True, "files": [], "gate": None},
+        "image_2d": {"name": "gate2-cls4-v1", "mock": False, "files": [], "gate": None, **NO_3D},
+        "volume_3d": {
+            "name": "nnunet3d-cls3d-v1",
+            "mock": False,
+            "files": [],
+            "gate": None,
+            **NO_3D,
+        },
     }
 
 
@@ -438,6 +442,7 @@ def test_analyzer_info_follows_the_registry(
         "mock": False,
         "files": [],
         "gate": None,
+        **NO_3D,
     }
 
 

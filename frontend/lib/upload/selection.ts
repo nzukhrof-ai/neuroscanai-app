@@ -106,3 +106,27 @@ export async function inspectFiles(files: readonly File[], signal?: AbortSignal)
   }
   return oneFile(known[0]!.file, known[0]!.format, files.length - 1);
 }
+
+export const LOOKS_3D =
+  "This is a 3D scan (a DICOM series or NIfTI). A 3D analysis needs its T1C and T2: choose " +
+  '"3D study" above and add both.';
+export const NOT_A_VOLUME =
+  "A 3D study takes a DICOM series (its files, folder or a .zip) or a NIfTI file (.nii or .nii.gz).";
+
+/** For a 2D analysis: one image. A volume is refused here, before a long upload the server would
+ * refuse too (3D needs T1C + T2, D171). */
+export function checkForImage(selection: Selection): Selection {
+  if (selection.kind === "series") throw new SelectionError(LOOKS_3D);
+  if (selection.format === "dicom_zip" || selection.format === "nifti" || selection.format === "nifti_gz") {
+    throw new SelectionError(LOOKS_3D);
+  }
+  return selection;
+}
+
+/** For one file of a 3D study: something that can hold a volume. One DICOM file is one slice. */
+export function checkForStudy(selection: Selection): Selection {
+  if (selection.kind === "file" && (is2dFormat(selection.format) || selection.format === "dicom")) {
+    throw new SelectionError(NOT_A_VOLUME);
+  }
+  return selection;
+}

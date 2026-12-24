@@ -21,12 +21,25 @@ FloatArray = npt.NDArray[np.float32]
 
 
 @dataclass(frozen=True)
+class SeriesIdentity:
+    """Who and what a DICOM series belongs to, used only to check that the files of one 3D study
+    belong together (D177). Read in the parsing child, compared there, then dropped: never stored,
+    logged or sent to the parent. An empty string means the files do not record it."""
+
+    patient: str  # PatientID
+    study: str  # StudyInstanceUID
+    series: str  # SeriesInstanceUID
+    frame: str  # FrameOfReferenceUID: the scanner's coordinate system for the session
+
+
+@dataclass(frozen=True)
 class Volume:
     data: FloatArray  # 3D; a 2D image is a volume with one slice
     affine: npt.NDArray[np.float64]  # voxel -> RAS millimetres
     burned_in_text: bool = False
     # The file does not say which way round it is, so the affine's directions are a guess (D104).
     orientation_missing: bool = False
+    identity: SeriesIdentity | None = None  # DICOM only
 
     @property
     def is_2d(self) -> bool:

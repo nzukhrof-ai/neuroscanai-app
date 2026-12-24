@@ -20,7 +20,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.file_crypto import FileEncryptor, KeyWrapper, decrypt_chunks, new_data_key
-from app.models import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
+from app.models import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile, UploadFormat
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +66,14 @@ class FileStore:
         kind: FileKind,
         file_id: uuid.UUID | None = None,
         sequence: MriSequence | None = None,
+        upload_format: UploadFormat | None = None,
     ) -> Iterator[FileWriter]:
         """Write a new encrypted file. On leaving the block without an error the file is
         complete, renamed into place, and its row (with the wrapped key) is added to `db`.
         On an error the partial file is deleted and nothing is added. `file_id` lets the caller
         name the file in advance (a new random id from uuid4); by default one is made here.
-        An image without a `sequence` gets DEFAULT_SEQUENCE."""
+        An image without a `sequence` gets DEFAULT_SEQUENCE. `upload_format` is for quarantine
+        files only (the database refuses it on any other kind)."""
         if kind is FileKind.IMAGE and sequence is None:
             sequence = DEFAULT_SEQUENCE
         file_id = file_id or uuid.uuid4()
@@ -98,6 +100,7 @@ class FileStore:
             scan_id=scan_id,
             kind=kind,
             sequence=sequence,
+            upload_format=upload_format,
             wrapped_key=self._keys.wrap(data_key, file_id=file_id),
             plaintext_bytes=encryptor.plaintext_bytes,
         )

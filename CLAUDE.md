@@ -64,6 +64,8 @@ a location claim on one 2D image cannot be verified. volume_ml is null for 2D.
 A 2D tumor result has mask_file null until a 2D segmentation model exists (D155); the page says so.
 A 3D file that does not record its orientation (NIfTI with qform and sform codes both 0): hemisphere is
 "cannot_verify" and regions is [], because left/right, front/back and up/down would be a guess. volume_ml stays.
+A 3D study whose T2 is empty or missing (D184): hemisphere is "cannot_verify" and regions is [], because the outline may be
+in the wrong place; "uncertain" is always true. volume_ml stays.
 No tumor: tumor_type.label is "no_tumor"; hemisphere, volume_ml and mask_file are null; regions is [].
 Not a brain MRI: the scan is rejected; every field after is_brain_mri is null.
 Confidence below the UNCERTAIN_THRESHOLD setting (default 0.70) sets "uncertain": true.

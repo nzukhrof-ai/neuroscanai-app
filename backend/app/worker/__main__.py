@@ -2,7 +2,9 @@
 
 At start-up it starts its inference process and loads the real 2D models once (D152). That takes
 20 seconds or more; if the models cannot be loaded, the log says why and 2D scans fail with
-"model not available" (3D scans still run on the mock). With the local-model report writer it also
+"model not available". The real 3D models (D178) have their own process, started with the first 3D
+study (about a minute to check and load) and kept; if they cannot be loaded, 3D studies fail the
+same way. There is no fallback to the mock. With the local-model report writer it also
 asks Ollama, in the background, to load the report model and keep it loaded (D168).
 
 Takes one job at a time from the Redis queues: scans to analyse (app/worker/process.py), then
@@ -24,12 +26,19 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RedisContext
 from app.db.session import get_sessionmaker
+from app.inference.registry import ANALYZER_FOR, DEFAULT_ANALYZER
+from app.models import InputType
 from app.reports.interfaces import ReportWriter
 from app.reports.llm_writer import LlmReportWriter
 from app.reports.registry import make_writer
 from app.services import job_queue
 from app.services.storage import FileStore
-from app.worker.inference_client import InferenceService, TwoDAnalysis
+from app.worker.inference_client import (
+    InferenceService,
+    Study3dService,
+    ThreeDAnalysis,
+    TwoDAnalysis,
+)
 from app.worker.process import process_scan
 from app.worker.report_job import process_report
 from app.worker.sweep import sweep
@@ -51,6 +60,8 @@ def run_job(
     raw: str,
     writer: ReportWriter,
     two_d: TwoDAnalysis | None = None,
+    three_d: ThreeDAnalysis | None = None,
+    analyzer: str = DEFAULT_ANALYZER,
 ) -> None:
     """One job from one of the two queues. Never raises: one bad job must not stop the worker, and
     the sweep marks what it left behind as interrupted."""
@@ -68,7 +79,9 @@ def run_job(
                 store,
                 job_id,
                 uncertain_threshold=settings.uncertain_threshold,
+                analyzer=analyzer,
                 two_d=two_d,
+                three_d=three_d,
             )
     except Exception:
         logger.exception("%s %s: unexpected error", "report" if is_report else "scan", job_id)
@@ -92,6 +105,8 @@ def main() -> None:
     logger.info("worker started; storage %s", settings.storage_dir)
     two_d = InferenceService(settings.gate2_model_dir, settings.cls4_model_dir)
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
+    three_d = Study3dService(settings.seg3d_model_dir, settings.cls3d_model_dir)
+    logger.info("3D models: loaded with the first 3D study (%s)", ANALYZER_FOR[InputType.VOLUME_3D])
     # One writer for every report; the library opens with the first report (reports/registry.py).
     writer = make_writer(settings)
     logger.info("report writer: %s", writer.name)
@@ -99,9 +114,10 @@ def main() -> None:
         # Load the local model once, in the background, so scans are not held up (D168).
         threading.Thread(target=writer.warm, name="warm-report-model", daemon=True).start()
     try:
-        _loop(sessions, store, redis, settings, queues, two_d, writer)
+        _loop(sessions, store, redis, settings, queues, two_d, three_d, writer)
     finally:
         two_d.close()
+        three_d.close()
 
 
 def _loop(
@@ -111,6 +127,7 @@ def _loop(
     settings: Settings,
     queues: list[str],
     two_d: TwoDAnalysis,
+    three_d: ThreeDAnalysis,
     writer: ReportWriter,
 ) -> None:
     last_sweep = 0.0
@@ -137,6 +154,8 @@ def _loop(
                 raw=str(item[1]),
                 writer=writer,
                 two_d=two_d,
+                three_d=three_d,
+                analyzer=ANALYZER_FOR[InputType.VOLUME_3D],
             )
 
 

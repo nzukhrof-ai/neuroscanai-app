@@ -10,6 +10,8 @@ import type { GreyImage, GreyWindow, MaskImage } from "@/lib/viewer/image-2d";
 import {
   drawGrey,
   drawMask,
+  CORE,
+  EDEMA,
   FIT,
   fitSize,
   limitView,
@@ -18,11 +20,12 @@ import {
   MIN_ZOOM,
   windowLimits,
   zoomAt,
+  type MaskParts,
   type Size,
   type View,
 } from "@/lib/viewer/render";
 
-import { OrientationLetters, PlaneBar, sliceLabel, SliceSlider, type Stack } from "./stack-controls";
+import { OrientationLetters, PlaneBar, SEQUENCE_NAMES, sliceLabel, SliceSlider, type Stack } from "./stack-controls";
 import { STACK_VIEWPORT_HEIGHT, VIEWPORT_HEIGHT, ViewerFrame } from "./viewer-frame";
 
 const ZOOM_STEP = 1.25;
@@ -83,14 +86,28 @@ function usePainted({ width, height }: Size, paint: (pixels: Uint8ClampedArray) 
   return canvas;
 }
 
-function MaskLayer({ image, mask, opacity }: { image: GreyImage; mask: MaskImage; opacity: number }) {
+function MaskLayer({
+  image,
+  mask,
+  opacity,
+  core,
+  edema,
+}: {
+  image: GreyImage;
+  mask: MaskImage;
+  opacity: number;
+  /** Which parts to draw; both undefined for a mask that is not divided into parts. */
+  core?: boolean;
+  edema?: boolean;
+}) {
   const { width, height } = image;
   const paint = useCallback(
     (pixels: Uint8ClampedArray) => {
       pixels.fill(0);
-      drawMask(mask, width, height, pixels);
+      const parts = core === undefined || edema === undefined ? undefined : { core, edema };
+      drawMask(mask, width, height, pixels, parts);
     },
-    [mask, width, height],
+    [mask, width, height, core, edema],
   );
   const canvas = usePainted(image, paint);
   return (
@@ -106,6 +123,37 @@ function MaskLayer({ image, mask, opacity }: { image: GreyImage; mask: MaskImage
   );
 }
 
+/** A part of the outline: its switch, which is also the legend for its colour. */
+function PartToggle({
+  name,
+  colour,
+  present,
+  checked,
+  onChange,
+}: {
+  name: string;
+  colour: string;
+  present: boolean;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2 text-13">
+      <Checkbox
+        id={id}
+        checked={present && checked}
+        disabled={!present}
+        onCheckedChange={(value) => onChange(value === true)}
+      />
+      <label htmlFor={id} className="flex items-center gap-1.5">
+        <span aria-hidden="true" className={cn("size-2.5 rounded-xs", colour, !present && "opacity-40")} />
+        {present ? name : `${name}: none found`}
+      </label>
+    </div>
+  );
+}
+
 /**
  * One image with the tumor outline over it. Dragging changes window and level (or moves the
  * image), the wheel zooms where the pointer is, and everything also works from the keyboard.
@@ -113,23 +161,31 @@ function MaskLayer({ image, mask, opacity }: { image: GreyImage; mask: MaskImage
  *
  * With `stack` the image is one slice of a 3D scan (SliceViewer): the wheel and the arrow keys go
  * through the slices instead, Ctrl and the wheel zoom, and the edges are marked if the file records
- * its orientation (D104).
+ * its orientation (D104). With `parts` the outline has two colours, tumor core and edema, each with
+ * its own switch.
  */
 export function ImageViewer({
   image,
   mask,
+  parts,
   stack,
 }: {
   image: GreyImage;
   mask: MaskImage | null;
+  /** The parts found anywhere in the scan; left out when the mask is not divided into parts. */
+  parts?: MaskParts;
   stack?: Stack;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
   const [wanted, setWanted] = useState<View>(FIT);
-  const [grey, setGrey] = useState<GreyWindow>(image.initial);
+  // One window per sequence: the greys of a T1C and a T2 have nothing to do with each other.
+  const greyOf = stack?.sequences?.shown ?? "only";
+  const [greys, setGreys] = useState<Record<string, GreyWindow>>({});
+  const grey = greys[greyOf] ?? image.initial;
   const [tool, setTool] = useState<Tool>("window");
   const [showMask, setShowMask] = useState(true);
+  const [shownParts, setShownParts] = useState<MaskParts>({ core: true, edema: true });
   const [opacity, setOpacity] = useState(0.8);
   const drag = useRef<{ x: number; y: number; moves: boolean } | null>(null);
   const maskToggle = useId();
@@ -165,10 +221,10 @@ export function ImageViewer({
       return limitView({ ...from, x: from.x + x, y: from.y + y }, fit, room);
     });
   const changeGrey = (change: (now: GreyWindow) => GreyWindow) =>
-    setGrey((now) => limitWindow(change(now), image));
+    setGreys((now) => ({ ...now, [greyOf]: limitWindow(change(now[greyOf] ?? image.initial), image) }));
   const reset = () => {
     setWanted(FIT);
-    setGrey(image.initial);
+    setGreys((now) => ({ ...now, [greyOf]: image.initial }));
   };
 
   // React's own wheel handler cannot stop the page from scrolling, so this one is added by hand.
@@ -249,6 +305,7 @@ export function ImageViewer({
         PageDown: go((now) => now - SLICES_PER_PAGE),
         Home: go(() => 0),
         End: go(() => stack.count - 1),
+        " ": stack.onPlay,
       });
     }
     const act = keys[event.key];
@@ -258,10 +315,19 @@ export function ImageViewer({
   }
 
   const number = (value: number) => value.toLocaleString("en", { maximumFractionDigits: range.step >= 1 ? 0 : 2 });
-  const outlined = mask !== null && showMask && (!stack?.tumor || mask.includes(1));
-  const picture = `${stack ? sliceLabel(stack) : "The uploaded scan"}${
-    outlined ? (stack ? ", with the tumor outline" : " with the tumor outline") : ""
-  }`;
+  const anyShown = parts ? (parts.core && shownParts.core) || (parts.edema && shownParts.edema) : showMask;
+  let outline = "";
+  if (mask && parts) {
+    const here = [
+      shownParts.core && mask.includes(CORE) ? "tumor core" : null,
+      shownParts.edema && mask.includes(EDEMA) ? "edema" : null,
+    ].filter(Boolean);
+    if (here.length > 0) outline = `, with the outline of the ${here.join(" and the ")}`;
+  } else if (mask && showMask && (!stack?.tumor || mask.some((label) => label !== 0))) {
+    outline = stack ? ", with the tumor outline" : " with the tumor outline";
+  }
+  const sequence = stack?.sequences ? `${SEQUENCE_NAMES[stack.sequences.shown]}, ` : "";
+  const picture = `${sequence}${stack ? sliceLabel(stack) : "The uploaded scan"}${outline}`;
   const width = fit.width * view.zoom;
   const height = fit.height * view.zoom;
 
@@ -315,7 +381,24 @@ export function ImageViewer({
           <RotateCcw aria-hidden="true" />
           Reset view
         </Button>
-        {mask ? (
+        {mask && parts ? (
+          <div role="group" aria-label="Outline" className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+            <PartToggle
+              name="Tumor core"
+              colour="bg-tumor"
+              present={parts.core}
+              checked={shownParts.core}
+              onChange={(core) => setShownParts((now) => ({ ...now, core }))}
+            />
+            <PartToggle
+              name="Edema"
+              colour="bg-edema"
+              present={parts.edema}
+              checked={shownParts.edema}
+              onChange={(edema) => setShownParts((now) => ({ ...now, edema }))}
+            />
+          </div>
+        ) : mask ? (
           <div className="ml-auto flex items-center gap-2 text-13">
             <Checkbox
               id={maskToggle}
@@ -346,7 +429,7 @@ export function ImageViewer({
         role="group"
         aria-label={
           stack
-            ? "Image. Arrow keys change the slice, Shift and the arrow keys move the image, plus and minus zoom, 0 resets the view."
+            ? "Image. Arrow keys change the slice, Space plays the slices, Shift and the arrow keys move the image, plus and minus zoom, 0 resets the view."
             : "Image. Plus and minus zoom, the arrow keys move it, 0 resets the view."
         }
         onPointerDown={onPointerDown}
@@ -378,7 +461,15 @@ export function ImageViewer({
             aria-label={picture}
             className="absolute inset-0 size-full"
           />
-          {mask && showMask ? <MaskLayer image={image} mask={mask} opacity={opacity} /> : null}
+          {mask && anyShown ? (
+            <MaskLayer
+              image={image}
+              mask={mask}
+              opacity={opacity}
+              core={parts && shownParts.core}
+              edema={parts && shownParts.edema}
+            />
+          ) : null}
         </div>
         {stack?.oriented ? <OrientationLetters plane={stack.plane} /> : null}
       </div>
@@ -411,7 +502,7 @@ export function ImageViewer({
             min={0}
             max={100}
             step={5}
-            disabled={!showMask}
+            disabled={!anyShown}
             onChange={(value) => setOpacity(value / 100)}
           />
         ) : null}

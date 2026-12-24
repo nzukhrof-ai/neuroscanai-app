@@ -2,6 +2,7 @@
 
 import re
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,17 @@ from app.models import AuditLog, User, UserRole
 from app.services.two_factor import secret_context
 
 PASSWORD = "quiet lantern orbit shelf"
+OCTET = {"Content-Type": "application/octet-stream"}
+
+
+def upload_study(client: TestClient, t1c: bytes, t2: bytes) -> str:
+    """A 3D study through the API (D177): the T1C starts it, the T2 completes it."""
+    started = client.post("/scans/studies", content=t1c, headers=OCTET)
+    assert started.status_code == 202, started.text
+    scan_id = str(started.json()["scan_id"])
+    added = client.put(f"/scans/{scan_id}/sequences/t2", content=t2, headers=OCTET)
+    assert added.status_code == 202, added.text
+    return scan_id
 
 
 def add_user(
@@ -66,3 +78,13 @@ def register_body(email: str = "new.clinician@example.com", **changes: object) -
     }
     body.update(changes)
     return body
+
+
+# The analyzer fields only the real 3D models fill (D178): null on every other result.
+NO_3D: dict[str, object] = {
+    "segmentation": None,
+    "volumes": None,
+    "classes": [],
+    "calibrated": None,
+    "location_note": None,
+}

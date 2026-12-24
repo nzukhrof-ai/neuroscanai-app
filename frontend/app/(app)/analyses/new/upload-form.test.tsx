@@ -23,18 +23,39 @@ const bytes = new Uint8Array(400);
 bytes.set([0x44, 0x49, 0x43, 0x4d], 128);
 const slice = (name: string) => new File([bytes], name);
 
+/** The first bytes of a NIfTI-1 file: its header size, and "n+1" at 344. */
+const niftiBytes = new Uint8Array(400);
+new DataView(niftiBytes.buffer).setInt32(0, 348, true);
+niftiBytes.set([0x6e, 0x2b, 0x31, 0x00], 344);
+const nifti = (name: string) => new File([niftiBytes], name);
+const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], "picture.png");
+
+const STUDY = "00000000-0000-4000-8000-0000000000c1";
+const WITHOUT_T2 = `/scans/${STUDY}/sequences/t2/missing`;
+const accepted = (status: string) => ({ status: 202, data: { scan_id: STUDY, status } });
+
+function studyMode() {
+  fireEvent.click(screen.getByRole("radio", { name: "3D study (T1C + T2)" }));
+}
+
+async function chooseFor(which: "T1C" | "T2", files: File[]) {
+  fireEvent.change(screen.getByLabelText(`${which} files`), { target: { files } });
+  await screen.findByRole("button", { name: `Choose another ${which}` });
+}
+
 /** An upload the test finishes by hand. */
-function setup() {
+function setup(withoutT2: () => unknown = () => accepted("queued")) {
   const uploads: {
+    path: string;
     file: Blob;
     options: PostFileOptions;
     resolve: (value: unknown) => void;
     reject: (error: unknown) => void;
   }[] = [];
   const zips: { files: readonly File[]; options: ZipOptions; resolve: (zip: Blob) => void }[] = [];
-  const api = fakeApi({});
-  api.client.upload = ((_path: string, file: Blob, options: PostFileOptions) =>
-    new Promise((resolve, reject) => uploads.push({ file, options, resolve, reject }))) as never;
+  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }), [`POST ${WITHOUT_T2}`]: withoutT2 });
+  api.client.upload = ((path: string, file: Blob, options: PostFileOptions) =>
+    new Promise((resolve, reject) => uploads.push({ path, file, options, resolve, reject }))) as never;
   const zipper = (files: readonly File[], options: ZipOptions) =>
     new Promise<Blob>((resolve) => zips.push({ files, options, resolve }));
   const view = render(
@@ -43,7 +64,7 @@ function setup() {
       <UploadForm zipper={zipper} />
     </SessionProvider>,
   );
-  return { uploads, zips, view };
+  return { uploads, zips, view, api };
 }
 
 async function choose(files: File[]) {
@@ -90,17 +111,14 @@ describe("upload page", () => {
     expect(closingAsks()).toBe(false);
   });
 
-  it("zips a series first and sends the zip", async () => {
+  it("points a series or a NIfTI volume to the 3D study, before sending anything", async () => {
     const { uploads, zips } = setup();
-    await choose([slice("a"), slice("b")]);
-    expect(screen.getByText("DICOM series")).toBeDefined();
-    click("Upload scan");
-    await waitFor(() => expect(zips).toHaveLength(1));
-    act(() => zips[0]!.options.onProgress(400));
-    expect(bar()).toBe("50");
-    const zip = new Blob(["zip"]);
-    await act(async () => zips[0]!.resolve(zip));
-    expect(uploads[0]!.file).toBe(zip);
+    for (const files of [[slice("a"), slice("b")], [nifti("t1c.nii")]]) {
+      fireEvent.change(screen.getByLabelText("Scan files"), { target: { files } });
+      expect((await screen.findByRole("alert")).textContent).toMatch(/choose "3D study" above/);
+    }
+    expect(uploads).toHaveLength(0);
+    expect(zips).toHaveLength(0);
   });
 
   it("cancel stops the upload, keeps the choice and can send again", async () => {
@@ -165,3 +183,158 @@ describe("upload page", () => {
     expect(uploads[0]!.options.signal?.aborted).toBe(true);
   });
 });
+
+describe("3D study upload", () => {
+  it("zips the T1C series, starts the study, adds the T2 to it, then opens its page", async () => {
+    const { uploads, zips } = setup();
+    studyMode();
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    await chooseFor("T1C", [slice("a"), slice("b")]);
+    await chooseFor("T2", [nifti("t2.nii")]);
+    expect(screen.getByText("DICOM series")).toBeDefined();
+    expect(screen.getByText("t2.nii")).toBeDefined();
+
+    click("Upload study");
+    await waitFor(() => expect(zips).toHaveLength(1));
+    expect(screen.getByText("Step 1 of 2: preparing the T1C files on this computer")).toBeDefined();
+    act(() => zips[0]!.options.onProgress(400));
+    expect(bar()).toBe("50");
+    const zip = new Blob(["zip"]);
+    await act(async () => zips[0]!.resolve(zip));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.path).toBe("/scans/studies");
+    expect(uploads[0]!.file).toBe(zip);
+    expect(closingAsks()).toBe(true);
+    // Switching to a 2D upload now would stop this one.
+    expect(screen.getByRole("radio", { name: "2D image" }).hasAttribute("disabled")).toBe(true);
+
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1]!.path).toBe(`/scans/${STUDY}/sequences/t2`);
+    expect(uploads[1]!.options.method).toBe("PUT");
+    expect(screen.getByText("Step 2 of 2: uploading the T2")).toBeDefined();
+
+    await act(async () => uploads[1]!.resolve(accepted("queued")));
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
+    expect(closingAsks()).toBe(false);
+  });
+
+  it("without a T2: sends the T1C, starts the analysis, then opens its page", async () => {
+    const { uploads, api } = setup();
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
+    expect(screen.getByText(/The outline may be less accurate/)).toBeDefined();
+    expect(screen.queryByLabelText("T2 files")).toBeNull();
+
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(screen.getByText("Uploading the T1C")).toBeDefined();
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(0);
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(1);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("without a T2, a failed start can be tried again without sending the T1C again", async () => {
+    let answer = (): unknown => {
+      throw new ApiError(0, "The connection was lost.");
+    };
+    const { uploads, api } = setup(() => answer());
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    expect((await screen.findByRole("alert")).textContent).toBe("The connection was lost.");
+    answer = () => accepted("queued");
+    click("Start analysis without T2");
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(2);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("a chosen T2 comes back when the box is unticked", async () => {
+    setup();
+    studyMode();
+    await chooseFor("T2", [nifti("t2.nii")]);
+    const box = () => screen.getByRole("checkbox", { name: "This examination has no T2" });
+    fireEvent.click(box());
+    expect(screen.queryByText("t2.nii")).toBeNull();
+    fireEvent.click(box());
+    expect(screen.getByText("t2.nii")).toBeDefined();
+  });
+
+  it("refuses an image or a single slice for either file", async () => {
+    const { uploads } = setup();
+    studyMode();
+    for (const [which, file] of [
+      ["T1C", png],
+      ["T2", slice("one.dcm")],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(`${which} files`), { target: { files: [file] } });
+      expect((await screen.findByRole("alert")).textContent).toMatch(/A 3D study takes a DICOM series/);
+      cleanupAlerts();
+    }
+    expect(uploads).toHaveLength(0);
+  });
+
+  it("after a failed T2, sending again sends only the T2 into the waiting study", async () => {
+    const { uploads } = setup();
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    await chooseFor("T2", [nifti("t2.nii")]);
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    await act(async () => uploads[1]!.reject(new ApiError(0, "The connection was lost.")));
+    expect(screen.getByRole("alert").textContent).toBe("The connection was lost.");
+    expect(screen.getByText(/The T1C has arrived/)).toBeDefined();
+
+    click("Upload T2 again");
+    await waitFor(() => expect(uploads).toHaveLength(3));
+    expect(uploads[2]!.path).toBe(`/scans/${STUDY}/sequences/t2`);
+  });
+
+  it("starts anew with the T1C when the waiting study is gone", async () => {
+    const { uploads } = setup();
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    await chooseFor("T2", [nifti("t2.nii")]);
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    const gone = "This 3D study is not waiting for files any more. Start a new 3D study.";
+    await act(async () => uploads[1]!.reject(new ApiError(409, gone)));
+    expect(screen.getByRole("alert").textContent).toBe(gone);
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(3));
+    expect(uploads[2]!.path).toBe("/scans/studies");
+  });
+
+  it("choosing another T1C deletes the study that waits with the old one", async () => {
+    const { uploads, api } = setup();
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    await chooseFor("T2", [nifti("t2.nii")]);
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    await act(async () => uploads[1]!.reject(new ApiError(0, "The connection was lost.")));
+
+    click("Choose another T1C");
+    await waitFor(() => expect(api.sent(`DELETE /scans/${STUDY}`)).toHaveLength(1));
+    expect(screen.queryByText(/The T1C has arrived/)).toBeNull();
+  });
+});
+
+/** Alerts stay until the next choice replaces them; this test checks one at a time. */
+function cleanupAlerts() {
+  for (const alert of screen.queryAllByRole("alert")) alert.remove();
+}

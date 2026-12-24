@@ -64,6 +64,7 @@ class AuditEvent(StrEnum):
     AUDIT_CHAIN_CHECKED = "admin.audit_chain_checked"
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
+    STUDY_WITHOUT_T2 = "scan.study_without_t2"  # D181: the user started a 3D study without a T2
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
     SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
     SCAN_DELETED = "scan.deleted"  # M7: one scan with everything made from it

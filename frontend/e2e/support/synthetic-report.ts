@@ -93,6 +93,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
       "Scan type: 3D scan.",
       "Analysed on 15 December 2026 (UTC).",
     ],
+    t2_warning: null,
     location_warning: null,
     uncertain: "Uncertain \u2014 specialist review recommended",
     verified_note:

@@ -16,6 +16,7 @@ class ErrorCode(StrEnum):
     INTERRUPTED = "interrupted"  # the worker stopped while processing it
     ANALYSIS_FAILED = "analysis_failed"  # the analyzer failed or broke the facts card contract
     MODEL_UNAVAILABLE = "model_unavailable"  # a real model file is missing, changed or broken
+    STUDY_INCOMPLETE = "study_incomplete"  # the T2 of a 3D study did not arrive in time (D177)
     # rejected
     NOT_MRI = "not_mri"
     NOT_BRAIN_MRI = "not_brain_mri"  # the analyzer's safety gate
@@ -31,6 +32,12 @@ class ErrorCode(StrEnum):
     TOO_LARGE_TO_PROCESS = "too_large_to_process"
     ARCHIVE_UNSAFE = "archive_unsafe"
     ARCHIVE_TOO_LARGE = "archive_too_large"
+    # 3D studies (D177)
+    NEEDS_T2 = "needs_t2"  # a single upload that is a 3D volume: 3D analysis needs T1C + T2
+    STUDY_NOT_3D = "study_not_3d"  # a file of a 3D study is a 2D image
+    STUDY_MISMATCH = "study_mismatch"  # the files record different patients or studies
+    STUDY_SAME_IMAGE = "study_same_image"  # the same series or image was given twice
+    STUDY_DIFFERENT_GRID = "study_different_grid"  # not on one voxel grid (size, spacing, position)
 
     @property
     def is_rejection(self) -> bool:
@@ -46,6 +53,7 @@ _FAILURES = frozenset(
         ErrorCode.INTERRUPTED,
         ErrorCode.ANALYSIS_FAILED,
         ErrorCode.MODEL_UNAVAILABLE,
+        ErrorCode.STUDY_INCOMPLETE,
     }
 )
 

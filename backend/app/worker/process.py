@@ -2,15 +2,22 @@
 
 1. Claim it: queued -> processing, in one UPDATE, so two workers never take the same scan.
 2. Decrypt the quarantine file into memory (never to disk) and hand it to the sandboxed child,
-   which cleans it and runs the analyzer on the clean pixels. A 2D image comes back as an 8-bit
-   picture instead, which the worker's inference process analyses with the real 2D models (D152).
+   which cleans it and runs the analyzer on the clean pixels. A 3D study (D177) has two quarantine
+   files, T1C and T2, which go to the child together; it checks they belong together (one file,
+   the T1C, when the user started the study without a T2, D181). A 2D image
+   comes back as an 8-bit picture instead, which the worker's inference process analyses with the
+   real 2D models (D152). A study for the real 3D models comes back as clean voxels, which the
+   worker's 3D inference process analyses (D178): segmentation, classifier, side and regions. The
+   page follows the steps (`scans.progress_step`: checking_files, segmenting, classifying,
+   measuring).
 3. Build the facts card from the analyzer's finding (app/inference/contract.py: the uncertain
    threshold, 2D, missing orientation, "no tumor" and "not a brain MRI" rules). A finding that
    breaks the contract fails the scan before anything is stored.
-4. Store the clean image encrypted (kind "image") and the facts card, with the models' details.
+4. Store the clean image encrypted (kind "image"; a study: the T1C and the T2, each labelled) and
+   the facts card, with the models' details.
    Not a brain MRI: the scan is rejected, the image is kept so the user can look at it (D156).
    Otherwise the mask too (kind "mask"), when there is one.
-5. Delete the quarantine file and its key, and record the result, in the same transaction.
+5. Delete the quarantine files and their keys, and record the result, in the same transaction.
 
 The scan row is locked when the result is written, and the result is dropped if the scan is no
 longer "processing" (for example the sweep gave up on it meanwhile).
@@ -30,33 +37,66 @@ from app.core.time import utcnow
 from app.inference.contract import (
     DEFAULT_UNCERTAIN_THRESHOLD,
     InvalidFindingError,
+    TumorLabel,
     build_facts_card,
 )
-from app.inference.registry import DEFAULT_ANALYZER
-from app.models import Analysis, FileKind, InputType, Scan, ScanStatus, StoredFile
-from app.services.audit import AuditEvent, record_event
+from app.inference.registry import DEFAULT_ANALYZER, REAL_3D_ANALYZER
+from app.models import (
+    Analysis,
+    FileKind,
+    InputType,
+    MriSequence,
+    Scan,
+    ScanStatus,
+    StoredFile,
+    T2State,
+    UploadFormat,
+)
+from app.services.audit import AuditEvent, DetailValue, record_event
 from app.services.storage import FileStore, FileTooLargeError
-from app.services.uploads import limit_for
+from app.services.uploads import MAX_3D_BYTES, limit_for
 from app.worker import limits
 from app.worker.errors import ErrorCode
-from app.worker.inference_client import InferenceError, TwoDAnalysis, TwoDResult
+from app.worker.inference_client import (
+    InferenceError,
+    StudyVolumes,
+    ThreeDAnalysis,
+    ThreeDResult,
+    TwoDAnalysis,
+    TwoDResult,
+)
 from app.worker.parsing.clean import ImageFormat, image_format_for
-from app.worker.protocol import ChildReport, ProtocolError, decode
+from app.worker.parsing.volume import nifti_gz
+from app.worker.protocol import ChildReport, ProtocolError, decode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult, run_sandboxed
 
 logger = logging.getLogger(__name__)
 
 CHILD_MODULE = "app.worker.child"
+NO_T2 = "none"  # app.worker.child NO_T2: the study has no T2
+LOCATION_NO_T2 = "no_t2"  # app.schemas.scans LOCATION_NOTES: why there is no side or region
+STUDY_SEQUENCES = (MriSequence.T1C, MriSequence.T2)  # the files of a 3D study, in this order
+CHECKING_FILES = "checking_files"  # the first step the page shows (then the 3D process's steps)
+MASK_LABELS = frozenset({0, 1, 2})  # the real 3D mask: 1 tumor core, 2 edema (D145, D178)
 
 Sandbox = Callable[..., SandboxResult]
 
 
-def quarantine_of(db: Session, scan_id: uuid.UUID) -> StoredFile | None:
-    return db.scalar(
-        select(StoredFile).where(
-            StoredFile.scan_id == scan_id, StoredFile.kind == FileKind.QUARANTINE
+def quarantine_files(db: Session, scan_id: uuid.UUID) -> list[StoredFile]:
+    """A single upload has one; a 3D study one per sequence (D177)."""
+    return list(
+        db.scalars(
+            select(StoredFile).where(
+                StoredFile.scan_id == scan_id, StoredFile.kind == FileKind.QUARANTINE
+            )
         )
     )
+
+
+def quarantine_of(db: Session, scan_id: uuid.UUID) -> StoredFile | None:
+    """The quarantine file of a single upload."""
+    files = quarantine_files(db, scan_id)
+    return files[0] if len(files) == 1 else None
 
 
 def finish(
@@ -65,13 +105,14 @@ def finish(
     scan: Scan,
     status: ScanStatus,
     error: ErrorCode | None = None,
+    technical: dict[str, DetailValue] | None = None,
 ) -> None:
-    """Final state for a scan: delete its quarantine file and key, record, commit."""
-    quarantine = quarantine_of(db, scan.id)
-    if quarantine is not None:
+    """Final state for a scan: delete its quarantine files and keys, record, commit."""
+    for quarantine in quarantine_files(db, scan.id):
         store.delete(db, quarantine)
     scan.status = status
     scan.error_code = error.value if error else None
+    scan.progress_step = None
     scan.finished_at = utcnow()
     record_event(
         db,
@@ -81,22 +122,46 @@ def finish(
             "scan_id": str(scan.id),
             "status": status.value,
             "error_code": error.value if error else None,
+            **(technical or {}),
         },
     )
     db.commit()
     logger.info("scan %s finished: %s %s", scan.id, status.value, error.value if error else "")
 
 
-def _fail(db: Session, store: FileStore, scan: Scan, error: ErrorCode) -> None:
+def _fail(
+    db: Session,
+    store: FileStore,
+    scan: Scan,
+    error: ErrorCode,
+    technical: dict[str, DetailValue] | None = None,
+) -> None:
     status = ScanStatus.REJECTED if error.is_rejection else ScanStatus.FAILED
-    finish(db, store, scan, status, error)
+    finish(db, store, scan, status, error, technical)
+
+
+def _technical(model_name: str, details: dict[str, JsonValue] | None) -> dict[str, DetailValue]:
+    """Which models made a result and how they ran, for the audit log: the page does not show it
+    (owner's rule, D179). Everything else is in analyses.model_details."""
+    out: dict[str, DetailValue] = {"analyzer": model_name}
+    files = (details or {}).get("files")
+    if isinstance(files, list):
+        names = [f"{f.get('model')} v{f.get('version')}" for f in files if isinstance(f, dict)]
+        out["models"] = ", ".join(dict.fromkeys(names))
+    segmentation = (details or {}).get("segmentation")
+    if isinstance(segmentation, dict):
+        for name in ("setting", "device", "note"):
+            value = segmentation.get(name)
+            if isinstance(value, str):
+                out[name] = value
+    return out
 
 
 def claim(db: Session, scan_id: uuid.UUID) -> bool:
     claimed = db.execute(
         update(Scan)
         .where(Scan.id == scan_id, Scan.status == ScanStatus.QUEUED)
-        .values(status=ScanStatus.PROCESSING, updated_at=utcnow())
+        .values(status=ScanStatus.PROCESSING, progress_step=CHECKING_FILES, updated_at=utcnow())
         .returning(Scan.id)
     ).first()
     db.commit()
@@ -107,6 +172,16 @@ def _locked_if_processing(db: Session, scan_id: uuid.UUID) -> Scan | None:
     db.expire_all()
     scan = db.scalar(select(Scan).where(Scan.id == scan_id).with_for_update())
     return scan if scan is not None and scan.status is ScanStatus.PROCESSING else None
+
+
+def _set_step(db: Session, scan_id: uuid.UUID, step: str) -> None:
+    """The step the page shows. Also marks the scan as alive for the stale-scan sweep."""
+    db.execute(
+        update(Scan)
+        .where(Scan.id == scan_id, Scan.status == ScanStatus.PROCESSING)
+        .values(progress_step=step, updated_at=utcnow())
+    )
+    db.commit()
 
 
 def _still_processing(db: Session, scan_id: uuid.UUID) -> bool:
@@ -137,33 +212,29 @@ def process_scan(
     uncertain_threshold: float = DEFAULT_UNCERTAIN_THRESHOLD,
     analyzer: str = DEFAULT_ANALYZER,
     two_d: TwoDAnalysis | None = None,
+    three_d: ThreeDAnalysis | None = None,
     sandbox: Sandbox = run_sandboxed,
 ) -> None:
-    """`analyzer` analyses 3D volumes in the parsing child; `two_d` analyses 2D images (the
-    worker's inference process, D152). Without `two_d`, every 2D scan fails with
-    `model_unavailable`: there is no fallback to a mock."""
+    """`analyzer` is the one for 3D studies: REAL_3D_ANALYZER (the worker) has them analysed by
+    `three_d`, the 3D inference process (D178); a stand-in such as the mock runs in the parsing
+    child (tests). `two_d` analyses 2D images (D152). Without `two_d` every 2D scan, and
+    without `three_d` every real 3D study, fails with `model_unavailable`: there is no fallback
+    to a mock."""
     if not claim(db, scan_id):
         return  # already taken by another worker, finished, or gone
     scan = db.get(Scan, scan_id)
     if scan is None:
         return
-    quarantine = quarantine_of(db, scan_id)
-    if quarantine is None:
-        _fail_if_processing(db, store, scan_id, ErrorCode.EXPIRED)
+    inputs = _child_inputs(db, store, scan)
+    if isinstance(inputs, ErrorCode):
+        _fail_if_processing(db, store, scan_id, inputs)
         return
+    args, plaintext = inputs
 
-    max_bytes, _ = limit_for(scan.upload_format)
-    try:
-        plaintext = store.read_all(quarantine, max_bytes=max_bytes)
-    except (DecryptionError, FileTooLargeError, OSError):
-        logger.warning("scan %s: quarantine file missing or failed its integrity check", scan_id)
-        _fail_if_processing(db, store, scan_id, ErrorCode.WORKER_FAILED)
-        return
-
-    two_d_format = image_format_for(scan.upload_format) is ImageFormat.PNG
+    two_d_format = not scan.study_3d and image_format_for(scan.upload_format) is ImageFormat.PNG
     result = sandbox(
         CHILD_MODULE,
-        [scan.upload_format.value, analyzer],
+        [*args, analyzer],
         plaintext,
         timeout_seconds=limits.TIMEOUT_2D_SECONDS if two_d_format else limits.TIMEOUT_3D_SECONDS,
         memory_bytes=limits.MEMORY_LIMIT_BYTES,
@@ -180,6 +251,9 @@ def process_scan(
     decoded: tuple[ChildReport, dict[str, bytes]] | None = None
     two_d_result: TwoDResult | None = None
     two_d_error: ErrorCode | None = None
+    three_d_result: ThreeDResult | None = None
+    three_d_error: ErrorCode | None = None
+    real_3d = analyzer == REAL_3D_ANALYZER
     if result.outcome is Outcome.FINISHED:
         try:
             decoded = decode(result.stdout)
@@ -187,6 +261,10 @@ def process_scan(
             decoded = None
         if decoded is not None and decoded[0].ok and decoded[0].picture_shape is not None:
             two_d_result, two_d_error = _analyze_2d(decoded[0], decoded[1], two_d)
+        elif decoded is not None and decoded[0].ok and real_3d and scan.study_3d:
+            three_d_result, three_d_error = _analyze_3d(
+                decoded[0], decoded[1], three_d, lambda step: _set_step(db, scan_id, step)
+            )
 
     scan = _locked_if_processing(db, scan_id)
     if scan is None:
@@ -206,19 +284,44 @@ def process_scan(
         _fail(db, store, scan, report.error_code or ErrorCode.UNREADABLE)
         return
     image = files.get("image")
+    image_t2 = files.get("image_t2")
+    has_t2 = scan.study_3d and scan.study_t2 is not T2State.MISSING
     if (
         image is None
         or report.input_type is None
         or report.image_format is not image_format_for(scan.upload_format)
         # A 2D image always comes back as a picture for the real models, never analysed.
         or (report.input_type is InputType.IMAGE_2D) != (report.picture_shape is not None)
+        # A study comes back as a 3D volume, with its T2 and the match check unless it was started
+        # without a T2 (D181); nothing else does,
+        # and a single upload is never analysed as 3D (the child refuses it: needs_t2).
+        or scan.study_3d != (report.input_type is InputType.VOLUME_3D)
+        or has_t2 != (image_t2 is not None)
+        or has_t2 != (report.study_match_checked is not None)
+        or (report.t2_empty and not has_t2)
+        # Voxels come exactly for a study with the real 3D models (checked in _analyze_3d).
+        or (real_3d and scan.study_3d) != (report.volume_shape is not None)
     ):
         _fail(db, store, scan, ErrorCode.WORKER_FAILED)
         return
 
     mask = files.get("mask")
     details: dict[str, JsonValue] | None = None
-    if report.picture_shape is not None:  # a 2D image, analysed by the real 2D models
+    if report.volume_shape is not None:  # a study, analysed by the real 3D models
+        if three_d_error is not None or three_d_result is None:
+            _fail(db, store, scan, three_d_error or ErrorCode.ANALYSIS_FAILED)
+            return
+        finding, model_name, details = (
+            three_d_result.finding,
+            three_d_result.model_name,
+            three_d_result.details,
+        )
+        fits, mask = _mask_3d(report, three_d_result)
+        if not fits:
+            logger.warning("scan %s: the 3D models' mask does not fit their finding", scan_id)
+            _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
+            return
+    elif report.picture_shape is not None:  # a 2D image, analysed by the real 2D models
         if two_d_error is not None or two_d_result is None:
             _fail(db, store, scan, two_d_error or ErrorCode.ANALYSIS_FAILED)
             return
@@ -233,6 +336,7 @@ def process_scan(
             return
         finding, model_name = report.finding, analyzer
     mask_id = uuid.uuid4() if mask is not None else None
+    t2_unusable = scan.study_3d and (not has_t2 or report.t2_empty)
     try:
         card = build_facts_card(
             report.input_type,
@@ -240,15 +344,25 @@ def process_scan(
             mask_id=mask_id,
             uncertain_threshold=uncertain_threshold,
             orientation_missing=report.orientation_missing,
+            t2_unusable=t2_unusable,
         )
     except InvalidFindingError:
         logger.warning("scan %s: the analyzer's finding broke the facts card contract", scan_id)
         _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
         return
 
+    if details is not None and t2_unusable and card.tumor_present:
+        # Not what the models measured: page, export and card must say the same (D184).
+        details = {**details, "location": {"verified": False, "reason": LOCATION_NO_T2}}
     scan.input_type = report.input_type
     scan.burned_in_text_warning = report.burned_in_text
     scan.orientation_missing = report.orientation_missing
+    scan.study_match_checked = report.study_match_checked
+    if has_t2:
+        scan.study_t2 = T2State.EMPTY if report.t2_empty else T2State.PRESENT
+    technical = _technical(model_name, details)
+    if scan.study_t2 in (T2State.EMPTY, T2State.MISSING):
+        technical["t2"] = scan.study_t2.value
     db.add(
         Analysis(
             scan_id=scan.id,
@@ -259,17 +373,77 @@ def process_scan(
     )
     # The clean image is kept also when the scan is not accepted, so the user can look at what
     # the gatekeeper could not confirm (owner's decision, D156). The card says nothing more.
-    with store.create(db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE) as writer:
+    # A study's images carry the sequence the user declared; a single upload's the default (D94).
+    sequence = MriSequence.T1C if scan.study_3d else None
+    with store.create(
+        db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE, sequence=sequence
+    ) as writer:
         writer.write(image)
+    if image_t2 is not None:
+        with store.create(
+            db,
+            owner_id=scan.owner_id,
+            scan_id=scan.id,
+            kind=FileKind.IMAGE,
+            sequence=MriSequence.T2,
+        ) as writer:
+            writer.write(image_t2)
     if not card.is_brain_mri:
-        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI)
+        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, technical)
         return
     if mask is not None:
         with store.create(
             db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MASK, file_id=mask_id
         ) as writer:
             writer.write(mask)
-    finish(db, store, scan, ScanStatus.DONE)
+    finish(db, store, scan, ScanStatus.DONE, technical=technical)
+
+
+def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str], bytes] | ErrorCode:
+    """The child's arguments (without the analyzer) and its stdin, or why there are none."""
+    files = quarantine_files(db, scan.id)
+    if not scan.study_3d:
+        if len(files) != 1:
+            return ErrorCode.EXPIRED
+        upload_format = files[0].upload_format or scan.upload_format
+        max_bytes, _ = limit_for(upload_format)
+        plaintext = _read(store, files[0], max_bytes)
+        if plaintext is None:
+            return ErrorCode.WORKER_FAILED
+        return [upload_format.value], plaintext
+
+    by_sequence = {f.sequence: f for f in files}
+    without_t2 = scan.study_t2 is T2State.MISSING
+    wanted = STUDY_SEQUENCES[:1] if without_t2 else STUDY_SEQUENCES
+    if len(files) != len(wanted) or set(by_sequence) != set(wanted):
+        return ErrorCode.EXPIRED
+    formats: list[UploadFormat] = []
+    contents: list[bytes] = []
+    for sequence in wanted:
+        stored = by_sequence[sequence]
+        if stored.upload_format is None:
+            return ErrorCode.WORKER_FAILED  # every study file records its format
+        content = _read(store, stored, MAX_3D_BYTES)
+        if content is None:
+            return ErrorCode.WORKER_FAILED
+        formats.append(stored.upload_format)
+        contents.append(content)
+    plaintext = pack_inputs(contents)
+    del contents
+    names = [f.value for f in formats]
+    if without_t2:
+        names.append(NO_T2)
+    return ["study", *names], plaintext
+
+
+def _read(store: FileStore, stored: StoredFile, max_bytes: int) -> bytes | None:
+    try:
+        return store.read_all(stored, max_bytes=max_bytes)
+    except (DecryptionError, FileTooLargeError, OSError):
+        logger.warning(
+            "scan %s: quarantine file missing or failed its integrity check", stored.scan_id
+        )
+        return None
 
 
 def _analyze_2d(
@@ -296,3 +470,54 @@ def _analyze_2d(
         return two_d.analyze(picture), None
     except InferenceError as exc:
         return None, exc.code
+
+
+def _analyze_3d(
+    report: ChildReport,
+    files: dict[str, bytes],
+    three_d: ThreeDAnalysis | None,
+    on_step: Callable[[str], None],
+) -> tuple[ThreeDResult | None, ErrorCode | None]:
+    """The clean study through the real 3D models (D178). A malformed answer from the child fails
+    like a broken child."""
+    shape, affine = report.volume_shape, report.affine
+    t1c, t2 = files.get("t1c_voxels"), files.get("t2_voxels")
+    if shape is None or affine is None or t1c is None or t2 is None:
+        return None, ErrorCode.WORKER_FAILED
+    voxels = shape[0] * shape[1] * shape[2]
+    if (
+        len(t1c) != voxels * 4
+        or len(t2) != voxels * 4
+        or voxels > limits.MAX_VOLUME_VOXELS
+        or report.finding is not None
+        or report.model_name is not None
+        or "mask" in files
+    ):
+        return None, ErrorCode.WORKER_FAILED
+    if three_d is None:
+        logger.error("a 3D study arrived but this worker has no 3D models")
+        return None, ErrorCode.MODEL_UNAVAILABLE
+    volumes = StudyVolumes(t1c, t2, shape, affine, not report.orientation_missing)
+    try:
+        return three_d.analyze_study(volumes, on_step), None
+    except InferenceError as exc:
+        return None, exc.code
+
+
+def _mask_3d(report: ChildReport, result: ThreeDResult) -> tuple[bool, bytes | None]:
+    """(fits, mask): the label map as the stored mask (NIfTI on the T1C's grid; None without a
+    tumor). fits is False when it does not fit the finding: labels other than 0, 1, 2, or a tumor
+    without voxels, or voxels without a tumor."""
+    if report.volume_shape is None or report.affine is None:
+        return False, None
+    finding = result.finding
+    tumor = finding.is_brain_mri and finding.label not in (None, TumorLabel.NO_TUMOR)
+    if not result.labels:
+        return not tumor, None
+    if not tumor:
+        return False, None
+    labels = np.frombuffer(result.labels, dtype=np.uint8).reshape(report.volume_shape)
+    if not labels.any() or not {int(v) for v in np.unique(labels)} <= MASK_LABELS:
+        return False, None
+    affine = np.array(report.affine, dtype=np.float64).reshape(4, 4)
+    return True, nifti_gz(labels, affine, orientation_known=not report.orientation_missing)

@@ -6,7 +6,12 @@ Training notes and model export for the real models (Phase 3).
 - `evaluation/claims/`: the claim extractor's labelled sentences and evaluation script.
 - `training/`: the training scripts of the real 2D models, as run (D154): `prep2d_kaggle.py` (2D data
   preparation), `gate_kaggle.py` (the brain-MRI gatekeeper, Kaggle) and `cls4_colab.py` (the 4-class classifier,
-  Google Colab). The app's preprocessing copies them exactly.
+  Google Colab). The app's preprocessing copies them exactly. The 3D models (D171): `nnunet3d_kaggle.py`
+  (nnU-Net dataset, preprocessing and training on Kaggle) and `nnunet3d_colab.py` (the same training on Colab), and
+  `cls3d_train.py` (the first 3D tumor-type classifier, `cls3d`). Added by the owner (D176): `prep3d_kaggle.py`
+  (3D labels, pituitary skull-stripping, patient-level split, `cases.csv`) and `cls3d_train_tumoronly.py` (the
+  classifier the app runs, `cls3d_tumoronly`, run with `NSA_TUMOR_ONLY=5`).
+- `evaluation/seg3d/time_inference.py`: how long the 3D segmentation takes on a computer, per setting (D174).
 
 The code the app runs lives in the backend, because the worker imports it (D73):
 - `backend/app/inference/contract.py`: the facts card (`CLAUDE.md`) and its rules.
@@ -18,6 +23,8 @@ The code the app runs lives in the backend, because the worker imports it (D73):
   checked loading (`loading.py`), preprocessing (`preprocess.py`, `slices.py`) and prediction (`predict.py`).
   They run in the worker's own inference process (`backend/app/worker/inference_server.py`), never in the web app.
   The weights live outside the repository (`GATE2_MODEL_DIR`, `CLS4_MODEL_DIR` in `.env`).
+- `backend/app/inference/real3d/`: the real 3D models (D171): the manifest (`manifest.py`) and checked loading
+  (`loading.py`); the weights live outside the repository (`SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` in `.env`).
 
 An analyzer gets the cleaned pixels (3D float32, RAS+ for volumes) and returns a finding plus,
 when it finds a tumor, a 0/1 mask of the same shape. It runs inside the worker's sandboxed child

@@ -8,7 +8,7 @@ import { scansApi, type ReportStatus, type Scan } from "@/lib/api/scans";
 import { usePolled } from "./use-polled";
 
 export function isRunning({ status }: { status: Scan["status"] | ReportStatus }): boolean {
-  return status === "queued" || status === "processing";
+  return status === "awaiting_files" || status === "queued" || status === "processing";
 }
 
 /** A scan by the id in the address, asked again every few seconds until it is finished. */

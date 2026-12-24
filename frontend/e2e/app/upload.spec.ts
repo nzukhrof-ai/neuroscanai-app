@@ -37,7 +37,7 @@ const scan = { name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) };
 const onResultsPage = (page: Page) => expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
 const uploadButton = (page: Page) => page.getByRole("button", { name: "Upload scan" });
 
-test("a folder is zipped in a background thread, without names, and sent as one file", async ({
+test("a 3D study: each folder is zipped in a background thread, without names, T1C first", async ({
   page,
   api,
 }, info) => {
@@ -48,20 +48,53 @@ test("a folder is zipped in a background thread, without names, and sent as one 
   let threads = 0;
   page.on("worker", () => (threads += 1));
 
-  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 5));
-  await expect(page.getByText("DICOM series", { exact: true })).toBeVisible();
-  await expect(page.getByText(/^5 files, /)).toBeVisible();
-  await expect(page.getByText("1 other file will not be sent.")).toBeVisible();
-  await uploadButton(page).click();
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page.getByLabel("T1C folder").setInputFiles(writeSeriesFolder(info.outputPath("t1c"), 5));
+  await page.getByLabel("T2 folder").setInputFiles(writeSeriesFolder(info.outputPath("t2"), 5));
+  await expect(page.getByText("DICOM series", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/^5 files, /)).toHaveCount(2);
+  await expect(page.getByText("1 other file will not be sent.")).toHaveCount(2);
+  await page.getByRole("button", { name: "Upload study" }).click();
   await onResultsPage(page);
 
-  expect(threads).toBe(1);
-  const zip = await lastUpload(page);
+  expect(threads).toBe(2); // one zip for each series
+  const zip = await lastUpload(page); // the T2, sent last
   const entries = unzipSync(zip);
   expect(Object.keys(entries)).toEqual([1, 2, 3, 4, 5].map((n) => `00000${n}.dcm`));
   for (const name of ["SYNTHETIC PATIENT", "SYNTHETIC_IM", "README"]) expect(zip.includes(name)).toBe(false);
-  expect(api.count("POST /auth/refresh")).toBe(1); // refreshed before sending
-  expect(api.calls.indexOf("POST /auth/refresh")).toBeLessThan(api.calls.indexOf("POST /scans"));
+  expect(api.count("POST /auth/refresh")).toBeGreaterThanOrEqual(1); // refreshed before sending
+  const started = api.calls.indexOf("POST /scans/studies");
+  expect(api.calls.indexOf("POST /auth/refresh")).toBeLessThan(started);
+  expect(started).toBeLessThan(api.calls.indexOf(`PUT /scans/${api.scan.id}/sequences/t2`));
+});
+
+test("a 3D study without a T2: the T1C is sent, the analysis started, and the result says so", async ({
+  page,
+  api,
+}, info) => {
+  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] }).useNoT2();
+  await open(page);
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page.getByLabel("T1C folder").setInputFiles(writeSeriesFolder(info.outputPath("t1c"), 5));
+  await page.getByRole("checkbox", { name: "This examination has no T2" }).click();
+  await expect(page.getByLabel("T2 folder")).toHaveCount(0);
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await onResultsPage(page);
+  expect(api.count(`POST /scans/${api.scan.id}/sequences/t2/missing`)).toBe(1);
+  expect(api.count(`PUT /scans/${api.scan.id}/sequences/t2`)).toBe(0);
+  await expect(page.getByText(api.scan.study!.t2_warning!)).toBeVisible();
+  await expect(page.getByText(api.scan.analyzer!.location_note!)).toBeVisible();
+  await expect(page.getByText(api.scan.uncertain!, { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Axial slice/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "T2", exact: true })).toHaveCount(0);
+});
+
+test("a series in the 2D upload is pointed to the 3D study before anything is sent", async ({ page, api }, info) => {
+  api.signIn();
+  await open(page);
+  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 5));
+  await expect(page.getByRole("main").getByRole("alert")).toContainText('choose "3D study" above');
+  expect(api.count("POST /scans")).toBe(0);
 });
 
 test("one file is dropped on the page and sent unchanged", async ({ page, api }) => {

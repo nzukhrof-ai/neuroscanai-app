@@ -3,8 +3,17 @@
     4 bytes: header length (big-endian) | header (JSON) | the files' bytes, one after another
     header = {"report": {...}, "files": [["image", <length>], ["mask", <length>]]}
 
+A 3D study (D177) also sends "image_t2", the cleaned T2 on the T1C's grid, and says whether the
+files showed they are of the same patient and study (`study_match_checked`). A study without a T2
+(D181) has neither; `t2_empty` says that the T2 sent holds nothing. Its two uploads go to
+the child on stdin one after another, each after its length (pack_inputs).
+
 For a 2D image the child does not analyse: it sends "picture", the 8-bit image the real 2D
 models take (app/inference/real2d/slices.py), and the worker has it analysed (D152).
+For a study with the real 3D models (D178) the child does not analyse either: it sends the clean
+voxels, "t1c_voxels" and "t2_voxels" (float32, C order, in the closest RAS+ orientation), with
+their shape and grid (`volume_shape`, `affine`), and the worker's 3D inference process analyses
+them.
 
 The parent treats the child's output as untrusted: the header size is capped, the report is checked
 by a strict model (unknown fields refused; the analyzer's finding is validated in pydantic's strict
@@ -21,12 +30,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.inference.contract import Finding
 from app.models import InputType
 from app.worker.errors import ErrorCode
+from app.worker.limits import MAX_VOLUME_SIDE
 from app.worker.parsing.clean import ImageFormat
 
 MAX_HEADER_BYTES = 64 * 1024
-FILE_NAMES = frozenset({"image", "mask", "picture"})
+FILE_NAMES = frozenset({"image", "image_t2", "mask", "picture", "t1c_voxels", "t2_voxels"})
 MAX_PICTURE_SIDE = 8192  # the largest 2D image accepted (limits.MAX_IMAGE_SIDE)
 PictureSide = Annotated[int, Field(ge=1, le=MAX_PICTURE_SIDE)]
+VolumeSide = Annotated[int, Field(ge=1, le=MAX_VOLUME_SIDE)]
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class ProtocolError(Exception):
@@ -46,6 +58,35 @@ class ChildReport(BaseModel):
     finding: Finding | None = None
     # Rows and columns of the "picture" file (uint8, row by row); set exactly for a 2D image.
     picture_shape: tuple[PictureSide, PictureSide] | None = None
+    # 3D studies only (D177); null for a single upload.
+    study_match_checked: bool | None = None
+    t2_empty: bool = False
+    # A study for the real 3D models (D178): the shape of the voxel files and the grid (4 x 4,
+    # row by row) of the clean T1C, on which the T2 and the mask lie too.
+    volume_shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None
+    affine: tuple[FiniteFloat, ...] | None = Field(default=None, min_length=16, max_length=16)
+
+
+def pack_inputs(files: list[bytes]) -> bytes:
+    """Several uploads on one stdin: each as 8 bytes of length (big-endian), then its bytes."""
+    return b"".join(struct.pack(">Q", len(f)) + f for f in files)
+
+
+def unpack_inputs(blob: bytes, count: int) -> list[bytes]:
+    """The reverse of pack_inputs; exactly `count` files and nothing after them."""
+    files, offset = [], 0
+    for _ in range(count):
+        if offset + 8 > len(blob):
+            raise ProtocolError("input too short")
+        (length,) = struct.unpack(">Q", blob[offset : offset + 8])
+        offset += 8
+        if offset + length > len(blob):
+            raise ProtocolError("input runs past the end")
+        files.append(blob[offset : offset + length])
+        offset += length
+    if offset != len(blob):
+        raise ProtocolError("unexpected trailing input")
+    return files
 
 
 def encode(report: ChildReport, files: dict[str, bytes]) -> bytes:

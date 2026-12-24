@@ -184,6 +184,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
 
     if out.uncertain:
         yield from _box([out.uncertain], _AMBER)
+    if out.t2_warning:
+        yield from _box([out.t2_warning], _AMBER)
     if out.contradicted:
         yield from _box([out.contradicted, CONTRADICTED_HINT], _RED)
     if out.test_fault:

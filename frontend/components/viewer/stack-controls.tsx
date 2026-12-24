@@ -1,8 +1,12 @@
-import { Crosshair } from "lucide-react";
+import { Crosshair, Pause, Play } from "lucide-react";
 import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { LAYOUT, PLANES, type Plane, type TumorSlices } from "@/lib/viewer/volume-3d";
+
+export type Sequence = "t1c" | "t2";
+export const SEQUENCE_NAMES: Record<Sequence, string> = { t1c: "T1C", t2: "T2" };
 
 /** What the viewer needs to know about the slices around the one it shows. */
 export interface Stack {
@@ -12,10 +16,23 @@ export interface Stack {
   count: number;
   tumor: TumorSlices | null;
   noTumor: boolean;
+  /** The outline has parts with their own colours, so the bar of the whole tumor is grey. */
+  divided: boolean;
   /** Whether the directions are known, so the edges can be marked. */
   oriented: boolean;
   onPlane: (plane: Plane) => void;
   onSlice: (change: (now: number) => number) => void;
+  /** The slices are being played. */
+  playing: boolean;
+  onPlay: () => void;
+  /** A 3D study's two sequences; left out for a scan with one. */
+  sequences?: {
+    /** The one on the screen, also while the other is loading. */
+    shown: Sequence;
+    loading: boolean;
+    problem: string | null;
+    onSequence: (sequence: Sequence) => void;
+  };
 }
 
 const PLANE_NAMES: Record<Plane, string> = { axial: "Axial", coronal: "Coronal", sagittal: "Sagittal" };
@@ -25,9 +42,25 @@ export function sliceLabel({ plane, index, count }: Stack): string {
 }
 
 export function PlaneBar({ stack }: { stack: Stack }) {
-  const { tumor } = stack;
+  const { tumor, sequences } = stack;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
+      {sequences ? (
+        <div role="group" aria-label="Sequence" className="flex gap-1">
+          {(["t1c", "t2"] as const).map((sequence) => (
+            <Button
+              key={sequence}
+              size="sm"
+              variant="ghost"
+              aria-pressed={sequences.shown === sequence}
+              className="text-muted aria-pressed:bg-surface-hover aria-pressed:text-text"
+              onClick={() => sequences.onSequence(sequence)}
+            >
+              {SEQUENCE_NAMES[sequence]}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <div role="group" aria-label="Plane" className="flex gap-1">
         {PLANES.map((plane) => (
           <Button
@@ -56,6 +89,16 @@ export function PlaneBar({ stack }: { stack: Stack }) {
         </div>
       ) : stack.noTumor ? (
         <p className="ml-auto text-13 text-muted">No tumor found, so there is no outline.</p>
+      ) : null}
+      {sequences ? (
+        <p role="status" className="w-full text-13 text-muted empty:hidden">
+          {sequences.loading ? "Loading the T2" : ""}
+        </p>
+      ) : null}
+      {sequences?.problem ? (
+        <p role="alert" className="w-full text-13 text-text">
+          The T2 could not be shown. {sequences.problem} Choose T2 to try again.
+        </p>
       ) : null}
     </div>
   );
@@ -90,7 +133,18 @@ export function SliceSlider({ stack }: { stack: Stack }) {
   const { index, count, tumor } = stack;
   const share = (slice: number) => (count > 1 ? (slice / (count - 1)) * 100 : 0);
   return (
-    <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-13">
+    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-13">
+      <Button
+        size="sm"
+        variant="secondary"
+        className="row-span-2 w-24"
+        aria-label={stack.playing ? "Pause slices" : "Play slices"}
+        disabled={count < 2}
+        onClick={stack.onPlay}
+      >
+        {stack.playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        {stack.playing ? "Pause" : "Play"}
+      </Button>
       <label htmlFor={id} className="text-muted">
         Slice
       </label>
@@ -116,7 +170,7 @@ export function SliceSlider({ stack }: { stack: Stack }) {
         {tumor ? (
           <div aria-hidden="true" className="relative mx-[7px] h-1">
             <div
-              className="absolute h-full min-w-1 rounded-sm bg-tumor"
+              className={cn("absolute h-full min-w-1 rounded-sm", stack.divided ? "bg-muted" : "bg-tumor")}
               style={{ left: `${share(tumor.first)}%`, width: `${share(tumor.last) - share(tumor.first)}%` }}
             />
           </div>

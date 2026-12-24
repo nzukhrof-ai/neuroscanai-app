@@ -36,6 +36,7 @@ const EVENT_NAMES: Record<string, string> = {
   "account.data_exported": "Own data downloaded",
   "account.deleted": "Account deleted",
   "scan.uploaded": "Scan uploaded",
+  "scan.study_without_t2": "3D study started without a T2",
   "scan.finished": "Analysis finished",
   "scan.file_viewed": "Scan file opened",
   "scan.deleted": "Scan deleted",

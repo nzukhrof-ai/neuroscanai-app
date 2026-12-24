@@ -14,6 +14,12 @@ stderr discarded, and on Linux an address-space limit and no core dumps.
 
 The time limit uses a helper thread that lives only while one request is answered, so no thread
 is running when the worker starts the parsing child (its preexec_fn needs a single thread).
+
+3D studies (D178) have their own process (app/worker/inference3d_server.py, Study3dService), started
+on the first study and kept running, with the same treatment. A study runs for minutes on a CPU, so
+instead of one time limit the process repeats its current step about every 30 s; the worker gives
+each message MESSAGE_GAP_3D_SECONDS and the whole study REQUEST_TIMEOUT_3D_SECONDS, and passes each
+step on (the page shows it; it also tells the stale-scan sweep the scan is alive).
 """
 
 import logging
@@ -32,7 +38,9 @@ from pydantic import JsonValue
 
 from app.inference.contract import Finding
 from app.inference.real2d.manifest import ANALYZER_NAME
+from app.inference.real3d.manifest import ANALYZER_NAME as ANALYZER_3D_NAME
 from app.worker.errors import ErrorCode
+from app.worker.inference3d_protocol import Progress, StudyReply, read_study_message
 from app.worker.inference_protocol import (
     InferenceProtocolError,
     read_ready,
@@ -50,6 +58,11 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 RETRY_AFTER_SECONDS = 60.0
 MEMORY_LIMIT_BYTES = 8 * GB  # Linux only; torch reserves much more address space than it uses
 THREADS = "4"  # app.worker.inference_server.INFERENCE_THREADS, before torch is imported
+
+SERVER_3D_MODULE = "app.worker.inference3d_server"
+MESSAGE_GAP_3D_SECONDS = 180.0  # the process repeats its step every 30 s
+REQUEST_TIMEOUT_3D_SECONDS = 45 * 60.0  # setting B takes about 6 min on this laptop's CPU (D174)
+MEMORY_LIMIT_3D_BYTES = 16 * GB  # Linux only; peak use about 3.6 GB on the CPU (D174)
 
 T = TypeVar("T")
 
@@ -79,21 +92,23 @@ class _TimeoutError(Exception):
     pass
 
 
-class InferenceService:
+class _ModelProcess:
+    """Starting, stopping and timing one long-lived model process (2D or 3D)."""
+
+    _label = "2D models"
+    _memory_limit = MEMORY_LIMIT_BYTES
+
     def __init__(
         self,
-        gate_dir: Path | None,
-        classifier_dir: Path | None,
+        model_dirs: tuple[Path | None, Path | None],
         *,
-        module: str = SERVER_MODULE,
-        startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
-        request_timeout: float = REQUEST_TIMEOUT_SECONDS,
-        retry_after: float = RETRY_AFTER_SECONDS,
+        module: str,
+        startup_timeout: float,
+        retry_after: float,
     ) -> None:
-        self._args = [str(gate_dir or ""), str(classifier_dir or "")]
+        self._args = [str(model_dirs[0] or ""), str(model_dirs[1] or "")]
         self._module = module
         self._startup_timeout = startup_timeout
-        self._request_timeout = request_timeout
         self._retry_after = retry_after
         self._process: subprocess.Popen[bytes] | None = None
         self._failed_at: float | None = None  # monotonic time of the last failed start
@@ -103,7 +118,7 @@ class InferenceService:
     def _spawn(self) -> subprocess.Popen[bytes]:
         env = minimal_env()
         env.update({"OMP_NUM_THREADS": THREADS, "MKL_NUM_THREADS": THREADS})
-        preexec = _linux_limits(MEMORY_LIMIT_BYTES) if sys.platform == "linux" else None
+        preexec = _linux_limits(self._memory_limit) if sys.platform == "linux" else None
         return subprocess.Popen(  # noqa: S603  # nosec B603  # fixed list, no shell
             [sys.executable, "-E", "-s", "-m", self._module, *self._args],
             stdin=subprocess.PIPE,
@@ -120,24 +135,26 @@ class InferenceService:
         try:
             process = self._spawn()
         except OSError:
-            logger.error("2D models: the inference process could not be started")
+            logger.error("%s: the inference process could not be started", self._label)
             self._failed_at = time.monotonic()
             return False
         self._process = process
         try:
             ready = self._timed(lambda: read_ready(self._stdout()), self._startup_timeout)
         except (_TimeoutError, InferenceProtocolError):
-            logger.error("2D models: the inference process did not start properly")
+            logger.error("%s: the inference process did not start properly", self._label)
             self._give_up()
             return False
         if not ready.ready:
             logger.error(
-                "2D models not available (%s); 2D scans fail until this is fixed", ready.reason
+                "%s not available (%s); those scans fail until this is fixed",
+                self._label,
+                ready.reason,
             )
             self._give_up()
             return False
         self._failed_at = None
-        logger.info("2D models loaded (%s)", ANALYZER_NAME)
+        logger.info("%s loaded", self._label)
         return True
 
     def close(self) -> None:
@@ -206,9 +223,7 @@ class InferenceService:
             raise box["error"]
         return cast(T, box["value"])
 
-    def analyze(self, picture: npt.NDArray[np.uint8]) -> TwoDResult:
-        if picture.ndim != 2 or picture.dtype != np.uint8:
-            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+    def _ensure_running(self) -> None:
         if not self.running:
             recently_failed = (
                 self._failed_at is not None
@@ -216,6 +231,33 @@ class InferenceService:
             )
             if recently_failed or not self.start():
                 raise InferenceError(ErrorCode.MODEL_UNAVAILABLE)
+
+
+class InferenceService(_ModelProcess):
+    """The 2D models (D152)."""
+
+    def __init__(
+        self,
+        gate_dir: Path | None,
+        classifier_dir: Path | None,
+        *,
+        module: str = SERVER_MODULE,
+        startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
+        request_timeout: float = REQUEST_TIMEOUT_SECONDS,
+        retry_after: float = RETRY_AFTER_SECONDS,
+    ) -> None:
+        super().__init__(
+            (gate_dir, classifier_dir),
+            module=module,
+            startup_timeout=startup_timeout,
+            retry_after=retry_after,
+        )
+        self._request_timeout = request_timeout
+
+    def analyze(self, picture: npt.NDArray[np.uint8]) -> TwoDResult:
+        if picture.ndim != 2 or picture.dtype != np.uint8:
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        self._ensure_running()
         rows, columns = picture.shape
 
         def exchange() -> Any:
@@ -238,3 +280,110 @@ class InferenceService:
         if not reply.ok or reply.finding is None or reply.details is None:
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
         return TwoDResult(ANALYZER_NAME, reply.finding, reply.details)
+
+
+# ---------------------------------------------------------------------- 3D studies (D178)
+
+
+@dataclass(frozen=True)
+class StudyVolumes:
+    """The clean study as the parsing child sent it: raw float32 voxels on the T1C's grid."""
+
+    t1c: bytes
+    t2: bytes
+    shape: tuple[int, int, int]
+    affine: tuple[float, ...]  # 16 numbers, row by row
+    orientation_known: bool
+
+
+@dataclass(frozen=True)
+class ThreeDResult:
+    model_name: str
+    finding: Finding
+    details: dict[str, JsonValue]
+    labels: bytes  # uint8 label map on the T1C's grid; empty without a tumor
+
+
+class ThreeDAnalysis(Protocol):
+    """What the worker needs for a 3D study. Study3dService is the real one; tests use fakes."""
+
+    def analyze_study(
+        self, volumes: StudyVolumes, on_step: Callable[[str], None]
+    ) -> ThreeDResult: ...
+
+
+class Study3dService(_ModelProcess):
+    """The 3D models: the nnU-Net ensemble and the 3D classifier (D171, D178)."""
+
+    _label = "3D models"
+    _memory_limit = MEMORY_LIMIT_3D_BYTES
+
+    def __init__(
+        self,
+        seg_dir: Path | None,
+        classifier_dir: Path | None,
+        *,
+        module: str = SERVER_3D_MODULE,
+        startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
+        message_gap: float = MESSAGE_GAP_3D_SECONDS,
+        request_timeout: float = REQUEST_TIMEOUT_3D_SECONDS,
+        retry_after: float = RETRY_AFTER_SECONDS,
+    ) -> None:
+        super().__init__(
+            (seg_dir, classifier_dir),
+            module=module,
+            startup_timeout=startup_timeout,
+            retry_after=retry_after,
+        )
+        self._message_gap = message_gap
+        self._request_timeout = request_timeout
+
+    def analyze_study(self, volumes: StudyVolumes, on_step: Callable[[str], None]) -> ThreeDResult:
+        """`on_step` gets each step the process reports, also when repeated (it runs in the
+        caller's thread, between two reads). Raises InferenceError with the scan's error code."""
+        voxels = volumes.shape[0] * volumes.shape[1] * volumes.shape[2]
+        if len(volumes.t1c) != voxels * 4 or len(volumes.t2) != voxels * 4:
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        self._ensure_running()
+        header = {
+            "shape": list(volumes.shape),
+            "affine": list(volumes.affine),
+            "orientation_known": volumes.orientation_known,
+        }
+        deadline = time.monotonic() + self._request_timeout
+        try:
+            self._timed(
+                lambda: write_message(self._stdin(), header, volumes.t1c + volumes.t2),
+                self._message_gap,
+            )
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._kill()
+                    raise _TimeoutError
+                message = self._timed(
+                    lambda: read_study_message(self._stdout()), min(self._message_gap, remaining)
+                )
+                if isinstance(message, Progress):
+                    on_step(message.progress)
+                    continue
+                reply, labels = message
+                break
+        except _TimeoutError:
+            logger.warning("3D models: a study took too long or the process stopped answering")
+            raise InferenceError(ErrorCode.TIMEOUT) from None
+        except (InferenceProtocolError, OSError, ValueError):
+            logger.warning("3D models: the inference process stopped or answered nonsense")
+            self._kill()
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED) from None
+        return self._result(reply, labels, voxels)
+
+    @staticmethod
+    def _result(reply: StudyReply, labels: bytes, voxels: int) -> ThreeDResult:
+        if not reply.ok or reply.finding is None or reply.details is None:
+            if reply.reason == "out_of_memory":
+                raise InferenceError(ErrorCode.TOO_LARGE_TO_PROCESS)
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        if labels and len(labels) != voxels:
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        return ThreeDResult(ANALYZER_3D_NAME, reply.finding, reply.details, labels)

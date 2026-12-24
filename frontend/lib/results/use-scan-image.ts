@@ -19,7 +19,7 @@ export type ScanImageState =
   /** `maskProblem`: there should be an outline, but it could not be shown. Never left unsaid. */
   | { state: "ready"; picture: ScanPicture; maskProblem: string | null };
 
-function imageProblem(error: unknown): string {
+export function imageProblem(error: unknown): string {
   return error instanceof ImageError ? error.message : problemText(error);
 }
 

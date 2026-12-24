@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-24
 
 ## M0 — repository setup (done, on main)
 
@@ -924,6 +924,104 @@ Notes:
   (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
   fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of
   their text on average; what goes from them is page headers and affiliation lines.
+
+## Phase 3 - the 3D models in the app
+
+Step 5: put the trained 3D models into the app. Goal in simple words: a 3D study is two files of the same patient,
+T1C and T2. The segmentation model outlines the tumor core and the swelling around it (edema), the app measures both
+volumes and finds side and regions on the SRI24 map, then the 3D classifier names the tumor type from a cube around the
+outline. The result page shows both sequences with the outline. Branch `phase3-3d`, from `phase3-rag-integration`
+(rebased on `main` after the RAG pull request is merged). Decisions D171 onwards. The RAG code is not changed.
+
+If this was compacted or started fresh: read this section, D171 onwards and `git log`, continue from the next open step.
+
+Agreed answers (owner, 2026-12-24): see D171.
+
+| Step | State |
+|---|---|
+| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Owner's answers and the two added scripts: D176 |
+| 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done: `cba7e83` (D177) |
+| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done: `7e95fc4` (D178), not pushed. Reviewed by the owner |
+| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Done (D179), not pushed; waiting for the owner's design review |
+| 5 CI tests with synthetic volumes; local check on six cases (3 fold-0 validation, 3 locked test); 3D gate trial; docs | Done: `3646233` (D180 to D183), reviewed by the owner; answers: D184 |
+
+Step 1 notes:
+- Settings `SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` (in `.env.example`, empty). After pulling: `uv sync` in `backend/`, set
+  both in `.env` (examples in `.env.example`).
+- Timing (D174, one BraTS case, CPU, 4 threads): 1 fold no mirroring 94 s; 2 folds no mirroring 183 s; 2 folds
+  left-right mirroring 355 s; 2 folds mirroring on 3 axes (validation setting) 1474 s (24.6 min). Peak memory 3.6 GB.
+  All four agree closely (Dice against the full setting 0.979 to 0.992 whole tumor, 0.994 to 0.997 core).
+- Found on the way: timm goes back to 1.0.22 (nnunetv2's requirement, D172), with identical 2D model outputs.
+- Answered by the owner (D176): CPU setting B, GPU setting A; `cls3d_train_tumoronly.py` and `prep3d_kaggle.py` added.
+  Still open: the tumor-only results file lacks the tumor-only text (D176 point 2); is the pituitary T1 contrast-enhanced
+  (D176 point 3); `cases.csv` for the duplicate pituitary pairs (D176 point 4); the 3D test cases for `D:\testdata\3d`.
+- Earlier questions (step 1 report, now answered): the committed `cls3d_train.py` matches the earlier `cls3d` run, not
+  `cls3d_tumoronly` (no tumor-only masking in it; the two results files differ); the duplicate pituitary scans that
+  nnU-Net excludes are not excluded in `cls3d_train.py`; the patient-level split cannot be checked without the prep3d
+  script.
+
+Step 2 notes (D177):
+- Endpoints `POST /scans/studies` (T1C) and `PUT /scans/{id}/sequences/t2` (T2); docs/api.md. A single 3D upload is
+  now refused (`needs_t2`). After pulling: `uv run alembic upgrade head` (migration 0009), `npm run build` before the
+  browser tests.
+- Tests: backend 1579 passed, 9 skipped (real-model and Linux-only tests, as before); frontend 308 unit tests and
+  68 browser tests passed. The frontend unit tests were run with `--maxWorkers=1`: with several workers vitest 5.1.2
+  failed to start some test files on this laptop ("failed to find the runner"), on files changed and unchanged
+  alike; one worker passes everything. Worth watching in CI.
+- Weak spot told to the owner: only co-registered T1C + T2 pass the same-grid check (BraTS-preprocessed NIfTI works;
+  raw scanner series usually do not). Resampling DICOM series that share a frame of reference is listed for later.
+- For step 3: the analyzer still gets the T1C only (`CleanedStudy.t1c`); the T2 is in `CleanedStudy.t2_voxels`.
+  `scans.progress_step` exists and is unused. nnU-Net and the classifier must not run in the parsing child (no torch
+  next to an untrusted file, D152); the plan is the worker's inference process, as for 2D.
+
+Merge of `main` (PR #23, RAG) into `phase3-3d` (`e70a4ea`, 2026-12-24): merged, not rebased; one conflict in
+`docs/decisions.md`, both kept (the RAG D167 addendum 2 and D171-RAG first, then the 3D D171 to D177), nothing
+renumbered. Full backend suite after the merge: 1602 passed, 9 skipped.
+
+Step 3 notes (D178):
+- The worker starts a second inference process for 3D studies on the first study (`Study3dService`); the parsing
+  child sends the clean voxels. Needs `SEG3D_MODEL_DIR` and `CLS3D_MODEL_DIR` in `.env`; without them a 3D study fails
+  with `model_unavailable` (no mock fallback).
+- New: `app/inference/real3d/postprocess.py`, `classifier_input.py`, `predict.py`; `app/worker/inference3d_protocol.py`,
+  `inference3d_server.py`; `ml/evaluation/seg3d/run_case.py` (one case end to end, with Dice when a label is given).
+- The report says "The tumor core volume is X ml." (written by the app); the RAG prompt fingerprint is unchanged.
+- The page shows the progress text, the segmentation setting (and the GPU-out-of-memory note), both volumes and why a
+  result has no location (not on the atlas grid). The full results page is step 4.
+- Real-model check on one BraTS case: see D178 (Dice 0.942 whole tumor, 0.979 core, glioma 0.9949).
+- Step 3 review (D178): full backend suite again, 1675 passed, 9 skipped. Pituitary T1 is contrast-enhanced (paper). GLI_00000_000
+  is a locked test case, so its Dice is an unseen result. PIT_124 (test) = PIT_125 (trainval) is split, without effect on
+  the published test figure; PIT_2 = PIT_87 are both trainval.
+
+Step 4 notes (D179):
+- Viewer: T1C / T2, tumor core and edema with a legend and a switch each, Play / Pause. Facts: classification line, both volumes.
+- New endpoint `GET /scans/{id}/image/t2`; `analyzer.classes` and `calibrated`; technical details in the audit log
+  (`scan.finished`) and the export (`technical_details`), no longer on the page.
+- Tests: backend 1681 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before); frontend 321 unit and 70 browser
+  tests passed. Not run yet: a real scan through the real models and this page together (step 5).
+- Screenshots: `docs/screenshots/analysis-result-3d-study*.png`, `analysis-waiting-3d-study*.png` (synthetic head).
+
+Step 5 notes (D180 to D183):
+- The 3D classifier is calibrated (T = 0.7584). `CLS3D_MODEL_DIR` must now also hold `calibration_cls3d.json`; without it the
+  3D models are unavailable. After pulling: `uv run alembic upgrade head` (migration 0010) and `npm run build`.
+- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page.
+- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page says the app cannot check for a brain.
+- A `.nii.gz` that unpacks to at most 128 MB may pass the zip-bomb ratio (an all-zero T2 needs it).
+- Six real cases (table in D182), a functional check and not an evaluation: type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
+  PIT_101 has an outline of the right size mostly in the wrong place (Dice 0.335).
+- Tests: backend 1714 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before; run as two halves, each on its own
+  test database); frontend 326 unit and 71 browser tests passed. Do not run the suites together on this laptop: test
+  processes crashed under the load, and the unit tests had to be run again.
+- Not done: a real study through the browser, worker and page together; the cases ran through the same cleaning and
+  analysis code, but without upload, database or page.
+
+After the step 5 review (D184):
+- Without a usable T2: no side, no regions, always "Uncertain"; the volumes stay. The T2 warning is in the report and its PDF.
+- Known weak spots of the 3D models: PIT_101 (outline mostly in the wrong place, right volume) and MEN_01431_000 (wrong type at 0.793, so
+  not marked uncertain). Nothing on the page can tell the user about either.
+- **Planned: a larger evaluation on the locked test set, on a GPU** (end to end: nnU-Net's outline, then the classifier). Only that gives
+  figures that may be quoted; it also measures the calibration with nnU-Net's outlines (D180).
+- Tests: backend 1727 passed, 9 skipped (as before); frontend 326 unit and 71 browser tests passed.
+- Screenshots: `docs/screenshots/analysis-result-3d-study-no-t2-light.png` and `-dark.png` (synthetic head).
 
 ## Requirements for later milestones
 

@@ -1,5 +1,8 @@
 """/scans: upload a scan, read its status and facts card, fetch its image and mask.
 
+A 3D study (T1C + T2, D177) is uploaded in two requests: POST /scans/studies with the T1C starts it
+(status awaiting_files), PUT /scans/{id}/sequences/t2 with the T2 completes and queues it.
+
 POST /scans takes the file itself as the request body (Content-Type: application/octet-stream),
 not a multipart form: a form upload is spooled by the framework to a plaintext temp file, while
 the raw body can be encrypted chunk by chunk as it arrives (D50). The file name is never sent
@@ -12,7 +15,7 @@ event loop as the thread needs it.
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Annotated
 
@@ -40,7 +43,7 @@ from app.core.permissions import Action
 from app.core.rate_limit import RateLimiter
 from app.inference.contract import TumorLabel
 from app.inference.registry import ANALYZER_FOR, is_mock
-from app.models import FileKind, InputType, ScanStatus
+from app.models import DEFAULT_SEQUENCE, FileKind, InputType, MriSequence, ScanStatus
 from app.schemas.scans import (
     AnalyzerOut,
     AnalyzersOut,
@@ -69,11 +72,13 @@ UPLOAD_CONTENT_TYPE = "application/octet-stream"
 SCAN_NOT_FOUND = "Scan not found."
 BAD_CURSOR = "This page of the list is not valid. Load the list again."
 NO_IMAGE = "There is no image for this scan."
+NO_T2 = "There is no T2 image for this scan."
 NO_MASK = "There is no tumor outline for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
 BAD_LENGTH = "The Content-Length header is not a valid number."
 UPLOAD_CUT_OFF = "The upload was cancelled or the connection was lost."
+STUDY_NOT_FOUND = "3D study not found."
 
 
 def _refusal_text(reason: Refusal) -> tuple[int, str]:
@@ -97,6 +102,21 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
         )
     if reason is Refusal.ACCOUNT_GONE:
         return status.HTTP_401_UNAUTHORIZED, SIGN_IN_REQUIRED
+    if reason is Refusal.NOT_A_STUDY_FORMAT:
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "A 3D study takes NIfTI files (.nii or .nii.gz) or DICOM series. "
+            "Upload single images as a 2D analysis.",
+        )
+    if reason is Refusal.NOT_WAITING:
+        return (
+            status.HTTP_409_CONFLICT,
+            "This 3D study is not waiting for files any more. Start a new 3D study.",
+        )
+    if reason is Refusal.SEQUENCE_PRESENT:
+        return status.HTTP_409_CONFLICT, "This file of the 3D study has been uploaded already."
+    if reason is Refusal.NOT_A_STUDY_SEQUENCE:
+        return status.HTTP_400_BAD_REQUEST, "A 3D study takes a T2 file after its T1C."
     return (
         status.HTTP_429_TOO_MANY_REQUESTS,
         f"You already have {uploads.MAX_ACTIVE_SCANS_PER_USER} scans waiting or being analysed. "
@@ -133,22 +153,22 @@ def _chunks_from(request: Request) -> Iterator[bytes]:
             yield chunk
 
 
-@router.post(
-    "",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=ScanUploadedOut,
-    responses={400: {}, 403: {}, 413: {}, 415: {}, 429: {}},
-)
-async def upload_scan(
+Receive = Callable[[Iterator[bytes], int | None], uploads.Accepted]
+
+
+async def _upload(
     request: Request,
-    response: Response,
-    current: CurrentSessionDep,
-    db: DbDep,
-    limiter: LimiterDep,
-    redis: RedisDep,
-    store: FileStoreDep,
-    ip: ClientIpDep,
-) -> ScanUploadedOut | JSONResponse:
+    current: CurrentSession,
+    db: Session,
+    limiter: RateLimiter,
+    ip: str,
+    receive: Receive,
+    *,
+    new_scan: bool = True,
+    before_reading: Callable[[], None] | None = None,
+) -> uploads.Accepted | JSONResponse:
+    """The steps every upload shares: content type, declared length, the checks before reading,
+    then the body, read in a worker thread."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != UPLOAD_CONTENT_TYPE:
         return _refuse(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, WRONG_CONTENT_TYPE)
@@ -166,29 +186,153 @@ async def upload_scan(
                 user=current.user,
                 ip=ip,
                 declared_bytes=declared,
+                new_scan=new_scan,
             )
         )
-        accepted = await anyio.to_thread.run_sync(
-            partial(
-                uploads.receive,
-                db,
-                store,
-                redis,
-                user=current.user,
-                chunks=_chunks_from(request),
-                declared_bytes=declared,
-            )
-        )
+        if before_reading is not None:
+            await anyio.to_thread.run_sync(before_reading)
+        return await anyio.to_thread.run_sync(receive, _chunks_from(request), declared)
     except UploadRefusedError as exc:
         return _refuse(*_refusal_text(exc.reason))
+    except uploads.StudyNotFoundError:
+        return _refuse(status.HTTP_404_NOT_FOUND, STUDY_NOT_FOUND)
     except ClientDisconnect:
         # The user pressed Cancel, closed the page or lost the connection. An ordinary event, not a
         # server error: the partial file is already deleted, and nobody is left to read this reply.
         logger.info("an upload was cut off before its end; nothing was kept")
         return _refuse(status.HTTP_400_BAD_REQUEST, UPLOAD_CUT_OFF)
 
+
+@router.post(
+    "",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={400: {}, 403: {}, 413: {}, 415: {}, 429: {}},
+)
+async def upload_scan(
+    request: Request,
+    response: Response,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    redis: RedisDep,
+    store: FileStoreDep,
+    ip: ClientIpDep,
+) -> ScanUploadedOut | JSONResponse:
+    """One file: a 2D image (PNG, JPEG or a single DICOM slice). A 3D volume sent here is refused
+    by the worker: 3D analysis needs a 3D study (T1C + T2, D171)."""
+
+    def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
+        return uploads.receive(
+            db, store, redis, user=current.user, chunks=chunks, declared_bytes=declared
+        )
+
+    accepted = await _upload(request, current, db, limiter, ip, receive)
+    if isinstance(accepted, JSONResponse):
+        return accepted
     response.headers["Location"] = f"/scans/{accepted.scan_id}"
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
+
+
+@router.post(
+    "/studies",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={400: {}, 403: {}, 413: {}, 415: {}, 429: {}},
+)
+async def start_study(
+    request: Request,
+    response: Response,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+    ip: ClientIpDep,
+) -> ScanUploadedOut | JSONResponse:
+    """The T1C of a new 3D study (NIfTI, or a DICOM series as a zip). The scan then waits for its
+    T2 (PUT /scans/{id}/sequences/t2) for up to 30 minutes."""
+
+    def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
+        return uploads.start_study(
+            db, store, user=current.user, chunks=chunks, declared_bytes=declared
+        )
+
+    accepted = await _upload(request, current, db, limiter, ip, receive)
+    if isinstance(accepted, JSONResponse):
+        return accepted
+    response.headers["Location"] = f"/scans/{accepted.scan_id}"
+    return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.AWAITING_FILES)
+
+
+@router.put(
+    "/{scan_id}/sequences/{sequence}",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={400: {}, 403: {}, 404: {}, 409: {}, 413: {}, 415: {}, 429: {}},
+)
+async def add_study_sequence(
+    scan_id: uuid.UUID,
+    sequence: MriSequence,
+    request: Request,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    redis: RedisDep,
+    store: FileStoreDep,
+    ip: ClientIpDep,
+) -> ScanUploadedOut | JSONResponse:
+    """A later file of one of your own 3D studies (today: the T2). The study is then queued.
+    Checked before the body is read, and again under a lock after it."""
+
+    def before_reading() -> None:
+        uploads.check_sequence_wanted(db, current.user, scan_id, sequence)
+        db.rollback()  # no transaction is held while the body arrives
+
+    def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
+        return uploads.add_sequence(
+            db,
+            store,
+            redis,
+            user=current.user,
+            scan_id=scan_id,
+            sequence=sequence,
+            chunks=chunks,
+            declared_bytes=declared,
+        )
+
+    accepted = await _upload(
+        request,
+        current,
+        db,
+        limiter,
+        ip,
+        receive,
+        new_scan=False,
+        before_reading=before_reading,
+    )
+    if isinstance(accepted, JSONResponse):
+        return accepted
+    return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
+
+
+@router.post(
+    "/{scan_id}/sequences/t2/missing",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={403: {}, 404: {}, 409: {}},
+)
+def start_study_without_t2(
+    scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep, redis: RedisDep
+) -> ScanUploadedOut | JSONResponse:
+    """Analyse one of your own waiting 3D studies without a T2. The result says the outline may be
+    less accurate (D181)."""
+    try:
+        uploads.start_without_t2(db, redis, user=current.user, scan_id=scan_id)
+    except uploads.StudyNotFoundError:
+        return _refuse(status.HTTP_404_NOT_FOUND, STUDY_NOT_FOUND)
+    except UploadRefusedError as exc:
+        return _refuse(*_refusal_text(exc.reason))
+    return ScanUploadedOut(scan_id=scan_id, status=ScanStatus.QUEUED)
 
 
 @router.get("/analyzer", response_model=AnalyzersOut)
@@ -293,10 +437,17 @@ def _send_file(
     db: Session,
     limiter: RateLimiter,
     store: FileStore,
+    sequence: MriSequence = DEFAULT_SEQUENCE,
 ) -> Response:
     try:
         opened = scan_service.open_own_file(
-            db, store, limiter, user=current.user, scan_id=scan_id, kind=kind
+            db,
+            store,
+            limiter,
+            user=current.user,
+            scan_id=scan_id,
+            kind=kind,
+            sequence=sequence,
         )
     except scan_service.ScanNotFoundError:
         return _refuse(status.HTTP_404_NOT_FOUND, SCAN_NOT_FOUND)
@@ -327,6 +478,25 @@ def get_scan_image(
     """The cleaned image of one of your own finished scans: PNG for a PNG or JPEG upload,
     otherwise NIfTI (.nii.gz). The raw upload is never served."""
     return _send_file(scan_id, FileKind.IMAGE, NO_IMAGE, current, db, limiter, store)
+
+
+@router.get(
+    "/{scan_id}/image/t2",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_image_t2(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """The cleaned T2 (.nii.gz) of one of your own finished 3D studies, on the grid of its T1C,
+    which is the study's image."""
+    return _send_file(
+        scan_id, FileKind.IMAGE, NO_T2, current, db, limiter, store, sequence=MriSequence.T2
+    )
 
 
 @router.get(

@@ -36,12 +36,15 @@ class MaskFile:
     """The segmentation mask of the result being checked.
 
     `path` is the file on disk, which is encrypted (D52): opening it directly gives no mask.
-    `read()` returns the decrypted NIfTI (.nii.gz, 0 and 1, on the image's grid, D72) in memory.
+    `read()` returns the decrypted NIfTI (.nii.gz, on the image's grid, D72) in memory.
     Never write it to disk.
+    `labels` says what its values mean: "binary" (0 and 1, the mock and older results, D72) or
+    "dataset501" (0, 1 tumor core, 2 edema: the real 3D models, D178); see cgvm.mask_facts.Scheme.
     """
 
     path: Path
     read: Callable[[], bytes]
+    labels: str = "binary"
 
 
 class ReportChecker(ABC):
