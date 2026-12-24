@@ -1,7 +1,8 @@
 """A stand-in inference process for tests of the worker's client: speaks the protocol of
 app/worker/inference_server.py without torch. `python -m tests.fake_inference_server <mode> <x>`.
 
-Modes: ready, unavailable, bad_start, slow_start, slow, crash, garbage, not_ok."""
+Modes: ready, unavailable, bad_start, slow_start, slow, crash, garbage, not_ok, refused,
+no_mask, bad_mask, cut_mask."""
 
 import sys
 import time
@@ -37,7 +38,16 @@ def main() -> int:
         if mode == "not_ok":
             write_message(out, {"ok": False})
             continue
+        numbers = {"rows": request.rows, "columns": request.columns}
+        if mode == "refused":
+            write_message(out, {"ok": True, "refusal": "skull_stripped", "details": numbers})
+            continue
         bright = sum(payload) / len(payload) > 127
+        mask = b"\x00\x01" + bytes(len(payload) - 2) if bright and mode != "no_mask" else b""
+        if mode == "bad_mask":
+            mask = b"\x02" * len(payload)
+        if mode == "cut_mask":
+            mask = mask[:-1]
         write_message(
             out,
             {
@@ -45,8 +55,10 @@ def main() -> int:
                 "finding": {"is_brain_mri": True, "label": "pituitary", "confidence": 0.8}
                 if bright
                 else {"is_brain_mri": False},
-                "details": {"rows": request.rows, "columns": request.columns},
+                "details": numbers,
+                "mask_bytes": len(mask),
             },
+            mask,
         )
 
 

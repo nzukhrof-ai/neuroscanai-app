@@ -1030,10 +1030,10 @@ gate2 (brain MRI?) and a skull check -> cls4 (tumor or not, nothing else) -> seg
 tumor only) -> a cross-check of cls4 against the outline.
 
 Steps, each committed and pushed:
-1. [ ] Models: manifest, loading, settings (`SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR`), `segmentation-models-pytorch==0.6.0`.
-2. [ ] Pipeline (`real2d/`): `segment.py`, `crop.py`, `skull_check.py`, `presence.py`, `predict.py`; label `cannot_determine` in the contract.
-3. [ ] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
-4. [ ] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
+1. [x] Models: manifest, loading, settings (`SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR`), `segmentation-models-pytorch==0.6.0`.
+2. [x] Pipeline (`real2d/`): `segment.py`, `crop.py`, `skull_check.py`, `presence.py`, `predict.py`; label `cannot_determine` in the contract.
+3. [x] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
+4. [x] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
 5. [ ] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
 6. [ ] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
 

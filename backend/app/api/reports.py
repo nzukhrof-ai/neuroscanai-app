@@ -2,12 +2,14 @@
 
 import logging
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.deps import CurrentSessionDep, DbDep, FileStoreDep, LimiterDep, RedisDep
 from app.api.scans import SCAN_NOT_FOUND
 from app.core.crypto import DecryptionError
+from app.core.local_time import MAX_ZONE_NAME, zone_of
 from app.reports.pdf import render_pdf
 from app.schemas.reports import ReportOut, ReportRequestedOut, report_out
 from app.services import reports as report_service
@@ -17,6 +19,9 @@ from app.services.storage import FileTooLargeError
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/scans", tags=["reports"])
+
+# The browser's time zone by name, for the dates in the report; UTC without it (D190).
+TimeZoneName = Annotated[str | None, Query(alias="tz", max_length=MAX_ZONE_NAME)]
 
 NO_RESULT = "There is no result to write a report about."
 NO_REPORT = "There is no report for this scan."
@@ -52,7 +57,11 @@ def request_report(
 
 @router.get("/{scan_id}/report", response_model=ReportOut, responses={403: {}, 404: {}, 500: {}})
 def get_report(
-    scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep, store: FileStoreDep
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    store: FileStoreDep,
+    tz: TimeZoneName = None,
 ) -> ReportOut:
     """The report with one check per sentence. Poll while the status is queued or processing."""
     try:
@@ -66,7 +75,7 @@ def get_report(
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail=REPORT_UNREADABLE
         ) from None
-    return report_out(opened)
+    return report_out(opened, zone_of(tz))
 
 
 class PdfResponse(Response):
@@ -84,6 +93,7 @@ def get_report_pdf(
     db: DbDep,
     limiter: LimiterDep,
     store: FileStoreDep,
+    tz: TimeZoneName = None,
 ) -> Response:
     """The finished report as a PDF, made for this request and never stored."""
     try:
@@ -103,7 +113,8 @@ def get_report_pdf(
         ) from None
     # The name holds a random id only, nothing about the patient or the file that was uploaded.
     name = f"neuroscanai-report-{scan_id.hex[:8]}.pdf"
+    zone = zone_of(tz)
     return PdfResponse(
-        render_pdf(report_out(opened), scan_id=scan_id),
+        render_pdf(report_out(opened, zone), scan_id=scan_id, zone=zone),
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

@@ -61,7 +61,8 @@ def test_the_classes_come_most_likely_first_and_say_whether_they_are_calibrated(
         ("meningioma", 0.08),
     ]
     assert out.calibrated is False
-    # The 2D models store the temperature they were calibrated with (D153).
+    # The 2D models store the temperature they were calibrated with (D153). A result from before
+    # the outline (D185): its cls4 classes stay as they were.
     two_d = {"temperature": 0.611, "probabilities": {"no_tumor": 0.9, "glioma": 0.1}}
     out = analyzer_out(
         Analysis(

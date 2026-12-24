@@ -1,10 +1,11 @@
 """Response bodies for reports. Everything a page or a PDF must say next to a report is decided
 here, so both say the same."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 
 from pydantic import BaseModel
 
+from app.core.local_time import moment_text
 from app.inference.contract import FactsCard, Hemisphere
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus, Scan
@@ -18,6 +19,8 @@ from app.schemas.scans import (
     is_uncertain,
     stored_card,
     t2_warning,
+    test_banner,
+    uncertain_reason,
 )
 from app.services.reports import OpenedReport
 from app.worker.report_job import ReportError
@@ -81,10 +84,12 @@ class ReportOut(BaseModel):
     fallback: str | None
     analyzer: ModelOut
     test_model: str | None
+    test_banner: str | None  # while the checker is a stand-in
     clinical_information: list[str]
     t2_warning: str | None  # a 3D study with an empty T2, or without one (D184)
     location_warning: str | None
     uncertain: str | None
+    uncertain_reason: str | None  # when it is not a low confidence (D187)
     verified_note: str = VERIFIED_NOTE
     background_title: str = BACKGROUND_TITLE
     background_note: str = BACKGROUND_NOTE
@@ -93,13 +98,14 @@ class ReportOut(BaseModel):
     finished_at: datetime | None
 
 
-def _clinical_information(input_type: InputType | None, analysed_at: datetime) -> list[str]:
+def _clinical_information(
+    input_type: InputType | None, analysed_at: datetime, zone: tzinfo
+) -> list[str]:
     kind = "2D image" if input_type is InputType.IMAGE_2D else "3D scan"
-    day = analysed_at.astimezone(UTC)
     return [
         NO_CLINICAL_INFORMATION,
         f"Scan type: {kind}.",
-        f"Analysed on {day.day} {day:%B %Y} (UTC).",
+        f"Analysed on {moment_text(analysed_at, zone)}.",
     ]
 
 
@@ -118,8 +124,9 @@ def _location_warning(facts: FactsCard | None, scan: Scan) -> str | None:
 
 
 def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
-    """Names every part that a test model did; null once all of them are real models."""
-    mocks = [f"{part} ({model.name})" for part, model in parts if model and model.mock]
+    """The parts of the content that a test model made, without its name (owner's rule); null when
+    there are none. The simulated check has its own banner (test_banner)."""
+    mocks = [part for part, model in parts if model and model.mock]
     if not mocks:
         return None
     return f"Made with a test model: {', '.join(mocks)}. It has no medical meaning."
@@ -136,7 +143,8 @@ def _contradicted_warning(checks: Checks) -> str | None:
     return f"{subject} contradicted by the tumor outline"
 
 
-def report_out(opened: OpenedReport) -> ReportOut:
+def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
+    """`zone`: the reader's time zone, for the dates written in words (D190)."""
     scan, analysis, record = opened.scan, opened.analysis, opened.record
     facts = stored_card(analysis.facts)
     code = record.error_code
@@ -152,10 +160,12 @@ def report_out(opened: OpenedReport) -> ReportOut:
         fallback=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
-        clinical_information=_clinical_information(scan.input_type, analysis.created_at),
+        test_banner=test_banner(opened.content.checker if opened.content else None),
+        clinical_information=_clinical_information(scan.input_type, analysis.created_at, zone),
         t2_warning=t2_warning(scan),
         location_warning=_location_warning(facts, scan),
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
+        uncertain_reason=uncertain_reason(analysis) if is_uncertain(facts) else None,
         created_at=record.created_at,
         finished_at=record.finished_at,
     )
@@ -172,7 +182,6 @@ def report_out(opened: OpenedReport) -> ReportOut:
         [
             ("result", out.analyzer),
             ("report text", None if out.fallback else out.writer),  # the fallback notice says it
-            ("sentence check", out.checker),
         ]
     )
     return out

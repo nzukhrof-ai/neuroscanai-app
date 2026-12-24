@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     # rejected
     NOT_MRI = "not_mri"
     NOT_BRAIN_MRI = "not_brain_mri"  # the analyzer's safety gate
+    SKULL_STRIPPED = "skull_stripped"  # a 2D image without the skull: the models need it (D188)
     NO_IMAGE_DATA = "no_image_data"
     MULTIPLE_SERIES = "multiple_series"
     IRREGULAR_SLICES = "irregular_slices"

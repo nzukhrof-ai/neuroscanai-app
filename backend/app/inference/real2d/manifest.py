@@ -6,14 +6,19 @@ No checksum was recorded at evaluation time, so they are the reference from now 
 that these are the evaluated files. A file with another checksum is refused: the app never runs a
 model it does not know.
 
-Training code: ml/training/gate_kaggle.py, ml/training/cls4_colab.py, ml/training/prep2d_kaggle.py.
+Training code: ml/training/gate_kaggle.py, ml/training/cls4_colab.py, ml/training/prep2d_kaggle.py;
+the outline (D185) ml/training/seg2d_colab.py; the type from the outlined tumor
+ml/training/cls2d_crop.py, calibrated by ml/training/cls2d_calibrate.py. The checksums of those were
+recorded on 2026-12-25, from the files the owner downloaded.
 """
 
 from dataclasses import dataclass
 
 from app.inference.contract import TumorLabel
 
-ANALYZER_NAME = "gate2-cls4-v1"  # stored with every result (analyses.model_name)
+ANALYZER_NAME = "gate2-cls4-seg2d-crop-v1"  # stored with every result (analyses.model_name)
+# Results from before 2D outlines existed (D152-D184): real models, type from cls4, no outline.
+OLD_ANALYZER_NAME = "gate2-cls4-v1"
 
 
 @dataclass(frozen=True)
@@ -31,7 +36,8 @@ class ModelSpec:
     architecture: str  # timm model name
     num_classes: int
     weights: tuple[ModelFile, ...]  # one per ensemble member
-    results: ModelFile  # the run's results JSON: threshold or temperature are read from it
+    # the run's results JSON: threshold or temperature are read from it; None: nothing is read
+    results: ModelFile | None
     evaluated_on: str  # ISO date of the offline evaluation
     evaluated_in: str  # notebook
 
@@ -83,6 +89,57 @@ CLASSIFIER = ModelSpec(
     evaluated_in="Google Colab notebook NeuroScanAI_2D_4class_Colab",
 )
 
+# The outline: segmentation_models_pytorch's U-Net with a ResNet34 encoder. SEG2D_MODEL_PATH names
+# the file itself, so `relative` is only the name stored with a result.
+SEGMENTER = ModelSpec(
+    name="seg2d-unet-resnet34",
+    version="1",
+    architecture="resnet34",  # the encoder
+    num_classes=1,
+    weights=(
+        ModelFile(
+            "model_seg2d.pt", "8e9cafe73d97c8a994aa37b0776d6b874b395c395ea08ec8ef75d1057d6a5e0d"
+        ),
+    ),
+    results=None,
+    evaluated_on="2026-12-24",
+    evaluated_in="ml/training/seg2d_colab.py",
+)
+
+# The tumor type, from a crop that shows only the outlined tumor and a thin rim.
+CROP_CLASSIFIER = ModelSpec(
+    name="cls2d-crop-convnext-tiny",
+    version="1",
+    architecture="convnext_tiny.fb_in22k_ft_in1k",
+    num_classes=3,
+    weights=(
+        ModelFile(
+            "fold0/model.pt", "193731139bd87408843c2a98b45e379354d3760ff107191d6f3d8fabe51b0553"
+        ),
+        ModelFile(
+            "fold1/model.pt", "bd6791bf31013103cca1021826ed46ace5054677304dce8609a4011ebe40b262"
+        ),
+        ModelFile(
+            "fold2/model.pt", "d9ad098bc2f570bb69074dadfc8227b61f479c00671b663cfebf1079b0d473f3"
+        ),
+        ModelFile(
+            "fold3/model.pt", "29b0b8ad6a29b8674f06dbe2e6594dc38a49a0b26fdfb92d0ea298603ff0c645"
+        ),
+        ModelFile(
+            "fold4/model.pt", "935bfe0f78e273a2ee5f6a019288c46b6d8dbea6d86753b9834c1efa89c9d9df"
+        ),
+    ),
+    results=ModelFile(
+        "calibration_cls2d_crop.json",
+        "4e008f6d8ec695d8b9a6e5a4b13917e132db9f8d79333b01b1abbf8b0217eb8f",
+    ),
+    evaluated_on="2026-12-25",
+    evaluated_in="ml/training/cls2d_crop.py and cls2d_calibrate.py",
+)
+
+# The crop classifier's output order (cls2d_crop.py TUM).
+CROP_CLASS_ORDER = (TumorLabel.GLIOMA, TumorLabel.MENINGIOMA, TumorLabel.PITUITARY)
+
 # The classifier's output order, as in training (cls4_colab.py CLASSES).
 CLASS_ORDER = (
     TumorLabel.GLIOMA,
@@ -96,6 +153,9 @@ GATE_SIZE = 128
 GATE_MEAN, GATE_STD = (0.5, 0.5, 0.5), (0.25, 0.25, 0.25)
 CLASSIFIER_SIZE = 256
 IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+SEGMENTER_SIZE = 256
+SEGMENTER_THRESHOLD = 0.5  # a pixel is tumor above this (seg2d_colab.py)
+CROP_SIZE = 224
 # A single DICOM slice is made 8-bit like the Cheng and IXI training images (to_u8 in the training
 # scripts): clipped to these percentiles and scaled to 0-255. Not tested on DICOM files (D154).
 PERCENTILE_LOW, PERCENTILE_HIGH = 0.5, 99.5
@@ -104,4 +164,5 @@ PERCENTILE_LOW, PERCENTILE_HIGH = 0.5, 99.5
 # something else is refused like a changed weights file.
 EXPECTED_GATE_THRESHOLD = 0.998  # the owner's figure; read value 0.99755...
 EXPECTED_TEMPERATURE = 0.611  # the owner's figure; read value 0.61082...
+EXPECTED_CROP_TEMPERATURE = 0.8287  # as written in calibration_cls2d_crop.json
 READ_VALUE_TOLERANCE = 0.0005

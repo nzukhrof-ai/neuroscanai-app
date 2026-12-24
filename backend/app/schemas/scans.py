@@ -3,11 +3,12 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.inference.contract import FactsCard, TumorLabel
+from app.inference.real2d.presence import Presence
 from app.inference.registry import is_mock
 from app.models import (
     Analysis,
@@ -34,6 +35,19 @@ STUDY_MATCH_NOTICE = (
     "These files do not record the patient or the study, so it could not be checked that the T1C "
     "and the T2 belong to the same examination."
 )
+# Why a 2D result is uncertain when the reason is not a low confidence (D187; the page and the
+# report say it), by the result of the cross-check (app/inference/real2d/presence.py).
+UNCERTAIN_REASONS = {
+    Presence.NOT_OUTLINED.value: (
+        "A tumor is suspected but could not be outlined, so its type cannot be determined."
+    ),
+    Presence.CHECKS_DISAGREE.value: (
+        "The two checks disagree: the check of the whole image found no tumor, but an area was "
+        "outlined as one."
+    ),
+}
+# Shown on every result and report while the stand-in checker runs (owner's words).
+TEST_BANNER = "Test version — report checking is simulated"
 T2_NOTICE = "T2 is empty or missing; the outline may be less accurate."  # the owner's words, D181
 STUDY_WAIT_MINUTES = 30  # app/worker/sweep.py STUDY_WAIT
 
@@ -61,6 +75,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.NOT_BRAIN_MRI: (
         "We could not confirm this is a brain MRI. "
         "Check the file, or try another series from the same examination."
+    ),
+    ErrorCode.SKULL_STRIPPED: (  # the owner's words
+        "This image appears skull-stripped. The 2D models were trained on images that include the "
+        "skull. Please upload the 3D scan, or have a specialist review it."
     ),
     ErrorCode.NO_IMAGE_DATA: "The file holds no images. Upload the image files of the series.",
     ErrorCode.MULTIPLE_SERIES: "The zip holds more than one series. Upload one series at a time.",
@@ -169,6 +187,9 @@ class AnalyzerOut(BaseModel):
     # Why a 3D result has no side and no regions, when that is not the missing orientation
     # (that one is orientation_warning).
     location_note: str | None = None
+    # The real 2D models only (D186): how much of the image is outlined, in percent. Beside the
+    # facts card, like the 3D volumes, so the report writer never sees it.
+    outline_area_percent: float | None = None
 
 
 class AnalyzersOut(BaseModel):
@@ -195,9 +216,25 @@ class _StoredClassifier(BaseModel):
     calibrated: bool | None = None
 
 
+class _StoredPresence(BaseModel):
+    """The 2D cross-check (D187). Only its result is read: cls4's own guess of the type, which is
+    stored beside it, must never reach the API."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    result: str
+
+
+class _StoredOutline(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    area_percent: float
+
+
 class _StoredDetails(BaseModel):
-    """analyses.model_details as written by app/inference/real2d/predict.py and
-    app/inference/real3d/predict.py (no gate for 3D, D183; segmentation, volumes, location)."""
+    """analyses.model_details as written by app/inference/real2d/predict.py (presence and outline
+    since D185) and app/inference/real3d/predict.py (no gate, D183; segmentation, volumes,
+    location)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -207,6 +244,24 @@ class _StoredDetails(BaseModel):
     volumes: VolumesOut | None = None
     classifier: _StoredClassifier | None = None
     location: _StoredLocation | None = None
+    presence: _StoredPresence | None = None
+    outline: _StoredOutline | None = None
+
+
+def _stored_details(analysis: Analysis) -> _StoredDetails | None:
+    if analysis.model_details is None:
+        return None
+    try:
+        return _StoredDetails.model_validate(analysis.model_details)
+    except ValidationError:
+        return None  # written by this code, so not expected; the result itself is still valid
+
+
+def uncertain_reason(analysis: Analysis | None) -> str | None:
+    details = _stored_details(analysis) if analysis else None
+    if details is None or details.presence is None:
+        return None
+    return UNCERTAIN_REASONS.get(details.presence.result)
 
 
 # Why a 3D tumor has no side and regions (app/inference/real3d/predict.py LocationReason).
@@ -227,12 +282,9 @@ GPU_OUT_OF_MEMORY_NOTICE = (
 
 def analyzer_out(analysis: Analysis) -> AnalyzerOut:
     out = AnalyzerOut(name=analysis.model_name, mock=is_mock(analysis.model_name))
-    if analysis.model_details is None:
+    details = _stored_details(analysis)
+    if details is None:
         return out
-    try:
-        details = _StoredDetails.model_validate(analysis.model_details)
-    except ValidationError:
-        return out  # written by this code, so not expected; the result itself is still valid
     location = details.location
     classifier = details.classifier
     classes: list[ClassOut] = []
@@ -261,6 +313,10 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
             "volumes": details.volumes,
             "classes": classes,
             "calibrated": calibrated,
+            # Without a tumor a speck below the limit may be measured; it means nothing.
+            "outline_area_percent": details.outline.area_percent
+            if details.outline and analysis.facts.get("mask_file")
+            else None,
             "location_note": LOCATION_NOTES.get(location.reason or "") if location else None,
         }
     )
@@ -292,8 +348,14 @@ class ScanOut(BaseModel):
     burned_in_text_warning: str | None
     orientation_warning: str | None
     error: str | None
+    # Set when the scan was refused but its image can still be looked at (D156, D188).
+    refusal: Literal["not_brain_mri", "skull_stripped"] | None
     facts: FactsCard | None
     uncertain: str | None
+    # Why, when it is not a low confidence (D187).
+    uncertain_reason: str | None
+    # Set while the report checker is a stand-in; shown on the page as it is.
+    test_banner: str | None
     # The analyzer that made this result; null until there is one.
     analyzer: AnalyzerOut | None
     # The state of the report about this result; null until one is asked for.
@@ -309,7 +371,7 @@ class ResultOut(BaseModel):
     """The part of the facts card a list needs."""
 
     label: TumorLabel
-    confidence: float
+    confidence: float | None  # null when the type cannot be determined (D186)
     uncertain: bool
 
 
@@ -374,6 +436,21 @@ def study_out(scan: Scan) -> StudyOut | None:
     )
 
 
+def test_banner(checker: str | None = None) -> str | None:
+    """While the checker is a stand-in: the one that checked a report, or a new report's."""
+    from app.reports.registry import DEFAULT_CHECKER, checker_is_mock  # it imports this module
+
+    return TEST_BANNER if checker_is_mock(checker or DEFAULT_CHECKER) else None
+
+
+def _refusal(scan: Scan) -> Literal["not_brain_mri", "skull_stripped"] | None:
+    if scan.status is not ScanStatus.REJECTED:
+        return None
+    if scan.error_code == ErrorCode.NOT_BRAIN_MRI:
+        return "not_brain_mri"
+    return "skull_stripped" if scan.error_code == ErrorCode.SKULL_STRIPPED else None
+
+
 def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None) -> ScanOut:
     """A scan with its result and everything that must be said next to it. The API and the data
     export both use this, so they say the same."""
@@ -387,8 +464,11 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
         orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
         error=error_message(scan.error_code),
+        refusal=_refusal(scan),
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
+        uncertain_reason=uncertain_reason(analysis) if is_uncertain(facts) else None,
+        test_banner=test_banner(),
         analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
         progress=progress_text(scan),

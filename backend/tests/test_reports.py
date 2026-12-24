@@ -62,6 +62,20 @@ def card(
     )
 
 
+def suspected_card() -> FactsCard:
+    """A 2D tumor that could not be outlined (D186)."""
+    return FactsCard(
+        input_type=InputType.IMAGE_2D,
+        is_brain_mri=True,
+        tumor_present=True,
+        tumor_type=TumorType(label=TumorLabel.CANNOT_DETERMINE, confidence=None, uncertain=True),
+        hemisphere=Hemisphere.CANNOT_VERIFY,
+        regions=[],
+        volume_ml=None,
+        mask_file=None,
+    )
+
+
 def cards_with_sides() -> list[FactsCard]:
     return [
         card(hemisphere=side, confidence=0.55 + step / 100)
@@ -280,7 +294,7 @@ def test_about_one_in_four_reports_with_a_side_has_the_mistake() -> None:
 
 
 def all_kinds_of_card() -> list[FactsCard]:
-    return [
+    return [suspected_card()] + [
         card(
             label=label,
             hemisphere=side,
@@ -290,6 +304,7 @@ def all_kinds_of_card() -> list[FactsCard]:
             regions=regions,
         )
         for label in TumorLabel
+        if label is not TumorLabel.CANNOT_DETERMINE
         for side in Hemisphere
         for kind in InputType
         for confidence in (0.55, 0.699, 0.98)

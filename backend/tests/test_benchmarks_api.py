@@ -62,10 +62,12 @@ def test_the_committed_file_shows_the_2d_models_the_app_runs(
     data = load_benchmarks(REAL_FILE)
     assert data is not None
     assert all(result.selected for result in data.results)
+    assert manifest.GATE.results and manifest.CLASSIFIER.results
     expected = {
         f"{folder}/{item.relative}": item.sha256
         for folder, spec in (("gate2", manifest.GATE), ("cls4", manifest.CLASSIFIER))
         for item in (*spec.weights, spec.results)
+        if item is not None
     }
     for result in data.results:
         listed = {entry.file: entry.sha256 for entry in result.model_files}

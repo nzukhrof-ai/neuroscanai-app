@@ -35,6 +35,10 @@ PNG = "image/png"
 NIFTI_GZ = "application/octet-stream"
 
 
+# Refusals after which the cleaned image can still be looked at.
+IMAGE_KEPT = frozenset({ErrorCode.NOT_BRAIN_MRI.value, ErrorCode.SKULL_STRIPPED.value})
+
+
 class ScanNotFoundError(Exception):
     """No such scan for this user. Another user's scan is reported exactly like a missing one."""
 
@@ -109,13 +113,14 @@ def find_file(
 
 def has_file(scan: Scan, kind: FileKind) -> bool:
     """A finished scan has its image (and perhaps a mask). A scan the gatekeeper could not confirm
-    as a brain MRI keeps its image so the user can look at it (D156), never a mask."""
+    as a brain MRI (D156), or a skull-stripped 2D image (D188), keeps its image so the user can
+    look at it, never a mask."""
     if scan.status is ScanStatus.DONE:
         return True
     return (
         kind is FileKind.IMAGE
         and scan.status is ScanStatus.REJECTED
-        and scan.error_code == ErrorCode.NOT_BRAIN_MRI
+        and scan.error_code in IMAGE_KEPT
     )
 
 

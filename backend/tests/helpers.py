@@ -87,4 +87,5 @@ NO_3D: dict[str, object] = {
     "classes": [],
     "calibrated": None,
     "location_note": None,
+    "outline_area_percent": None,
 }

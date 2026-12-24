@@ -9,7 +9,8 @@ files showed they are of the same patient and study (`study_match_checked`). A s
 the child on stdin one after another, each after its length (pack_inputs).
 
 For a 2D image the child does not analyse: it sends "picture", the 8-bit image the real 2D
-models take (app/inference/real2d/slices.py), and the worker has it analysed (D152).
+models take (app/inference/real2d/slices.py), and the worker has it analysed (D152). `image_shape`
+and `affine` say on which grid the outline must be stored.
 For a study with the real 3D models (D178) the child does not analyse either: it sends the clean
 voxels, "t1c_voxels" and "t2_voxels" (float32, C order, in the closest RAS+ orientation), with
 their shape and grid (`volume_shape`, `affine`), and the worker's 3D inference process analyses
@@ -58,11 +59,14 @@ class ChildReport(BaseModel):
     finding: Finding | None = None
     # Rows and columns of the "picture" file (uint8, row by row); set exactly for a 2D image.
     picture_shape: tuple[PictureSide, PictureSide] | None = None
+    # The stored 2D image's own axes, set with picture_shape: the outline is drawn on the picture
+    # and stored on these (D185). (rows, columns, 1) for a PNG; one side is 1 for a DICOM slice.
+    image_shape: tuple[PictureSide, PictureSide, PictureSide] | None = None
     # 3D studies only (D177); null for a single upload.
     study_match_checked: bool | None = None
     t2_empty: bool = False
-    # A study for the real 3D models (D178): the shape of the voxel files and the grid (4 x 4,
-    # row by row) of the clean T1C, on which the T2 and the mask lie too.
+    # A study for the real 3D models (D178): the shape of the voxel files. `affine` is the grid (4 x
+    # 4, row by row) of the clean image, on which the mask lies too; also set for a 2D image.
     volume_shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None
     affine: tuple[FiniteFloat, ...] | None = Field(default=None, min_length=16, max_length=16)
 

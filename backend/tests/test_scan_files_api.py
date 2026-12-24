@@ -1,6 +1,7 @@
 """GET /scans/{id}/image and /mask: the owner's cleaned files only, checked, limited, audited."""
 
 import gzip
+import io
 import uuid
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import nibabel as nib
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -162,8 +164,7 @@ def test_a_png_or_jpeg_upload_is_served_as_png(
 def test_files_from_the_real_worker_share_one_grid(
     client: TestClient, db: Session, store: FileStore
 ) -> None:
-    """3D volumes (still the mock): image and mask on one grid. 2D images have no outline since
-    the real 2D models (D155); older 2D masks are covered by the stored-file tests above."""
+    """3D volumes (still the mock): image and mask on one grid."""
     sign_in(client, db)
     for size in range(16, 32):  # until the mock, which goes by the pixels, reports a tumor
         scan_id = upload_study(client, *synthetic.study_niftis(shape=(size, 14, 12)))
@@ -212,7 +213,7 @@ def test_a_scan_with_one_sequence_has_no_t2(
     assert views(db) == []
 
 
-def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(
+def test_a_2d_tumor_from_the_real_worker_has_an_image_and_its_outline(
     client: TestClient, db: Session, store: FileStore
 ) -> None:
     sign_in(client, db)
@@ -220,11 +221,15 @@ def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(
     scan_id = uploaded.json()["scan_id"]
     process_scan(db, store, uuid.UUID(scan_id), two_d=FakeTwoD())
     body = client.get(f"/scans/{scan_id}").json()
-    assert (body["facts"]["tumor_present"], body["facts"]["mask_file"]) == (True, None)
-    assert client.get(f"/scans/{scan_id}/image").content.startswith(b"\x89PNG")
-    mask = client.get(f"/scans/{scan_id}/mask")
-    assert mask.status_code == 404
-    assert mask.json() == {"detail": NO_MASK}
+    assert body["facts"]["tumor_present"] is True
+    image = client.get(f"/scans/{scan_id}/image").content
+    assert image.startswith(b"\x89PNG")
+    response = client.get(f"/scans/{scan_id}/mask")
+    assert response.status_code == 200
+    mask = nib.Nifti1Image.from_bytes(gzip.decompress(response.content))
+    with Image.open(io.BytesIO(image)) as picture:
+        assert mask.shape == (picture.height, picture.width, 1)
+    assert set(np.unique(np.asarray(mask.dataobj))) == {0, 1}
 
 
 # ---------------------------------------------------------------- who may fetch

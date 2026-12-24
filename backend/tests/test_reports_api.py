@@ -187,6 +187,26 @@ def test_from_request_to_report(
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
 
 
+def test_the_dates_follow_the_browsers_time_zone(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    ask_and_write(client, db, store, scan)
+
+    def analysed(query: str) -> str:
+        response = client.get(f"/scans/{scan.id}/report{query}")
+        assert response.status_code == 200
+        return str(response.json()["clinical_information"][-1])
+
+    assert analysed("?tz=Asia/Karachi").endswith("(UTC+05:00).")
+    for query in ("", "?tz=", "?tz=Mars/Base", "?tz=../../etc/passwd", "?tz=C:%5CWindows"):
+        assert analysed(query).endswith("(UTC).")  # labelled, never refused
+    assert client.get(f"/scans/{scan.id}/report?tz={'A' * 65}").status_code == 422
+    for query in ("", "?tz=Asia/Karachi"):
+        pdf = client.get(f"/scans/{scan.id}/report/pdf{query}")
+        assert (pdf.status_code, pdf.content[:4]) == (200, b"%PDF")
+
+
 def test_a_deliberate_mistake_is_marked_in_the_stored_data(
     client: TestClient, db: Session, store: FileStore, user: User
 ) -> None:
