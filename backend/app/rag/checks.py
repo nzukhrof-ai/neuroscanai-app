@@ -71,7 +71,26 @@ QUALIFIED_TUMOR = re.compile(
 # this share of its content words in that sentence, and of that sentence's content words in it.
 BG_MATCH_BOTH_WAYS = 0.6
 # D170: a source sentence that refers back ("these tumors") is about something said before it.
-REFERS_BACK = re.compile(r"\b(?:these|this|such|those|they)\b", re.IGNORECASE)
+# D171-RAG adds them/their/it/its: "Approximately half of them has a fluid-fluid level" (chunk_0447)
+# is about the macroadenomas of the sentence before, not about pituitary adenomas in general.
+REFERS_BACK = re.compile(r"\b(?:these|this|such|those|they|them|their|it|its)\b", re.IGNORECASE)
+# D171-RAG: the subject of a sentence is the words before its first verb (or a frequency word:
+# "Meningiomas typically appear"), after the last comma ("In the context of glial tumors,
+# high-grade gliomas (HGGs) are ...").
+_OPENER = re.compile(r"^\s*(?:typically|in general)\b\s*,?\s*", re.IGNORECASE)
+_SUBJECT_END = re.compile(
+    r"\b(?:are|is|was|were|appears?|presents?|has|have|shows?|occurs?|accounts?|represents?|"
+    r"remains?|tends?|arises?|can|may|might|could|causes?|demonstrates?|exhibits?|contains?|"
+    r"constitutes?|comprises?|makes?|affects?|grows?|develops?|includes?|carry|carries|displays?|"
+    r"typically|often|usually|commonly|generally|frequently|rarely|mostly)\b",
+    re.IGNORECASE,
+)
+_COPULA = re.compile(r"(?:are|is|was|were)", re.IGNORECASE)
+# "gliomas are high-grade gliomas": right after the verb, a qualified form of the subject's noun.
+_REDEFINED = re.compile(
+    rf"\s*(?:an?\s+|the\s+)?(?:{_QUALIFIER_WORDS})\s+(?:[\w-]+\s+){{0,2}}?(?P<tumor>{_TUMOR_NOUN})\b",
+    re.IGNORECASE,
+)
 # D169: allowed in a background sentence only if the cited passage uses the same word.
 GENERALISING = (
     "typically", "usually", "generally", "commonly", "often", "most", "all", "always", "never",
@@ -115,6 +134,11 @@ def best_source_sentence(sentence: str, text: str) -> str:
     """The sentence of the passage that shares the most content words with the background one.
     On a tie, every tied sentence (joined): any of them may be the source, so the qualifiers of
     each must be kept (D169)."""
+    return " ".join(best_source_sentences(sentence, text))
+
+
+def best_source_sentences(sentence: str, text: str) -> list[str]:
+    """best_source_sentence, one entry per tied sentence."""
     mine = content_words(CHUNK_ID.sub("", sentence))
     best: list[str] = []
     best_n = 0
@@ -124,7 +148,7 @@ def best_source_sentence(sentence: str, text: str) -> str:
             best, best_n = [cand], n
         elif n == best_n and n > 0:
             best.append(cand)
-    return " ".join(best)
+    return best
 
 
 def background_problems(
@@ -159,6 +183,8 @@ def background_problems(
             probs.append("qualifier_lost")
         if REFERS_BACK.search(src):
             probs.append("refers_back")  # D170: "these tumors ..." is about what came before
+        sources = [s for i in ids for s in best_source_sentences(sentence, passage_text[i])]
+        probs += subject_problems(sentence, sources)  # D171-RAG
         passage = " ".join(passage_text[i] for i in ids)
         if generalising_words(sentence) - words_in(passage, GENERALISING):
             probs.append("overgeneralised")  # D169
@@ -213,6 +239,60 @@ def qualifier_moved(sentence: str, source: str) -> bool:
         if noun in required and not required[noun] & present.get(noun, set()):
             return True
     return False
+
+
+def sentence_subject(sentence: str) -> tuple[str, str, str] | None:
+    """(subject, verb, rest) of a sentence, without its opening "Typically," or "In general,":
+    the words before the first verb, after the last comma. None when neither a verb nor an early
+    tumor word is found."""
+    text = re.sub(r"\s*\[[^\]]*\]", "", CHUNK_ID.sub("", sentence))
+    text = _OPENER.sub("", text)
+    m = _SUBJECT_END.search(text)
+    if m is None:
+        # A verb not in the list ("Large pituitary adenomas compress ..."): the words up to the
+        # first tumor word, when it is among the first six words.
+        noun = TUMOR_WORD.search(text)
+        if noun is None or len(text[: noun.start()].split()) > 5:
+            return None
+        return text[: noun.end()].rsplit(",", 1)[-1].strip(), "", text[noun.end() :]
+    subject = text[: m.start()].rsplit(",", 1)[-1].strip()
+    return (subject, m.group(0), text[m.end() :]) if subject else None
+
+
+def subject_tumor(subject: str) -> tuple[str, set[str]] | None:
+    """The subject's tumor word (its last one, singular) with the qualifiers written before it:
+    "high-grade gliomas (HGGs)" -> ("glioma", {"high-grade"}). None without a tumor word."""
+    nouns = TUMOR_WORD.findall(subject)
+    if not nouns:
+        return None
+    noun = _tumor_noun(nouns[-1])
+    return noun, qualified_tumor_words(subject).get(noun, set())
+
+
+def subject_problems(sentence: str, sources: Sequence[str]) -> list[str]:
+    """D171-RAG. "subject_mismatch": the background sentence's subject is not the source
+    sentence's: another tumor word ("pituitary adenomas" for the source's "macroadenomas") or other
+    qualifiers ("gliomas" for the source's "high-grade gliomas"). "redefinition": the sentence
+    says "X are <qualifier> X" ("gliomas are high-grade gliomas")."""
+    parsed = sentence_subject(sentence)
+    mine = subject_tumor(parsed[0]) if parsed else None
+    if parsed is None or mine is None:
+        return []
+    probs = []
+    redefined = _REDEFINED.match(parsed[2])
+    if (
+        _COPULA.fullmatch(parsed[1])
+        and redefined
+        and _tumor_noun(redefined.group("tumor")) == mine[0]
+    ):
+        probs.append("redefinition")
+    for source in sources:
+        their_parse = sentence_subject(source)
+        theirs = subject_tumor(their_parse[0]) if their_parse else None
+        if theirs is not None and theirs != mine:
+            probs.append("subject_mismatch")
+            break
+    return probs
 
 
 def generalising_words(sentence: str) -> set[str]:
