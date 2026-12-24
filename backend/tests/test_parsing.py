@@ -10,6 +10,7 @@ import zipfile
 
 import nibabel as nib
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -17,7 +18,15 @@ from app.models import InputType, UploadFormat
 from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.archives import dicom_files_from_zip, gunzip_limited
-from app.worker.parsing.clean import Cleaned, ImageFormat, clean_upload, image_format_for
+from app.worker.parsing.clean import (
+    GRID_ORIGIN_TOLERANCE_MM,
+    Cleaned,
+    ImageFormat,
+    clean_study,
+    clean_upload,
+    image_format_for,
+)
+from app.worker.parsing.dicom import volume_from_dicom
 from tests import synthetic
 from tests.synthetic import IDENTIFYING
 
@@ -410,3 +419,59 @@ def test_stored_image_format_follows_the_upload_format() -> None:
         UploadFormat.NIFTI_GZ,
     ):
         assert image_format_for(fmt) is ImageFormat.NIFTI_GZ
+
+
+# ---------------------------------------------------------------- 3D studies (D177)
+
+
+def _affine_with(shift: float) -> npt.NDArray[np.float64]:
+    affine = np.diag([1.0, 1.0, 2.0, 1.0])
+    affine[:3, 3] += shift
+    return affine
+
+
+@pytest.mark.parametrize(
+    ("shift", "same"),
+    [(0.0, True), (GRID_ORIGIN_TOLERANCE_MM / 2, True), (GRID_ORIGIN_TOLERANCE_MM * 2, False)],
+)
+def test_study_files_may_differ_in_float_precision_only(shift: float, same: bool) -> None:
+    t1c = (UploadFormat.NIFTI, synthetic.nifti())
+    t2 = (UploadFormat.NIFTI, synthetic.nifti(offset=1000.0, affine=_affine_with(shift)))
+    if not same:
+        with pytest.raises(ParseError) as refused:
+            clean_study(t1c, t2)
+        assert refused.value.code is ErrorCode.STUDY_DIFFERENT_GRID
+        return
+    study = clean_study(t1c, t2)
+    t1c_image = nib.Nifti1Image.from_bytes(gzip.decompress(study.t1c_image))
+    t2_image = nib.Nifti1Image.from_bytes(gzip.decompress(study.t2_image))
+    assert np.array_equal(t2_image.affine, t1c_image.affine)  # written on exactly one grid
+    assert t2_image.shape == t1c_image.shape
+    assert study.match_checked is False
+    for image in (study.t1c_image, study.t2_image):
+        assert [v for v in IDENTIFYING if v in gzip.decompress(image)] == []
+
+
+@pytest.mark.parametrize("field", ["patient_id", "study_uid", "frame_uid"])
+def test_a_series_that_mixes_patients_or_studies_is_not_one_series(field: str) -> None:
+    files = synthetic.dicom_series(4)
+    other = "1.2.3.999"
+    if field == "patient_id":
+        files[2] = synthetic.dicom_slice(index=2, patient_id=other)
+    elif field == "study_uid":
+        files[2] = synthetic.dicom_slice(index=2, study_uid=other)
+    else:
+        files[2] = synthetic.dicom_slice(index=2, frame_uid=other)
+    with pytest.raises(ParseError) as refused:
+        volume_from_dicom(files)
+    assert refused.value.code is ErrorCode.MULTIPLE_SERIES
+
+
+def test_a_dicom_series_keeps_its_identity_only_in_memory() -> None:
+    volume = volume_from_dicom(synthetic.dicom_series(4))
+    assert volume.identity is not None
+    assert (volume.identity.patient, volume.identity.study, volume.identity.frame) == (
+        synthetic.PATIENT_ID,
+        synthetic.STUDY_UID,
+        synthetic.FRAME_UID,
+    )

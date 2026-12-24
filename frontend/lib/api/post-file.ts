@@ -8,6 +8,8 @@ export interface PostFileOptions {
   /** Every byte has left; only the server's answer is still missing. */
   onSent?: () => void;
   signal?: AbortSignal;
+  /** PUT adds a file to an existing 3D study (D177). Default: POST. */
+  method?: "POST" | "PUT";
 }
 
 export function postFile(
@@ -15,7 +17,7 @@ export function postFile(
   path: string,
   headers: Readonly<Record<string, string>>,
   file: Blob,
-  { onProgress, onSent, signal }: PostFileOptions = {},
+  { onProgress, onSent, signal, method = "POST" }: PostFileOptions = {},
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
@@ -26,7 +28,7 @@ export function postFile(
     };
     signal?.addEventListener("abort", cancel);
 
-    xhr.open("POST", path);
+    xhr.open(method, path);
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => onProgress?.(event.loaded, file.size);
     xhr.upload.onload = () => onSent?.();

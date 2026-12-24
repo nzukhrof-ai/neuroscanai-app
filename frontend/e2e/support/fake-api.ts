@@ -44,6 +44,7 @@ function finishedScan() {
     status: "done",
     upload_format: "png",
     input_type: "2d_image",
+    study: null,
     burned_in_text_warning: null as string | null,
     orientation_warning: null as string | null,
     error: null as string | null,
@@ -399,6 +400,17 @@ export class FakeApi {
 
     if (call.includes(" /auth/admin/")) return this.session() ?? this.admin(call, request);
 
+    // A 3D study (D177): the T1C starts it, the T2 completes it.
+    if (call === "POST /scans/studies" || /^PUT \/scans\/[0-9a-f-]{36}\/sequences\/t2$/.test(call)) {
+      const refused = this.session();
+      if (refused) return refused;
+      await this.holdUploads;
+      if (this.refuseUpload) return json(this.refuseUpload.status, { detail: this.refuseUpload.detail });
+      const first = call.startsWith("POST");
+      if (!first && !call.includes(SCAN_ID)) return json(404, { detail: "3D study not found." });
+      return json(202, { scan_id: SCAN_ID, status: first ? "awaiting_files" : "queued" });
+    }
+
     switch (call) {
       case "GET /scans":
         return this.session() ?? this.list(new URL(request.url()).searchParams);
@@ -408,7 +420,8 @@ export class FakeApi {
           this.session() ??
           json(200, {
             analysed_since: this.history.filter((scan) => scan.status === "done").length,
-            active: this.history.filter((scan) => ["queued", "processing"].includes(scan.status)).length,
+            active: this.history.filter((scan) => ["awaiting_files", "queued", "processing"].includes(scan.status))
+              .length,
             uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
           })
         );

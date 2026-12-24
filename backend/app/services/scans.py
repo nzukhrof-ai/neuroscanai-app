@@ -16,6 +16,7 @@ from app.models import (
     DEFAULT_SEQUENCE,
     Analysis,
     FileKind,
+    MriSequence,
     ReportRecord,
     Scan,
     ScanStatus,
@@ -89,7 +90,11 @@ def mask_of(db: Session, scan: Scan, analysis: Analysis | None) -> StoredFile | 
     )
 
 
-def find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
+def find_file(
+    db: Session, scan: Scan, kind: FileKind, sequence: MriSequence = DEFAULT_SEQUENCE
+) -> StoredFile | None:
+    """The mask of the current result, or the image of one sequence (a single upload has only
+    the default; a 3D study also its T2, D177)."""
     if kind is FileKind.MASK:
         return mask_of(db, scan, latest_analysis(db, scan))
     return db.scalar(
@@ -97,7 +102,7 @@ def find_file(db: Session, scan: Scan, kind: FileKind) -> StoredFile | None:
             StoredFile.scan_id == scan.id,
             StoredFile.owner_id == scan.owner_id,
             StoredFile.kind == kind,
-            StoredFile.sequence == DEFAULT_SEQUENCE,
+            StoredFile.sequence == sequence,
         )
     )
 

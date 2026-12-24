@@ -32,11 +32,17 @@ IDENTIFYING = [
     b"DOCTOR",
     b"1.2.826.0.1.3680043.8.498.777",  # study UID
     b"1.2.826.0.1.3680043.8.498.555",  # series UID
+    b"1.2.826.0.1.3680043.8.498.556",  # the T2 series UID of a 3D study
+    b"1.2.826.0.1.3680043.8.498.333",  # frame of reference UID
     b"PRIVATE-SECRET-VALUE",
     b"SYNTHPRIV",
     b"BRAIN TUMOUR STUDY",
 ]
 SERIES_UID = "1.2.826.0.1.3680043.8.498.555"
+T2_SERIES_UID = "1.2.826.0.1.3680043.8.498.556"
+STUDY_UID = "1.2.826.0.1.3680043.8.498.777"
+PATIENT_ID = "SYN-ID-4711"
+FRAME_UID = "1.2.826.0.1.3680043.8.498.333"
 SECONDARY_CAPTURE = "1.2.840.10008.5.1.4.1.1.7"
 
 
@@ -57,8 +63,13 @@ def dicom_slice(
     photometric: str = "MONOCHROME2",
     compressed: bool = False,
     with_pixels: bool = True,
+    patient_id: str = PATIENT_ID,
+    study_uid: str = STUDY_UID,
+    frame_uid: str | None = FRAME_UID,
+    value_offset: int = 0,
 ) -> bytes:
-    """One DICOM file. Pixel values are 100 + 10 * index, with 999 at row 0, column 0."""
+    """One DICOM file. Pixel values are 100 + 10 * index (+ value_offset), with 999 at row 0,
+    column 0."""
     meta = FileMetaDataset()
     meta.MediaStorageSOPClassUID = UID(sop_class)
     meta.MediaStorageSOPInstanceUID = UID(f"1.2.826.0.1.3680043.8.498.9{index:04d}")
@@ -68,11 +79,13 @@ def dicom_slice(
     ds.file_meta = meta
     ds.SOPClassUID = UID(sop_class)
     ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
-    ds.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.777")
+    ds.StudyInstanceUID = UID(study_uid)
+    if frame_uid is not None:
+        ds.FrameOfReferenceUID = UID(frame_uid)
     ds.SeriesInstanceUID = UID(series_uid)
     ds.Modality = modality
     ds.PatientName = PATIENT_NAME
-    ds.PatientID = "SYN-ID-4711"
+    ds.PatientID = patient_id
     ds.PatientBirthDate = "19700101"
     ds.StudyDate = "20240229"
     ds.InstitutionName = "Synthetic General Hospital"
@@ -108,7 +121,7 @@ def dicom_slice(
             ds.PixelData = bytes(rows * columns * 3)
         else:
             if pixels is None:
-                pixels = np.full((rows, columns), 100 + 10 * index, dtype=np.uint16)
+                pixels = np.full((rows, columns), 100 + 10 * index + value_offset, dtype=np.uint16)
                 pixels[0, 0] = 999
             count = frames or 1
             if frames:
@@ -122,6 +135,17 @@ def dicom_slice(
 
 def dicom_series(count: int = 5, **changes: object) -> list[bytes]:
     return [dicom_slice(index=i, **changes) for i in range(count)]  # type: ignore[arg-type]
+
+
+def t2_series(count: int = 5, **changes: object) -> list[bytes]:
+    """The T2 of the same examination as dicom_series: its own series, same patient, study and
+    coordinate system, other pixel values."""
+    changes = {"series_uid": T2_SERIES_UID, "value_offset": 50, **changes}
+    return dicom_series(count, **changes)
+
+
+def series_zip(files: list[bytes]) -> bytes:
+    return zip_of([(f"{i}.dcm", f) for i, f in enumerate(files)])
 
 
 def zip_of(
@@ -164,9 +188,11 @@ def nifti(
     version: int = 1,
     secrets: bool = True,
     codes: tuple[int, int] | None = None,
+    offset: float = 0.0,
 ) -> bytes:
-    """`codes` are the qform and sform codes; (0, 0): the orientation is not recorded."""
-    data = np.arange(int(np.prod(shape)), dtype=np.float32).reshape(shape)
+    """`codes` are the qform and sform codes; (0, 0): the orientation is not recorded.
+    `offset` is added to every voxel (a T2 on the same grid: other values)."""
+    data = np.arange(int(np.prod(shape)), dtype=np.float32).reshape(shape) + np.float32(offset)
     matrix = np.diag([1.0, 1.0, 2.0, 1.0]) if affine is None else affine
     image = nib.Nifti1Image(data, matrix) if version == 1 else nib.Nifti2Image(data, matrix)
     if codes is not None:
@@ -180,6 +206,13 @@ def nifti(
             nib.nifti1.Nifti1Extension(6, b"comment: SYNTHETIC^PATIENT 19700101 PRIVATE-SECRET")
         )
     return bytes(image.to_bytes())
+
+
+def study_niftis(*, shape: tuple[int, ...] = (6, 7, 5), **changes: object) -> tuple[bytes, bytes]:
+    """A T1C and a T2 (.nii.gz) on the same grid, with different voxel values."""
+    t1c = gz(nifti(shape, **changes))  # type: ignore[arg-type]
+    t2 = gz(nifti(shape, offset=1000.0, **changes))  # type: ignore[arg-type]
+    return t1c, t2
 
 
 def gz(data: bytes) -> bytes:

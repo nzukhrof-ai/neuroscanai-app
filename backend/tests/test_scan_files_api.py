@@ -40,7 +40,7 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import PASSWORD, add_user, audit_events
+from tests.helpers import PASSWORD, add_user, audit_events, upload_study
 
 MASTER = bytes(range(32))
 OCTET = {"Content-Type": "application/octet-stream"}
@@ -166,10 +166,7 @@ def test_files_from_the_real_worker_share_one_grid(
     the real 2D models (D155); older 2D masks are covered by the stored-file tests above."""
     sign_in(client, db)
     for size in range(16, 32):  # until the mock, which goes by the pixels, reports a tumor
-        data = synthetic.gz(synthetic.nifti((size, 14, 12)))
-        uploaded = client.post("/scans", content=data, headers=OCTET)
-        assert uploaded.status_code == 202
-        scan_id = uploaded.json()["scan_id"]
+        scan_id = upload_study(client, *synthetic.study_niftis(shape=(size, 14, 12)))
         process_scan(db, store, uuid.UUID(scan_id))
         body = client.get(f"/scans/{scan_id}").json()
         assert body["analyzer"] == {"name": "mock-1", "mock": True, "files": [], "gate": None}
@@ -188,6 +185,16 @@ def test_files_from_the_real_worker_share_one_grid(
     assert image.shape == mask.shape == (size, 14, 12)
     assert np.allclose(image.affine, mask.affine)
     assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
+    # The T2 is on the same grid; GET /image serves the T1C (the T2 is served in step 4).
+    [t2] = db.scalars(
+        select(StoredFile).where(
+            StoredFile.scan_id == uuid.UUID(scan_id), StoredFile.sequence == MriSequence.T2
+        )
+    )
+    t2_image = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(t2, max_bytes=10**7)))
+    assert t2_image.shape == image.shape
+    assert np.array_equal(t2_image.affine, image.affine)
+    assert not np.array_equal(t2_image.get_fdata(), image.get_fdata())
 
 
 def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(

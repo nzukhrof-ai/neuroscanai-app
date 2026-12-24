@@ -259,7 +259,7 @@ notice: D126.
 
 Looking at either list is in the audit log too, at most once in 10 minutes per admin and list.
 
-## Scans (signed in; CSRF header on POST) — M3
+## Scans (signed in; CSRF header on POST and PUT) — M3
 
 Who may do what is decided by `app/core/permissions.py` (D49, D56). Everyone sees only their own
 scans: another user's scan id answers exactly like an unknown id (404 `Scan not found.`).
@@ -270,6 +270,9 @@ name; the name is never sent or stored, D51). Example in the browser:
 `fetch(url, {method: "POST", body: file, credentials: "include", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": token}})`.
 The type is found from the file's first bytes, not its name: DICOM (`.dcm`), a zip of a DICOM series,
 NIfTI (`.nii`, `.nii.gz`), PNG or JPEG.
+This endpoint is for one 2D image. A file that turns out to be a 3D volume is refused by the worker
+(`rejected`, error "This is a 3D scan. A 3D analysis needs the T1C and the T2 ..."): 3D analysis needs a 3D
+study (below, D171, D177).
 
 202 `{"scan_id": "<uuid>", "status": "queued"}` with `Location: /scans/<uuid>`. The file is encrypted
 into quarantine (D50) and queued; poll `GET /scans/{id}`.
@@ -283,9 +286,33 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 | (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
+### `POST /scans/studies` (3D study, D177)
+The T1C of a new 3D study, as the raw body like `POST /scans`. Only a zip of a DICOM series or NIfTI
+(`.nii`, `.nii.gz`); anything else is 415 "A 3D study takes NIfTI files ...". 202
+`{"scan_id": "<uuid>", "status": "awaiting_files"}` with `Location`. Nothing is queued yet: the study waits
+30 minutes (from this upload) for its T2, then it is deleted (`failed`, `study_incomplete`). A waiting study
+counts as one of the user's 2 active scans. Audited as `scan.uploaded` with `"sequence": "t1c"`.
+
+### `PUT /scans/{id}/sequences/t2`
+The T2 of one of your own waiting studies, as the raw body. 202 `{"scan_id": "<uuid>", "status": "queued"}`;
+the study is queued. Each file has its own format (a DICOM zip T1C and a NIfTI T2 is allowed). Does not need a
+free slot (the study already holds one). The worker then checks that the files belong together: both 3D; the
+same patient and examination where both record them (DICOM; compared in the sandboxed child, never stored); not
+the same series or image twice; the same voxel grid (shape, spacing, position, orientation, within 0.001 mm per
+voxel step and 0.05 mm at the origin). Otherwise the study is `rejected` with `study_not_3d`, `study_mismatch`,
+`study_same_image` or `study_different_grid`. Files on different grids are refused, never resampled.
+
+| Status | When |
+|---|---|
+| 400 | A sequence other than `t2` (`t1c` starts a study; other sequences are not taken yet) |
+| 404 | `3D study not found.`: no such scan, another user's, or a single upload |
+| 409 | The study is no longer waiting (complete, finished, failed), or this file has arrived already |
+| 413, 415, 429 | As for `POST /scans`; 415 also for a file that cannot hold a volume |
+| 422 | Not an MRI sequence name |
+
 ### `GET /scans`
 Your own scans, newest first. Not audited, like status checks. Query, all optional:
-`status` (`active` = waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
+`status` (`active` = waiting for files, waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
 `uncertain=true`, `limit` (1 to 100, default 25), `after` (the `next` of the page before).
 
 ```json
@@ -324,9 +351,11 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
 200:
 ```json
 {
-  "id": "<uuid>", "status": "queued | processing | done | failed | rejected",
-  "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg",
+  "id": "<uuid>", "status": "awaiting_files | queued | processing | done | failed | rejected",
+  "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg  (a study: its T1C's)",
   "input_type": "3d_volume | 2d_image | null",
+  "study": {"sequences": ["t1c", "t2"], "waiting_for": ["t2"], "wait_minutes": 30,
+            "match_warning": "text to show when the files could not show they are one examination, or null"}  (the whole object is null for a single upload),
   "burned_in_text_warning": "text to show, or null",
   "orientation_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",

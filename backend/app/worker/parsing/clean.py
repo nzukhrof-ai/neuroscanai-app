@@ -6,6 +6,11 @@ read and is treated as unreadable by the caller.
 
 Also hands back the clean pixels for the analyzer (app/inference), and the grid (affine) a mask
 must be written on so it lines up with the stored image.
+
+A 3D study (T1C + T2, D177) is cleaned by clean_study, which also checks that the two files belong
+together: both 3D; the same patient and study where both files record them (DICOM); not the same
+series or image twice; and the same voxel grid, which one shared mask needs. Files on different
+grids are refused, never resampled: without registration that would be a guess.
 """
 
 import warnings
@@ -17,6 +22,7 @@ import numpy.typing as npt
 
 from app.inference.analyzer import AnalysisInput
 from app.models import InputType, UploadFormat
+from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.archives import dicom_files_from_zip, gunzip_limited
 from app.worker.parsing.dicom import volume_from_dicom
 from app.worker.parsing.images import clean_image
@@ -97,4 +103,101 @@ def clean_upload(upload_format: UploadFormat, data: bytes) -> Cleaned:
             ),
             affine=affine,
             orientation_missing=volume.orientation_missing,
+        )
+
+
+# Two files are on the same grid when, after turning both to RAS+, their shapes are equal and their
+# affines agree to within these (mm). Files written by different tools differ in float precision.
+GRID_AXIS_TOLERANCE_MM = 1e-3  # each column of the 3x3 part: one voxel step
+GRID_ORIGIN_TOLERANCE_MM = 0.05
+
+STUDY_FORMATS = frozenset({UploadFormat.DICOM_ZIP, UploadFormat.NIFTI, UploadFormat.NIFTI_GZ})
+
+
+@dataclass(frozen=True)
+class CleanedStudy:
+    """A cleaned 3D study. The T1C is the main image: shown first, and the grid of the mask."""
+
+    burned_in_text: bool
+    orientation_missing: bool
+    # True only when both files recorded patient and study, and both matched (D177).
+    match_checked: bool
+    t1c_image: bytes
+    t2_image: bytes
+    t1c: AnalysisInput
+    t2_voxels: npt.NDArray[np.float32]
+    affine: npt.NDArray[np.float64]
+
+    @property
+    def orientation_known(self) -> bool:
+        return not self.orientation_missing
+
+
+def same_grid(
+    shape_a: tuple[int, ...],
+    affine_a: npt.NDArray[np.float64],
+    shape_b: tuple[int, ...],
+    affine_b: npt.NDArray[np.float64],
+) -> bool:
+    return (
+        tuple(shape_a) == tuple(shape_b)
+        and bool(
+            np.allclose(affine_a[:3, :3], affine_b[:3, :3], rtol=0, atol=GRID_AXIS_TOLERANCE_MM)
+        )
+        and bool(
+            np.allclose(affine_a[:3, 3], affine_b[:3, 3], rtol=0, atol=GRID_ORIGIN_TOLERANCE_MM)
+        )
+    )
+
+
+def _study_volume(upload_format: UploadFormat, data: bytes) -> Volume:
+    if upload_format not in STUDY_FORMATS:
+        raise ParseError(ErrorCode.STUDY_NOT_3D)  # refused at upload already; checked again here
+    volume = _volume(upload_format, data)
+    if volume.is_2d:
+        raise ParseError(ErrorCode.STUDY_NOT_3D)
+    return volume
+
+
+def _match_checked(t1c: Volume, t2: Volume) -> bool:
+    """Refuses files that show they do not belong together; says whether they showed they do."""
+    a, b = t1c.identity, t2.identity
+    if a is None or b is None:
+        return False  # a NIfTI file records no patient or study
+    if a.series and a.series == b.series:
+        raise ParseError(ErrorCode.STUDY_SAME_IMAGE)
+    for first, second in ((a.patient, b.patient), (a.study, b.study)):
+        if first and second and first != second:
+            raise ParseError(ErrorCode.STUDY_MISMATCH)
+    return bool(a.patient and b.patient and a.study and b.study)
+
+
+def clean_study(t1c: tuple[UploadFormat, bytes], t2: tuple[UploadFormat, bytes]) -> CleanedStudy:
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        t1c_volume = _study_volume(*t1c)
+        t2_volume = _study_volume(*t2)
+        match_checked = _match_checked(t1c_volume, t2_volume)
+        if t1c_volume.orientation_missing != t2_volume.orientation_missing:
+            raise ParseError(ErrorCode.STUDY_DIFFERENT_GRID)  # one grid would only be a guess
+        t1c_voxels, affine = canonical(t1c_volume)
+        t2_voxels, t2_affine = canonical(t2_volume)
+        if not same_grid(t1c_voxels.shape, affine, t2_voxels.shape, t2_affine):
+            raise ParseError(ErrorCode.STUDY_DIFFERENT_GRID)
+        if np.array_equal(t1c_voxels, t2_voxels):
+            raise ParseError(ErrorCode.STUDY_SAME_IMAGE)
+        orientation_missing = t1c_volume.orientation_missing
+        known = not orientation_missing
+        return CleanedStudy(
+            burned_in_text=t1c_volume.burned_in_text or t2_volume.burned_in_text,
+            orientation_missing=orientation_missing,
+            match_checked=match_checked,
+            t1c_image=nifti_gz(t1c_voxels, affine, orientation_known=known),
+            # Written on the T1C's grid: the same within the tolerances, and then exactly one grid.
+            t2_image=nifti_gz(t2_voxels, affine, orientation_known=known),
+            t1c=AnalysisInput(
+                InputType.VOLUME_3D, t1c_voxels, float(abs(np.linalg.det(affine[:3, :3])))
+            ),
+            t2_voxels=t2_voxels,
+            affine=affine,
         )

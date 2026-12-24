@@ -36,6 +36,7 @@ function scan(changes: Partial<Scan> = {}): Scan {
     status: "done",
     upload_format: "dicom",
     input_type: "2d_image",
+    study: null,
     burned_in_text_warning: null,
     orientation_warning: null,
     error: null,

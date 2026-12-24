@@ -24,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import utcnow
 from app.db.base import Base
+from app.models.scan import UploadFormat
 
 
 class FileKind(StrEnum):
@@ -79,6 +80,18 @@ class StoredFile(Base):
             values_callable=lambda sequences: [s.value for s in sequences],
         )
     )
+    # Quarantine files only: the format found from the file's first bytes. Each file of a 3D study
+    # has its own (D177). Null for quarantine files stored before migration 0009: the scan's then.
+    upload_format: Mapped[UploadFormat | None] = mapped_column(
+        Enum(
+            UploadFormat,
+            name="upload_format",
+            native_enum=False,
+            create_constraint=True,
+            length=32,
+            values_callable=lambda formats: [f.value for f in formats],
+        )
+    )
     wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
     plaintext_bytes: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
@@ -90,11 +103,22 @@ class StoredFile(Base):
             "AND (kind NOT IN ('mask', 'report') OR sequence IS NULL)",
             name="sequence_matches_kind",
         ),
+        CheckConstraint(
+            "kind = 'quarantine' OR upload_format IS NULL", name="upload_format_only_in_quarantine"
+        ),
         Index(
             "uq_stored_files_scan_image_sequence",
             "scan_id",
             "sequence",
             unique=True,
             postgresql_where=text("kind = 'image'"),
+        ),
+        # A 3D study holds one raw file per sequence (D177).
+        Index(
+            "uq_stored_files_scan_quarantine_sequence",
+            "scan_id",
+            "sequence",
+            unique=True,
+            postgresql_where=text("kind = 'quarantine' AND sequence IS NOT NULL"),
         ),
     )

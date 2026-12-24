@@ -88,22 +88,31 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
   }, []);
   const elapsed = now - Date.parse(scan.created_at); // from the server, so a reload does not restart it
   const queued = scan.status === "queued";
+  const waitingForT2 = scan.status === "awaiting_files";
 
   return (
-    <PageMessage title="Analysis in progress">
+    <PageMessage title={waitingForT2 ? "3D study waiting for its T2" : "Analysis in progress"}>
       <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
-          <p className="text-sm font-medium text-text">{queued ? "Waiting to be analysed" : "Analysing the scan"}</p>
+          <p className="text-sm font-medium text-text">{ANNOUNCED[scan.status]}</p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">
             Elapsed time {elapsedText(elapsed)}
           </p>
         </div>
-        <p className="text-13 text-muted">
-          The result appears here by itself. You can also leave and open it from History later.
-        </p>
-        {elapsed > SLOW_AFTER_MS ? (
+        {waitingForT2 ? (
+          <p className="text-13 text-text">
+            The T1C has arrived, the T2 has not. Without the T2 the study is deleted{" "}
+            {scan.study?.wait_minutes ?? 30} minutes after the T1C was uploaded. To try again, start a new
+            analysis with both files.
+          </p>
+        ) : (
+          <p className="text-13 text-muted">
+            The result appears here by itself. You can also leave and open it from History later.
+          </p>
+        )}
+        {elapsed > SLOW_AFTER_MS && !waitingForT2 ? (
           <p className="text-13 text-text">
             {queued
               ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
@@ -338,6 +347,7 @@ function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
 }
 
 const ANNOUNCED: Record<Scan["status"], string> = {
+  awaiting_files: "Waiting for the T2 file",
   queued: "Waiting to be analysed",
   processing: "Analysing the scan",
   done: "Analysis finished",

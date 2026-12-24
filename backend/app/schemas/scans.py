@@ -12,6 +12,7 @@ from app.inference.registry import is_mock
 from app.models import (
     Analysis,
     InputType,
+    MriSequence,
     ReportRecord,
     ReportStatus,
     Scan,
@@ -28,6 +29,11 @@ BURNED_IN_NOTICE = (
     "Check the image before sharing it."
 )
 ORIENTATION_NOTICE = "This file does not record its orientation, so location cannot be verified."
+STUDY_MATCH_NOTICE = (
+    "These files do not record the patient or the study, so it could not be checked that the T1C "
+    "and the T2 belong to the same examination."
+)
+STUDY_WAIT_MINUTES = 30  # app/worker/sweep.py STUDY_WAIT
 
 # Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
 # from the file itself is ever shown. A test checks every code has a text.
@@ -40,6 +46,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
     ErrorCode.INTERRUPTED: "Processing stopped before it finished. Upload the scan again.",
     ErrorCode.ANALYSIS_FAILED: "The analysis could not be completed. Upload the scan again.",
+    ErrorCode.STUDY_INCOMPLETE: (
+        f"The T2 file did not arrive within {STUDY_WAIT_MINUTES} minutes of the T1C, so the "
+        "3D study was deleted. Start the 3D study again with both files."
+    ),
     ErrorCode.MODEL_UNAVAILABLE: (
         "The analysis model is not available on this server. Ask the administrator to check the "
         "model files, then upload the scan again."
@@ -75,6 +85,25 @@ ERROR_MESSAGES: dict[str, str] = {
     ),
     ErrorCode.ARCHIVE_TOO_LARGE: (
         "The archive unpacks to more than 1 GB or 2,000 files. Upload a smaller series."
+    ),
+    ErrorCode.NEEDS_T2: (
+        "This is a 3D scan. A 3D analysis needs the T1C and the T2 of the same examination. "
+        "Start a 3D study and upload both files."
+    ),
+    ErrorCode.STUDY_NOT_3D: (
+        "One of the files is a 2D image. A 3D study needs two 3D volumes: the T1C and the T2."
+    ),
+    ErrorCode.STUDY_MISMATCH: (
+        "The T1C and T2 files record different patients or examinations. "
+        "Upload two series from the same examination."
+    ),
+    ErrorCode.STUDY_SAME_IMAGE: (
+        "The same series was uploaded as the T1C and as the T2. "
+        "Upload the T2 series as the second file."
+    ),
+    ErrorCode.STUDY_DIFFERENT_GRID: (
+        "The T1C and T2 are not on the same voxel grid (size, spacing, position or orientation "
+        "differ). Upload co-registered files, for example BraTS-preprocessed NIfTI."
     ),
 }
 GENERIC_ERROR = "The scan could not be processed. Check the file and upload it again."
@@ -137,11 +166,22 @@ class ScanUploadedOut(BaseModel):
     status: ScanStatus
 
 
+class StudyOut(BaseModel):
+    """A 3D study (D177): its sequences, which it still waits for, and what could be checked."""
+
+    sequences: list[MriSequence]
+    waiting_for: list[MriSequence]
+    wait_minutes: int  # from the T1C's upload; then the study is deleted
+    # Set when the files could not show they are of the same patient and study (NIfTI).
+    match_warning: str | None
+
+
 class ScanOut(BaseModel):
     id: uuid.UUID
     status: ScanStatus
     upload_format: UploadFormat
     input_type: InputType | None
+    study: StudyOut | None  # null for a single upload
     burned_in_text_warning: str | None
     orientation_warning: str | None
     error: str | None
@@ -204,6 +244,19 @@ def is_uncertain(card: FactsCard | None) -> bool:
     return card is not None and card.tumor_type is not None and card.tumor_type.uncertain
 
 
+def study_out(scan: Scan) -> StudyOut | None:
+    if not scan.study_3d:
+        return None
+    waiting = scan.status is ScanStatus.AWAITING_FILES
+    return StudyOut(
+        sequences=[MriSequence.T1C, MriSequence.T2],
+        # The T1C starts a study, so a waiting study waits for its T2.
+        waiting_for=[MriSequence.T2] if waiting else [],
+        wait_minutes=STUDY_WAIT_MINUTES,
+        match_warning=STUDY_MATCH_NOTICE if scan.study_match_checked is False else None,
+    )
+
+
 def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None) -> ScanOut:
     """A scan with its result and everything that must be said next to it. The API and the data
     export both use this, so they say the same."""
@@ -213,6 +266,7 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         status=scan.status,
         upload_format=scan.upload_format,
         input_type=scan.input_type,
+        study=study_out(scan),
         burned_in_text_warning=BURNED_IN_NOTICE if scan.burned_in_text_warning else None,
         orientation_warning=ORIENTATION_NOTICE if scan.orientation_missing else None,
         error=error_message(scan.error_code),

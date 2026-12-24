@@ -4,13 +4,16 @@ What is read from each file, and nothing else: the pixels, Rows/Columns, PixelSp
 ImagePositionPatient, ImageOrientationPatient, SliceThickness, RescaleSlope/Intercept,
 PhotometricInterpretation, NumberOfFrames, Modality, and, to decide the burned-in text warning,
 BurnedInAnnotation, ImageType and SOPClassUID. SeriesInstanceUID is compared in memory only (one
-series per upload) and never stored. Names, IDs, dates, institution, private tags and every other
-UID stay behind, because the output is a new NIfTI file built from the pixels and geometry
-(volume.nifti_gz). This is stricter than the DICOM PS3.15 Basic Profile.
+series per upload) and never stored; so are PatientID, StudyInstanceUID and FrameOfReferenceUID,
+which show whether the two files of a 3D study belong together (D177). Names, IDs, dates,
+institution, private tags and every other UID stay behind, because the output is a new NIfTI file
+built from the pixels and geometry (volume.nifti_gz). This is stricter than the DICOM PS3.15
+Basic Profile.
 
 Supported: single-frame, uncompressed, greyscale MR images; one file (2D) or one series (3D).
 """
 
+import dataclasses
 import io
 from dataclasses import dataclass
 
@@ -22,7 +25,7 @@ from pydicom.errors import InvalidDicomError
 
 from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
-from app.worker.parsing.volume import FloatArray, Volume, check_shape
+from app.worker.parsing.volume import FloatArray, SeriesIdentity, Volume, check_shape
 
 # Secondary Capture image storage classes: screenshots and scanned films, often with burned-in text.
 _SECONDARY_CAPTURE = frozenset(
@@ -43,6 +46,9 @@ _SPACING_TOLERANCE = 0.1  # slices may differ from the usual gap by at most 10 %
 class _Slice:
     pixels: FloatArray  # rows x columns
     series: str
+    patient: str
+    study: str
+    frame: str
     position: npt.NDArray[np.float64] | None
     orientation: npt.NDArray[np.float64] | None  # row direction (3), column direction (3)
     spacing: tuple[float, float] | None  # between rows, between columns (mm)
@@ -109,6 +115,9 @@ def _read_slice(blob: bytes) -> _Slice | None:
     return _Slice(
         pixels=pixels,
         series=str(ds.get("SeriesInstanceUID", "")),
+        patient=str(ds.get("PatientID", "") or "").strip(),
+        study=str(ds.get("StudyInstanceUID", "") or "").strip(),
+        frame=str(ds.get("FrameOfReferenceUID", "") or "").strip(),
         position=_floats(ds.get("ImagePositionPatient"), 3),
         orientation=_floats(ds.get("ImageOrientationPatient"), 6),
         spacing=(float(spacing[0]), float(spacing[1])) if spacing is not None else None,
@@ -206,4 +215,12 @@ def volume_from_dicom(files: list[bytes]) -> Volume:
         raise ParseError(ErrorCode.NO_IMAGE_DATA)
     if len({s.series for s in slices}) > 1:
         raise ParseError(ErrorCode.MULTIPLE_SERIES)
-    return _single(slices[0]) if len(slices) == 1 else _series(slices)
+    # One series records one patient, study and coordinate system; anything else is not one series.
+    if any(len({getattr(s, name) for s in slices}) > 1 for name in ("patient", "study", "frame")):
+        raise ParseError(ErrorCode.MULTIPLE_SERIES)
+    volume = _single(slices[0]) if len(slices) == 1 else _series(slices)
+    first = slices[0]
+    identity = SeriesIdentity(
+        patient=first.patient, study=first.study, series=first.series, frame=first.frame
+    )
+    return dataclasses.replace(volume, identity=identity)

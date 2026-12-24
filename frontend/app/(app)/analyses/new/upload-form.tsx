@@ -1,54 +1,37 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { LeaveWarning } from "@/components/leave-warning";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useSession } from "@/lib/session/session-provider";
-import { droppedFiles } from "@/lib/upload/dropped-files";
-import { formatBytes, formatLabel } from "@/lib/upload/formats";
-import type { Selection } from "@/lib/upload/selection";
+import { formatBytes } from "@/lib/upload/formats";
 import { useUpload, type Zipper } from "@/lib/upload/use-upload";
-import { cn } from "@/lib/utils";
 
-const files = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "file" : "files"}`;
+import { Chosen, DropZone } from "./drop-zone";
+import { StudyUpload } from "./study-upload";
 
-/** What was chosen. File names are only shown here, on the user's own screen. */
-function Chosen({ selection }: { selection: Selection }) {
-  const series = selection.kind === "series";
-  return (
-    <div className="min-w-0">
-      <p className="truncate text-sm font-medium text-text">
-        {series ? "DICOM series" : selection.file.name}
-      </p>
-      <p className="mt-0.5 text-13 text-muted">
-        {series ? files(selection.files.length) : formatLabel(selection.format)}, {formatBytes(selection.bytes)}
-      </p>
-      {selection.skipped > 0 ? (
-        <p className="mt-0.5 text-13 text-muted">
-          {selection.skipped.toLocaleString("en")} other {selection.skipped === 1 ? "file" : "files"} will
-          not be sent.
-        </p>
-      ) : null}
-    </div>
-  );
-}
+type Mode = "image" | "study";
+
+const MODES: { value: Mode; label: string; hint: string }[] = [
+  { value: "image", label: "2D image", hint: "One image: PNG, JPEG or a single DICOM slice." },
+  {
+    value: "study",
+    label: "3D study (T1C + T2)",
+    hint: "The T1C and the T2 of one examination: DICOM series or NIfTI.",
+  },
+];
 
 export function UploadForm({ zipper }: { zipper?: Zipper }) {
-  const { client } = useSession();
-  const { state, choose, send, cancel, clear } = useUpload(client, zipper);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
-  const router = useRouter();
-  const [over, setOver] = useState(false);
+  const [mode, setMode] = useState<Mode>("image");
+  const [busy, setBusy] = useState(false);
 
-  const busy = state.step === "preparing" || state.step === "sending" || state.step === "finishing";
-  const choosing = state.step === "empty" || state.step === "checking";
-
-  // A file dropped beside the box would make the browser open it and leave the page.
+  // A file dropped beside a drop zone would make the browser open it and leave the page.
   useEffect(() => {
     const ignore = (event: Event) => event.preventDefault();
     window.addEventListener("dragover", ignore);
@@ -59,33 +42,64 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
     };
   }, []);
 
-  // The scan's own page shows it waiting, being analysed, and then its result.
-  const scanId = state.step === "done" ? state.scanId : null;
-  useEffect(() => {
-    if (scanId) router.push(`/analyses/${scanId}`);
-  }, [scanId, router]);
-
-  function onPicked(event: ChangeEvent<HTMLInputElement>) {
-    const picked = Array.from(event.target.files ?? []);
-    event.target.value = ""; // so the same choice can be made again
-    if (picked.length > 0) void choose(picked);
-  }
-
-  function onDrop(event: DragEvent) {
-    event.preventDefault();
-    setOver(false);
-    void choose(droppedFiles(event.dataTransfer));
-  }
-
   return (
     <div className="grid max-w-160 gap-4">
       <div>
         <h1 className="text-xl font-semibold text-text">New analysis</h1>
-        <p className="mt-2 text-sm text-muted">
-          Upload one brain MRI: a DICOM series, a single DICOM file, NIfTI, PNG or JPEG.
-        </p>
+        <p className="mt-2 text-sm text-muted">Upload one brain MRI image, or the T1C and T2 of one 3D examination.</p>
       </div>
 
+      {/* Switching is blocked during an upload: it would stop it. */}
+      <RadioGroup
+        aria-label="What to upload"
+        value={mode}
+        onValueChange={(value) => setMode(value as Mode)}
+        disabled={busy}
+        className="gap-3 sm:grid-cols-2"
+      >
+        {MODES.map((option) => (
+          <div key={option.value} className="flex gap-2 rounded-md border border-border bg-surface p-3">
+            <RadioGroupItem value={option.value} id={`mode-${option.value}`} className="mt-0.5" />
+            <div>
+              <Label htmlFor={`mode-${option.value}`} className="text-sm font-medium text-text">
+                {option.label}
+              </Label>
+              <p className="mt-0.5 text-13 text-muted">{option.hint}</p>
+            </div>
+          </div>
+        ))}
+      </RadioGroup>
+
+      {mode === "image" ? (
+        <ImageUpload zipper={zipper} onBusy={setBusy} />
+      ) : (
+        <StudyUpload zipper={zipper} onBusy={setBusy} />
+      )}
+    </div>
+  );
+}
+
+/** One 2D image (D152). A volume is refused here and pointed to the 3D study (D171). */
+function ImageUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boolean) => void }) {
+  const { client } = useSession();
+  const { state, choose, send, cancel, clear } = useUpload(client, zipper);
+  const router = useRouter();
+
+  const busy = state.step === "preparing" || state.step === "sending" || state.step === "finishing";
+  const choosing = state.step === "empty" || state.step === "checking";
+  useEffect(() => onBusy(busy), [busy, onBusy]);
+
+  // The scan's own page shows it waiting, being analysed, and then its result.
+  const scanId = state.step === "done" ? state.scanId : null;
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!scanId || opened.current === scanId) return; // once, also if the page renders again
+    opened.current = scanId;
+    router.push(`/analyses/${scanId}`);
+  }, [scanId, router]);
+
+  return (
+    <>
       {(state.step === "empty" || state.step === "ready") && state.problem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">{state.problem}</AlertDescription>
@@ -93,49 +107,18 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
       ) : null}
 
       {choosing ? (
-        <div
-          data-testid="drop-zone"
-          onDragOver={(event) => {
-            event.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={(event) => {
-            const inside = event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget);
-            if (!inside) setOver(false);
-          }}
-          onDrop={onDrop}
-          className={cn(
-            "grid justify-items-center gap-3 rounded-md border border-dashed border-border-strong bg-surface px-4 py-10",
-            over && "border-accent bg-surface-hover",
-          )}
-        >
-          <p role="status" className="text-sm text-text">
-            {state.step === "checking" ? "Checking the files" : "Drag files or a folder here"}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button variant="secondary" onClick={() => fileInput.current?.click()}>
-              Choose files
-            </Button>
-            <Button variant="secondary" onClick={() => folderInput.current?.click()}>
-              Choose folder
-            </Button>
-          </div>
-          <input ref={fileInput} type="file" multiple hidden aria-label="Scan files" onChange={onPicked} />
-          <input
-            ref={folderInput}
-            type="file"
-            webkitdirectory=""
-            hidden
-            aria-label="Scan folder"
-            onChange={onPicked}
-          />
-        </div>
+        <DropZone
+          name="Scan"
+          testId="drop-zone"
+          checking={state.step === "checking"}
+          onFiles={(files) => void choose(files)}
+        />
       ) : null}
 
       {choosing ? (
         <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
-          <li>DICOM series: choose all its files, its folder, or a .zip. One series at a time.</li>
-          <li>Size limit: 500 MB, or 20 MB for PNG and JPEG.</li>
+          <li>A DICOM series or a NIfTI volume is 3D: choose 3D study and add its T2.</li>
+          <li>Size limit: 20 MB for PNG and JPEG, 500 MB for a DICOM file.</li>
           <li>The scan is encrypted as it arrives, and patient details in it are removed before it is analysed.</li>
         </ul>
       ) : null}
@@ -204,6 +187,6 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
           leave="Leave"
         />
       ) : null}
-    </div>
+    </>
   );
 }

@@ -29,7 +29,19 @@ export interface AnalyzersInfo {
 
 export interface UploadedScan {
   scan_id: string;
-  status: "queued";
+  /** "awaiting_files": a 3D study whose T2 has not been sent yet (D177). */
+  status: "queued" | "awaiting_files";
+}
+
+/** A 3D study: T1C + T2 of one examination, sent one after the other (D177). */
+export interface StudyInfo {
+  sequences: ("t1c" | "t2")[];
+  /** What the study still waits for; empty once it is complete. */
+  waiting_for: "t2"[];
+  /** Counted from the T1C's upload; then the study is deleted. */
+  wait_minutes: number;
+  /** Set when the files could not show they are of the same patient and examination (NIfTI). */
+  match_warning: string | null;
 }
 
 export type TumorLabel = "glioma" | "meningioma" | "pituitary" | "no_tumor";
@@ -50,9 +62,11 @@ export interface FactsCard {
 
 export interface Scan {
   id: string;
-  status: "queued" | "processing" | "done" | "failed" | "rejected";
+  status: "awaiting_files" | "queued" | "processing" | "done" | "failed" | "rejected";
   upload_format: "dicom" | "dicom_zip" | "nifti" | "nifti_gz" | "png" | "jpeg";
   input_type: InputType | null;
+  /** Null for a single upload. */
+  study: StudyInfo | null;
   /** These five are texts written for the user, or null. */
   burned_in_text_warning: string | null;
   /** Set when the file does not record its orientation: then no side may be shown (D104). */
@@ -173,7 +187,7 @@ export interface ScanPage {
 }
 
 export interface ScanFilters {
-  /** "active": waiting or being analysed. */
+  /** "active": waiting for files (a 3D study), waiting, or being analysed. */
   status?: "active" | "done" | "failed" | "rejected";
   result?: TumorLabel;
   uncertain?: boolean;
@@ -226,6 +240,13 @@ export function scansApi(client: ApiClient = apiClient()) {
     /** One file, as the raw body. Its name is not sent. */
     upload: async (file: Blob, options?: PostFileOptions) =>
       (await client.upload<UploadedScan>("/scans", file, options)).data,
+    /** The T1C of a new 3D study; the study then waits for its T2. */
+    startStudy: async (file: Blob, options?: PostFileOptions) =>
+      (await client.upload<UploadedScan>("/scans/studies", file, options)).data,
+    /** The T2 of a waiting 3D study; the study is then analysed. */
+    addT2: async (id: string, file: Blob, options?: PostFileOptions) =>
+      (await client.upload<UploadedScan>(`${scanPath(id)}/sequences/t2`, file, { ...options, method: "PUT" }))
+        .data,
     get: async (id: string, signal?: AbortSignal) =>
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */

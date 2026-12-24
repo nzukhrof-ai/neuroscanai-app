@@ -939,8 +939,8 @@ Agreed answers (owner, 2026-12-24): see D171.
 | Step | State |
 |---|---|
 | 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Owner's answers and the two added scripts: D176 |
-| 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Next |
-| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Open |
+| 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done (D177); commit below |
+| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Next |
 | 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Open |
 | 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Open |
 
@@ -958,6 +958,20 @@ Step 1 notes:
   `cls3d_tumoronly` (no tumor-only masking in it; the two results files differ); the duplicate pituitary scans that
   nnU-Net excludes are not excluded in `cls3d_train.py`; the patient-level split cannot be checked without the prep3d
   script.
+
+Step 2 notes (D177):
+- Endpoints `POST /scans/studies` (T1C) and `PUT /scans/{id}/sequences/t2` (T2); docs/api.md. A single 3D upload is
+  now refused (`needs_t2`). After pulling: `uv run alembic upgrade head` (migration 0009), `npm run build` before the
+  browser tests.
+- Tests: backend 1579 passed, 9 skipped (real-model and Linux-only tests, as before); frontend 308 unit tests and
+  68 browser tests passed. The frontend unit tests were run with `--maxWorkers=1`: with several workers vitest 5.1.2
+  failed to start some test files on this laptop ("failed to find the runner"), on files changed and unchanged
+  alike; one worker passes everything. Worth watching in CI.
+- Weak spot told to the owner: only co-registered T1C + T2 pass the same-grid check (BraTS-preprocessed NIfTI works;
+  raw scanner series usually do not). Resampling DICOM series that share a frame of reference is listed for later.
+- For step 3: the analyzer still gets the T1C only (`CleanedStudy.t1c`); the T2 is in `CleanedStudy.t2_voxels`.
+  `scans.progress_step` exists and is unused. nnU-Net and the classifier must not run in the parsing child (no torch
+  next to an untrusted file, D152); the plan is the worker's inference process, as for 2D.
 
 ## Requirements for later milestones
 

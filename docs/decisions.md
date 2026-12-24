@@ -2127,3 +2127,43 @@ later).
    2 of the 28 pituitary test cases).
 5. The 2D gatekeeper on skull-stripped slices scoring just above its threshold: decided in step 5, as planned.
 Also asked: the result line with top class and runner-up (D175, step 4).
+
+**D177. 3D study upload: T1C + T2 in two requests, checked to belong together** (2026-12-24; M-3D step 2).
+- Two requests, not one: the upload body is the raw file, encrypted as it arrives (D50); a form with two files would
+  be spooled to a plaintext temp file. `POST /scans/studies` (the T1C) creates the scan with status `awaiting_files`
+  and `study_3d`; `PUT /scans/{id}/sequences/t2` adds the T2 and queues it. The T1C comes first, so a study always
+  has a known main image (`scans.upload_format` is the T1C's; each quarantine file keeps its own format,
+  `stored_files.upload_format`). Only a DICOM zip or NIfTI is taken (a single DICOM file is one slice).
+- A waiting study holds one of the user's two active slots (so drafts cannot pile up); the T2 needs no slot of its
+  own. The T2 must arrive within 30 minutes of the T1C (`sweep.STUDY_WAIT`), else the study fails with
+  `study_incomplete` and the T1C is deleted. Shorter than the hour a raw upload may stay in quarantine (D50),
+  because that hour counts from the T1C: a completed study still has time in the queue.
+- A single upload that turns out to be a 3D volume is refused (`needs_t2`, a rejection): 3D analysis never runs on
+  one sequence (D171). The worker also refuses a 3D answer from the child for a single upload. Tests that made 3D
+  scans from one NIfTI file now upload studies. The upload page refuses a series or NIfTI in its 2D mode before
+  sending (the worker would refuse it after a long upload).
+- Checks in the sandboxed child, on both files together (`clean_study`): both 3D; where both files record them
+  (DICOM), the same PatientID and StudyInstanceUID (`study_mismatch`); not the same SeriesInstanceUID or identical
+  voxels (`study_same_image`); after turning both to RAS+, the same shape and affine within 0.001 mm per voxel step
+  and 0.05 mm at the origin, and both or neither recording an orientation (`study_different_grid`). The identity
+  fields are read, compared and dropped in the child; they are never stored, logged or sent to the parent (the tests
+  look for them in every stored file). A series whose slices disagree on patient, study or frame of reference is
+  refused as `multiple_series`.
+- Different grids are refused, never resampled. Raw scanner series are almost never on one grid (other slice
+  thickness or field of view), so today only co-registered uploads work, such as BraTS-preprocessed NIfTI. Two
+  DICOM series with the same FrameOfReferenceUID could be resampled onto the T1C grid without registration (later
+  step, with registration to SRI24 and skull-stripping; D171 answer 3, D176 point 3).
+- `scans.study_match_checked`: true only when both files recorded patient and study and both matched; false for
+  NIfTI (which records neither). The page then says "These files do not record the patient or the study, so it
+  could not be checked that the T1C and the T2 belong to the same examination."
+- Stored: the T1C image (sequence `t1c`, labelled by the user, unlike the single upload's assumed default, D94) and
+  the T2 image (sequence `t2`), written on the T1C's affine (equal within the tolerances). A study the gatekeeper
+  does not accept keeps both images, as D156. The mask stays on the same grid. Until step 3 the 3D analyzer (still
+  the mock) sees the T1C only. "Export my data" adds `image_t2.nii.gz` and marks the sequence as known.
+- Migration 0009: the `awaiting_files` status, `scans.study_3d`, `study_match_checked`, `progress_step` (used from
+  step 3), `stored_files.upload_format`, and one quarantine file per sequence (unique index). Undoing it deletes
+  unfinished studies, which the old worker cannot process.
+- Upload page: a choice "2D image" / "3D study (T1C + T2)", blocked during an upload; the study has one drop zone per
+  file. If the T2 fails after the T1C arrived, "Upload T2 again" sends only the T2 into the waiting study; if the
+  server no longer has it (404/409), sending again starts with the T1C. Choosing another T1C deletes the waiting
+  study, so it does not hold a slot for 30 minutes.

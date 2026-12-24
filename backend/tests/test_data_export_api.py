@@ -48,7 +48,7 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import PASSWORD, add_user, audit_events, turn_on_2fa
+from tests.helpers import OCTET, PASSWORD, add_user, audit_events, turn_on_2fa, upload_study
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, damage_image, finished_scan, sign_in
@@ -212,8 +212,8 @@ def test_scans_without_a_result_are_listed_and_the_raw_upload_is_not_inside(
 @pytest.mark.parametrize(
     ("upload", "known", "codes"),
     [
-        (synthetic.gz(synthetic.nifti(codes=(1, 1))), True, (1, 1)),
-        (synthetic.gz(synthetic.nifti(codes=(0, 0))), False, (0, 0)),
+        (synthetic.study_niftis(codes=(1, 1)), True, (1, 1)),  # a 3D study: T1C and T2
+        (synthetic.study_niftis(codes=(0, 0)), False, (0, 0)),
         (synthetic.dicom_slice(), True, (1, 1)),
         (synthetic.dicom_slice(geometry=False), False, (0, 0)),
         (synthetic.png(), False, (0, 0)),
@@ -224,15 +224,16 @@ def test_orientation_is_never_claimed_without_a_record(
     db: Session,
     store: FileStore,
     user: User,
-    upload: bytes,
+    upload: bytes | tuple[bytes, bytes],
     known: bool,
     codes: tuple[int, int],
 ) -> None:
     """From the upload to the zip, with the real child. Checks every NIfTI file in the zip."""
-    response = client.post(
-        "/scans", content=upload, headers={"Content-Type": "application/octet-stream"}
-    )
-    assert response.status_code == 202
+    if isinstance(upload, tuple):
+        upload_study(client, *upload)
+    else:
+        response = client.post("/scans", content=upload, headers=OCTET)
+        assert response.status_code == 202
     scan = db.scalars(select(Scan)).one()
     process_scan(db, store, scan.id, two_d=FakeTwoD())  # 2D images: a stand-in for the models
     db.refresh(scan)
@@ -246,6 +247,29 @@ def test_orientation_is_never_claimed_without_a_record(
             content = gzip.decompress(archive.read(folder(scan) + name))
             header = nib.Nifti1Image.from_bytes(content).header
             assert (int(header["qform_code"]), int(header["sform_code"])) == codes, name
+    if isinstance(upload, tuple):
+        assert "image_t2.nii.gz" in result["files"]
+
+
+def test_a_study_exports_both_sequences_labelled(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    upload_study(client, *synthetic.study_niftis())
+    scan = db.scalars(select(Scan)).one()
+    process_scan(db, store, scan.id)
+    archive = export(client)
+    result = result_of(archive, scan)
+    assert {"image.nii.gz", "image_t2.nii.gz"} <= set(result["files"])
+    assert result["mri_sequence"] == {
+        "label": "t1c",
+        "known": True,
+        "note": data_export.STUDY_SEQUENCE_NOTE,
+    }
+    assert result["study"]["sequences"] == ["t1c", "t2"]
+    assert result["study"]["match_warning"] is not None  # NIfTI records no patient or study
+    t1c = nib.Nifti1Image.from_bytes(gzip.decompress(archive.read(folder(scan) + "image.nii.gz")))
+    t2 = nib.Nifti1Image.from_bytes(gzip.decompress(archive.read(folder(scan) + "image_t2.nii.gz")))
+    assert t1c.shape == t2.shape
 
 
 def test_the_sequence_is_marked_as_not_known(
@@ -258,7 +282,9 @@ def test_the_sequence_is_marked_as_not_known(
         "known": False,
         "note": data_export.SEQUENCE_NOTE,
     }
-    assert "MRI sequence: not known" in archive.read("README.txt").decode()
+    readme = archive.read("README.txt").decode()
+    assert "For any other scan it is not\n  known" in readme
+    assert 'the label "t1c" is only the app\'s default' in readme
 
 
 # ---------------------------------------------------------------- damage, limits, rights

@@ -6,10 +6,10 @@ import type { ApiClient } from "@/lib/api/client";
 import { ApiError, UNEXPECTED_ERROR, waitText } from "@/lib/api/errors";
 import { scansApi } from "@/lib/api/scans";
 
-import { inspectFiles, SelectionError, type Selection } from "./selection";
+import { checkForImage, inspectFiles, SelectionError, type Selection } from "./selection";
 import { zipInBackground } from "./zip-in-background";
 
-// One upload from choice to answer: choose -> check -> (zip a series) -> refresh the session ->
+// One 2D upload from choice to answer (a 3D study: use-study-upload.ts): choose -> check -> (zip a series) -> refresh the session ->
 // send. Everything after a choice runs under one AbortController, so cancelling, choosing again
 // and leaving the page all stop the same thing.
 
@@ -23,7 +23,7 @@ export type UploadState =
   | { step: "finishing"; selection: Selection }
   | { step: "done"; scanId: string };
 
-function problemText(error: unknown): string {
+export function problemText(error: unknown): string {
   if (error instanceof SelectionError) return error.message;
   if (!(error instanceof ApiError)) return UNEXPECTED_ERROR;
   if (error.status !== 429 || error.retryAfter === null) return error.message;
@@ -53,7 +53,7 @@ export function useUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
       const signal = restart();
       setState({ step: "checking" });
       try {
-        const selection = await inspectFiles(await files, signal);
+        const selection = checkForImage(await inspectFiles(await files, signal));
         if (!signal.aborted) setState({ step: "ready", selection, problem: null, cancelled: false });
       } catch (error) {
         if (!signal.aborted) setState({ step: "empty", problem: problemText(error) });

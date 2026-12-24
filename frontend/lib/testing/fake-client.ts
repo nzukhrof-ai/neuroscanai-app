@@ -2,6 +2,7 @@
 
 import type { ApiClient, ApiResponse, Method, RequestOptions } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
+import type { PostFileOptions } from "@/lib/api/post-file";
 
 export type Handler = (body: unknown) => unknown;
 
@@ -30,9 +31,9 @@ export function fakeApi(handlers: Record<string, Handler>) {
       }
       return { status: 200, data: value as T };
     },
-    /** Like any other call: handler "POST /path", whose body is the file. */
-    async upload<T>(path: string, file: Blob) {
-      return client.request<T>("POST", path, { body: file });
+    /** Like any other call: handler "POST /path" (or "PUT /path"), whose body is the file. */
+    async upload<T>(path: string, file: Blob, options?: PostFileOptions) {
+      return client.request<T>(options?.method ?? "POST", path, { body: file });
     },
     /** Like any other call: handler "GET /path", whose answer is the file. */
     async download(path: string) {
