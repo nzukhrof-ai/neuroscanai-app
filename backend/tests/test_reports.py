@@ -1,5 +1,6 @@
 """The report format, the mock writer and the mock checker (no database)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,16 @@ from app.inference.contract import (
 from app.models import InputType, MriSequence
 from app.reports import claims, mock
 from app.reports.build import InvalidReportError, build_report
-from app.reports.contract import Checks, Report, SentenceCheck, SentenceStatus
+from app.reports.contract import (
+    BackgroundSentence,
+    Checks,
+    FallbackReason,
+    Report,
+    SentenceCheck,
+    SentenceStatus,
+    SourceDetail,
+    StoredReport,
+)
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter, WrittenReport
 from app.reports.mock import MockReportChecker, MockReportWriter
 
@@ -85,10 +95,17 @@ def check_one(sentence: str, facts: FactsCard) -> SentenceCheck:
 # ---------------------------------------------------------------- the format
 
 
-def test_the_format_is_exactly_the_agreed_four_keys() -> None:
+def test_the_format_is_the_agreed_four_keys_and_the_two_of_d165() -> None:
     report = MockReportWriter().write(card()).report
-    assert list(report.model_dump()) == ["findings", "impression", "sources", "model"]
-    assert report.sources == []
+    assert list(report.model_dump()) == [
+        "findings",
+        "impression",
+        "sources",
+        "model",
+        "background",
+        "source_details",
+    ]
+    assert report.sources == [] and report.background == [] and report.source_details == []
     assert report.model == "mock-report-1"
 
 
@@ -357,3 +374,85 @@ def test_a_report_naming_another_model_is_refused() -> None:
 def test_a_sentence_without_a_check_is_refused() -> None:
     with pytest.raises(InvalidReportError):
         build_report(FakeWriter("One."), ShortChecker(), card(), unused_mask())
+
+
+# ---------------------------------------------------------------- background (D165)
+DETAIL = SourceDetail(id="chunk_0001", title="A review of glioma imaging", year=2023, page=4)
+
+
+class BackgroundWriter(ReportWriter):
+    name = "background"
+
+    def __init__(self, *texts: str) -> None:
+        self.texts = texts
+
+    def write(self, facts: FactsCard) -> WrittenReport:
+        report = Report(
+            findings=["A tumor is present."],
+            impression=["Review by a qualified specialist is required."],
+            sources=["chunk_0001"],
+            model=self.name,
+            background=[BackgroundSentence(text=t, source="chunk_0001") for t in self.texts],
+            source_details=[DETAIL],
+        )
+        return WrittenReport(report)
+
+
+def test_a_general_background_is_kept_and_gets_no_status() -> None:
+    text = "Typically, gliomas show heterogeneous enhancement."
+    stored = build_report(BackgroundWriter(text), MockReportChecker(), card(), unused_mask())
+    assert [b.text for b in stored.report.background] == [text]
+    assert stored.report.source_of(stored.report.background[0]) == DETAIL
+    assert len(stored.checks.findings) == 1 and len(stored.checks.impression) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Typically, gliomas arise in the frontal lobe.",
+        "Typically, gliomas arise in the cerebral hemispheres.",
+        "In general, lesions are often bilateral.",
+        "Typically, a lobe may be affected.",
+        "In general, pituitary adenomas arise in the sella.",
+        "Typically, tumors of the left side enhance.",
+        "In general, meningiomas may reach the midline.",
+        "Typically, the thalamic lesions enhance.",
+    ],
+)
+def test_a_background_sentence_naming_a_place_is_refused(text: str) -> None:
+    assert claims.names_place_word(text)
+    with pytest.raises(InvalidReportError, match="names a place"):
+        build_report(BackgroundWriter(text), MockReportChecker(), card(), unused_mask())
+
+
+def test_a_report_without_a_tumor_has_no_background() -> None:
+    writer = BackgroundWriter("Typically, gliomas show heterogeneous enhancement.")
+    with pytest.raises(InvalidReportError, match="no background"):
+        build_report(writer, MockReportChecker(), card(label=TumorLabel.NO_TUMOR), None)
+
+
+def test_a_report_stored_before_d165_still_opens() -> None:
+    old = (
+        '{"report": {"findings": ["A tumor is present."], "impression": ["Two."], '
+        '"sources": [], "model": "mock-report-1"}, '
+        '"checks": {"findings": [{"status": "no_location_claim", "evidence": "None."}], '
+        '"impression": [{"status": "no_location_claim", "evidence": "None."}]}, '
+        '"checker": "mock-check-1", "test_fault": false}'
+    )
+    stored = StoredReport.model_validate_json(old)
+    assert stored.report.background == [] and stored.report.source_details == []
+    assert stored.fallback is None and stored.writer_details is None
+
+
+def test_a_fallback_report_is_never_also_a_deliberate_test_mistake() -> None:
+    stored = build_report(MockReportWriter(), MockReportChecker(), sound_card(), unused_mask())
+    data = stored.model_dump(mode="json")
+
+    def read(**change: object) -> StoredReport:
+        return StoredReport.model_validate_json(json.dumps(data | change))
+
+    assert read(fallback="model_unavailable").fallback is FallbackReason.MODEL_UNAVAILABLE
+    with pytest.raises(ValidationError):
+        read(fallback="model_unavailable", test_fault=True)
+    with pytest.raises(ValidationError):
+        read(fallback="some_other_reason")

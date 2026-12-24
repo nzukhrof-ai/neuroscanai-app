@@ -817,6 +817,114 @@ What step 3 delivered:
 - After pulling: `uv sync` in `backend/`, `alembic upgrade head`, set the two folders in `.env`, restart the API and the
   worker. `GET /scans/analyzer` answers per kind of upload now.
 
+## Phase 3 - RAG integration
+
+Step 4: finish the retrieval work and put the real local LLM report writer into the app. Goal in simple words: the
+report is written by the local model (llama3.1:8b in Ollama, never a cloud model), using passages from the 40-paper
+library, and the app's own code makes sure every side, region and volume comes from the facts card. Branch
+`phase3-rag-integration`, from `main`. Decisions D161 to D164.
+Who did what: Ayesha Tariq built the RAG package (PR #19: `ml/rag/`, index, hybrid search, prompt, checks, 38 test
+cards). The strict retrieval test, the rating and the integration are by Zukhrof Naveed with Claude.
+
+If this was compacted or started fresh: read this section and `git log`, continue from the next open step. Never redo
+a finished step and never re-rate passages.
+
+Part A, retrieval:
+
+| Step | State |
+|---|---|
+| A1 `ml/rag/.venv` (Python 3.11), requirements, index built | Done: 40 papers, 728 chunks, same ids and text as the rated passages (only invisible characters differ) |
+| A2 Strict retrieval test scored once (D161) | Done: tumor cards v1 P@4 0.167, hit@4 0.667; v2 0.561, 1.000 (`ml/rag/strict_retrieval_results.json`) |
+| A3 Decision: v2 search without the look-alike slot; never side or region in a query (D161) | Recorded; the code changes in A5 |
+| A4 Junk filter in `build_index.py` (D164): shown to the owner, then rebuild | Done: rebuilt, 728 -> 668 chunks. Rated-2 check: all 27 still in the index; v2 card top 4 keeps 4 of 7 (each tumor type lost one to an unrated passage); all searches 20 of 27 (D164) |
+| A5 One copy of the search, prompt and checks in `backend/app/rag/`; `ml/rag/` scripts as thin wrappers | Done: `search.py`, `prompt.py` (fingerprint test: 5d3b76e0b6f6), `checks.py`, `tests/test_rag.py`; the rated-2 check gives identical output on old and new code |
+| A6 Caption filter (owner's decision on the D164 question), rebuild once, `strict_retrieval_test.py run` | Done: 383 caption blocks dropped, 668 -> 614 chunks. First rating file (156 rows, dc4185b4f83b) replaced before rating: v2 still had the look-alike slot |
+| A6b The test's v2 is the app's search (`search_card` imported from `backend/app/rag/search.py`); run again | Done: `retrieval_for_rating.csv` 140 rows (112 question, 16 v1 card, 12 v2 card passages; 102 chunks, new ids), fingerprint a92f1f733c1a, handed to the owner for the independent rater |
+| A7 Rated file scored once, result recorded in D164 | Done: 33 tumor cards v1 P@4 0.053, hit@4 0.212; v2 0.364, 1.000 (was 0.561 before the filters); questions 0.179, 43 of 112 rated 0. Owner: keep v2 and both filters |
+
+Part A is done. Part B, integration into the app: owner's "go" on 2026-12-23 (answers in D163).
+
+Part B, integration. The plan of 2026-12-23 was agreed in a conversation and not written down; these steps are
+rebuilt from D161 to D164 and the code, so the plan now lives here.
+
+| Step | State |
+|---|---|
+| B1 Local-only Ollama client `app/rag/llm.py`: loopback host checked at start-up, socket guard, no proxy, no redirects, timeouts; settings `OLLAMA_HOST`, `REPORT_LLM_MODEL`, `EMBED_MODEL`, `REPORT_LLM_TIMEOUT_S` | Done: `tests/test_rag_llm.py`; the real-model test waits for the owner's rerun (see notes). Follow-up (D165): cloud model names (":cloud", a "-cloud" tag) refused at start-up and per request |
+| B2 The library in the app: `build_index.py` writes a vectors file (embedding model name, chunk-file fingerprint); the app ranks it exactly in numpy and refuses a mismatch; no ChromaDB (D165) | Done: `vectors.npz` (git-ignored) rebuilt, `chunks.jsonl` byte-identical; all 31 test searches (3 card searches, 28 questions) give exactly the rated top 4 (A7); the app refuses another embedding model, a changed chunk file, other ids, a damaged file or a pickle; setting `RAG_INDEX_DIR` (default `ml/rag`); ChromaDB left the backend and `ml/rag/requirements.txt` |
+| B3 Report format: background sentences and source details (title, year, page) stored with the report; page and PDF show them | Done: `Report.background` (at most 2 `{text, source}`) and `source_details` (`{id, title, year, page}`), empty for older reports (a pre-D165 stored report opens); `build_report` refuses background for a no-tumor report or with any place word (`claims.names_place_word`: the extractor's location claims plus every side, hemisphere, lobe, region and midline word); page and PDF show "Background from the reference library" under the Impression with a note and "Source: title, year, page N." under each sentence; `report.schema.json` and `docs/api.md` updated. Tests: backend report, PDF, schema, API, export 240 passed; frontend 302 passed |
+| B4 `LlmReportWriter`: search (D161) -> frozen prompt (D162) -> local model -> one retry on invalid JSON -> the app's safety rules (D162 wording, D163 no-tumor lines, facts-card locations, background checks); fallback to the mock writer, labelled, never with the deliberate fault (D163) | Done: `app/reports/llm_writer.py` (`rag-report-1`), not yet the default (B5). The card goes to the prompt without the mask file; a search only when there is a tumor; seed 42, then 43 on an invalid reply. Kept from the model: sentences the facts card confirms (side, regions, volume within 5%; no size, midline or negated claims; no place word at all for a 2D image, a scan without orientation or a no-tumor report); missing card facts are added in the mock writer's words; the uncertain notice, the D163 no-tumor lines and "Review by a qualified specialist is required." are the app's wording; at most 2 background sentences with no place word (dropped ones logged by kind only, never text), each with its source. Fallback to the mock writer without the deliberate mistake on: model unavailable, invalid reply twice, invalid report, library missing or not matching; stored as `fallback` with `writer_details`; the page and PDF say "Written without the language model". Mock writer 2D sentence: "A tumor is detected; no outline is available for a single 2D image." Tests: `tests/test_llm_writer.py` 32 passed (fake model, synthetic passages); full backend 1420 passed, 7 skipped; frontend 303 passed, tsc and eslint clean |
+| B5 Default writer = LLM writer in the worker; tests with a fake client; real-model tests marked real_llm | Done: setting `REPORT_WRITER` (`rag-report-1` default, or `mock-report-1`; anything else refused at start-up). The worker makes one writer at start (`app/reports/registry.py` `make_writer`): `LocalOllama` at `OLLAMA_HOST`, the library opened with the first report and kept (a failed open is tried again with the next report; a rebuilt library needs a worker restart). `process_report` and `run_job` now always get the writer: no hidden default. A report without the model (chat or embedding fails) or without the library is still written, with the fallback label. The opt-in live e2e test (`E2E_LIVE=1`) needs the worker started with `REPORT_WRITER=mock-report-1`, because its deliberate mistake comes only from the mock. Tests: `tests/test_report_writer_default.py` 10 passed (fake model, synthetic index written to a temporary folder); full backend 1430 passed, 7 skipped. Cloud model names (D165 point 4): commit 5634fb8, `tests/test_rag_llm.py` (`test_cloud_model_names_are_refused`, `test_settings_refuse_a_cloud_model`, `test_every_request_refuses_a_cloud_model_before_anything_is_sent`) |
+| B6 The 38-card run through the app's writer: raw LLM numbers and final numbers after the app's rules, apart; time of a second worker (D163) | Run, result recorded (D167, `docs/b6_real_run.md`): B1 real-model test passed; 6 of 38 cards written by the model (5 of 5 no-tumor, 1 of 33 tumor), 32 fell back (`model_unavailable`: the 180 s limit); 0 contradicted; 2 background sentences kept. A tumor card needs about 378 s on this laptop's CPU (one diagnostic call with a 900 s limit). Owner's review: the timed run is redone on Ayesha's GPU laptop (D168, `docs/ayesha_b6_run.md`), not here. The time of a second worker was not measured |
+| B6b Follow-up (D168): timeout 600 s, keep_alive 30m and warm-up at worker start, context size measured, every drop logged, background support logged as `unsupported_background`, kept sentences end with a period | Done: longest tumor prompt 3,275 tokens, `num_ctx` 4096 kept (fingerprint unchanged); quick check c01 395.7 s and c20 36.2 s, both by the model, 0 contradicted. Waits for Ayesha's run (summary.json, seconds per card, GPU memory). The moved-qualifier limit is settled in D169 |
+| B6c Background qualifiers and generalising words, reply cap (D169) | Done: "qualifier_lost" (source sentence, ties included) and "overgeneralised" (opening "Typically" not counted); num_predict 400; fingerprint 52d919ef151c (prompt text unchanged). The c01 sentence is dropped against its real passage, the faithful one kept. Prompt guard: counted before sending with the model's own tokenizer (equal to Ollama's count), lowest-ranked passages left out over 3,696 tokens ("prompt_trimmed"), never sent too long; longest prompt 3,311 (c16). `real_run.py` stops unless the library has 614 chunks. Ayesha's GPU run (D167 addendum): 38/38 by the model, 0 fallback, median 25 s, i7-12650H + RTX 3050 Ti 4 GB, 58% CPU / 42% GPU, 2.8/4 GB VRAM |
+| B6d Rules after the review of her reports (D170): uncertain wording, two-way match, refers-back, subset words, place words, "pituitary tumor", 2D volume and duplicates; `recheck_replies.py` | Done in code and tests; checked on the 6 model-written CPU-run replies. Her rerun with this code (D167 addendum 2): 38/38 by the model, 0 fallback, median 25.4 s, slowest 84.6 s, 0 trimmed, 16 background kept, 0 contradicted |
+| B6e Subject rule ("subject_mismatch", "redefinition"), "them/their/it/its" refer back, "It"/"This" after a dropped sentence becomes "The tumor" (D171-RAG); re-check replays the run's own passages | Done: re-check of her 38 replies: 6 change (pituitary sentence out of c13, c29, c31, c32; HGG sentence out of c16; c26 "It is located ..." -> "The tumor is located ..."), background 16 -> 11, 0 contradicted, 0 fallback. PR opened for review |
+
+Questions for Part B (asked 2026-12-23, answered in D165: all three approved, with extra rules there):
+- Q1 Background and sources in the stored report. D106's format has no background, and sources are bare chunk ids;
+  D164 says a report keeps each source's title, year and page. Proposal: add `background` (at most 2 sentences, each
+  citing one of its sources) and `source_details` ({id, title, year, page}) to the report, empty for older reports;
+  shown as a separate "Background from the reference library" part under the Impression, with the sources listed.
+  Background sentences are general (no side or region may appear, D161) and get no location status.
+- Q2 How a fallback report is labelled. Proposal: the stored report records `fallback` with a fixed reason code
+  (model unavailable, timeout, invalid reply); the page and PDF say "Written with fixed sentences because the local
+  language model was not available."; the model name stays the mock writer's.
+- Q3 The library index in the app. Proposal: `build_index.py` also writes the chunk vectors to one file next to
+  `chunks.jsonl`, and the app ranks by exact cosine similarity in numpy, so the backend needs no ChromaDB. Checked
+  read-only on the 614-chunk index (vectors read from ChromaDB, 2026-12-23): in all 31 searches (the 3 card searches
+  and the 28 questions) exact cosine gives the same top 4 as ChromaDB and the same 20 vector candidates in the same
+  order, so the rated lists (A7) would not change.
+
+Open questions (Part A):
+- None. The D164 question (keep the junk filter?) is answered: keep it, also drop captions, rate the new passages.
+
+Notes for the rater and the score (A7):
+- As in A2, the card rows' `search`, `item` and `query` columns name v1/v2 and must be hidden from the rater.
+- v2 is now exactly the app's search: an uncertain card gets the same 4 passages as a certain one, and a no-tumor
+  card gets none (no rows). So the v2 "all 38" line covers the 33 tumor cards, the same as its tumor-only line; the
+  decision line is tumor-only, as in D161.
+- `retrieval_card_map.json` now belongs to this rating file (keys `v1|<type>`, `v2|<type>`); the A2 map that goes with
+  `retrieval_rated.csv` is in git history (commit 26ed781).
+- 2026-12-23 (owner): `retrieval_for_rating.csv`, `retrieval_rated*.csv` and `retrieval_card_map.json` are git-ignored
+  and kept locally only; `retrieval_rated.csv` and `retrieval_card_map.json` were untracked. Earlier versions stay in git
+  history; the owner approved a rewrite of this branch: done (D166), the files appear in no commit since `main`.
+
+Notes:
+- The rated file is tab-separated; the scorer now reads tabs or commas and prints the tumor-only lines (D161).
+- ChromaDB is no longer used (B2, D165), so its telemetry setting is gone too. The old `ml/rag/chroma_db/` folder
+  (git-ignored) can be deleted by the owner.
+- Test hang (2026-12-23): a backend run hung for over an hour because Docker Desktop lost its containers, images and
+  volumes mid-run (cause outside the repo; the local dev database is gone) and the test fixture connected with no
+  timeout. Fixed: `make_engine` has a 10 s connect timeout, the fixture stops the run with one line when PostgreSQL
+  does not answer, pytest-timeout gives every test 120 s, and a `real_llm` marker skips real-model tests unless
+  RUN_REAL_LLM=1. After `docker compose up -d`: 1291 passed, 6 skipped in 11 min on this laptop (no test over 44 s).
+  The 10 s connect timeout, the 120 s test limit and the "PostgreSQL does not answer" stop stay (owner, 2026-12-23).
+- Postgres password rotated (owner's request, 2026-12-23): a new random password (`secrets.token_urlsafe(32)`) written
+  into `.env` for `POSTGRES_PASSWORD` and the password part of `DATABASE_URL`, never printed; then
+  `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
+  come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
+- Found while rotating: the `alembic heads` / `alembic history` crash, filed under "Separate fixes for later".
+- B1 real-model test (2026-12-23): `RUN_REAL_LLM=1 pytest tests/test_rag_llm.py -k real` failed on this laptop because
+  Ollama could not load llama3.1:8b: "unable to allocate CPU_REPACK buffer" of 3.4 GB with 3.1 GB of 15.8 GB free.
+  The embedding call passed; the client turned the chat's HTTP 500 into "the local model replied with HTTP 500"
+  (LlmUnavailableError), which is what the D163 fallback catches. Run it again with more free memory (close other
+  programs or stop Docker Desktop for the run).
+- OS-level block for the report worker: not done, owner's decision (D165): the in-code guard is enough. Kept as a
+  note only. In an administrator
+  PowerShell, block outbound traffic to every address except loopback for the Python that runs the worker:
+  `New-NetFirewallRule -DisplayName "NeuroScanAI worker: local only" -Direction Outbound -Action Block
+  -Program "<python.exe>" -RemoteAddress 0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff`.
+  Caveat: a uv or venv `python.exe` on Windows starts the base interpreter, so the rule must name the base
+  interpreter, and then it applies to every Python program run with it. A separate Python install for the worker
+  avoids that. Remove with `Remove-NetFirewallRule -DisplayName "NeuroScanAI worker: local only"`.
+- `ml/rag/.venv` also needs SQLAlchemy and pydantic now (in `requirements.txt`): the shared code imports the app's region
+  list from `app/inference/contract.py`. The backend gained `rank-bm25`; ChromaDB was dropped in B2 (D165) and left
+  `ml/rag/requirements.txt`.
+- Junk filter proposal (A4), per paragraph block before chunking, so useful text beside junk stays: 1120 blocks
+  (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
+  fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of
+  their text on average; what goes from them is page headers and affiliation lines.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -906,9 +1014,36 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - Every "who may upload, view, download, delete" check lives in one central module. Endpoints ask it
   and never compare roles themselves, so the account tiers below change only that module.
 
+## Notes for the SDS document
+
+Changes to the design the SDS must describe (the SDS itself is written outside this repository).
+
+- RAG library search (D165, 2026-12-23): ChromaDB is no longer used. `build_index.py` writes the chunks
+  (`chunks.jsonl`) and their embeddings (one vectors file holding the embedding model name and the chunk file's
+  fingerprint); the backend ranks the vectors by exact cosine similarity in numpy and merges that with BM25 keyword
+  ranking (Reciprocal Rank Fusion, at most 2 passages per paper). Reason: one file instead of a database, no ChromaDB
+  dependencies, exact search; same results on the rated test searches. Both files hold paper text and are built
+  locally, never committed.
+- Report format (D165): a report also has `background` (at most 2 general sentences from the library, each with its
+  source's title, year and page) and `source_details`; a fallback report is labelled.
+
+## Separate fixes for later
+
+Small known bugs outside the current step; each gets its own commit when picked up (owner, 2026-12-23: not now).
+
+- `alembic heads` and `alembic history` fail with "NameError: Can't invoke function 'f', as the proxy object has not
+  yet been established": `backend/migrations/versions/0006_reports.py` line 21 calls `op.f()` at import time
+  (`KIND = op.f("ck_stored_files_file_kind")`). `upgrade` and `current` work. Fix: build the names inside
+  `upgrade()`/`downgrade()` with the same resulting constraint names; check heads, history, and downgrade base then
+  upgrade head on a fresh database.
+
 ## Later improvements (after the core system works)
 
 Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
+
+- **Pituitary background passages** (D164, owner 2026-12-23): the weakest v2 list, two of its four passages rated 0
+  (chunk_0473, chunk_0461 in the 614-chunk index). Options: a better pituitary query, more general pituitary imaging
+  papers in the library. Any change is rated again with the same blind rules.
 
 - **Account tiers**:
   - Demo / student: instant sign-up, built-in sample scans only, no own uploads.

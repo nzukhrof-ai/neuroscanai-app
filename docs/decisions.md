@@ -1641,3 +1641,390 @@ IDs; the healthy slices (IXI) were resized to 512; evaluation ran in fp16 on a G
 Pillow 13.0.0 is the newest release and has no fix yet. The CI pip-audit step passes
 `--ignore-vuln CVE-2026-137940`. Recheck weekly; remove the ignore as soon as a fixed Pillow is released (then update
 the lock file to it). No other advisory is ignored.
+
+## Phase 3 step 4: RAG integration, part A (retrieval) (2026-12-23)
+
+**D161. The report search changes to v2, without the look-alike slot** (owner's decision).
+- Test (`ml/rag/strict_retrieval_test.py`, given by the owner with `retrieval_rated.csv` and `retrieval_card_map.json`):
+  the 28 retrieval questions and the report search of the 38 test cards, with the old search (v1, Ayesha's
+  `search_for_card`) and the proposed one (v2). Each passage was rated 2 (useful), 1 (partly) or 0 (not useful).
+- Rater: one independent rater (Claude in a chat, not a radiologist), blind to v1/v2. 145 (question or card search,
+  passage) pairs rated, 104 different chunks; the same chunk can get a different rating for a different question.
+- Scored once with `python strict_retrieval_test.py score retrieval_rated.csv`, rating rules unchanged; output in
+  `ml/rag/strict_retrieval_results.json`. Card scores are weighted by how many of the 38 cards use each search.
+
+  | Search | Cards | precision@4 | hit@4 | mean rating |
+  |---|---|---|---|---|
+  | v1 | 33 tumor cards | 0.167 | 0.667 | 0.917 |
+  | v2 | 33 tumor cards | 0.561 | 1.000 | 1.447 |
+  | v1 | all 38 | 0.145 | 0.579 | 0.796 |
+  | v2 | all 38 | 0.487 | 0.868 | 1.257 |
+  | questions (v1 search) | 28 | 0.196 | 0.607 | 0.750 |
+
+- The decision uses the 33 tumor cards: a no-tumor report gets no background (the prompt asks for none), so its
+  passages are never used.
+- v2: a richer query per tumor type (`TYPE_QUERY`), topics tumor type + who2021 + reporting + general, no anatomy topic
+  (lobe passages invite region words into the background, which must never name one).
+- The look-alike slot of v2 for uncertain cards is removed: in all 3 uncertain searches it returned a title page,
+  rated 0. Without it an uncertain card gets the same 4 passages as a certain card of its type, and those were rated.
+- Never add the tumor's side or region to a search query: the query depends only on the tumor type (and no tumor).
+- Honest limits: one rater, who is not a radiologist; v2 was designed after looking at v1's passages and was chosen on
+  the same items it was scored on, so 0.561 is not a held-out score. The junk-chunk filter (D164) changes the index
+  after this test, so passages that move up after it were never rated.
+- Scorer fixes, no change to the rating rules: it reads a comma- or tab-separated file (the rated file is
+  tab-separated), prints the tumor-cards-only lines, and its docstring says 28 questions (it said 29).
+- Credit: Ayesha Tariq built the RAG package (PR #19: index, hybrid search, prompt, checks, 38 test cards). The strict
+  retrieval test, the rating and the integration are by Zukhrof Naveed with Claude.
+
+**D162. The frozen prompt stays; the app writes its own fixed lines** (owner's decision).
+- `build_messages()` stays exactly as in PR #19 (fingerprint `5d3b76e0b6f6`, `ml/rag/PROMPT.md`), so the app's results
+  can be compared with Ayesha's 38-card run.
+- The prompt asks for "Uncertain, specialist review recommended." and, for every `cannot_verify` card, "The location
+  cannot be determined from a single image." (wrong for a 3D scan without recorded orientation). The app's code replaces
+  both with its own exact wording ("Uncertain — specialist review recommended"; the 3D sentence of the mock writer),
+  whatever the LLM wrote.
+
+**D163. Owner's answers for part B (integration)** (2026-12-23).
+- Fallback: when the LLM writer fails (Ollama down, timeout, invalid JSON after one retry) the mock writer writes the
+  report, labelled as a fallback, and never with the deliberate wrong side (D109). That fault stays only for tests and
+  the checker demo.
+- One copy of the code: search, prompt and checks move to `backend/app/rag/`; Ayesha's scripts in `ml/rag/` stay
+  runnable as thin wrappers that import it (credit and reproducibility).
+- No tumor: "No tumor detected by the model." at the end of Findings; "A normal result does not rule out small lesions
+  or lesions visible only on other sequences." and "Specialist review is required." in the Impression. Written by the
+  app, never by the LLM; no background.
+- The report process's "only the local Ollama" rule is enforced in Python (loopback-only host, socket guard). On
+  Windows an OS-level block needs an admin firewall rule: the steps are documented, nothing is changed on the system.
+- The 38-card run reports the raw LLM numbers and the final numbers after the app's rules separately; the time of a
+  second worker is measured.
+
+**D164. Junk paragraphs are dropped before chunking** (owner's OK 2026-12-23; index rebuilt the same day).
+- Why: in the strict retrieval test 50 of 112 question passages were useless (title pages, author and affiliation
+  lists, reference lists, table fragments, licence text). The existing "References" heading cut misses many reference
+  lists (headings that are not a block of their own, running headers like "Bink et al. Structured Reporting").
+- How (`junk_kind()` in `ml/rag/build_index.py`): each paragraph block is classified before chunking, not each chunk,
+  because a chunk often holds useful text and junk together (a conclusion followed by the first references, a page with
+  a licence footer); dropping whole chunks would lose the useful half. Signals per 100 words: citation patterns,
+  affiliation words, licence and declaration words, share of number-like tokens. Blocks of 60 words or more need
+  stronger evidence. Thresholds were set by looking at the passages; the ratings were only read to check that useful
+  passages survive (none was changed).
+- Effect: 1120 blocks dropped (22,446 words); 728 -> 668 chunks. The 27 passages rated useful keep 96% of their text.
+- `python build_index.py --junk-report` lists every kind with examples.
+- Chunk ids are renumbered by the rebuild, so a report stores each source's title, year and page, not only its id.
+- Rebuild: 40 papers, 728 -> 668 chunks (words per chunk min 121, average 415, max 585), 1120 blocks dropped as
+  proposed (reference 472, title/affiliation 254, table 244, licence/declaration 150).
+- Check after the rebuild (owner's request; no re-rating, ratings only read): every search that produced a passage
+  rated 2 was run again on the new index, and each rated-2 text was looked for in the new top 4 by text overlap (share
+  of its 8-word runs found in a new chunk, at least 0.5; ids changed).
+  - All 27 rated-2 passages are still in the index (26 of them with 0.6 or more of their text, most 0.99).
+  - v2 card search (the app's search; an uncertain card gets the same list): 4 of the 7 rated-2 passages are still in
+    the top 4. Each tumor type lost one: glioma chunk_0576 (now 5th), meningioma chunk_0572 (now 5th), pituitary
+    chunk_0534 (still 3rd in the keyword ranking, but two other chunks of the same paper now rank above it, and a paper
+    may fill at most 2 slots). Their slots went to passages never rated: glioma a general tumor-imaging page
+    ("Magnetic resonance imaging of primary adult brain tumors", p2); meningioma a figure caption (Dural masses p17,
+    names "left parietal region": a background sentence copying it would be dropped by the place-word check);
+    pituitary a methods/table passage and a treatment passage, and a third chunk once rated 0 or 1 moved up.
+  - All searches together: 20 of the 27 rated-2 passages are still in the top 4 of a search they were rated in. The 7
+    that dropped out: the 3 above and 4 from question searches (q06 chunk_0481, q12 chunk_0535, q15 chunk_0332, q25
+    chunk_0645; chunk_0534 also left q14). chunk_0482 left q07 but is still in the v2 meningioma list.
+  - In the rated v2 lists 7 of 12 tumor-card slots were rated 2 (certain cards). After the rebuild 4 of 12 are known
+    to be rated-2 texts and 4 are unrated, so the v2 precision@4 of 0.561 (D161) no longer describes the rebuilt index;
+    what it is now is not known without rating the new passages.
+  - The same check run on the old scripts and on the shared code of A5 gave identical output, so the move to
+    `backend/app/rag/` changed nothing in the search.
+- Owner's answer to the open question (2026-12-23): keep the filter, also drop figure and table captions, rebuild once,
+  and have the independent rater score the new card searches blind. Part B waits until that score is recorded here.
+- Captions (`JUNK_CAPTION`, checked after the other kinds so the 1120 blocks above keep their kind): a block that
+  starts with "Fig." / "Figure" / "Table" and a number, followed by caption punctuation, a capital letter or a panel
+  letter ("Figure 3.", "Fig. 5 Patient", "Fig. 4 a Sagittal", "Figures 1A-B. Five-year-old"). Most describe one
+  patient and name a side or lobe (the "left parietal region" caption in the v2 meningioma top 4). Body text that
+  starts with a reference and a lowercase verb ("Table 2 shows ...", "Figure 4 shows ...") is kept; 2-3 word stubs
+  ("Table 1. Continued") are page leftovers and stay as before.
+- Rebuild: 1503 blocks dropped (caption 383, reference 472, title/affiliation 254, table 244, licence/declaration
+  150; 40,845 words); 668 -> 614 chunks (words per chunk min 70, average 418, max 585). Chunk ids renumbered again.
+- Rated-2 passages (ratings only read, nothing rated): 23 of 27 are still in one new chunk with 0.5 or more of their
+  text. The 4 below lost their single-case caption text, as the rule intends: chunk_0481 (Meningioma_08 case
+  captions; 0.09 of its text left anywhere), chunk_0532 (0.49), chunk_0535 (0.36), chunk_0576 (0.57 across chunks,
+  0.49 in one). Ids are the rated (728-chunk) ids. The rater had rated these case-caption passages 2.
+- `python strict_retrieval_test.py run` on the rebuilt index first gave 156 rows (dc4185b4f83b), but its v2 was still
+  the A2 version with the look-alike slot and a no-tumor search. Before any rating (owner's request) the test's v2
+  became the app's own search: `search_card` imported from `backend/app/rag/search.py`, so the two cannot drift; v1
+  stays as the record. Run again: `retrieval_for_rating.csv`, 140 rows (112 question, 16 v1 card, 12 v2 card
+  passages; 102 chunks), fingerprint a92f1f733c1a. v2 gives no-tumor cards no passages (the app writes no
+  background), so its "all 38" line covers the 33 tumor cards. The card map now has keys `v1|<type>` and `v2|<type>`;
+  the A2 map for `retrieval_rated.csv` is in git history (26ed781).
+- Result (A7, 2026-12-23): rated blind by the same kind of independent rater (Claude in a chat, not a radiologist),
+  rules unchanged; `retrieval_rated.csv` replaces the A2 file (the A2 file is in git history, commit 14840f0). 140
+  rated rows (the same 140 rows and ids that went out; one text differs only by invisible characters), 102 chunks;
+  ratings 25 x 2, 61 x 1, 54 x 0. Scored once with `python strict_retrieval_test.py score retrieval_rated.csv`
+  (`ml/rag/strict_retrieval_results.json`, the A2 results are in git history).
+
+  | Search | Cards | precision@4 | hit@4 | mean rating | rated 0 |
+  |---|---|---|---|---|---|
+  | v1 | 33 tumor cards | 0.053 | 0.212 | 0.667 | |
+  | v2 (the app's search) | 33 tumor cards | 0.364 | 1.000 | 1.258 | 0.106 |
+  | v1 | all 38 | 0.046 | 0.184 | 0.579 | |
+  | questions (v1 search) | 28 | 0.179 | 0.464 | 0.795 | 43 of 112 (50 of 112 before the filters) |
+
+  v2's "all 38" line equals its tumor-only line (no-tumor cards get no passages). v2 lists: glioma 1, 1, 2, 2;
+  meningioma 1, 2, 1, 1; pituitary 0, 1, 2, 0.
+- Decision (owner, 2026-12-23): keep v2 and both filters (references / affiliations / licence / tables, and
+  captions).
+- Honest record: v2 precision@4 for the tumor cards fell from 0.561 (D161, before the filters) to 0.364; hit@4 stays
+  1.000, so every tumor type still gets at least one useful passage. Why: useful caption text was removed by design
+  (single-case captions name sides and lobes), and the passages that replaced it were mostly rated 1. The two numbers
+  come from two rating sessions: of the 12 v2 passages, 2 texts were also rated in A2 and got the same rating (1 and
+  0); the other 10 are new texts (chunk borders moved), so the change mostly reflects different passages, but
+  variation between sessions cannot be ruled out. v1 fell too (0.167 to 0.053). The limits of D161 still apply: one
+  rater, not a radiologist; v2 was designed on the items it was scored on.
+- Pituitary is the weakest list (two passages rated 0). Filed as a later improvement in `docs/progress.md`; no change
+  now.
+
+## Phase 3 step 4: RAG integration, part B (2026-12-23)
+
+**D165. Owner's answers to the Part B questions** (2026-12-23; the questions are in `docs/progress.md`).
+1. Background and sources (B3), approved. The report gains `background` (at most 2 sentences) and `source_details`
+   (id, title, year, page), empty for older reports. Shown as "Background from the reference library" under the
+   Impression; each background sentence shows its source (title, year, page). Extra rules:
+   - A background sentence must contain no side, hemisphere, lobe or region word. Every background sentence goes
+     through the same claim extractor as the report (`app/reports/claims.py`); one with any location claim is
+     dropped and logged (the kind of drop only, never the text), never shown.
+   - A no-tumor report has no background at all (only the fixed caution sentences of D163).
+   - How (B3): the extractor alone misses "cerebral hemispheres", "often bilateral" and "a lobe", so the check is
+     `names_place_word` (`app/reports/claims.py`): a location claim of the extractor, or any side, hemisphere, lobe,
+     region or midline word in any use. It also drops pituitary sentences that say "sellar"; that is the rule.
+     The page and the PDF add one line under the heading: "General knowledge about this tumor type, not a finding
+     about this scan. These sentences are not checked against the tumor outline."
+2. Fallback label (B4), approved: the stored report records `fallback` with a fixed reason code; the page and PDF
+   say "Written with fixed sentences because the local language model was not available." The fallback (mock)
+   writer is fixed now, since it stays as the fallback: for a 2D image it no longer says "A tumor is outlined in the
+   scan." but "A tumor is detected; no outline is available for a single 2D image."
+   - How (B4): the notice shown is titled "Written without the language model" and reads "The local language model
+     could not write this report, so it was written with fixed sentences from the scan result. It has no background
+     from the reference library." It covers every fallback reason (model not reachable, an invalid reply twice, a
+     report the app refused, the library missing or not matching), so it does not say only "not available".
+3. The app drops ChromaDB and ranks by exact cosine similarity in numpy (B2), approved. Reason: one file instead of a
+   database folder, no ChromaDB and its dependencies in the backend, and exact instead of approximate search; on the
+   614-chunk index it returns the same top 4 and the same 20 vector candidates in all 31 test searches (checked
+   read-only). Conditions:
+   - The vectors file stores the embedding model name and the fingerprint of the chunk file; the app refuses to load
+     it if either does not match.
+   - The vectors and chunk files hold paper text: git-ignored, never committed, built locally by `build_index.py`.
+   - CLAUDE.md's stack line says so, with the reason; the change is noted for the SDS document.
+4. B1 follow-up: a model name containing ":cloud" (an Ollama cloud model, which would send the prompt off the machine)
+   is refused at start-up and on every request, with a test. Ollama also names cloud models with a "-cloud" tag
+   ("gpt-oss:120b-cloud"), which ":cloud" alone misses, so a name whose tag (after the last colon) contains "cloud"
+   is refused too; a model whose base name only contains the word ("cloudy-model:7b") is not.
+5. Firewall rule: not done; the in-code guard is enough. Removed from the to-do list; the note stays.
+6. Real-model test: the owner limits Docker's memory and runs it later. The code never stops Docker.
+Then B2, B3, B4 in order, a commit and a checkpoint after each; stop and report before B5.
+
+**D166. Paper text removed from the history of `phase3-rag-integration`** (2026-12-23, approved by the owner).
+- Why: `ml/rag/retrieval_rated.csv` (committed in A1-A3 and A7) holds passages of the copyrighted papers in the
+  reference library, the same text that is never committed in `chunks.jsonl` and `vectors.npz` (D165). Untracking it
+  (commit "Keep the retrieval rating files out of git") left it in the branch history.
+- What: only this branch, which is not merged, has no pull request and no forks. Every commit since `main` was
+  rewritten with `git filter-branch --index-filter` so that `ml/rag/retrieval_rated*.csv`,
+  `ml/rag/retrieval_for_rating.csv` and `ml/rag/retrieval_card_map.json` (ids only, removed too for consistency)
+  never appear. Every other change, message, author and date is identical; this was checked commit by commit by
+  comparing each tree without those files. `main` and other branches were not touched.
+- Heads: old `8d871f3`, rewritten `53de654`; this record is the next commit on top. A local backup branch
+  `backup/rag-before-clean` (at `8d871f3`) is kept and never pushed. The files stay on the owner's disk, git-ignored.
+- Pushed once with `git push --force-with-lease origin phase3-rag-integration`. The remote branch had only reached
+  `8e62640` (A4-A5), so the passages of `5188009` (A1-A3) had been on GitHub; GitHub can keep unreferenced commits
+  reachable by their id for a while, which only GitHub support can purge.
+
+**D167. B6 real run of the 38 synthetic cards on the owner's laptop** (2026-12-23; full result in `docs/b6_real_run.md`).
+- How: every card through the app's own path (`make_writer` with `REPORT_WRITER=rag-report-1`, then `build_report` with
+  the default checker `mock-check-1`), prompt and rules unchanged (fingerprint 5d3b76e0b6f6), the app's 180 s limit per
+  model call. CPU only (Intel i5-8365U, no GPU), Ollama 0.40.25 on 127.0.0.1, `llama3.1:8b` and `nomic-embed-text`.
+  Script `ml/rag/real_run.py`; raw replies kept locally in `ml/rag/real_run/` (git-ignored).
+- Result: the B1 real-model test passed (32 s). 6 of 38 reports were written by the model (all 5 no-tumor cards and
+  1 of 33 tumor cards); 32 fell back to the labelled fixed sentences, all because the model call passed 180 s. No
+  retries. Of 20 sentences the model wrote in the 6 reports, 19 were kept; 2 background sentences were kept, each with
+  its source; 0 sentences were marked contradicted (over 6 model-written reports only).
+- One diagnostic call outside the run (c03 with a 900 s limit): a tumor card needs about 378 s here, so the 180 s limit
+  cannot be met on this laptop. Not done: changing the prompt, the rules or the limit to improve the numbers.
+- Noted, not changed: a no-tumor background sentence is removed without a drop-log entry (c20); a kept background
+  sentence can be medically too general ("Typically, gliomas are high-grade and aggressive tumors.", c01): the rules
+  check place words, format and citation, not truth.
+- Open for the owner: how to get tumor reports written in time (a longer limit, a faster machine or GPU, or a smaller
+  model, which would change D163), then run B6 again. The run summary waits for the owner's review before any push or PR.
+
+**D168. B6 follow-up: the timed run moves to a GPU laptop; timeout, keep-alive and the B6 findings** (2026-12-23,
+owner's decision).
+- Why: the slow speed in B6 (D167) is this laptop's CPU, not the app. The timed 38-card run is redone by Ayesha on her
+  laptop (RTX GPU, 4 GB) with `docs/ayesha_b6_run.md`; it is not run again here. `llama3.1:8b`, the prompt and the
+  rules stay as they are (fingerprint 5d3b76e0b6f6), apart from the points below.
+- `REPORT_LLM_TIMEOUT_S` default 180 -> 600 s (config and `.env.example`). Past it the report is still written with
+  the labelled fixed sentences.
+- Every request to Ollama sends `keep_alive` "30m"; the worker loads the report model once at start-up, in a
+  background thread so scans are not held up (`LocalOllama.warm`, `LlmReportWriter.warm`). The warm-up sends the
+  reports' `num_ctx`, because Ollama loads the model again when a request asks for another context size. A failed
+  warm-up is logged; the first report then waits for the model.
+- Context size, measured on the 614-chunk library: the longest tumor-card prompt is 3,275 tokens (c08, 15,096
+  characters; the shortest is 13,465 characters, c23), counted by Ollama with an 8,192 window so nothing could be cut.
+  The model's own limit is 131,072; the app sets `num_ctx` 4096 explicitly (unchanged). The longest of the 44 earlier
+  model replies is about 150 tokens, so prompt and reply fit with about 670 tokens to spare: `num_ctx` stays 4096 and
+  the fingerprint does not change. A larger window would also need more GPU memory, which a 4 GB card lacks.
+- Drop log: every dropped sentence is logged with its rule, kind only, never text. New: background in a report
+  without a tumor ("background: no tumor", plus "bad_id" for a passage the model never got, as in c20, or "no_id"),
+  and every background sentence past the second (before, only the first was logged).
+- Background support: a background sentence is kept only if at least 60% of its content words (4 letters or more,
+  stop words ignored) are in the passage it cites; otherwise it is dropped and logged "unsupported_background". The
+  check existed (PR #19) as "weak_support"; it is renamed and tested (a sentence "gliomas are high-grade and
+  aggressive" against a passage that does not say it is dropped; 60% exactly is kept).
+- Known limit, found while doing this: word overlap cannot see a qualifier moved into the claim. The c01 sentence
+  "Typically, gliomas are high-grade and aggressive tumors." has 5 of 5 content words in its passage (chunk_0043:
+  "high-grade gliomas (HGGs) are among the most aggressive ..."), so it is still kept. Not changed (the rules stay as
+  they are); a possible check, for the owner to decide: a qualifier written before the tumor word in the passage
+  ("high-grade gliomas") must stay before it in the sentence.
+- Every kept model sentence ends with a period: "!", ";", ":" or "," at the end becomes ".", a missing period is
+  added, a question is dropped ("not a valid sentence"). The app's uncertain label ("Uncertain — specialist review
+  recommended", CLAUDE.md wording) is not a model sentence and is left as it is.
+- Quick check here, once (not a timed run): c01 written by the model in 395.7 s (one call, 393.0 s), 8 sentences
+  kept, 2 background kept (the same two as in B6); c20 (no tumor) written by the model in 36.2 s, 2 kept, it wrote
+  no background this time. No fallback, no retry, 0 contradicted. Raw replies in `ml/rag/real_run/check/`
+  (git-ignored). The warm-up was skipped in this check (the run script's recording wrapper lacked `warm`; fixed and
+  then tested against the real Ollama: loaded, same context size, expiry 30 minutes ahead).
+
+**D169. Background must keep the passage's qualifiers and generalising words; the reply is capped** (2026-12-23,
+owner's decision on the D168 weak spot). No change to the prompt text or the model.
+- Qualifier rule: when the passage sentence a background sentence comes from writes a qualifier before a tumor word
+  ("high-grade gliomas", "atypical meningiomas", "large pituitary adenomas"), every mention of that tumor word in
+  the background sentence must have one of those qualifiers before it (at most two words between); otherwise the
+  sentence is dropped and logged "qualifier_lost". Qualifiers: high/low/lower/higher-grade, (WHO) grade 1-4 or I-IV,
+  atypical, anaplastic, malignant, benign, large, giant, small, pediatric, childhood, adult, recurrent, diffuse,
+  invasive, (non-)functioning, (hormone-)secreting, IDH-mutant, IDH-wildtype. Tumor words: glioma, glioblastoma,
+  astrocytoma, oligodendroglioma, meningioma, adenoma, macroadenoma, microadenoma (singular or plural). The PR #19
+  check (a qualifier of the source sentence missing from the background sentence) now logs the same name; it was
+  "lost_qualifier".
+- Which part of the passage: the source sentence (the passage sentence sharing the most content words; on a tie,
+  every tied sentence), not the whole passage. Checked on the test passage: with the whole passage, "Typically,
+  gliomas show heterogeneous enhancement." would be dropped although it copies the passage's first sentence,
+  because "low-grade gliomas" appears in its second. The tie rule was added because "gliomas show no enhancement"
+  matched both sentences equally and the first one, without "Some low-grade", was taken.
+- Generalising words (typically, usually, generally, commonly, often, most, all, always, never) are allowed in a
+  background sentence only if the cited passage uses the same word; otherwise dropped, logged "overgeneralised".
+  The opening "Typically" is not counted: the frozen prompt requires every background sentence to start with
+  "Typically" or "In general" (D162), so counting it would drop nearly every sentence. "Typically" later in the
+  sentence counts.
+- On the real passage (chunk_0043, local library): c01's "Typically, gliomas are high-grade and aggressive tumors."
+  is now dropped ("qualifier_lost"); "Typically, high-grade gliomas are among the most aggressive primary brain
+  tumors." is kept. A test checks both when the local library is present and skips otherwise (CI); synthetic tests
+  cover the rules everywhere. c01's second sentence ("In general, gliomas are difficult to treat ...") is still
+  kept: its source sentence says "these tumors", which refers back to high-grade gliomas; a word rule cannot
+  resolve "these".
+- num_predict 400 in the model options: the longest prompt (3,275 tokens, D168) plus 400 is 3,675, under num_ctx
+  4096. Replies so far are at most about 150 tokens; a reply cut at 400 would be invalid JSON, asked again once,
+  then the labelled fallback. Because the fingerprint covers the model options, it changes from 5d3b76e0b6f6 to
+  52d919ef151c (the prompt text is the same). A library built from other PDF copies could make a longer prompt; the
+  prompt length is not checked by the app.
+- Prompt length guard (owner, 2026-12-24): every prompt is counted before it is sent. Over 3,696 tokens (num_ctx 4096
+  minus num_predict 400, `MAX_PROMPT_TOKENS`) the lowest-ranked passage is left out and the prompt counted again,
+  as often as needed; each time the writer logs "prompt_trimmed" with the count (numbers only). A prompt that does not
+  fit even without passages, or cannot be counted, is never sent: the report falls back ("model_unavailable", the
+  existing label). Background may cite only passages that were sent; one citing a left-out passage is "bad_id".
+- How it is counted: Ollama has no counting endpoint, and letting the model read the prompt takes minutes on a CPU.
+  `app/rag/tokens.py` rebuilds the model's own tokenizer (byte-level BPE, "llama-bpe") from the vocabulary and merges
+  the local Ollama gives (`/api/show`, verbose; nothing of it is stored in the repo) and adds the llama3.1 chat
+  template's fixed tokens. No new package. It matches Ollama's own count exactly: c08 3,275 = 3,275, c20 401 = 401,
+  a short prompt with accents, symbols and blank lines 42 = 42 (opt-in test `test_the_count_is_ollamas_own`). Another
+  tokenizer or chat template is refused (not counted, not sent).
+- Correction to D168: counted in tokens, the longest of the 38 prompts is c16 with 3,311 (c08 is the longest in
+  characters, 3,275 tokens). With the rated library no prompt is trimmed.
+- `real_run.py` prints the library's chunk count and stops before running anything if it is not 614 (the rated
+  library, D164); it also records each card's prompt tokens as sent and the number of trims.
+
+**D167 addendum. B6 on Ayesha's GPU laptop** (2026-12-24, numbers from the owner). i7-12650H, RTX 3050 Ti 4 GB,
+llama3.1:8b split 58% CPU / 42% GPU, 2.8 of 4 GB VRAM used. 38 of 38 reports written by the model, 0 fallback,
+median 25 s per card. Her stored replies are not on the owner's laptop (her guide asked for `summary.json` only),
+so the offline re-check of D170 waits for her run folder.
+
+**D170. Rules after the review of Ayesha's 38 reports** (2026-12-24, owner's decision). No prompt or model change
+(fingerprint stays 52d919ef151c).
+1. Uncertain result (`uncertain` true): a model sentence that names the tumor type (glioma, glioblastoma,
+   meningioma, pituitary, adenoma) is dropped, logged "tumor type stated as fact (uncertain)", even a hedged one
+   ("The appearance suggests a glioma."), so that only the app's wording remains: "The appearance suggests a <type>
+   (model confidence N%)." in the findings and "The result suggests a <type>." in the impression, after the
+   uncertain label. Low confidence is never shown as final (CLAUDE.md). Tested on c07, c16, c21, c26, c34, c36.
+   A certain result keeps the model's type sentence.
+2. Background faithfulness:
+   a. Two-way match: a background sentence is kept only if one sentence of the cited passage holds at least 60% of
+      its content words and it holds at least 60% of that sentence's content words; else "loose_match". In
+      practice a background sentence must stay close to one source sentence: a short summary of a long sentence is
+      dropped (the D169 "faithful" summary of chunk_0043 is now dropped; the source sentence itself, opened with
+      "Typically," is kept).
+   b. Refers back: dropped when its source sentence (the passage sentence sharing the most content words; on a
+      tie, every tied one) contains these, this, such, those or they; "refers_back". The glioma "difficult to
+      treat" sentence ("these tumors ...") is dropped.
+   c. Subset to general: the qualifier rule (D169, "qualifier_lost") now also knows the narrowing words cystic,
+      solid, necrotic, hemorrhagic, calcified, (non-)enhancing, aggressive, multiple, residual, metastatic,
+      incidental, (a)symptomatic, and the general nouns tumor, lesion, neoplasm, mass beside the tumor types:
+      "cystic pituitary adenomas ..." -> "pituitary adenomas often present as cystic masses" is dropped (here also
+      "overgeneralised" for "often" when the passage lacks it, and "loose_match").
+   d. Place words (all checks that use them: background, 2D or unknown-orientation findings, no-tumor findings):
+      convexity/convexities, falx, falcine, tentorium/tentorial, skull base, sella/sellar, parasellar, suprasellar,
+      intrasellar, cavernous sinus, cerebellopontine, olfactory groove (c24's background is dropped).
+3. "pituitary" alone in a model sentence becomes "pituitary tumor" ("The tumor is a pituitary." -> "The tumor is a
+   pituitary tumor."); "pituitary adenoma", "pituitary gland" and similar stay.
+4. Duplicates: on a 2D image every model sentence about volume is dropped (the app adds "The volume cannot be
+   measured on a 2D image."); within a section, a model sentence that repeats an app sentence or an earlier
+   sentence (same words after leaving out words like "is", "seen", "present", "identified", or at least 75% of
+   words shared, never with a different number) is dropped, "duplicate"; the app's own sentence is kept.
+   "No tumor is seen." and "No tumor is present." both give way to the app's "No tumor detected by the model."
+5. `ml/rag/recheck_replies.py`: today's rules applied to the stored replies of a run, without the language model
+   (the search runs again with the embedding model; the query depends only on the tumor type). Per card: sentences
+   removed and added, rules, background before and after, contradicted. On the 6 model-written reports of the CPU
+   run (D167): all 6 change; both c01 background sentences dropped (loose_match + qualifier_lost; loose_match +
+   refers_back); the model's "No tumor is seen." dropped as a duplicate in the 5 no-tumor reports; 0 contradicted.
+   Ayesha's 38 replies: waiting for her run folder. `real_run.py` now stores each card's passage ids, and the
+   re-check warns if the search finds other ones.
+
+**D167 addendum 2. Ayesha's rerun with the D170 code** (2026-12-24, her run folder `ml/rag/real_run/gpu`, git-ignored).
+Same laptop. Settings as printed: fingerprint 52d919ef151c, timeout 600 s, num_ctx 4096, library 614 chunks, model
+warmed in 13.8 s. 38 of 38 written by the model, 0 fallback, 1 retry (invalid JSON once), median 25.4 s, slowest
+84.6 s, fastest 3.7 s, 15.6 min in all. Longest prompt 3,311 tokens, 0 trimmed. 229 model sentences, 136 kept,
+96 added by the app; 16 background sentences kept; 0 contradicted.
+
+**D171-RAG. Subject rule, "them", and "It"/"This" after a dropped sentence** (2026-12-24, owner's decision; "-RAG"
+because D171 onward is used on the 3D branch). No prompt or model change (fingerprint stays 52d919ef151c).
+Two of the 16 background sentences of the rerun were still unfaithful:
+- c16 "Typically, gliomas are high-grade gliomas (HGGs) that are among the most aggressive ...". Its source
+  sentence (chunk_0043) is about high-grade gliomas. D169's qualifier check passed it because it pools every
+  "glioma" of the sentence: the later "high-grade gliomas" covered the bare subject "gliomas".
+- c13, c29, c31, c32 "In general, pituitary adenomas often present as cystic masses, and approximately half of them
+  have a fluid-fluid level within the cyst, reflecting hemorrhage." Its source sentence in chunk_0447 (printed
+  locally, not copied here: paper text stays out of the repo) says that about half "of them" have a fluid-fluid
+  level; the sentence before it says that macroadenomas often present as cystic masses, in the paper's section on
+  one subtype (somatotroph adenomas). So the source is about macroadenomas of one subtype, and "them" points back to
+  them; it says nothing of pituitary adenomas in general. The refers-back list of D170 did not have "them".
+Rules (app/rag/checks.py, app/reports/llm_writer.py):
+1. Subject rule: the subject of a background sentence (the words before its first verb or frequency word, after
+   the last comma, without the opening "Typically,"/"In general,"; with no such word, the words up to a tumor word
+   among the first six) must have the same tumor word and the same qualifiers as the subject of its source sentence
+   (every tied best sentence); else "subject_mismatch". "Gliomas" for "high-grade gliomas", "pituitary adenomas"
+   for "macroadenomas" and "large high-grade gliomas" for "high-grade gliomas" are dropped. A source subject without
+   a tumor word ("Approximately half of them") is left to the refers-back rule. "X are <qualifier> X" ("gliomas are
+   high-grade gliomas") is dropped as "redefinition".
+2. Refers back also on them, their, it, its in the source sentence. The pituitary sentence is dropped
+   ("refers_back"); a version without the "half of them" part is dropped as "subject_mismatch".
+3. In findings and impression, a kept model sentence that opens with "It" or "This" right after a dropped sentence
+   is written about "The tumor": "It is located in the cerebellum." -> "The tumor is located in the cerebellum."
+   (also "This tumor/mass/lesion ...", and "This is/shows/suggests ..."). "This" + another noun ("This finding is
+   common.") cannot be rewritten safely and is dropped, logged "points to a dropped sentence"; so is any "It"/"This"
+   after a dropped sentence in a report without a tumor. The app's own "It involves the <region>." is unchanged: it
+   always follows the app's or a kept sentence about the tumor, and the CGVM tests and the page use that wording.
+4. `recheck_replies.py` now replays the passages the run sent (`passage_ids`) instead of searching again: the
+   pituitary search ranks chunk_0447 4th on Ayesha's GPU laptop and chunk_0461 on the owner's CPU (a near tie of
+   the embeddings on two machines), so a repeated search turned her pituitary sentence into a false "bad_id". With
+   her passages, the D170 code reproduces all 38 of her reports exactly (0 changes). Runs without `passage_ids`
+   are searched again as before.
+Re-check of her 38 replies with these rules: 6 change, 32 unchanged. c13, c29, c31, c32 lose the pituitary sentence
+(refers_back); c16 loses the high-grade-glioma sentence (redefinition, subject_mismatch); c26 "It is located in the
+cerebellum." (after the dropped "The tumor is a meningioma.", uncertain) becomes "The tumor is located in the
+cerebellum.". Background 16 -> 11: the meningioma sentence in 9 cards and "high-grade gliomas are among the most
+aggressive ..." in c05 and c11 stay; their subjects are the source's. 0 contradicted, 0 fallback.
+Limit: the subject is found with a word list, not a parser; a sentence whose verb is not in the list and has no
+tumor word near the start gets no subject check (the other checks still apply). In the text her model wrote, the
+en dash of "fluid-fluid" is U+FFFD (a replacement character); it does not change any check.

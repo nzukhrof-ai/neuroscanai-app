@@ -42,6 +42,8 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
       ],
       sources: [],
       model: "mock-report-1",
+      background: [],
+      source_details: [],
     },
     checks: {
       findings: [
@@ -83,6 +85,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     contradicted: "1 sentence in this report is contradicted by the tumor outline",
     test_fault:
       "The test model named the wrong side in this report on purpose, to show how a contradicted sentence looks. It is not a real error.",
+    fallback: null,
     test_model:
       "Made with a test model: result (mock-1), report text (mock-report-1), sentence check (mock-check-1). It has no medical meaning.",
     clinical_information: [
@@ -94,6 +97,9 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     uncertain: "Uncertain \u2014 specialist review recommended",
     verified_note:
       "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
+    background_title: "Background from the reference library",
+    background_note:
+      "General knowledge about this tumor type, not a finding about this scan. These sentences are not checked against the tumor outline.",
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: "2026-12-15T10:01:00Z",
     finished_at: "2026-12-15T10:01:05Z",
@@ -104,14 +110,14 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
 /** About a 2D image: no location claim anywhere, and the reason. */
 export function report2d(): ScanReport {
   const findings = [
-    "A tumor is outlined in the scan.",
+    "A tumor is detected; no outline is available for a single 2D image.",
     "The side and region of the tumor cannot be verified for this scan.",
     "The volume cannot be measured on a 2D image.",
     "The appearance suggests a glioma (model confidence 93%).",
   ];
   const impression = ["The result suggests a glioma.", "Review by a qualified specialist is required."];
   return reportOf({
-    report: { findings, impression, sources: [], model: "mock-report-1" },
+    report: { findings, impression, sources: [], model: "mock-report-1", background: [], source_details: [] },
     checks: { findings: findings.map(() => NO_CLAIM), impression: impression.map(() => NO_CLAIM) },
     clinical_information: [
       "No clinical information was provided.",

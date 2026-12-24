@@ -11,7 +11,8 @@ import { writeSeriesFolder } from "./support/synthetic-dicom";
 // From upload to PDF for real: browser, Caddy, API, worker, encryption. Creates two synthetic accounts
 // and a scan in the development database, so only when asked:
 //   $env:E2E_LIVE="1"; npx playwright test e2e/live-report.spec.ts
-// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed).
+// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed). Start the worker with
+// REPORT_WRITER=mock-report-1: the deliberate test mistake checked here comes only from the mock writer.
 
 test.skip(!process.env.E2E_LIVE, "live check: set E2E_LIVE=1 to run against the real API");
 

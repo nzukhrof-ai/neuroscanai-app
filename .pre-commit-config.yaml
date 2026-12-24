@@ -37,11 +37,13 @@ repos:
     rev: v0.17.6
     hooks:
       # ml/training holds the training scripts exactly as they were run on Kaggle and Colab (D154).
+      # ml/rag holds Ayesha's RAG scripts as written (PR #19); its shared code moves to backend/app/rag/,
+      # which is linted (D163).
       - id: ruff-check
         args: ["--fix"]
-        exclude: ^ml/training/
+        exclude: ^ml/(training|rag)/
       - id: ruff-format
-        exclude: ^ml/training/
+        exclude: ^ml/(training|rag)/
 
   # Tools that must use the project's own installed packages.
   - repo: local

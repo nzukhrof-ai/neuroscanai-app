@@ -25,6 +25,22 @@ GOOD: dict[str, Any] = {
 }
 
 
+DETAIL: dict[str, Any] = {"id": "chunk_0001", "title": "A review", "year": 2023, "page": 4}
+BACKGROUND: dict[str, Any] = {
+    "sources": ["chunk_0001"],
+    "background": [{"text": "Typically, gliomas enhance [chunk_0001].", "source": "chunk_0001"}],
+    "source_details": [DETAIL],
+}
+
+
+def with_detail(**changes: Any) -> dict[str, Any]:
+    return GOOD | BACKGROUND | {"source_details": [DETAIL | changes]}
+
+
+def with_background(*items: Any) -> dict[str, Any]:
+    return GOOD | BACKGROUND | {"background": list(items)}
+
+
 def contract_accepts(report: Any) -> bool:
     try:
         Report.model_validate_json(json.dumps(report))
@@ -50,6 +66,11 @@ ACCEPTED: list[Any] = [
     sentence("a" * 500),
     sentence("\U0001d400" * 500),  # counted as characters, not bytes
     sentence("The outlined volume is 24.1 ml, approx. 24 ml, or ≥ 20 cm³."),
+    GOOD | BACKGROUND,
+    GOOD | {"background": [], "source_details": []},
+    GOOD | BACKGROUND | {"background": []},  # details of a source without a background sentence
+    with_background(*BACKGROUND["background"] * 2),
+    with_detail(title="t" * 300, year=1900, page=10_000),
 ]
 REFUSED: list[Any] = [
     *(without(key) for key in GOOD),
@@ -72,6 +93,28 @@ REFUSED: list[Any] = [
     [GOOD],
     "text",
     None,
+    with_background(*BACKGROUND["background"] * 3),
+    with_background({"text": "Typically, gliomas enhance."}),
+    with_background({"source": "chunk_0001"}),
+    with_background({"text": "Typically, gliomas enhance.", "source": "chunk_0001", "page": 2}),
+    with_background({"text": "It enhances. It is large.", "source": "chunk_0001"}),
+    with_background({"text": "Typically, gliomas enhance.", "source": "a b"}),
+    with_background("Typically, gliomas enhance [chunk_0001]."),
+    GOOD | BACKGROUND | {"background": None},
+    GOOD | BACKGROUND | {"source_details": None},
+    *(with_detail(year=y) for y in (1899, 2101, "2023", True)),
+    *(with_detail(page=n) for n in (0, 10_001, "4")),
+    *(with_detail(title=t) for t in ("", " A", "A ", "A\nB", "t" * 301, 1)),
+    with_detail(extra="x"),
+    GOOD | BACKGROUND | {"source_details": [{k: v for k, v in DETAIL.items() if k != "page"}]},
+]
+# Rules across fields that only the app checks (the schema says so in its description).
+REFUSED_BY_THE_APP_ONLY: list[Any] = [
+    GOOD | BACKGROUND | {"source_details": []},  # a background sentence without its source
+    GOOD | BACKGROUND | {"sources": ["other"]},  # details of a source that is not listed
+    GOOD | BACKGROUND | {"source_details": [DETAIL, DETAIL]},  # listed twice
+    # JSON Schema counts 2023.0 as an integer; the strict contract wants a whole number written so.
+    with_detail(year=2023.0),
 ]
 
 
@@ -90,6 +133,12 @@ def test_both_accept(report: Any) -> None:
 def test_both_refuse(report: Any) -> None:
     assert not contract_accepts(report)
     assert list(check_report.problems(report)) != []
+
+
+@pytest.mark.parametrize("report", REFUSED_BY_THE_APP_ONLY)
+def test_the_app_refuses_what_the_schema_cannot_express(report: Any) -> None:
+    assert not contract_accepts(report)
+    assert list(check_report.problems(report)) == []
 
 
 def test_both_refuse_the_same_characters() -> None:

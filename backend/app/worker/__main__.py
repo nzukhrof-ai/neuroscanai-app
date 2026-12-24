@@ -2,7 +2,8 @@
 
 At start-up it starts its inference process and loads the real 2D models once (D152). That takes
 20 seconds or more; if the models cannot be loaded, the log says why and 2D scans fail with
-"model not available" (3D scans still run on the mock).
+"model not available" (3D scans still run on the mock). With the local-model report writer it also
+asks Ollama, in the background, to load the report model and keep it loaded (D168).
 
 Takes one job at a time from the Redis queues: scans to analyse (app/worker/process.py), then
 reports to write (app/worker/report_job.py). Sweeps at
@@ -12,6 +13,7 @@ only, never by anything from the file.
 """
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 
@@ -22,6 +24,9 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import RedisContext
 from app.db.session import get_sessionmaker
+from app.reports.interfaces import ReportWriter
+from app.reports.llm_writer import LlmReportWriter
+from app.reports.registry import make_writer
 from app.services import job_queue
 from app.services.storage import FileStore
 from app.worker.inference_client import InferenceService, TwoDAnalysis
@@ -44,6 +49,7 @@ def run_job(
     *,
     queue: str,
     raw: str,
+    writer: ReportWriter,
     two_d: TwoDAnalysis | None = None,
 ) -> None:
     """One job from one of the two queues. Never raises: one bad job must not stop the worker, and
@@ -55,7 +61,7 @@ def run_job(
         return
     try:
         if is_report:
-            process_report(db, store, job_id)
+            process_report(db, store, job_id, writer=writer)
         else:
             process_scan(
                 db,
@@ -86,8 +92,14 @@ def main() -> None:
     logger.info("worker started; storage %s", settings.storage_dir)
     two_d = InferenceService(settings.gate2_model_dir, settings.cls4_model_dir)
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
+    # One writer for every report; the library opens with the first report (reports/registry.py).
+    writer = make_writer(settings)
+    logger.info("report writer: %s", writer.name)
+    if isinstance(writer, LlmReportWriter):
+        # Load the local model once, in the background, so scans are not held up (D168).
+        threading.Thread(target=writer.warm, name="warm-report-model", daemon=True).start()
     try:
-        _loop(sessions, store, redis, settings, queues, two_d)
+        _loop(sessions, store, redis, settings, queues, two_d, writer)
     finally:
         two_d.close()
 
@@ -99,6 +111,7 @@ def _loop(
     settings: Settings,
     queues: list[str],
     two_d: TwoDAnalysis,
+    writer: ReportWriter,
 ) -> None:
     last_sweep = 0.0
     while True:
@@ -115,7 +128,16 @@ def _loop(
         if item is None:
             continue
         with sessions() as db:
-            run_job(db, store, redis, settings, queue=str(item[0]), raw=str(item[1]), two_d=two_d)
+            run_job(
+                db,
+                store,
+                redis,
+                settings,
+                queue=str(item[0]),
+                raw=str(item[1]),
+                writer=writer,
+                two_d=two_d,
+            )
 
 
 if __name__ == "__main__":

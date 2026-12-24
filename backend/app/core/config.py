@@ -65,6 +65,42 @@ class Settings(BaseSettings):
     # "model not available"; there is no fallback to the mock.
     gate2_model_dir: Path | None = None
     cls4_model_dir: Path | None = None
+    # Who writes the report text (B5): "rag-report-1", the local LLM with the reference library,
+    # labelled fixed sentences when it is not available; or "mock-report-1", the test writer.
+    report_writer: Literal["rag-report-1", "mock-report-1"] = "rag-report-1"
+    # The local LLM (Phase 3, D163). Only a loopback address is accepted: no prompt or report
+    # leaves this machine (app/rag/llm.py). The models are pulled with `ollama pull`.
+    ollama_host: str = "http://127.0.0.1:11434"
+    report_llm_model: str = Field(default="llama3.1:8b", min_length=1, max_length=64)
+    embed_model: str = Field(default="nomic-embed-text", min_length=1, max_length=64)
+    # One report call (D168). A tumor card took about 380 s on a laptop CPU (D167) and about 20 s
+    # on a 4 GB laptop GPU; past this limit the report is written with labelled fixed sentences.
+    report_llm_timeout_s: float = Field(default=600.0, gt=0, le=1800)
+    # The reference library index from ml/rag/build_index.py: chunks.jsonl and vectors.npz (D165).
+    # Holds paper text: git-ignored, built locally. A relative path is taken from the repo root.
+    rag_index_dir: Path = REPO_ROOT / "ml" / "rag"
+
+    @field_validator("rag_index_dir", mode="before")
+    @classmethod
+    def _rag_index_dir_from_repo_root(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return REPO_ROOT / "ml" / "rag"
+        path = Path(str(value))
+        return path if path.is_absolute() else REPO_ROOT / path
+
+    @field_validator("ollama_host")
+    @classmethod
+    def _local_ollama_only(cls, value: str) -> str:
+        from app.rag.llm import check_local_host
+
+        return check_local_host(value)
+
+    @field_validator("report_llm_model", "embed_model")
+    @classmethod
+    def _no_cloud_model(cls, value: str) -> str:
+        from app.rag.llm import check_local_model
+
+        return check_local_model(value)
 
     @field_validator("session_secret")
     @classmethod

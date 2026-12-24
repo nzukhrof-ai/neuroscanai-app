@@ -417,14 +417,17 @@ One report per result, written by the worker in the background from the facts ca
 another user's scan answers 404 `Scan not found.`
 
 ### The report format
-What every report writer returns: the mock now, the RAG package and the local LLM in Phase 3 (D106). Exactly
-these four keys; anything else is refused and nothing is kept:
+What every report writer returns: the mock now, the RAG package and the local LLM in Phase 3 (D106). These four
+keys, and the two of D165 (`background`, `source_details`), which may be left out and are then empty; anything else
+is refused and nothing is kept:
 ```json
 {
   "findings": ["A tumor is outlined in the left hemisphere.", "It involves the frontal lobe."],
   "impression": ["The result suggests a glioma.", "Review by a qualified specialist is required."],
   "sources": ["<chunk id>"],
-  "model": "<name>"
+  "model": "<name>",
+  "background": [{"text": "Typically, gliomas show heterogeneous enhancement.", "source": "<chunk id>"}],
+  "source_details": [{"id": "<chunk id>", "title": "<paper title>", "year": 2023, "page": 4}]
 }
 ```
 | Key | Rules |
@@ -434,6 +437,8 @@ these four keys; anything else is refused and nothing is kept:
 | each item | **one sentence**, 1 to 500 characters, no line breaks, control characters or outer spaces. A second sentence in the same item (`.`, `!` or `?`, a space, a capital letter) is refused |
 | `sources` | 0 to 50 ids of the retrieved text chunks; letters, digits and `. _ : / # -`, up to 128 characters. The mock gives `[]` |
 | `model` | the writer's own registered name, up to 64 characters |
+| `background` | 0 to 2 general sentences from the reference library (D165), each `{"text": one sentence, "source": chunk id}`. They get no status and are shown as "Background from the reference library" under the Impression |
+| `source_details` | where listed sources come from: `{"id", "title" (1 to 300 characters, plain text), "year" (1900 to 2100), "page" (1 or more)}`. Each id must be in `sources` and appear once; every background sentence's `source` must have an entry |
 
 Rules for the text:
 - Regions are named as in the fixed list of `GET /scans/{id}` above. The list and the words the check looks for are
@@ -442,6 +447,9 @@ Rules for the text:
   in a sentence such as "left or right cannot be verified". Write "side" and "region".
 - Do not name an MRI sequence (T1, T2, FLAIR, contrast): nobody has said which one the scan is (D94).
 - The text is untrusted and always shown as plain text.
+- A background sentence names no side, hemisphere, lobe or region at all, in any use (D165): the claim extractor and a
+  word check (`names_place_word` in `backend/app/reports/claims.py`) refuse it. A report without a tumor has no
+  background.
 
 **Checking a file before plugging a writer in.** The same rules are a JSON Schema,
 `backend/app/reports/report.schema.json`. Copy it and `check_report.py` (same folder) anywhere, then:
@@ -473,7 +481,8 @@ answers with the present status, and starts over only after `failed`.
 {
   "status": "queued | processing | done | failed",
   "error": "text to show when failed, or null",
-  "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1"},
+  "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1",
+             "background": [], "source_details": []},
   "checks": {
     "findings": [{
       "status": "verified",
@@ -488,18 +497,23 @@ answers with the present status, and starts over only after `failed`.
   "checker": {"name": "mock-check-1", "mock": true},
   "contradicted": "1 sentence in this report is contradicted by the tumor outline, or null",
   "test_fault": "text to show, or null",
+  "fallback": "text to show, or null",
   "analyzer": {"name": "mock-1", "mock": true},
   "test_model": "which parts a test model made, or null when none",
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
+  "background_title": "Background from the reference library",
+  "background_note": "General knowledge about this tumor type, not a finding about this scan. ...",
   "disclaimer": "...",
   "created_at": "...", "finished_at": "... or null"
 }
 ```
 `report`, `checks`, `writer` and `checker` are null until the status is `done`. `checks` has one entry per sentence,
-in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always.
+in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always. When
+`report.background` is not empty, show `background_title`, `background_note`, and each sentence with the line
+"Source: <title>, <year>, page <page>." from its `source_details` entry.
 
 The status is about the claims of a sentence only: side and region, volume, size and midline crossing. With several claims
 the worst one wins: contradicted, then cannot verify, then verified (D115).
@@ -529,13 +543,18 @@ because the facts card does not hold them. Reports written before claims were st
 `test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
 side, always the same ones). It is not a real error, and must not be counted as one (D109).
 
+`fallback` is set when the local language model could not write the report (not reachable, an invalid reply twice, a
+report the app refused, or the reference library missing or not matching) and the fixed sentences of the mock writer were
+used instead, never with the deliberate mistake (D163, D165). The stored report keeps the reason and the writer details
+(language model, embedding model, prompt fingerprint, seed); `test_model` then does not name the report text.
+
 404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
 report is in the audit log (`report.viewed`); polling an unfinished one is not.
 
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
-`test_fault` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
+`test_fault`, `fallback` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |

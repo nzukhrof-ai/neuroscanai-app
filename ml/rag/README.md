@@ -4,7 +4,7 @@ Turns a **facts card** (JSON from the models) into a short radiology-style repor
 The LLM sees only the facts card and the retrieved passages. It never sees the tumor mask. Only local models (Ollama) are used.
 
 ```
-facts card -> search query -> hybrid search (BM25 + vectors, ChromaDB) -> best 4 passages
+facts card -> search query -> hybrid search (BM25 + exact vector search in numpy, D165) -> best 4 passages
 -> local LLM (Ollama, llama3.1:8b) -> report JSON -> code checks and safety rules
 ```
 
@@ -13,17 +13,22 @@ facts card -> search query -> hybrid search (BM25 + vectors, ChromaDB) -> best 4
 | File | Purpose |
 | --- | --- |
 | `sources_library.csv` | the 40 library papers (title, link, license, year, topic, keep). **The PDFs are not in the repo (copyright).** |
-| `build_index.py` | read PDFs, chunk (300-500 words), embed, store in `chroma_db/` and `chunks.jsonl` |
-| `retrieve.py` | `retrieve(query, k=4, topics=None)`: BM25 + vector search merged by Reciprocal Rank Fusion, max 2 chunks per paper |
-| `generate_report.py` | prompt, local LLM call, checks, safety rules; runs the 4 starter cards or a cards file |
-| `PROMPT.md` | the frozen prompt, written out (fingerprint `5d3b76e0b6f6`) |
+| `build_index.py` | read PDFs, drop junk paragraphs (references, title and affiliation lines, table fragments, licence text; D164; `--junk-report` lists them), chunk (300-500 words; figure and table captions dropped too), embed, store in `chunks.jsonl` and `vectors.npz` |
+| `retrieve.py` | `retrieve(query, k=4, topics=None)`: BM25 + vector search merged by Reciprocal Rank Fusion, max 2 chunks per paper (the search code is in `backend/app/rag/search.py`) |
+| `generate_report.py` | local LLM call and the test runs; the card search, prompt and checks come from `backend/app/rag/`; runs the 4 starter cards or a cards file |
+| `PROMPT.md` | the frozen prompt, written out (fingerprint `52d919ef151c`; `5d3b76e0b6f6` before D169 added a 400-token reply cap) |
 | `make_cards.py` | makes the 38 test facts cards into `cards.json` (fixed seed) |
 | `cards.json` | the 38 test cards (c01-c38) |
 | `testset_reports/` | the 38 reports, one JSON per card (card, passage ids, raw model output, final report) |
 | `testset_summary.csv` | one row per card with the checks |
 | `test_retrieval.py`, `questions.csv` | 28 retrieval test questions (lenient topic check) |
+| `strict_retrieval_test.py`, `strict_retrieval_results.json` | the strict retrieval test: passages rated 0/1/2 blind, v1 versus v2 search (D161). The rating files (`retrieval_for_rating.csv`, `retrieval_rated*.csv`) and `retrieval_card_map.json` are kept locally and git-ignored: they hold paper text |
 | `extract_chapter.py` | cut one chapter out of a book PDF |
 | `requirements.txt` | Python packages |
+
+## Shared code (Phase 3)
+
+The card search (v2, D161), the frozen prompt (D162) and the checks moved to `backend/app/rag/`, shared with the app (D163). The scripts here import it, so they and the app always do the same thing. Results below are from before the move (search v1, unfiltered index) and stay as the record.
 
 ## Install
 
@@ -48,7 +53,7 @@ python build_index.py --dry-run     # reads and chunks only, shows chunks per pa
 python build_index.py               # embeds and stores (about 5-10 minutes)
 ```
 
-Expected: 40 papers, 728 chunks. `chroma_db/` and `chunks.jsonl` are rebuilt by this script and are not committed.
+Expected: 40 papers, 614 chunks. `chunks.jsonl` and `vectors.npz` hold paper text: rebuilt by this script, never committed. The app refuses a `vectors.npz` made with another embedding model or for another `chunks.jsonl` (D165). The old `chroma_db/` folder is no longer used.
 
 ## Run a report
 
@@ -92,7 +97,7 @@ Laptop: i7-12650H, 16 GB RAM, RTX 3050 Ti 4 GB. Ollama used about 3.6 GB RAM whi
 
 - The library is thin on normal-MRI text, the dural tail sign and abscess.
 - The search query depends only on the tumor type, so cards of the same type get the same passages.
-- The retrieval test is the lenient topic check; a strict test with a manual relevance rating is not done yet.
+- The strict retrieval test is done (docs/decisions.md D161): one rater, not a radiologist; the v2 search was chosen on the same items it was scored on.
 - Background sentences are not checked by hand against their passages yet.
 - Only llama3.1:8b was run on the full set (qwen2.5:7b tied on 4 starter cards).
 

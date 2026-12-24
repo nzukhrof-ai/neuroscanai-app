@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.inference.contract import FactsCard
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus
-from app.reports.contract import Checks, Report, SentenceStatus
+from app.reports.contract import Checks, Report, SentenceStatus, SourceDetail
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.schemas.scans import (
     DISCLAIMER,
@@ -29,6 +29,22 @@ TEST_FAULT_NOTICE = (
     "The test model named the wrong side in this report on purpose, to show how a contradicted "
     "sentence looks. It is not a real error."
 )
+FALLBACK_NOTICE = (
+    "The local language model could not write this report, so it was written with fixed sentences "
+    "from the scan result. It has no background from the reference library."
+)
+BACKGROUND_TITLE = "Background from the reference library"
+BACKGROUND_NOTE = (
+    "General knowledge about this tumor type, not a finding about this scan. "
+    "These sentences are not checked against the tumor outline."
+)
+
+
+def source_line(detail: SourceDetail) -> str:
+    """The source under a background sentence (D165); the page writes the same words."""
+    return f"Source: {detail.title}, {detail.year}, page {detail.page}."
+
+
 CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
 IMAGE_2D_NOTICE = "This is a single 2D image, so location cannot be verified."
 NO_CLINICAL_INFORMATION = "No clinical information was provided."
@@ -60,12 +76,15 @@ class ReportOut(BaseModel):
     checker: ModelOut | None
     contradicted: str | None
     test_fault: str | None
+    fallback: str | None
     analyzer: ModelOut
     test_model: str | None
     clinical_information: list[str]
     location_warning: str | None
     uncertain: str | None
     verified_note: str = VERIFIED_NOTE
+    background_title: str = BACKGROUND_TITLE
+    background_note: str = BACKGROUND_NOTE
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None
@@ -122,6 +141,7 @@ def report_out(opened: OpenedReport) -> ReportOut:
         checker=None,
         contradicted=None,
         test_fault=None,
+        fallback=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
         clinical_information=_clinical_information(scan.input_type, analysis.created_at),
@@ -138,7 +158,12 @@ def report_out(opened: OpenedReport) -> ReportOut:
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
         out.contradicted = _contradicted_warning(content.checks)
         out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
+        out.fallback = FALLBACK_NOTICE if content.fallback else None
     out.test_model = _test_model_notice(
-        [("result", out.analyzer), ("report text", out.writer), ("sentence check", out.checker)]
+        [
+            ("result", out.analyzer),
+            ("report text", None if out.fallback else out.writer),  # the fallback notice says it
+            ("sentence check", out.checker),
+        ]
     )
     return out

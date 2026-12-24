@@ -126,6 +126,41 @@ describe("a finished report", () => {
     expect(text).toContain(data.verified_note);
   });
 
+  it("shows the background under the impression with its note and each source (D165)", async () => {
+    const data = reportOf();
+    data.report!.sources = ["chunk_0001", "other#1"];
+    data.report!.background = [{ text: "Typically, gliomas show heterogeneous enhancement.", source: "chunk_0001" }];
+    data.report!.source_details = [{ id: "chunk_0001", title: "Glioma imaging review", year: 2023, page: 4 }];
+    open({ [CALL]: () => data });
+    const text = (await theReport()).textContent!;
+    const background = screen.getByRole("region", { name: data.background_title });
+    expect(within(background).getByText(data.background_note)).toBeDefined();
+    expect(within(background).getByText("Typically, gliomas show heterogeneous enhancement.")).toBeDefined();
+    expect(within(background).getByText("Source: Glioma imaging review, 2023, page 4.")).toBeDefined();
+    expect(text.indexOf("Impression")).toBeLessThan(text.indexOf(data.background_title));
+    expect(text.indexOf(data.background_title)).toBeLessThan(text.indexOf(data.disclaimer));
+    const sources = screen.getByRole("region", { name: "Sources" });
+    expect(within(sources).getByText("other#1")).toBeDefined();
+    expect(within(sources).queryByText("chunk_0001")).toBeNull();
+  });
+
+  it("shows no background part when there is none", async () => {
+    const data = reportOf();
+    open({ [CALL]: () => data });
+    await theReport();
+    expect(screen.queryByRole("region", { name: data.background_title })).toBeNull();
+    expect(screen.queryByText(data.background_note)).toBeNull();
+  });
+
+  it("says when the report was written without the language model", async () => {
+    const fallback =
+      "The local language model could not write this report, so it was written with fixed sentences from the scan result. It has no background from the reference library.";
+    open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, fallback }) });
+    await theReport();
+    const note = within(screen.getByText(fallback).closest("[role=note]") as HTMLElement);
+    expect(note.getByText("Written without the language model")).toBeDefined();
+  });
+
   it("shows no notice that does not apply", async () => {
     open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null }) });
     await theReport();

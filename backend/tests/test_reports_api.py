@@ -120,7 +120,7 @@ def queued(client: TestClient, db: Session, scan: Scan) -> uuid.UUID:
 
 
 def ask_and_write(client: TestClient, db: Session, store: FileStore, scan: Scan) -> ReportRecord:
-    process_report(db, store, queued(client, db, scan))
+    process_report(db, store, queued(client, db, scan), writer=MockReportWriter())
     return only_report(db)
 
 
@@ -150,10 +150,20 @@ def test_from_request_to_report(
     assert (waiting["status"], waiting["report"], waiting["checks"]) == ("queued", None, None)
     assert client.get(f"/scans/{scan.id}").json()["report"] == "queued"
 
-    process_report(db, store, record.id)
+    process_report(db, store, record.id, writer=MockReportWriter())
     body = client.get(f"/scans/{scan.id}/report").json()
     assert body["status"] == "done"
-    assert list(body["report"]) == ["findings", "impression", "sources", "model"]
+    assert list(body["report"]) == [
+        "findings",
+        "impression",
+        "sources",
+        "model",
+        "background",
+        "source_details",
+    ]
+    assert body["report"]["background"] == [] and body["report"]["source_details"] == []
+    assert body["background_title"] == "Background from the reference library"
+    assert body["background_note"].startswith("General knowledge about this tumor type")
     assert len(body["checks"]["findings"]) == len(body["report"]["findings"])
     assert len(body["checks"]["impression"]) == len(body["report"]["impression"])
     assert body["writer"] == {"name": "mock-report-1", "mock": True}
@@ -240,7 +250,7 @@ def test_asking_twice_makes_one_report(
     scan = finished_scan(db, store, user)
     report_id = queued(client, db, scan)
     assert client.post(f"/scans/{scan.id}/report").json() == {"status": "queued"}
-    process_report(db, store, report_id)
+    process_report(db, store, report_id, writer=MockReportWriter())
     assert client.post(f"/scans/{scan.id}/report").json() == {"status": "done"}
     assert len(jobs(redis)) == 1
 
@@ -334,7 +344,7 @@ def test_views_are_audited_but_polling_is_not(
     scan = finished_scan(db, store, user)
     report_id = queued(client, db, scan)
     client.get(f"/scans/{scan.id}/report")
-    process_report(db, store, report_id)
+    process_report(db, store, report_id, writer=MockReportWriter())
     client.get(f"/scans/{scan.id}/report")
     assert [name for name, _ in report_events(db)] == [
         "report.requested",
@@ -463,7 +473,8 @@ def test_the_checker_gets_the_mask_path_and_can_read_the_mask(
 ) -> None:
     """What the real check (CGVM) needs in Phase 3, without a change to the interface."""
     checker = RecordingChecker()
-    process_report(db, store, queued(client, db, finished_scan(db, store, user)), checker=checker)
+    report_id = queued(client, db, finished_scan(db, store, user))
+    process_report(db, store, report_id, writer=MockReportWriter(), checker=checker)
     (mask,) = checker.masks
     assert mask is not None
     assert mask.path.is_file()
@@ -476,7 +487,7 @@ def test_no_mask_without_a_tumor(
 ) -> None:
     checker = RecordingChecker()
     scan = finished_scan(db, store, user, card(label=TumorLabel.NO_TUMOR))
-    process_report(db, store, queued(client, db, scan), checker=checker)
+    process_report(db, store, queued(client, db, scan), checker=checker, writer=MockReportWriter())
     assert checker.masks == [None]
 
 
@@ -527,7 +538,7 @@ def test_a_missing_mask_fails_the_report(
     scan = finished_scan(db, store, user)
     store.delete(db, db.scalars(select(StoredFile).where(StoredFile.kind == FileKind.MASK)).one())
     db.commit()
-    process_report(db, store, queued(client, db, scan))
+    process_report(db, store, queued(client, db, scan), writer=MockReportWriter())
     assert only_report(db).error_code == ReportError.INVALID_REPORT
 
 
@@ -536,9 +547,10 @@ def test_a_report_is_written_only_once(
 ) -> None:
     record = ask_and_write(client, db, store, finished_scan(db, store, user))
     file_id = record.file_id
-    process_report(db, store, record.id)  # a duplicate job
+    process_report(db, store, record.id, writer=MockReportWriter())  # a duplicate job
     assert only_report(db).file_id == file_id
-    process_report(db, store, uuid.uuid4())  # a job for a report that is gone
+    gone = uuid.uuid4()  # a job for a report that is gone
+    process_report(db, store, gone, writer=MockReportWriter())
 
 
 class GivingUpWriter(MockReportWriter):
@@ -607,7 +619,9 @@ def test_the_worker_tells_the_two_queues_apart(
     scan_queue, report_queue = job_queue.queue_key(redis), job_queue.report_queue_key(redis)
 
     def run(queue: str, raw: str) -> None:
-        worker_main.run_job(db, store, redis, settings, queue=queue, raw=raw)
+        worker_main.run_job(
+            db, store, redis, settings, queue=queue, raw=raw, writer=MockReportWriter()
+        )
 
     run(scan_queue, job_queue.encode_job(scan_id))
     run(scan_queue, job_queue.encode_report_job(report_id))  # wrong queue: dropped

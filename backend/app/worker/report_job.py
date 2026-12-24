@@ -22,7 +22,7 @@ from app.core.time import utcnow
 from app.models import Analysis, FileKind, ReportRecord, ReportStatus, Scan
 from app.reports.build import InvalidReportError, build_report
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
-from app.reports.registry import CHECKERS, DEFAULT_CHECKER, DEFAULT_WRITER, WRITERS
+from app.reports.registry import CHECKERS, DEFAULT_CHECKER
 from app.schemas.scans import stored_card
 from app.services.audit import AuditEvent, record_event
 from app.services.scans import mask_of
@@ -95,12 +95,11 @@ def process_report(
     store: FileStore,
     report_id: uuid.UUID,
     *,
-    writer: ReportWriter | None = None,
+    writer: ReportWriter,
     checker: ReportChecker | None = None,
 ) -> None:
     if not _claim(db, report_id):
         return  # already taken by another worker, finished, or gone
-    writer = writer or WRITERS[DEFAULT_WRITER]()
     checker = checker or CHECKERS[DEFAULT_CHECKER]()
     row = db.execute(
         select(Analysis, Scan)
