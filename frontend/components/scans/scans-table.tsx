@@ -88,7 +88,7 @@ export function ScansTable({
                 <Result scan={scan} />
               </td>
               <td className={cn(CELL, "text-right")}>
-                {scan.status === "done" && scan.result ? `${percent(scan.result.confidence)}%` : ""}
+                {scan.status === "done" && typeof scan.result?.confidence === "number" ? `${percent(scan.result.confidence)}%` : ""}
               </td>
               <td className={CELL}>{scanKind(scan)}</td>
               <td className={CELL}>{scan.status === "done" ? <Report scan={scan} /> : null}</td>
@@ -119,6 +119,7 @@ export function ScansTable({
 
 /** Says so when any of these results came from a stand-in model (D85, D95). */
 export function testModelText(scans: ScanListItem[]): string | null {
-  const mock = scans.find((scan) => scan.analyzer?.mock);
-  return mock ? `Results in this list were made by a test model (${mock.analyzer!.name}). They have no medical meaning.` : null;
+  return scans.some((scan) => scan.analyzer?.mock)
+    ? "Results in this list were made by a test model. They have no medical meaning."
+    : null;
 }

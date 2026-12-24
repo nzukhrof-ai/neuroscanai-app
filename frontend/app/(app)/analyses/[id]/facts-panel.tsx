@@ -10,6 +10,7 @@ export function FactsPanel({
   orientationWarning,
   volumes = null,
   classification = null,
+  outlineArea = null,
 }: {
   facts: FactsCard;
   disclaimer: string;
@@ -19,11 +20,13 @@ export function FactsPanel({
   volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null;
   /** The most likely type and the runner-up in words (D175). */
   classification?: string | null;
+  /** The real 2D models: how much of the image is outlined, in percent (D186). */
+  outlineArea?: number | null;
 }) {
   const type = facts.tumor_type;
   if (!type) return null;
-  const confidence = percent(type.confidence);
-  const location = locationFacts(facts, volumes);
+  const confidence = type.confidence === null ? null : percent(type.confidence);
+  const location = locationFacts(facts, volumes, outlineArea);
 
   return (
     <Panel title="Result">
@@ -35,6 +38,9 @@ export function FactsPanel({
           {/* The line below says it when there is one. */}
           {type.uncertain && !classification ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
         </div>
+        {confidence === null ? (
+          <p className="text-13 text-text">There is no type and no confidence for this result.</p>
+        ) : (
         <div className="grid gap-1.5">
           <div className="flex justify-between text-13">
             <span className="text-muted">Model confidence</span>
@@ -55,6 +61,7 @@ export function FactsPanel({
             />
           </div>
         </div>
+        )}
         {classification ? (
           <p className="text-13 text-text" data-testid="classification">
             {classification}

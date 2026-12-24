@@ -49,17 +49,20 @@ function finishedScan() {
     burned_in_text_warning: null as string | null,
     orientation_warning: null as string | null,
     error: null as string | null,
+    refusal: null as "not_brain_mri" | "skull_stripped" | null,
+    test_banner: "Test version \u2014 report checking is simulated",
     facts: {
       input_type: "2d_image",
       is_brain_mri: true,
       tumor_present: true,
-      tumor_type: { label: "glioma", confidence: 0.93, uncertain: false },
+      tumor_type: { label: "glioma", confidence: 0.93 as number | null, uncertain: false },
       hemisphere: "cannot_verify" as string | null,
       regions: [] as string[],
       volume_ml: null as number | null,
       mask_file: "masks/00000000-0000-4000-8000-0000000000bb.nii.gz" as string | null,
     },
     uncertain: null as string | null,
+    uncertain_reason: null as string | null,
     analyzer: { name: "mock-1", mock: true } as AnalyzerInfo,
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: new Date().toISOString(),
@@ -285,6 +288,7 @@ export class FakeApi {
 
   /** Every API call, "METHOD /path", in order. */
   readonly calls: string[] = [];
+  readonly queries: string[] = [];
   readonly bodies: { call: string; body: unknown }[] = [];
 
   private setupStarted = false;
@@ -325,6 +329,7 @@ export class FakeApi {
     const path = new URL(request.url()).pathname;
     const call = `${request.method()} ${path}`;
     this.calls.push(call);
+    this.queries.push(new URL(request.url()).search);
     const reply = await this.answer(call, request);
     await route.fulfill({
       status: reply.status,
@@ -508,7 +513,7 @@ export class FakeApi {
       case "GET /scans/analyzer":
         return (
           this.session() ??
-          json(200, { image_2d: { name: "gate2-cls4-v1", mock: false }, volume_3d: { name: "mock-1", mock: true } })
+          json(200, { image_2d: { name: "gate2-cls4-seg2d-crop-v1", mock: false }, volume_3d: { name: "mock-1", mock: true } })
         );
 
       case `GET /scans/${SCAN_ID}`: {

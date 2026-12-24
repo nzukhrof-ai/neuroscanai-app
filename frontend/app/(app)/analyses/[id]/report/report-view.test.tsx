@@ -16,9 +16,11 @@ vi.mock("next/link", () => ({
 }));
 
 const ID = "00000000-0000-4000-8000-0000000000aa";
-const CALL = `GET /scans/${ID}/report`;
+// The dates in a report are written in this computer's time zone (D190).
+const TZ = `?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`;
+const CALL = `GET /scans/${ID}/report${TZ}`;
 const WRITE = `POST /scans/${ID}/report`;
-const PDF = `GET /scans/${ID}/report/pdf`;
+const PDF = `GET /scans/${ID}/report/pdf${TZ}`;
 
 function open(handlers: Record<string, Handler>, id = ID) {
   const api = fakeApi(handlers);
@@ -115,10 +117,10 @@ describe("a finished report", () => {
   });
 
   it("shows every notice before the text, and the disclaimer in the report itself", async () => {
-    const data = reportOf({ location_warning: "Why there is no side.", t2_warning: "The T2 is missing." });
+    const data = reportOf({ location_warning: "Why there is no side.", t2_warning: "The T2 is missing.", uncertain_reason: "The two checks disagree." });
     open({ [CALL]: () => data });
     const text = (await theReport()).textContent!;
-    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.location_warning, data.t2_warning]) {
+    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.uncertain_reason, data.test_model, data.location_warning, data.t2_warning]) {
       expect(text).toContain(notice!);
       expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Findings"));
     }
@@ -152,6 +154,16 @@ describe("a finished report", () => {
     expect(screen.queryByText(data.background_note)).toBeNull();
   });
 
+  it("says that the checking is simulated, until the real checker runs", async () => {
+    open({ [CALL]: () => reportOf() });
+    await theReport();
+    expect(screen.getByTestId("test-banner").textContent).toBe("Test version \u2014 report checking is simulated");
+    cleanup();
+    open({ [CALL]: () => reportOf({ test_banner: null }) });
+    await theReport();
+    expect(screen.queryByTestId("test-banner")).toBeNull();
+  });
+
   it("says when the report was written without the language model", async () => {
     const fallback =
       "The local language model could not write this report, so it was written with fixed sentences from the scan result. It has no background from the reference library.";
@@ -162,7 +174,7 @@ describe("a finished report", () => {
   });
 
   it("shows no notice that does not apply", async () => {
-    open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null }) });
+    open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, test_banner: null }) });
     await theReport();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();

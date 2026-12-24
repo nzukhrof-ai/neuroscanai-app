@@ -34,6 +34,36 @@ test("rejected and failed scans give the reason, no result and no image", async 
   await expect(page).toHaveURL(/\/analyses\/new$/);
 });
 
+test("a skull-stripped image: the reason and the image itself, no result and no outline", async ({ page, api }) => {
+  const error =
+    "This image appears skull-stripped. The 2D models were trained on images that include the skull. Please upload the 3D scan, or have a specialist review it.";
+  Object.assign(api.scan, { status: "rejected", error, refusal: "skull_stripped", facts: null, analyzer: null });
+  await page.goto(PAGE);
+  await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible();
+  await expect(page.getByText(error)).toBeVisible();
+  await expect(page.getByTestId("image-layer")).toBeVisible();
+  await expect(page.getByRole("main").getByText("Not a diagnosis", { exact: false })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Write report" })).toHaveCount(0);
+  expect(api.count(`GET /scans/${SCAN_ID}/mask`)).toBe(0);
+});
+
+test("a suspected tumor that could not be outlined: uncertain, no type, no confidence", async ({ page, api }) => {
+  const reason = "A tumor is suspected but could not be outlined, so its type cannot be determined.";
+  Object.assign(api.scan, { uncertain: "Uncertain \u2014 specialist review recommended", uncertain_reason: reason });
+  Object.assign(api.scan.facts, {
+    tumor_type: { label: "cannot_determine", confidence: null, uncertain: true },
+    mask_file: null,
+  });
+  await page.goto(PAGE);
+  await expect(page.getByTestId("tumor-type")).toHaveText("Tumor suspected, type not determined");
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(page.getByRole("meter")).toHaveCount(0);
+  await expect(page.getByTestId("image-layer")).toBeVisible();
+  await expect(page.getByTestId("mask-layer")).toHaveCount(0);
+  await expect(page.getByTestId("no-outline")).toBeVisible();
+});
+
 test("an address that is no scan id is not found, and never reaches the API", async ({ page, api }) => {
   await page.goto("/analyses/not-a-scan");
   await expect(page.getByRole("heading", { level: 1, name: "Scan not found" })).toBeVisible();

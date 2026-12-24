@@ -87,15 +87,17 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
       "The test model named the wrong side in this report on purpose, to show how a contradicted sentence looks. It is not a real error.",
     fallback: null,
     test_model:
-      "Made with a test model: result (mock-1), report text (mock-report-1), sentence check (mock-check-1). It has no medical meaning.",
+      "Made with a test model: result, report text. It has no medical meaning.",
+    test_banner: "Test version \u2014 report checking is simulated",
     clinical_information: [
       "No clinical information was provided.",
       "Scan type: 3D scan.",
-      "Analysed on 15 December 2026 (UTC).",
+      "Analysed on 15 December 2026, 10:00 (UTC).",
     ],
     t2_warning: null,
     location_warning: null,
     uncertain: "Uncertain \u2014 specialist review recommended",
+    uncertain_reason: null,
     verified_note:
       "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
     background_title: "Background from the reference library",
@@ -111,7 +113,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
 /** About a 2D image: no location claim anywhere, and the reason. */
 export function report2d(): ScanReport {
   const findings = [
-    "A tumor is detected; no outline is available for a single 2D image.",
+    "A tumor is outlined in the scan.",
     "The side and region of the tumor cannot be verified for this scan.",
     "The volume cannot be measured on a 2D image.",
     "The appearance suggests a glioma (model confidence 93%).",
@@ -123,7 +125,7 @@ export function report2d(): ScanReport {
     clinical_information: [
       "No clinical information was provided.",
       "Scan type: 2D image.",
-      "Analysed on 15 December 2026 (UTC).",
+      "Analysed on 15 December 2026, 10:00 (UTC).",
     ],
     location_warning: "This is a single 2D image, so location cannot be verified.",
     uncertain: null,

@@ -1034,7 +1034,7 @@ Steps, each committed and pushed:
 2. [x] Pipeline (`real2d/`): `segment.py`, `crop.py`, `skull_check.py`, `presence.py`, `predict.py`; label `cannot_determine` in the contract.
 3. [x] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
 4. [x] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
-5. [ ] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
+5. [x] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
 6. [ ] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
 
 ## Requirements for later milestones

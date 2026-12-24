@@ -69,7 +69,7 @@ async function signedIn(page: Page, theme: "light" | "dark") {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        image_2d: { name: "gate2-cls4-v1", mock: false },
+        image_2d: { name: "gate2-cls4-seg2d-crop-v1", mock: false },
         volume_3d: { name: "mock-1", mock: true },
       }),
     }),
@@ -94,7 +94,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(address);
       await settle(page);
       await expect(page.getByRole("table")).toBeVisible();
-      await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
+      await expect(page.getByText(/test model\./)).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
       if (name === "history") {
         await page.setViewportSize({ width: 390, height: 844 });

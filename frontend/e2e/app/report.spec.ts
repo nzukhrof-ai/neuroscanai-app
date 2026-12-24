@@ -26,6 +26,17 @@ test.beforeEach(({ api }) => {
 /** The page asks every 1.5 seconds and needs three answers: too close to the usual 5 seconds. */
 const WRITTEN = { timeout: 15_000 };
 
+test.describe("in Karachi", () => {
+  test.use({ timezoneId: "Asia/Karachi" });
+  test("the browser's time zone goes with the request, for the dates in the report", async ({ page, api }) => {
+    api.report = reportOf();
+    await page.goto(PAGE);
+    await expect(article(page)).toBeVisible();
+    await expect(page.getByText("Written 15 Dec 2026, 15:01")).toBeVisible();
+    expect(api.queries[api.calls.indexOf(`GET /scans/${SCAN_ID}/report`)]).toBe("?tz=Asia%2FKarachi");
+  });
+});
+
 test.describe("reading and downloading", () => {
   let press: (target: Locator) => Promise<void>;
   test.beforeEach(({ hasTouch }) => {
@@ -69,6 +80,7 @@ test.describe("reading and downloading", () => {
     for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.disclaimer]) {
       await expect(article(page).getByText(notice!)).toBeVisible();
     }
+    await expect(page.getByTestId("test-banner")).toHaveText("Test version \u2014 report checking is simulated");
   });
 
   test("a 2D image: the reason why no location is named, and no status on any sentence", async ({ page, api }) => {

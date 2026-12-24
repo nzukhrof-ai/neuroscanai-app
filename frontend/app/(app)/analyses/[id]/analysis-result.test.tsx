@@ -234,7 +234,7 @@ describe("a finished 2D scan", () => {
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
-  it("the trained 2D models: no outline, said plainly, and no model names on the page", async () => {
+  it("a 2D result from before outlines: said plainly, and no model names on the page", async () => {
     const files = [
       {
         model: "gate2-resnet18",
@@ -277,7 +277,7 @@ describe("a finished 2D scan", () => {
       ...FILES,
     });
     expect((await screen.findByTestId("no-outline")).textContent).toBe(
-      "No outline: 2D segmentation not available yet.",
+      "No outline: this result was made before 2D images were outlined. A new upload of the image is outlined.",
     );
     expect(
       await screen.findByRole("img", { name: "The uploaded scan" }),
@@ -291,6 +291,62 @@ describe("a finished 2D scan", () => {
     );
     expect(document.body.textContent).not.toMatch(/gate2|convnext|checksum|calibrat/i);
     expect(screen.queryByText("Test model")).toBeNull();
+  });
+
+  it("the trained 2D models: outline, its area, the type with its runner-up, no scores or names", async () => {
+    const analyzer = {
+      name: "gate2-cls4-seg2d-crop-v1",
+      mock: false,
+      files: [],
+      gate: { probability: 0.9991, threshold: 0.9976 },
+      classes: [
+        { label: "glioma" as const, probability: 0.9 },
+        { label: "meningioma" as const, probability: 0.08 },
+        { label: "pituitary" as const, probability: 0.02 },
+      ],
+      calibrated: true,
+      outline_area_percent: 2.46,
+    };
+    const banner = "Test version \u2014 report checking is simulated";
+    open({ [CALL]: () => scan({ analyzer, test_banner: banner }), ...FILES });
+    expect(await screen.findByRole("img", { name: /with the tumor outline/ })).toBeDefined();
+    expect(screen.getByRole("checkbox", { name: "Show tumor outline" })).toBeDefined();
+    expect(screen.getByText("Outlined area")).toBeDefined();
+    expect(screen.getByText("2.5% of the image")).toBeDefined();
+    expect(screen.getByTestId("classification").textContent).toBe(
+      "Most likely glioma (90%); meningioma also possible (8%).",
+    );
+    expect(screen.getByTestId("test-banner").textContent).toBe(banner);
+    expect(screen.queryByTestId("no-outline")).toBeNull();
+    expect(screen.queryByText("Test model")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/gate2|cls4|seg2d|0\.99|score/i);
+  });
+
+  it("a suspected tumor without an outline: no type, no confidence, and why", async () => {
+    const reason = "A tumor is suspected but could not be outlined, so its type cannot be determined.";
+    const { sent } = open({
+      [CALL]: () =>
+        scan({
+          analyzer: { name: "gate2-cls4-seg2d-crop-v1", mock: false, classes: [] },
+          uncertain: "Uncertain \u2014 specialist review recommended",
+          uncertain_reason: reason,
+          facts: {
+            ...FACTS,
+            mask_file: null,
+            tumor_type: { label: "cannot_determine", confidence: null, uncertain: true },
+          },
+        }),
+      ...FILES,
+    });
+    expect((await screen.findByTestId("tumor-type")).textContent).toBe("Tumor suspected, type not determined");
+    expect(screen.getByText(reason)).toBeDefined();
+    expect(screen.queryByRole("meter")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/NaN|null|0%/);
+    expect(screen.getByTestId("no-outline").textContent).toBe(
+      "No outline: the suspected tumor could not be outlined in this image.",
+    );
+    expect(screen.getByText(DISCLAIMER)).toBeDefined();
+    expect(sent(`${CALL}/mask`)).toHaveLength(0);
   });
 
   it("the real 3D models: both volumes, why no location, and no technical notes on the page", async () => {
@@ -866,7 +922,7 @@ describe("before and instead of a result", () => {
     );
   });
 
-  it("not confirmed as a brain MRI: the image and the score for review, no result", async () => {
+  it("not confirmed as a brain MRI: the image for review, no score, no result", async () => {
     const reason =
       "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
     const notBrain: FactsCard = {
@@ -887,7 +943,7 @@ describe("before and instead of a result", () => {
     };
     const { sent } = open({
       [CALL]: () =>
-        scan({ status: "rejected", error: reason, facts: notBrain, analyzer }),
+        scan({ status: "rejected", refusal: "not_brain_mri", error: reason, facts: notBrain, analyzer }),
       ...FILES,
     });
     expect(
@@ -897,9 +953,7 @@ describe("before and instead of a result", () => {
     expect(
       await screen.findByRole("img", { name: "The uploaded scan" }),
     ).toBeDefined();
-    expect(screen.getByTestId("gate-score").textContent).toBe(
-      "Brain MRI score 0.4237. A scan is accepted from 0.9976.",
-    );
+    expect(document.body.textContent).not.toMatch(/score|0\.42|0\.99|gate2/i);
     expect(
       screen.getByText(/a specialist should review the image/),
     ).toBeDefined();
@@ -908,6 +962,23 @@ describe("before and instead of a result", () => {
     expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
     expect(screen.queryByRole("button", { name: /anyway/i })).toBeNull(); // no "analyse anyway"
     expect(sent(`${CALL}/mask`)).toHaveLength(0);
+  });
+
+  it("skull-stripped: the reason and the image, no result", async () => {
+    const reason =
+      "This image appears skull-stripped. The 2D models were trained on images that include the skull. Please upload the 3D scan, or have a specialist review it.";
+    open({
+      [CALL]: () =>
+        scan({ status: "rejected", refusal: "skull_stripped", error: reason, facts: null, analyzer: null }),
+      ...FILES,
+    });
+    expect(await screen.findByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(reason);
+    expect(await screen.findByRole("img", { name: "The uploaded scan" })).toBeDefined();
+    expect(screen.queryByText(/1 in 125/)).toBeNull();
+    expect(screen.getByText("There is no result for this scan.")).toBeDefined();
+    expect(screen.getByText(DISCLAIMER)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
   });
 
   it("an unknown scan is not found; a strange address never reaches the API", async () => {

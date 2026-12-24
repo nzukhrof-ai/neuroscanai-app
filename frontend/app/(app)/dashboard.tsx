@@ -111,11 +111,11 @@ export function TestModelNotice({ analyzers }: { analyzers: AnalyzersInfo }) {
   const { image_2d: images, volume_3d: volumes } = analyzers;
   let text: string | null = null;
   if (images.mock && volumes.mock) {
-    text = `Analyses currently use a test model (${volumes.name}). Its results have no medical meaning.`;
+    text = `Analyses currently use a test model. Its results have no medical meaning.`;
   } else if (volumes.mock) {
-    text = `3D scans currently use a test model (${volumes.name}). Its results have no medical meaning. 2D images use the trained models.`;
+    text = `3D scans currently use a test model. Its results have no medical meaning. 2D images use the trained models.`;
   } else if (images.mock) {
-    text = `2D images currently use a test model (${images.name}). Its results have no medical meaning.`;
+    text = `2D images currently use a test model. Its results have no medical meaning.`;
   }
   if (!text) return null;
   return (

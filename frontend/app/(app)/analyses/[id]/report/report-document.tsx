@@ -126,6 +126,9 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
         {data.uncertain ? (
           <Alert tone="warning">
             <AlertTitle>{data.uncertain}</AlertTitle>
+            {data.uncertain_reason ? (
+              <AlertDescription className="text-text">{data.uncertain_reason}</AlertDescription>
+            ) : null}
           </Alert>
         ) : null}
         {data.t2_warning ? (

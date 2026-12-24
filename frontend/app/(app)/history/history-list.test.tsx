@@ -52,7 +52,7 @@ describe("history", () => {
       `/analyses/${ROWS[2]!.id}`,
       `/analyses/${ROWS[2]!.id}/report`,
     ]);
-    expect(screen.getByText(/made by a test model \(mock-1\)/)).toBeDefined();
+    expect(screen.getByText(/made by a test model\./)).toBeDefined();
     expect(screen.getByText("Showing 4 of 4")).toBeDefined();
   });
 

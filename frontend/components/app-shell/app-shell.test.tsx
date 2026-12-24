@@ -203,15 +203,15 @@ describe("pages", () => {
 
   it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {
     await renderShell(CLINICIAN, <Dashboard />);
-    const notice = (await screen.findByText(/test model \(mock-1\)/)).textContent;
+    const notice = (await screen.findByText(/test model\./)).textContent;
     expect(notice).toBe(
-      "3D scans currently use a test model (mock-1). Its results have no medical meaning. 2D images use the trained models.",
+      "3D scans currently use a test model. Its results have no medical meaning. 2D images use the trained models.",
     );
     cleanup();
 
     await renderShell(CLINICIAN, <Dashboard />, {}, { image_2d: MOCK, volume_3d: MOCK });
-    expect((await screen.findByText(/test model \(mock-1\)/)).textContent).toBe(
-      "Analyses currently use a test model (mock-1). Its results have no medical meaning.",
+    expect((await screen.findByText(/test model\./)).textContent).toBe(
+      "Analyses currently use a test model. Its results have no medical meaning.",
     );
     cleanup();
 
