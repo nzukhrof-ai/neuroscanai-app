@@ -74,6 +74,7 @@ logger = logging.getLogger(__name__)
 
 CHILD_MODULE = "app.worker.child"
 NO_T2 = "none"  # app.worker.child NO_T2: the study has no T2
+LOCATION_NO_T2 = "no_t2"  # app.schemas.scans LOCATION_NOTES: why there is no side or region
 STUDY_SEQUENCES = (MriSequence.T1C, MriSequence.T2)  # the files of a 3D study, in this order
 CHECKING_FILES = "checking_files"  # the first step the page shows (then the 3D process's steps)
 MASK_LABELS = frozenset({0, 1, 2})  # the real 3D mask: 1 tumor core, 2 edema (D145, D178)
@@ -335,6 +336,7 @@ def process_scan(
             return
         finding, model_name = report.finding, analyzer
     mask_id = uuid.uuid4() if mask is not None else None
+    t2_unusable = scan.study_3d and (not has_t2 or report.t2_empty)
     try:
         card = build_facts_card(
             report.input_type,
@@ -342,12 +344,16 @@ def process_scan(
             mask_id=mask_id,
             uncertain_threshold=uncertain_threshold,
             orientation_missing=report.orientation_missing,
+            t2_unusable=t2_unusable,
         )
     except InvalidFindingError:
         logger.warning("scan %s: the analyzer's finding broke the facts card contract", scan_id)
         _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
         return
 
+    if details is not None and t2_unusable and card.tumor_present:
+        # Not what the models measured: page, export and card must say the same (D184).
+        details = {**details, "location": {"verified": False, "reason": LOCATION_NO_T2}}
     scan.input_type = report.input_type
     scan.burned_in_text_warning = report.burned_in_text
     scan.orientation_missing = report.orientation_missing

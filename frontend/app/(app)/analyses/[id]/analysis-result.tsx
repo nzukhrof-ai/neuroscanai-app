@@ -240,7 +240,9 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
         <Alert tone="warning">
           <AlertTitle>{scan.uncertain}</AlertTitle>
           <AlertDescription className="text-text">
-            The model is not confident enough for this result to stand on its own.
+            {scan.study?.t2_warning
+              ? "Without a usable T2, this result cannot stand on its own."
+              : "The model is not confident enough for this result to stand on its own."}
           </AlertDescription>
         </Alert>
       ) : null}

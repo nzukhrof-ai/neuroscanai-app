@@ -10,12 +10,18 @@ import pytest
 from pypdf import PdfReader
 
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
-from app.models import InputType
+from app.models import InputType, T2State
 from app.reports import pdf
 from app.reports.contract import FallbackReason, Report
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
-from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE, UNCERTAIN_NOTICE
+from app.schemas.scans import (
+    DISCLAIMER,
+    NO_T2_LOCATION_NOTICE,
+    ORIENTATION_NOTICE,
+    T2_NOTICE,
+    UNCERTAIN_NOTICE,
+)
 from tests.make_report_samples import (
     SCAN_ID,
     checked,
@@ -82,6 +88,19 @@ def test_uncertain_is_at_the_top() -> None:
     first = pages(opened(facts, mock_report(facts)))[0]
     assert first.index(UNCERTAIN_NOTICE) < first.index("Clinical information")
     assert UNCERTAIN_NOTICE not in text_of(opened(sound_card(), mock_report(sound_card())))
+
+
+@pytest.mark.parametrize("state", [T2State.EMPTY, T2State.MISSING])
+def test_the_t2_warning_is_at_the_top(state: T2State) -> None:
+    facts = card(hemisphere=Hemisphere.CANNOT_VERIFY)
+    first = pages(opened(facts, mock_report(facts), study_t2=state))[0]
+    for notice in (T2_NOTICE, NO_T2_LOCATION_NOTICE):
+        assert first.index(notice) < first.index("Clinical information")
+
+
+def test_no_t2_warning_with_a_t2() -> None:
+    facts = sound_card()
+    assert T2_NOTICE not in text_of(opened(facts, mock_report(facts), study_t2=T2State.PRESENT))
 
 
 def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> None:

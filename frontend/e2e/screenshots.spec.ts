@@ -280,9 +280,7 @@ for (const theme of ["light", "dark"] as const) {
     },
     "analysis-result-3d-study-no-t2": (api) => {
       api.scan.burned_in_text_warning = null;
-      const { scan } = api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
-      scan.study!.sequences = ["t1c"];
-      scan.study!.t2_warning = "T2 is empty or missing; the outline may be less accurate.";
+      api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoT2();
     },
     "analysis-waiting-3d-study": ({ scan }) => {
       scan.status = "processing";
@@ -324,7 +322,7 @@ for (const theme of ["light", "dark"] as const) {
       if (api.scan.status === "rejected") await expect(page.getByText("Scan not accepted").last()).toBeVisible();
       else if (api.scan.status === "processing") await expect(page.getByRole("timer")).toBeVisible();
       else await expect(page.getByTestId(api.scanMask ? "mask-layer" : "image-layer")).toBeVisible();
-      if (name.endsWith("-t2")) {
+      if (name === "analysis-result-3d-study-t2") {
         await page.getByRole("button", { name: "T2", exact: true }).click();
         await expect(page.getByRole("img", { name: /^T2, / })).toBeVisible();
         await page.mouse.click(5, 895); // no focus ring in the picture

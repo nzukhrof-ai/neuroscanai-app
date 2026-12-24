@@ -398,7 +398,7 @@ For the real 3D models (D178) `gate` is null (no image gate for 3D, D183) and th
 {"segmentation": {"setting": "B", "description": "2 folds, left-right mirroring", "device": "cpu",
                   "note": "text to show when the GPU ran out of memory and the CPU ran the scan, or null"},
  "volumes": {"tumor_core_ml": 44.3, "whole_tumor_ml": 57.6},
- "location_note": "text to show when side and regions cannot be verified because the scan is not on the atlas grid, or null"}
+ "location_note": "text to show when side and regions cannot be verified because the scan is not on the atlas grid or its T2 is empty or missing, or null"}
 ```
 Real models of both kinds also give every class with its probability, most likely first, for the line "Most likely glioma
 (62%); meningioma also possible (30%)." (D175, D179):
@@ -435,9 +435,10 @@ brain MRI. Every key is always present (D69):
 | Labels | `glioma`, `meningioma`, `pituitary`, `no_tumor` |
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
-| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor` |
+| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor`; always true for a 3D study with an empty or missing T2 (D184) |
 | 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is null too, as there is no 2D outline yet (D155) |
 | 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
+| 3D study with an empty or missing T2 | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays; `uncertain` is true (D184) |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 
@@ -561,6 +562,7 @@ answers with the present status, and starts over only after `failed`.
   "analyzer": {"name": "mock-1", "mock": true},
   "test_model": "which parts a test model made, or null when none",
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
+  "t2_warning": "T2 is empty or missing; the outline may be less accurate., or null",
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
@@ -614,7 +616,7 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
-`test_fault`, `fallback` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
+`test_fault`, `fallback`, `t2_warning` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |

@@ -181,6 +181,8 @@ export interface ScanReport {
   fallback: string | null;
   test_model: string | null;
   clinical_information: string[];
+  /** Set when the study was analysed with an empty T2, or without one (D184). */
+  t2_warning: string | null;
   location_warning: string | null;
   uncertain: string | null;
   verified_note: string;

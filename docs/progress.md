@@ -943,7 +943,7 @@ Agreed answers (owner, 2026-12-24): see D171.
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done: `cba7e83` (D177) |
 | 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done: `7e95fc4` (D178), not pushed. Reviewed by the owner |
 | 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Done (D179), not pushed; waiting for the owner's design review |
-| 5 CI tests with synthetic volumes; local check on six cases (3 fold-0 validation, 3 locked test); 3D gate trial; docs | Done (D180 to D183); waiting for the owner's review |
+| 5 CI tests with synthetic volumes; local check on six cases (3 fold-0 validation, 3 locked test); 3D gate trial; docs | Done: `3646233` (D180 to D183), reviewed by the owner; answers: D184 |
 
 Step 1 notes:
 - Settings `SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` (in `.env.example`, empty). After pulling: `uv sync` in `backend/`, set
@@ -1006,15 +1006,22 @@ Step 5 notes (D180 to D183):
 - A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page.
 - No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page says the app cannot check for a brain.
 - A `.nii.gz` that unpacks to at most 128 MB may pass the zip-bomb ratio (an all-zero T2 needs it).
-- Six real cases (table in D182): type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
+- Six real cases (table in D182), a functional check and not an evaluation: type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
   PIT_101 has an outline of the right size mostly in the wrong place (Dice 0.335).
 - Tests: backend 1714 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before; run as two halves, each on its own
   test database); frontend 326 unit and 71 browser tests passed. Do not run the suites together on this laptop: test
   processes crashed under the load, and the unit tests had to be run again.
 - Not done: a real study through the browser, worker and page together; the cases ran through the same cleaning and
-  analysis code, but without upload, database or page. No screenshot yet of the page with the T2 warning.
-- Open, for the owner: what the page says, or leaves out, when there is no T2 (D182); the T2 warning in the report and
-  its PDF (D181).
+  analysis code, but without upload, database or page.
+
+After the step 5 review (D184):
+- Without a usable T2: no side, no regions, always "Uncertain"; the volumes stay. The T2 warning is in the report and its PDF.
+- Known weak spots of the 3D models: PIT_101 (outline mostly in the wrong place, right volume) and MEN_01431_000 (wrong type at 0.793, so
+  not marked uncertain). Nothing on the page can tell the user about either.
+- **Planned: a larger evaluation on the locked test set, on a GPU** (end to end: nnU-Net's outline, then the classifier). Only that gives
+  figures that may be quoted; it also measures the calibration with nnU-Net's outlines (D180).
+- Tests: backend 1727 passed, 9 skipped (as before); frontend 326 unit and 71 browser tests passed.
+- Screenshots: `docs/screenshots/analysis-result-3d-study-no-t2-light.png` and `-dark.png` (synthetic head).
 
 ## Requirements for later milestones
 

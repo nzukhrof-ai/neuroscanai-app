@@ -55,6 +55,7 @@ def _build(
     two_d: bool = False,
     threshold: float = 0.7,
     orientation_missing: bool = False,
+    t2_unusable: bool = False,
 ) -> FactsCard:
     return build_facts_card(
         InputType.IMAGE_2D if two_d else InputType.VOLUME_3D,
@@ -62,10 +63,29 @@ def _build(
         mask_id=MASK_ID if mask else None,
         uncertain_threshold=threshold,
         orientation_missing=orientation_missing,
+        t2_unusable=t2_unusable,
     )
 
 
 # ---------------------------------------------------------------- building the card
+
+
+def test_without_a_t2_there_is_no_location_and_the_type_is_uncertain() -> None:
+    """D184: also at a high confidence; the volume and the outline stay."""
+    card = _build(GLIOMA, t2_unusable=True)
+    assert card.model_dump(mode="json") == TUMOR_CARD | {
+        "tumor_type": {"label": "glioma", "confidence": 0.93, "uncertain": True},
+        "hemisphere": "cannot_verify",
+        "regions": [],
+    }
+
+
+def test_no_tumor_without_a_t2_is_uncertain_too() -> None:
+    finding = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.97)
+    card = _build(finding, mask=False, t2_unusable=True)
+    assert card.tumor_type is not None
+    assert card.tumor_type.uncertain is True
+    assert (card.hemisphere, card.regions, card.volume_ml) == (None, [], None)
 
 
 def test_a_tumor_gives_the_card_from_claude_md() -> None:

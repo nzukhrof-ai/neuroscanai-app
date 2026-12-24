@@ -1063,6 +1063,12 @@ def test_a_study_without_a_t2_is_analysed_with_zeros_and_marked(
     details = audit_events(db)[-1].details
     assert details is not None
     assert details["t2"] == "missing"
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], 24.1)
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": True}
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_details is not None
+    assert analysis.model_details["location"] == {"verified": False, "reason": "no_t2"}
 
 
 def test_an_empty_t2_is_analysed_with_zeros_and_marked(
@@ -1080,6 +1086,12 @@ def test_an_empty_t2_is_analysed_with_zeros_and_marked(
     details = audit_events(db)[-1].details
     assert details is not None
     assert details["t2"] == "empty"
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], 24.1)
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": True}
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.model_details is not None
+    assert analysis.model_details["location"] == {"verified": False, "reason": "no_t2"}
 
 
 def test_a_full_t2_is_marked_present_and_not_in_the_audit_details(
@@ -1090,6 +1102,9 @@ def test_a_full_t2_is_marked_present_and_not_in_the_audit_details(
     db.refresh(scan)
     assert scan.study_t2 is T2State.PRESENT
     assert "t2" not in (audit_events(db)[-1].details or {})
+    card = _card(db, scan)
+    assert (card["hemisphere"], card["regions"]) == ("left", ["frontal lobe"])
+    assert card["tumor_type"] == {"label": "glioma", "confidence": 0.93, "uncertain": False}
 
 
 @pytest.mark.parametrize("t2_empty", [False, True])

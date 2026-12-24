@@ -31,6 +31,7 @@ from app.models import (
     Scan,
     ScanStatus,
     StoredFile,
+    T2State,
     UploadFormat,
     User,
 )
@@ -38,7 +39,13 @@ from app.reports.contract import Checks, Report
 from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
-from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE, UNCERTAIN_NOTICE
+from app.schemas.scans import (
+    DISCLAIMER,
+    NO_T2_LOCATION_NOTICE,
+    ORIENTATION_NOTICE,
+    T2_NOTICE,
+    UNCERTAIN_NOTICE,
+)
 from app.services import job_queue
 from app.services import reports as report_service
 from app.services.storage import FileStore
@@ -176,6 +183,7 @@ def test_from_request_to_report(
         "Scan type: 3D scan.",
     ]
     assert (body["test_fault"], body["error"], body["location_warning"]) == (None, None, None)
+    assert body["t2_warning"] is None
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
 
 
@@ -231,6 +239,29 @@ def test_the_reason_for_no_location_is_given(
     assert body["location_warning"] == warning
     statuses = {check["status"] for part in body["checks"].values() for check in part}
     assert "contradicted" not in statuses
+
+
+@pytest.mark.parametrize(
+    ("side", "reason"),
+    # A result from before D184 may still name a side: the warning is there, the reason is not.
+    [(Hemisphere.CANNOT_VERIFY, NO_T2_LOCATION_NOTICE), (Hemisphere.LEFT, None)],
+)
+@pytest.mark.parametrize("state", [T2State.EMPTY, T2State.MISSING])
+def test_a_study_without_a_usable_t2_is_warned_about(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    state: T2State,
+    side: Hemisphere,
+    reason: str | None,
+) -> None:
+    scan = finished_scan(db, store, user, card(hemisphere=side))
+    scan.study_t2 = state
+    db.commit()
+    assert ask_and_write(client, db, store, scan).status is ReportStatus.DONE
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert (body["t2_warning"], body["location_warning"]) == (T2_NOTICE, reason)
 
 
 def test_an_uncertain_result_says_so(

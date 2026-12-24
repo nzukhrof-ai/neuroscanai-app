@@ -644,11 +644,14 @@ describe("a finished 3D study", () => {
   ] as [string, ("t1c" | "t2")[]][])("a %s T2: the warning is on the page and no T2 is offered", async (_, sequences) => {
     const t2_warning = "T2 is empty or missing; the outline may be less accurate.";
     const { sent } = open({
-      [CALL]: () => study({ study: { sequences, waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning } }),
+      [CALL]: () => study({ study: { sequences, waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning }, uncertain: "Uncertain" }),
       ...files,
     });
     await picture(/Axial slice 3 of 5/);
     expect(screen.getByText(t2_warning)).toBeDefined();
+    // The confidence may be high: the missing T2 is the reason, not the model (D184).
+    expect(screen.getByText("Without a usable T2, this result cannot stand on its own.")).toBeDefined();
+    expect(screen.queryByText(/not confident enough/)).toBeNull();
     expect(screen.queryByRole("button", { name: "T2" })).toBeNull();
     expect(sent(T2)).toHaveLength(0);
   });

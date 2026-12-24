@@ -247,6 +247,20 @@ export class FakeApi {
     return this;
   }
 
+  /** A 3D study without a T2 (D181, D184): warned, uncertain, no side and no regions; the volumes stay. */
+  useNoT2(): this {
+    Object.assign(this.scan.study!, {
+      sequences: ["t1c"],
+      t2_warning: "T2 is empty or missing; the outline may be less accurate.",
+    });
+    this.scan.uncertain = "Uncertain \u2014 specialist review recommended";
+    this.scan.facts.tumor_type!.uncertain = true;
+    Object.assign(this.scan.facts, { hemisphere: "cannot_verify", regions: [] });
+    this.scan.analyzer!.location_note =
+      "Side and regions cannot be verified for this scan, because its T2 is empty or missing.";
+    return this;
+  }
+
   /** The 3D file does not record its orientation (D104): no side, no regions, the volume stays. */
   useNoOrientation(): this {
     this.scan.upload_format = "nifti_gz";

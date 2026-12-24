@@ -5,17 +5,19 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
-from app.inference.contract import FactsCard
+from app.inference.contract import FactsCard, Hemisphere
 from app.inference.registry import is_mock
-from app.models import InputType, ReportStatus
+from app.models import InputType, ReportStatus, Scan
 from app.reports.contract import Checks, Report, SentenceStatus, SourceDetail
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.schemas.scans import (
     DISCLAIMER,
+    NO_T2_LOCATION_NOTICE,
     ORIENTATION_NOTICE,
     UNCERTAIN_NOTICE,
     is_uncertain,
     stored_card,
+    t2_warning,
 )
 from app.services.reports import OpenedReport
 from app.worker.report_job import ReportError
@@ -80,6 +82,7 @@ class ReportOut(BaseModel):
     analyzer: ModelOut
     test_model: str | None
     clinical_information: list[str]
+    t2_warning: str | None  # a 3D study with an empty T2, or without one (D184)
     location_warning: str | None
     uncertain: str | None
     verified_note: str = VERIFIED_NOTE
@@ -100,13 +103,18 @@ def _clinical_information(input_type: InputType | None, analysed_at: datetime) -
     ]
 
 
-def _location_warning(facts: FactsCard | None, orientation_missing: bool) -> str | None:
+def _location_warning(facts: FactsCard | None, scan: Scan) -> str | None:
     """Why the report names no side or region. Only a matter when there is a tumor."""
     if facts is None or not facts.tumor_present:
         return None
     if facts.input_type is InputType.IMAGE_2D:
         return IMAGE_2D_NOTICE
-    return ORIENTATION_NOTICE if orientation_missing else None
+    if scan.orientation_missing:
+        return ORIENTATION_NOTICE
+    # A result from before D184 may still name a side; then this would not be true.
+    if t2_warning(scan) and facts.hemisphere is Hemisphere.CANNOT_VERIFY:
+        return NO_T2_LOCATION_NOTICE
+    return None
 
 
 def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
@@ -145,7 +153,8 @@ def report_out(opened: OpenedReport) -> ReportOut:
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
         clinical_information=_clinical_information(scan.input_type, analysis.created_at),
-        location_warning=_location_warning(facts, scan.orientation_missing),
+        t2_warning=t2_warning(scan),
+        location_warning=_location_warning(facts, scan),
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         created_at=record.created_at,
         finished_at=record.finished_at,

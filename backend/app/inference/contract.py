@@ -6,7 +6,8 @@ Two models:
 - FactsCard: what is stored and returned. Built only by `build_facts_card`, which applies the rules
   that do not depend on the model: the "uncertain" threshold, 2D images (hemisphere cannot be
   verified, no regions, no volume), files without a recorded orientation (no side, no regions;
-  the volume stays), "no tumor" and "not a brain MRI". The card checks the same
+  the volume stays), 3D studies without a usable T2 (the same, and always uncertain, D184),
+  "no tumor" and "not a brain MRI". The card checks the same
   rules itself, so an inconsistent card cannot be made by any route.
 
 Everything the report-writing LLM will later see (SECURITY.md section 13) comes from here, so no
@@ -235,10 +236,12 @@ def build_facts_card(
     mask_id: uuid.UUID | None,
     uncertain_threshold: float,
     orientation_missing: bool,
+    t2_unusable: bool = False,
 ) -> FactsCard:
     """Apply the contract's rules to a finding. `mask_id` is given only when a tumor was found,
     and must be for a tumor in a 3D volume (a 2D image may have none, D155).
-    `orientation_missing` says that the file does not record its orientation. Raises
+    `orientation_missing` says that the file does not record its orientation; `t2_unusable` that
+    a 3D study had no T2 or an empty one, so its outline may be in the wrong place (D184). Raises
     InvalidFindingError if the finding cannot make a valid card."""
     if not finding.is_brain_mri:
         if mask_id is not None:
@@ -259,7 +262,7 @@ def build_facts_card(
     tumor_type = TumorType(
         label=finding.label,
         confidence=finding.confidence,
-        uncertain=finding.confidence < uncertain_threshold,
+        uncertain=t2_unusable or finding.confidence < uncertain_threshold,
     )
     regions: list[Region]
     if finding.label is TumorLabel.NO_TUMOR:
@@ -275,8 +278,10 @@ def build_facts_card(
             # Any 2D image, a single DICOM slice included (D70): a side or a lobe cannot be
             # checked against one slice, so neither is claimed; no volume either.
             hemisphere, regions, volume_ml = Hemisphere.CANNOT_VERIFY, [], None
-        elif orientation_missing:
-            # Left/right, front/back and up/down are all a guess (D104); a size is not.
+        elif orientation_missing or t2_unusable:
+            # Without an orientation, left/right, front/back and up/down are all a guess (D104); a
+            # size is not. Without a T2 the outline may be in the wrong place; the volume stays,
+            # with a warning (D184).
             hemisphere, regions = Hemisphere.CANNOT_VERIFY, []
             volume_ml = finding.volume_ml
         else:

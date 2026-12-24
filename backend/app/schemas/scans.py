@@ -214,7 +214,11 @@ NOT_ATLAS_GRID_NOTICE = (
     "Side and regions cannot be verified for this scan, because it is not aligned to the brain "
     "atlas the location check uses."
 )
-LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE}
+# Set by app/worker/process.py: the outline may be in the wrong place (D184).
+NO_T2_LOCATION_NOTICE = (
+    "Side and regions cannot be verified for this scan, because its T2 is empty or missing."
+)
+LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE, "no_t2": NO_T2_LOCATION_NOTICE}
 GPU_OUT_OF_MEMORY_NOTICE = (
     "The graphics card ran out of memory, so this scan was segmented once more on the processor "
     "(setting B: 2 folds, left-right mirroring)."
@@ -349,6 +353,11 @@ def is_uncertain(card: FactsCard | None) -> bool:
     return card is not None and card.tumor_type is not None and card.tumor_type.uncertain
 
 
+def t2_warning(scan: Scan) -> str | None:
+    """Shown on the result page, in the report and in its PDF (D181, D184)."""
+    return T2_NOTICE if scan.study_t2 in (T2State.EMPTY, T2State.MISSING) else None
+
+
 def study_out(scan: Scan) -> StudyOut | None:
     if not scan.study_3d:
         return None
@@ -361,7 +370,7 @@ def study_out(scan: Scan) -> StudyOut | None:
         waiting_for=[MriSequence.T2] if waiting else [],
         wait_minutes=STUDY_WAIT_MINUTES,
         match_warning=STUDY_MATCH_NOTICE if scan.study_match_checked is False else None,
-        t2_warning=T2_NOTICE if scan.study_t2 in (T2State.EMPTY, T2State.MISSING) else None,
+        t2_warning=t2_warning(scan),
     )
 
 

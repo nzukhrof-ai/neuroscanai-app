@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.core.time import utcnow
 from app.inference.contract import FactsCard, Hemisphere
-from app.models import Analysis, InputType, ReportRecord, ReportStatus, Scan
+from app.models import Analysis, InputType, ReportRecord, ReportStatus, Scan, T2State
 from app.reports.build import build_report
 from app.reports.contract import Report, StoredReport
 from app.reports.mock import MockReportChecker, MockReportWriter
@@ -25,13 +25,18 @@ SCAN_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
 
 
 def opened(
-    facts: FactsCard, content: StoredReport, *, orientation_missing: bool = False
+    facts: FactsCard,
+    content: StoredReport,
+    *,
+    orientation_missing: bool = False,
+    study_t2: T2State | None = None,
 ) -> ReportOut:
     now = utcnow()
     scan = Scan(
         id=SCAN_ID,
         input_type=facts.input_type or InputType.VOLUME_3D,
         orientation_missing=orientation_missing,
+        study_t2=study_t2,
     )
     analysis = Analysis(
         scan_id=SCAN_ID, facts=facts.model_dump(mode="json"), model_name="mock-1", created_at=now

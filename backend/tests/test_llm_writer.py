@@ -287,6 +287,17 @@ def test_without_a_known_location_no_place_is_named(facts: FactsCard) -> None:
     assert not any("left" in s for s in stored.report.sentences())
 
 
+@pytest.mark.parametrize(
+    "wrong", ["This is a single 2D image.", "The study is a single image.", "One 2D slice."]
+)
+def test_a_3d_scan_is_never_called_a_2d_image(wrong: str) -> None:
+    """The frozen prompt says so for every card without a location (D184)."""
+    facts = card(hemisphere=Hemisphere.CANNOT_VERIFY)
+    report = writer(FakeModel(reply([wrong], ["Glioma.", wrong]))).write(facts).report
+    assert wrong not in report.sentences()
+    assert NO_LOCATION_SENTENCE in report.findings
+
+
 def test_the_uncertain_line_is_the_apps_wording() -> None:
     facts = card(confidence=0.55)
     model = FakeModel(reply(["A glioma is present."], [UNCERTAIN_LINE, "Glioma."]))

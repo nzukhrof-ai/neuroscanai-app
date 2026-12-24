@@ -79,6 +79,8 @@ NO_TUMOR_IMPRESSION = (
     "A normal result does not rule out small lesions or lesions visible only on other sequences.",
     "Specialist review is required.",
 )
+# The frozen prompt calls every card without a location "a single 2D image" (app/rag/prompt.py).
+_CALLS_IT_2D = re.compile(r"\b(?:2D|two-dimensional|single (?:image|slice))\b", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]*[A-Z])")
 _CITATION = re.compile(r"\s*\[(?:chunk_\d{4}(?:\s*,\s*)?)+\]")
 _TYPES = {"glioma": "a glioma", "meningioma": "a meningioma", "pituitary": "a pituitary tumor"}
@@ -417,6 +419,8 @@ class LlmReportWriter(ReportWriter):
                 UNCERTAIN_LINE.lower().rstrip(".")
             ):
                 draft.dropped.append(f"{where}: prompt wording replaced")
+            elif facts.input_type is not InputType.IMAGE_2D and _CALLS_IT_2D.search(sentence):
+                draft.dropped.append(f"{where}: calls a 3D scan a 2D image")
             elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
                 # Low confidence is never shown as final (CLAUDE.md, D170)
                 draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")

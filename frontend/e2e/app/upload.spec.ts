@@ -72,9 +72,7 @@ test("a 3D study without a T2: the T1C is sent, the analysis started, and the re
   page,
   api,
 }, info) => {
-  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] });
-  const warning = "T2 is empty or missing; the outline may be less accurate.";
-  Object.assign(api.scan.study!, { sequences: ["t1c"], t2_warning: warning });
+  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] }).useNoT2();
   await open(page);
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
   await page.getByLabel("T1C folder").setInputFiles(writeSeriesFolder(info.outputPath("t1c"), 5));
@@ -84,7 +82,9 @@ test("a 3D study without a T2: the T1C is sent, the analysis started, and the re
   await onResultsPage(page);
   expect(api.count(`POST /scans/${api.scan.id}/sequences/t2/missing`)).toBe(1);
   expect(api.count(`PUT /scans/${api.scan.id}/sequences/t2`)).toBe(0);
-  await expect(page.getByText(warning)).toBeVisible();
+  await expect(page.getByText(api.scan.study!.t2_warning!)).toBeVisible();
+  await expect(page.getByText(api.scan.analyzer!.location_note!)).toBeVisible();
+  await expect(page.getByText(api.scan.uncertain!, { exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: /Axial slice/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "T2", exact: true })).toHaveCount(0);
 });

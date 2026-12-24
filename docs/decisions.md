@@ -2357,12 +2357,12 @@ D177, which refused a missing T2).
 - `scans.study_t2` (present, empty, missing; migration 0010). Audit log: `scan.study_without_t2`, and `t2` in
   `scan.finished`. The export's result.json has the same warning. A study without a T2 has no "same examination"
   warning, since there is nothing to match, and no T1C / T2 switch in the viewer.
-- Not in the report or its PDF: the owner asked for the page. Worth adding, because the PDF is what gets passed on.
+- Also in the report and its PDF, and no side, no regions and "Uncertain" with it: since D184.
 - Zip-bomb guard, found with PIT_90: its all-zero T2 packs 229:1 and was refused as unsafe (limit 100:1). A `.nii.gz`
   may now pass that ratio while it unpacks to at most 128 MB, which a 1.3 MB file could reach before as well. Above that
   the ratio applies as before; the 1 GB limit and the limits for zips are unchanged.
 
-**D182. The six local real cases through the app's 3D analysis** (2026-12-24; M-3D step 5; `ml/evaluation/seg3d/run_cases.py`, numbers in
+**D182. Functional check, not an evaluation: the six local real cases through the app's 3D analysis** (2026-12-24; M-3D step 5; `ml/evaluation/seg3d/run_cases.py`, numbers in
 `results/six_cases.json`). Cleaned as the parsing child does, analysed as the inference process does, CPU, setting B, one case at a time.
 
 | Case | Set | Dice whole / core | Core volume, app / expert | Class, nnU-Net outline | Class, expert outline | Time |
@@ -2374,6 +2374,10 @@ D177, which refused a missing T2).
 | MEN_00010_000 | locked test | 0.954 / 0.954 | 4.91 / 5.03 | meningioma >0.999 | meningioma >0.999 | 9.0 min |
 | PIT_101 | locked test | **0.335 / 0.323** | 1.28 / 1.27 | pituitary >0.999 | pituitary >0.999 | 14.2 min |
 
+- **What this is:** a check that the app runs the real models as intended, on six cases only. It says nothing about how often the
+  models are right. The evaluation comes later: a larger run on the locked test set, on a GPU, is planned (end to end, with nnU-Net's
+  outlines, as D171 answer 1 asks). Do not quote these numbers as results.
+- Known weak spots, both explained below: **PIT_101** (outline mostly in the wrong place) and **MEN_01431_000** (confident wrong type).
 - Class = the type with its calibrated confidence (D180). Volumes in mL. Time = cleaning and analysis, without loading the models.
 - Type right in 5 of 6: validation 2 of 3, locked test 3 of 3.
 - The fold-0 numbers are optimistic: nnU-Net's fold 1 trained on those cases, and the classifier's epoch and temperature were chosen on
@@ -2398,8 +2402,8 @@ D177, which refused a missing T2).
   | MEN_01431_000 | 0.781 / 0.889 -> **0.164 / 0.428** | 7.9 -> 3.3 (10.4) | glioma 0.793 -> meningioma 0.643 (uncertain) | cannot verify -> midline, with "brainstem" |
 
   The glioma stays usable. On the small meningioma the outline is mostly wrong, and side and regions follow the wrong outline. The right type there
-  is luck: the classifier saw a cube cut with a wrong outline. "May be less
-  accurate" is mild for that; the owner may want a stronger text, or no side and regions without a T2.
+  is luck: the classifier saw a cube cut with a wrong outline. This is why the app gives no side or regions without a T2 and marks
+  the type uncertain (D184); the table shows what the models measured, before that rule.
 
 **D183. No image gate for 3D** (2026-12-24; the trial of D171 answer 4).
 - Tried: five middle axial T1C slices of each of the six local cases (40 to 60 % of the brain's height, fixed before the run),
@@ -2417,3 +2421,21 @@ D177, which refused a missing T2).
 - Consequence: **the app does not check that a 3D upload shows a brain.** `is_brain_mri` is true for every 3D result without
   having been tested. The result stores "No image gate for 3D; file and shape checks only." (`image_check`, in the export; not on
   the results page, D179), and the upload page says "The app cannot check that a 3D file shows a brain. Upload brain MRI only."
+
+**D184. Without a T2: no side, no regions, and always "Uncertain"** (owner's decision, 2026-12-24, after D182; adds to D181).
+- For a 3D study with an empty or missing T2, `hemisphere` is `cannot_verify` and `regions` is `[]`, with the reason "Side and regions cannot
+  be verified for this scan, because its T2 is empty or missing." The type is marked uncertain whatever its confidence; the
+  confidence itself is not changed. The volumes and the outline stay, with the warning of D181.
+- Why: without its T2, MEN_01431_000 got an outline mostly in the wrong place (Dice 0.164), and with it a wrong side and "brainstem".
+- "No tumor" without a T2 is uncertain too: a model that misplaces a tumor can also miss one. The owner spoke of the
+  classification; this goes one step further, on the safe side.
+- Applied in `build_facts_card`, so the page, the history, the report, the checks and the export follow the same card. The stored
+  `location` reason is `no_t2`; what the models measured there is not kept.
+- The report and its PDF show the T2 warning at the top (`t2_warning`), and the reason why no side is named (`location_warning`).
+- The volume sentence in the report is still compared with the outline and can read "Location verified": that means it matches the
+  outline, not that the outline is right (the note under every report says so).
+- Found on the way: the frozen prompt (D169) tells the language model "This is a single 2D image" for every card without a location, also
+  a 3D one. The prompt stays as it is; the writer now drops a sentence that calls a 3D scan a 2D image or a single image.
+- The "Uncertain" banner on the page then says "Without a usable T2, this result cannot stand on its own.", not that the model is not
+  confident enough: its confidence may be high.
+- Results from before this decision keep their old card.
