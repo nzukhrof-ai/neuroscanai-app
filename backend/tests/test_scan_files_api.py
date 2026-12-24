@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.scans import FILE_UNREADABLE, NO_IMAGE, NO_MASK, SCAN_NOT_FOUND
+from app.api.scans import FILE_UNREADABLE, NO_IMAGE, NO_MASK, NO_T2, SCAN_NOT_FOUND
 from app.core import permissions
 from app.core.crypto import DecryptionError
 from app.core.file_crypto import CHUNK_BYTES
@@ -191,16 +191,25 @@ def test_files_from_the_real_worker_share_one_grid(
     assert image.shape == mask.shape == (size, 14, 12)
     assert np.allclose(image.affine, mask.affine)
     assert nib.aff2axcodes(image.affine) == ("R", "A", "S")
-    # The T2 is on the same grid; GET /image serves the T1C (the T2 is served in step 4).
-    [t2] = db.scalars(
-        select(StoredFile).where(
-            StoredFile.scan_id == uuid.UUID(scan_id), StoredFile.sequence == MriSequence.T2
-        )
-    )
-    t2_image = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(t2, max_bytes=10**7)))
+    # GET /image serves the T1C, GET /image/t2 the T2 on the same grid.
+    t2_response = client.get(f"/scans/{scan_id}/image/t2")
+    assert t2_response.status_code == 200
+    assert t2_response.headers["content-type"] == "application/octet-stream"
+    assert views(db)[-1] == {"scan_id": scan_id, "file": "image_t2"}
+    t2_image = nib.Nifti1Image.from_bytes(gzip.decompress(t2_response.content))
     assert t2_image.shape == image.shape
     assert np.array_equal(t2_image.affine, image.affine)
     assert not np.array_equal(t2_image.get_fdata(), image.get_fdata())
+
+
+def test_a_scan_with_one_sequence_has_no_t2(
+    client: TestClient, db: Session, store: FileStore
+) -> None:
+    scan = finished_scan(db, store, sign_in(client, db))
+    response = client.get(f"/scans/{scan.id}/image/t2")
+    assert response.status_code == 404
+    assert response.json() == {"detail": NO_T2}
+    assert views(db) == []
 
 
 def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(
@@ -221,7 +230,7 @@ def test_a_2d_tumor_from_the_real_worker_has_an_image_and_no_mask(
 # ---------------------------------------------------------------- who may fetch
 
 
-@pytest.mark.parametrize("name", ["image", "mask"])
+@pytest.mark.parametrize("name", ["image", "image/t2", "mask"])
 def test_another_users_file_looks_exactly_like_a_missing_one(
     client: TestClient, db: Session, store: FileStore, name: str
 ) -> None:
@@ -234,7 +243,7 @@ def test_another_users_file_looks_exactly_like_a_missing_one(
     assert views(db) == []
 
 
-@pytest.mark.parametrize("name", ["image", "mask"])
+@pytest.mark.parametrize("name", ["image", "image/t2", "mask"])
 def test_files_need_a_signed_in_user(
     client: TestClient, db: Session, store: FileStore, name: str
 ) -> None:
@@ -271,7 +280,7 @@ def test_an_unfinished_scan_serves_nothing_and_never_the_raw_upload(
     uploaded = client.post("/scans", content=synthetic.png(), headers=OCTET)
     scan_id = uuid.UUID(uploaded.json()["scan_id"])
     assert client.get(f"/scans/{scan_id}").json()["analyzer"] is None
-    for name, text in (("image", NO_IMAGE), ("mask", NO_MASK)):
+    for name, text in (("image", NO_IMAGE), ("image/t2", NO_T2), ("mask", NO_MASK)):
         response = client.get(f"/scans/{scan_id}/{name}")
         assert response.status_code == 404
         assert response.json() == {"detail": text}

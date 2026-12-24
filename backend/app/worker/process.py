@@ -50,7 +50,7 @@ from app.models import (
     StoredFile,
     UploadFormat,
 )
-from app.services.audit import AuditEvent, record_event
+from app.services.audit import AuditEvent, DetailValue, record_event
 from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MAX_3D_BYTES, limit_for
 from app.worker import limits
@@ -101,6 +101,7 @@ def finish(
     scan: Scan,
     status: ScanStatus,
     error: ErrorCode | None = None,
+    technical: dict[str, DetailValue] | None = None,
 ) -> None:
     """Final state for a scan: delete its quarantine files and keys, record, commit."""
     for quarantine in quarantine_files(db, scan.id):
@@ -117,15 +118,39 @@ def finish(
             "scan_id": str(scan.id),
             "status": status.value,
             "error_code": error.value if error else None,
+            **(technical or {}),
         },
     )
     db.commit()
     logger.info("scan %s finished: %s %s", scan.id, status.value, error.value if error else "")
 
 
-def _fail(db: Session, store: FileStore, scan: Scan, error: ErrorCode) -> None:
+def _fail(
+    db: Session,
+    store: FileStore,
+    scan: Scan,
+    error: ErrorCode,
+    technical: dict[str, DetailValue] | None = None,
+) -> None:
     status = ScanStatus.REJECTED if error.is_rejection else ScanStatus.FAILED
-    finish(db, store, scan, status, error)
+    finish(db, store, scan, status, error, technical)
+
+
+def _technical(model_name: str, details: dict[str, JsonValue] | None) -> dict[str, DetailValue]:
+    """Which models made a result and how they ran, for the audit log: the page does not show it
+    (owner's rule, D179). Everything else is in analyses.model_details."""
+    out: dict[str, DetailValue] = {"analyzer": model_name}
+    files = (details or {}).get("files")
+    if isinstance(files, list):
+        names = [f"{f.get('model')} v{f.get('version')}" for f in files if isinstance(f, dict)]
+        out["models"] = ", ".join(dict.fromkeys(names))
+    segmentation = (details or {}).get("segmentation")
+    if isinstance(segmentation, dict):
+        for name in ("setting", "device", "note"):
+            value = segmentation.get(name)
+            if isinstance(value, str):
+                out[name] = value
+    return out
 
 
 def claim(db: Session, scan_id: uuid.UUID) -> bool:
@@ -347,14 +372,14 @@ def process_scan(
         ) as writer:
             writer.write(image_t2)
     if not card.is_brain_mri:
-        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI)
+        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, _technical(model_name, details))
         return
     if mask is not None:
         with store.create(
             db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MASK, file_id=mask_id
         ) as writer:
             writer.write(mask)
-    finish(db, store, scan, ScanStatus.DONE)
+    finish(db, store, scan, ScanStatus.DONE, technical=_technical(model_name, details))
 
 
 def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str], bytes] | ErrorCode:

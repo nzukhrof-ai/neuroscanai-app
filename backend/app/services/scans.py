@@ -127,8 +127,10 @@ def open_own_file(
     user: User,
     scan_id: uuid.UUID,
     kind: FileKind,
+    sequence: MriSequence = DEFAULT_SEQUENCE,
 ) -> OpenedFile:
-    """The cleaned image or the mask of a finished scan, decrypted chunk by chunk as it is sent.
+    """The cleaned image (of one sequence) or the mask of a finished scan, decrypted chunk by chunk
+    as it is sent.
 
     The first chunk is read before anything is answered, so a missing or damaged file is an
     error reply (DecryptionError or OSError here). Every chunk is checked before it is sent; if
@@ -140,7 +142,7 @@ def open_own_file(
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)
-    stored = find_file(db, scan, kind) if has_file(scan, kind) else None
+    stored = find_file(db, scan, kind, sequence) if has_file(scan, kind) else None
     if stored is None:
         raise FileNotAvailableError
 
@@ -149,11 +151,12 @@ def open_own_file(
     chunks = store.read_chunks(stored)
     first = next(chunks)
 
+    name = kind.value if sequence is DEFAULT_SEQUENCE else f"{kind.value}_{sequence.value}"
     record_event(
         db,
         AuditEvent.SCAN_FILE_VIEWED,
         actor_user_id=user.id,
-        details={"scan_id": str(scan.id), "file": kind.value},
+        details={"scan_id": str(scan.id), "file": name},
     )
     db.commit()  # before sending: frees the connection and the audit lock during a long download
 

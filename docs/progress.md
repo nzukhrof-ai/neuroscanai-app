@@ -941,9 +941,9 @@ Agreed answers (owner, 2026-12-24): see D171.
 |---|---|
 | 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Owner's answers and the two added scripts: D176 |
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done: `cba7e83` (D177) |
-| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done (D178), not pushed |
-| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Next |
-| 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Open |
+| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done: `7e95fc4` (D178), not pushed. Reviewed by the owner |
+| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Done (D179), not pushed; waiting for the owner's design review |
+| 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Next |
 
 Step 1 notes:
 - Settings `SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` (in `.env.example`, empty). After pulling: `uv sync` in `backend/`, set
@@ -988,8 +988,19 @@ Step 3 notes (D178):
 - The page shows the progress text, the segmentation setting (and the GPU-out-of-memory note), both volumes and why a
   result has no location (not on the atlas grid). The full results page is step 4.
 - Real-model check on one BraTS case: see D178 (Dice 0.942 whole tumor, 0.979 core, glioma 0.9949).
-- Skipped, waiting for the owner: `cases.csv` (duplicate pituitary check) and `D:\testdata\3d\` (step 5 cases).
-- Still open: is the pituitary T1 contrast-enhanced (D178); the tumor-only text missing from its results file.
+- Step 3 review (D178): full backend suite again, 1675 passed, 9 skipped. Pituitary T1 is contrast-enhanced (paper). GLI_00000_000
+  is a locked test case, so its Dice is an unseen result. PIT_124 (test) = PIT_125 (trainval) is split, without effect on
+  the published test figure; PIT_2 = PIT_87 are both trainval.
+
+Step 4 notes (D179):
+- Viewer: T1C / T2, tumor core and edema with a legend and a switch each, Play / Pause. Facts: classification line, both volumes.
+- New endpoint `GET /scans/{id}/image/t2`; `analyzer.classes` and `calibrated`; technical details in the audit log
+  (`scan.finished`) and the export (`technical_details`), no longer on the page.
+- Tests: backend 1681 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before); frontend 321 unit and 70 browser
+  tests passed. Not run yet: a real scan through the real models and this page together (step 5).
+- Screenshots: `docs/screenshots/analysis-result-3d-study*.png`, `analysis-waiting-3d-study*.png` (synthetic head).
+- Open, for the owner: the 3D classifier is not calibrated; it needs the validation logits of the training run.
+- For step 5: PIT_90 has no T2 (its T2 file holds only zeros); decide what the app does with an empty T2.
 
 ## Requirements for later milestones
 

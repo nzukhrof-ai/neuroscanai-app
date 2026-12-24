@@ -248,6 +248,42 @@ for (const theme of ["light", "dark"] as const) {
       api.scan.burned_in_text_warning = null;
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
     },
+    "analysis-result-3d-study": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+    },
+    "analysis-result-3d-study-t2": (api) => {
+      api.scan.burned_in_text_warning = null;
+      api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+    },
+    // Uncertain, off the atlas grid (no side), and files that do not record the patient.
+    "analysis-result-3d-study-uncertain": (api) => {
+      api.scan.burned_in_text_warning = null;
+      const { scan } = api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+      scan.uncertain = "Uncertain \u2014 specialist review recommended";
+      Object.assign(scan.facts, {
+        tumor_type: { label: "glioma", confidence: 0.62, uncertain: true },
+        hemisphere: "cannot_verify",
+        regions: [],
+      });
+      Object.assign(scan.analyzer, {
+        classes: [
+          { label: "glioma", probability: 0.62 },
+          { label: "meningioma", probability: 0.301 },
+          { label: "pituitary", probability: 0.079 },
+        ],
+        location_note:
+          "Side and regions cannot be verified for this scan, because it is not aligned to the brain atlas the location check uses.",
+      });
+      scan.study!.match_warning =
+        "These files do not record the patient or the study, so it could not be checked that the T1C and the T2 belong to the same examination.";
+    },
+    "analysis-waiting-3d-study": ({ scan }) => {
+      scan.status = "processing";
+      scan.progress = "Segmenting: outlining the tumor";
+      scan.study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null };
+      scan.created_at = new Date(Date.now() - 134_000).toISOString();
+    },
     "analysis-result-3d-no-orientation": (api) => {
       api.scan.burned_in_text_warning = null;
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] }).useNoOrientation();
@@ -282,7 +318,17 @@ for (const theme of ["light", "dark"] as const) {
       if (api.scan.status === "rejected") await expect(page.getByText("Scan not accepted").last()).toBeVisible();
       else if (api.scan.status === "processing") await expect(page.getByRole("timer")).toBeVisible();
       else await expect(page.getByTestId(api.scanMask ? "mask-layer" : "image-layer")).toBeVisible();
+      if (name.endsWith("-t2")) {
+        await page.getByRole("button", { name: "T2", exact: true }).click();
+        await expect(page.getByRole("img", { name: /^T2, / })).toBeVisible();
+        await page.mouse.click(5, 895); // no focus ring in the picture
+      }
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`), fullPage: true });
+      if (name === "analysis-result-3d-study") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await page.screenshot({ path: path.join(OUT, `analysis-result-3d-study-phone-${theme}.png`), fullPage: true });
+      }
       expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
     });
   }

@@ -81,4 +81,10 @@ def register_body(email: str = "new.clinician@example.com", **changes: object) -
 
 
 # The analyzer fields only the real 3D models fill (D178): null on every other result.
-NO_3D = {"segmentation": None, "volumes": None, "location_note": None}
+NO_3D: dict[str, object] = {
+    "segmentation": None,
+    "volumes": None,
+    "classes": [],
+    "calibrated": None,
+    "location_note": None,
+}

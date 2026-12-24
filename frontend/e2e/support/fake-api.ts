@@ -2,8 +2,8 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 
 import type { AdminUser, AuditEntry } from "../../lib/api/admin";
 import type { Evaluations } from "../../lib/api/evaluations";
-import type { ScanListItem, ScanReport } from "../../lib/api/scans";
-import { headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+import type { AnalyzerInfo, ScanListItem, ScanReport, StudyInfo } from "../../lib/api/scans";
+import { headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
 import { reportOf } from "./synthetic-report";
 
@@ -44,7 +44,8 @@ function finishedScan() {
     status: "done",
     upload_format: "png",
     input_type: "2d_image",
-    study: null,
+    study: null as StudyInfo | null,
+    progress: null as string | null,
     burned_in_text_warning: null as string | null,
     orientation_warning: null as string | null,
     error: null as string | null,
@@ -59,7 +60,7 @@ function finishedScan() {
       mask_file: "masks/00000000-0000-4000-8000-0000000000bb.nii.gz" as string | null,
     },
     uncertain: null as string | null,
-    analyzer: { name: "mock-1", mock: true },
+    analyzer: { name: "mock-1", mock: true } as AnalyzerInfo,
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: new Date().toISOString(),
     finished_at: new Date().toISOString(),
@@ -181,6 +182,8 @@ export class FakeApi {
   scan = finishedScan();
   scanImage: Buffer | null = null;
   scanMask: Buffer | null = null;
+  /** The T2 of a 3D study. */
+  scanT2: Buffer | null = null;
   /** GET /scans: the user's history, newest first. */
   history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
@@ -210,6 +213,37 @@ export class FakeApi {
       regions: ["frontal lobe"],
       volume_ml: Math.round(millilitres * 10) / 10,
     });
+    return this;
+  }
+
+  /** Makes it a 3D study analysed by the real 3D models: T2, tumor core and edema, both volumes. */
+  use3dStudy(size: HeadSize): this {
+    this.use3dScan(size);
+    const { t2, labels } = headStudy(size);
+    this.scanT2 = niftiGz(t2, size.dims, size.spacing);
+    this.scanMask = niftiGz(labels, size.dims, size.spacing);
+    const voxel = (size.spacing[0] * size.spacing[1] * size.spacing[2]) / 1000;
+    const ml = (counts: (label: number) => boolean) => Math.round(labels.filter(counts).length * voxel * 10) / 10;
+    Object.assign(this.scan, {
+      upload_format: "nifti_gz",
+      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null },
+      analyzer: {
+        name: "nnunet3d-cls3d-v1",
+        mock: false,
+        files: [{ model: "nnunet3d-dataset501", version: "1", file: "fold_0/checkpoint_final.pth", sha256: "a".repeat(64) }],
+        gate: null,
+        segmentation: { setting: "B", description: "2 folds, left-right mirroring", device: "cpu", note: null },
+        volumes: { tumor_core_ml: ml((n) => n === 1), whole_tumor_ml: ml((n) => n > 0) },
+        classes: [
+          { label: "glioma", probability: 0.93 },
+          { label: "meningioma", probability: 0.0612 },
+          { label: "pituitary", probability: 0.0088 },
+        ],
+        calibrated: false,
+        location_note: null,
+      },
+    });
+    this.scan.facts.volume_ml = ml((n) => n === 1);
     return this;
   }
 
@@ -460,9 +494,9 @@ export class FakeApi {
 
       case `GET /scans/${SCAN_ID}`: {
         const running = this.scan.status === "queued" || this.scan.status === "processing";
-        const nothingYet = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
+        const nothingYet: object = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
         const scan = { ...this.scan, report: this.report?.status ?? null };
-        return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : scan);
+        return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : { ...scan, progress: null });
       }
 
       case `GET /scans/${SCAN_ID}/image`:
@@ -470,6 +504,12 @@ export class FakeApi {
         const file = call.endsWith("/image") ? this.scanImage : this.scanMask;
         return this.session() ?? (file ? { status: 200, file } : json(404, { detail: "There is no image for this scan." }));
       }
+
+      case `GET /scans/${SCAN_ID}/image/t2`:
+        return (
+          this.session() ??
+          (this.scanT2 ? { status: 200, file: this.scanT2 } : json(404, { detail: "There is no T2 image for this scan." }))
+        );
 
       case `GET /scans/${SCAN_ID}/report`: {
         const refused = this.session();

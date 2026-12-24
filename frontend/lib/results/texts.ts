@@ -70,6 +70,32 @@ export function percent(confidence: number): number {
   return Math.floor(confidence * 100 + 1e-6);
 }
 
+const IN_A_SENTENCE: Record<TumorLabel, string> = {
+  glioma: "glioma",
+  meningioma: "meningioma",
+  pituitary: "pituitary tumor",
+  no_tumor: "no tumor",
+};
+
+/**
+ * "Most likely glioma (62%); meningioma also possible (30%)." with the notice behind it when the
+ * result is uncertain (D175). Null when no classifier ran, for example a 3D scan without a tumor.
+ */
+export function classificationLine(
+  classes: { label: TumorLabel; probability: number }[] | undefined,
+  uncertain: string | null,
+): string | null {
+  const [first, second] = classes ?? [];
+  if (!first) return null;
+  const share = second ? percent(second.probability) : 0;
+  const other =
+    second && share >= 1
+      ? `${IN_A_SENTENCE[second.label]} also possible (${share}%).`
+      : "every other type is below 1%.";
+  const line = `Most likely ${IN_A_SENTENCE[first.label]} (${percent(first.probability)}%); ${other}`;
+  return uncertain ? `${line} ${uncertain}.` : line;
+}
+
 /** "0:07", "12:30", "1:02:03". Never negative, if this computer's clock is behind the server's. */
 export function elapsedText(milliseconds: number): string {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
@@ -92,9 +118,8 @@ export function scanSummary(scan: Scan): string {
   return parts.join(", ");
 }
 
-/** Where the tumor is and how big. Empty without a tumor. */
 /**
- * Side, regions and volume. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
+ * Side, regions and volume; empty without a tumor. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
  * with the real 3D models the whole tumor (core + edema) is shown beside it.
  */
 export function locationFacts(

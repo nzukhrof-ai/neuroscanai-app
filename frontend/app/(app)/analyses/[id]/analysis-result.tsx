@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DeleteScanDialog } from "@/components/scans/delete-scan-dialog";
 import { PageMessage } from "@/components/page-message";
@@ -13,16 +13,19 @@ import { ImageViewer } from "@/components/viewer/image-viewer";
 import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
-import type { Scan } from "@/lib/api/scans";
-import { elapsedText, scanSummary, whenText } from "@/lib/results/texts";
+import { scansApi, type Scan } from "@/lib/api/scans";
+import { classificationLine, elapsedText, scanSummary, whenText } from "@/lib/results/texts";
 import { isRunning, useScan } from "@/lib/results/use-scan";
-import { useScanImage } from "@/lib/results/use-scan-image";
+import { imageProblem, useScanImage } from "@/lib/results/use-scan-image";
 import { useWriteReport } from "@/lib/results/use-write-report";
 import { useSession } from "@/lib/session/session-provider";
+import { readSecondVolume, type GreyVolume } from "@/lib/viewer/volume-3d";
 
 import { FactsPanel } from "./facts-panel";
 
 const SLOW_AFTER_MS = 2 * 60 * 1000;
+/** A 3D study normally takes minutes, so it is called slow later. */
+const SLOW_STUDY_AFTER_MS = 20 * 60 * 1000;
 
 function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
   return (
@@ -89,6 +92,7 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
   const elapsed = now - Date.parse(scan.created_at); // from the server, so a reload does not restart it
   const queued = scan.status === "queued";
   const waitingForT2 = scan.status === "awaiting_files";
+  const slow = elapsed > (scan.study ? SLOW_STUDY_AFTER_MS : SLOW_AFTER_MS);
 
   return (
     <PageMessage title={waitingForT2 ? "3D study waiting for its T2" : "Analysis in progress"}>
@@ -96,7 +100,7 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
           <p className="text-sm font-medium text-text">
-            {(scan.status === "processing" && scan.progress) || ANNOUNCED[scan.status]}
+            {stepText(scan)}
           </p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">
@@ -111,10 +115,10 @@ function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
           </p>
         ) : (
           <p className="text-13 text-muted">
-            The result appears here by itself. You can also leave and open it from History later.
+            {scan.study ? "A 3D study usually takes several minutes. " : ""}The result appears here by itself. You can also leave and open it from History later.
           </p>
         )}
-        {elapsed > SLOW_AFTER_MS && !waitingForT2 ? (
+        {slow && !waitingForT2 ? (
           <p className="text-13 text-text">
             {queued
               ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
@@ -138,35 +142,9 @@ function TestModelNotice({ scan }: { scan: Scan }) {
     <Alert tone="info">
       <AlertTitle>Test model</AlertTitle>
       <AlertDescription className="text-text">
-        This result was made by a test model ({scan.analyzer.name}). It has no medical meaning.
+        This result was made by a test model. It has no medical meaning.
       </AlertDescription>
     </Alert>
-  );
-}
-
-/** The real models that made this result, by name and version (D157). Nothing for the mock. */
-export function ModelsNote({ scan }: { scan: Scan }) {
-  const files = scan.analyzer?.files ?? [];
-  if (files.length === 0) return null;
-  const counts = new Map<string, number>();
-  for (const file of files) {
-    if (file.file.endsWith(".json")) continue; // the run's results file, not a model
-    const name = `${file.model} v${file.version}`;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} models)` : name));
-  const segmentation = scan.analyzer?.segmentation;
-  return (
-    <div className="grid gap-1 text-13 text-muted" data-testid="models-note">
-      <p>Models: {names.join(", ")}. Their file checksums are stored with this result.</p>
-      {segmentation ? (
-        <p data-testid="segmentation-setting">
-          Segmentation: setting {segmentation.setting} ({segmentation.description}), on the{" "}
-          {segmentation.device === "cuda" ? "graphics card" : "processor"}.
-        </p>
-      ) : null}
-      {segmentation?.note ? <p className="text-text">{segmentation.note}</p> : null}
-    </div>
   );
 }
 
@@ -177,6 +155,18 @@ function noOutline(scan: Scan): boolean {
 
 function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
+  const scans = useMemo(() => scansApi(client), [client]);
+  const { id } = scan;
+  const loadT2 = useCallback(
+    async (t1c: GreyVolume, signal: AbortSignal) => {
+      try {
+        return await readSecondVolume(await scans.imageT2(id, signal), t1c);
+      } catch (error) {
+        throw new Error(imageProblem(error), { cause: error }); // ready to show
+      }
+    },
+    [scans, id],
+  );
   if (state.state === "loading") {
     return (
       <ViewerMessage>
@@ -216,6 +206,8 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
           mask={state.picture.mask}
           noTumor={scan.facts?.tumor_present === false}
           oriented={scan.orientation_warning === null}
+          divided={Boolean(scan.analyzer?.volumes)}
+          loadT2={scan.study ? loadT2 : undefined}
         />
       ) : (
         <ImageViewer image={state.picture.image} mask={state.picture.mask} />
@@ -264,10 +256,16 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
               disclaimer={scan.disclaimer}
               orientationWarning={scan.orientation_warning ?? scan.analyzer?.location_note ?? null}
               volumes={scan.analyzer?.volumes ?? null}
+              classification={classificationLine(scan.analyzer?.classes, scan.uncertain)}
             />
           ) : null}
           <TestModelNotice scan={scan} />
-          <ModelsNote scan={scan} />
+          {scan.study?.match_warning ? (
+            <Alert tone="info">
+              <AlertTitle>Same examination not confirmed</AlertTitle>
+              <AlertDescription className="text-text">{scan.study.match_warning}</AlertDescription>
+            </Alert>
+          ) : null}
           {scan.burned_in_text_warning ? (
             <Alert tone="info">
               <AlertTitle>Text in the image</AlertTitle>
@@ -327,7 +325,6 @@ function NotConfirmed({ client, scan }: { client: ApiClient; scan: Scan }) {
             image. There is no result for this scan.
           </p>
           <TestModelNotice scan={scan} />
-          <ModelsNote scan={scan} />
           <p className="text-text">{scan.disclaimer}</p>
         </div>
       </div>
@@ -365,6 +362,11 @@ const ANNOUNCED: Record<Scan["status"], string> = {
   failed: "Analysis failed",
   rejected: "Scan not accepted",
 };
+
+/** What is happening now: the worker's step while it runs, otherwise the state. */
+function stepText(scan: Scan): string {
+  return (scan.status === "processing" && scan.progress) || ANNOUNCED[scan.status];
+}
 
 /** One scan from upload to result (DESIGN.md: viewer on the left, facts on the right). */
 export function AnalysisResult({ id }: { id: string }) {
@@ -406,7 +408,7 @@ export function AnalysisResult({ id }: { id: string }) {
     <>
       {/* Stays in the page while its content changes, so screen readers hear each step once. */}
       <p role="status" className="sr-only">
-        {state.state === "ready" ? ANNOUNCED[state.value.status] : ""}
+        {state.state === "ready" ? stepText(state.value) : ""}
       </p>
       {content}
     </>

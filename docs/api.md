@@ -128,7 +128,7 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 | `README.txt` | what is inside, and what must not be read into it |
 | `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
 | `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
-| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `files`, `files_that_could_not_be_read` |
+| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, device, times, raw numbers; null for a test model, D179), `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
 | `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
 
@@ -391,6 +391,15 @@ For the real 3D models (D178) `gate` is null (no 3D gatekeeper yet) and three mo
  "volumes": {"tumor_core_ml": 44.3, "whole_tumor_ml": 57.6},
  "location_note": "text to show when side and regions cannot be verified because the scan is not on the atlas grid, or null"}
 ```
+Real models of both kinds also give every class with its probability, most likely first, for the line "Most likely glioma
+(62%); meningioma also possible (30%)." (D175, D179):
+```json
+{"classes": [{"label": "glioma", "probability": 0.62}, {"label": "meningioma", "probability": 0.30}], "calibrated": false}
+```
+`calibrated` is true for the 2D classifier and false for the 3D one: never call the 3D numbers calibrated. Both are `[]` and
+null when no classifier ran. Do not show `name`, `files`, `segmentation` or `calibrated` on the result page (D179); they are
+for the audit log and the export.
+
 The facts card's `volume_ml` is the tumor core volume. A 3D study fails with `model_unavailable` when the 3D model
 files are not set up or fail their checks, and is rejected with `too_large_to_process` when it runs out of memory.
 
@@ -424,13 +433,13 @@ brain MRI. Every key is always present (D69):
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
 
 `mask_file` names the segmentation mask; it is not a URL or a path. Fetch the mask with
-`GET /scans/{id}/mask`. The mask is a NIfTI-1 file (0 and 1, uint8) on exactly the grid of the stored image:
+`GET /scans/{id}/mask`. The mask is a NIfTI-1 file (uint8; 0 and 1, from the real 3D models 1 tumor core and 2 edema) on exactly the grid of the stored image:
 for a volume the same shape and orientation (RAS+); for a PNG/JPEG upload its axes are (row,
 column, 1) of the stored PNG (D72). When the orientation is not recorded, and always for PNG/JPEG, the qform and sform
-codes are 0, "not known" (D122). 3D results still come from the mock analyzer `mock-1` (D71): they
-show the format, not a diagnosis. 2D results come from the real models (D152).
+codes are 0, "not known" (D122). While `analyzer.mock` is true a result
+shows the format, not a diagnosis (D71).
 
-### `GET /scans/{id}/image` and `GET /scans/{id}/mask`
+### `GET /scans/{id}/image`, `GET /scans/{id}/image/t2` and `GET /scans/{id}/mask`
 The cleaned image and the tumor mask of one of your own finished scans (D95). The image is also served for a 2D scan
 the gatekeeper refused (`rejected`, "We could not confirm this is a brain MRI"), so the user sees what was refused
 (D156); it never has a mask. 200 with the file itself:
@@ -439,14 +448,15 @@ the gatekeeper refused (`rejected`, "We could not confirm this is a brain MRI"),
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
 | Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it is shown as axial and marked as not oriented, D100, D122) |
-| Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, 0 and 1, uint8, on the image's grid |
+| T2 of a 3D study | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, on the grid of `/image` (the T1C) |
+| Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, uint8, on the image's grid: 0 and 1; real 3D models 1 tumor core, 2 edema |
 
 `Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip
 itself. If the connection breaks off before that size, the file is incomplete: show an error.
 
 | Status | When |
 |---|---|
-| 404 | `Scan not found.` (missing, or not yours); `There is no image for this scan.` (not finished, failed, or rejected for another reason than D156); `There is no tumor outline for this scan.` (no tumor found) |
+| 404 | `Scan not found.` (missing, or not yours); `There is no T2 image for this scan.` (not a 3D study, or not finished); `There is no image for this scan.` (not finished, failed, or rejected for another reason than D156); `There is no tumor outline for this scan.` (no tumor found) |
 | 429 | More than 300 files an hour per account (`Retry-After`) |
 | 500 | The stored file is missing or failed its integrity check |
 

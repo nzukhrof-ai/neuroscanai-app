@@ -4,6 +4,7 @@
 
 import { greyRange, type GreyImage, type GreyWindow, type MaskImage } from "./image-2d";
 import { ImageError, readNiftiGz, type Volume } from "./nifti";
+import { CORE, EDEMA, type MaskParts } from "./render";
 
 export const PLANES = ["axial", "coronal", "sagittal"] as const;
 export type Plane = (typeof PLANES)[number];
@@ -66,6 +67,13 @@ export async function readVolume(file: ArrayBuffer): Promise<GreyVolume> {
   return { ...volume, ...greyRange(volume.data) };
 }
 
+/** The T2 of a study. It must lie on the T1C's grid, or the outline would be in the wrong place. */
+export async function readSecondVolume(file: ArrayBuffer, first: Pick<Volume, "dims">): Promise<GreyVolume> {
+  const volume = await readVolume(file);
+  if (volume.dims.some((n, i) => n !== first.dims[i])) throw new ImageError("The T2 does not fit the T1C.");
+  return volume;
+}
+
 export function greySlice(volume: GreyVolume, plane: Plane, index: number): GreyImage {
   const { min, max, initial } = volume;
   return { ...slicePixels(volume, plane, index), min, max, initial };
@@ -81,6 +89,8 @@ export interface TumorSlices {
 export interface VolumeMask {
   volume: Volume & { data: Uint8Array };
   tumor: Record<Plane, TumorSlices>;
+  /** Which labels occur anywhere: 1 (tumor core) and 2 (edema). */
+  parts: MaskParts;
 }
 
 function tumorSlices(areas: Float64Array): TumorSlices {
@@ -98,11 +108,14 @@ export function volumeMask(volume: Volume, image: Pick<Volume, "dims">): VolumeM
     throw new ImageError("The tumor outline does not fit the image.");
   }
   const [x, y, z] = dims.map((n) => new Float64Array(n)) as [Float64Array, Float64Array, Float64Array];
+  const parts: MaskParts = { core: false, edema: false };
   let i = 0;
   for (let k = 0; k < dims[2]; k += 1) {
     for (let j = 0; j < dims[1]; j += 1) {
       for (let h = 0; h < dims[0]; h += 1, i += 1) {
         if (data[i] === 0) continue;
+        if (data[i] === CORE) parts.core = true;
+        else if (data[i] === EDEMA) parts.edema = true;
         x[h]! += 1;
         y[j]! += 1;
         z[k]! += 1;
@@ -113,6 +126,7 @@ export function volumeMask(volume: Volume, image: Pick<Volume, "dims">): VolumeM
   return {
     volume: { ...volume, data },
     tumor: { axial: tumorSlices(z), coronal: tumorSlices(y), sagittal: tumorSlices(x) },
+    parts,
   };
 }
 

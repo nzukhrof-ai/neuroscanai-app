@@ -28,6 +28,10 @@ export interface AnalyzerInfo {
   } | null;
   /** The real 3D models: the facts card's volume_ml is the tumor core; the whole tumor is beside it. */
   volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null;
+  /** The probability of every class, most likely first; empty when no classifier ran (D175). */
+  classes?: { label: TumorLabel; probability: number }[];
+  /** Whether those are calibrated (temperature-scaled); null without a classifier. */
+  calibrated?: boolean | null;
   /** Why a 3D tumor has no side or regions, other than a missing orientation. */
   location_note?: string | null;
 }
@@ -288,6 +292,9 @@ export function scansApi(client: ApiClient = apiClient()) {
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
     image: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/image`, signal),
+    /** The T2 of a finished 3D study, on the grid of its image (the T1C). */
+    imageT2: async (id: string, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/image/t2`, signal),
     /** Asks for the report. Harmless when there is one already; starts again after a failed one. */
     writeReport: async (id: string) =>
       (
@@ -304,7 +311,7 @@ export function scansApi(client: ApiClient = apiClient()) {
       ).data,
     reportPdf: async (id: string) =>
       client.download(`${scanPath(id)}/report/pdf`),
-    /** NIfTI (.nii.gz) on the image's grid. */
+    /** NIfTI (.nii.gz) on the image's grid. Real 3D results: 1 tumor core, 2 edema; others: 1 tumor. */
     mask: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/mask`, signal),
   };

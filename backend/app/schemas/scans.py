@@ -142,6 +142,13 @@ class VolumesOut(BaseModel):
     whole_tumor_ml: float
 
 
+class ClassOut(BaseModel):
+    """One class of the classifier with its probability (D175)."""
+
+    label: TumorLabel
+    probability: float
+
+
 class AnalyzerOut(BaseModel):
     name: str
     mock: bool
@@ -152,6 +159,10 @@ class AnalyzerOut(BaseModel):
     # The real 3D models only (D178).
     segmentation: SegmentationOut | None = None
     volumes: VolumesOut | None = None
+    # Every class of the classifier, most likely first (D175); empty when it did not run. Only the
+    # 2D classifier is calibrated (temperature-scaled); null without a classifier.
+    classes: list[ClassOut] = []
+    calibrated: bool | None = None
     # Why a 3D result has no side and no regions, when that is not the missing orientation
     # (that one is orientation_warning).
     location_note: str | None = None
@@ -171,6 +182,16 @@ class _StoredLocation(BaseModel):
     reason: str | None = None
 
 
+class _StoredClassifier(BaseModel):
+    """The 2D models store their temperature, the 3D models say `calibrated` themselves."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    probabilities: dict[TumorLabel, float]
+    temperature: float | None = None
+    calibrated: bool | None = None
+
+
 class _StoredDetails(BaseModel):
     """analyses.model_details as written by app/inference/real2d/predict.py and
     app/inference/real3d/predict.py (no gate for 3D yet; segmentation, volumes, location)."""
@@ -181,14 +202,14 @@ class _StoredDetails(BaseModel):
     gate: GateOut | None = None
     segmentation: SegmentationOut | None = None
     volumes: VolumesOut | None = None
+    classifier: _StoredClassifier | None = None
     location: _StoredLocation | None = None
 
 
 # Why a 3D tumor has no side and regions (app/inference/real3d/predict.py LocationReason).
 NOT_ATLAS_GRID_NOTICE = (
-    "Side and regions cannot be verified for this scan: it is not on the brain atlas grid the "
-    "location check uses (SRI24, 240 x 240 x 155 at 1 mm). Registration to that grid is not "
-    "available yet."
+    "Side and regions cannot be verified for this scan, because it is not aligned to the brain "
+    "atlas the location check uses."
 )
 LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE}
 GPU_OUT_OF_MEMORY_NOTICE = (
@@ -206,6 +227,22 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
     except ValidationError:
         return out  # written by this code, so not expected; the result itself is still valid
     location = details.location
+    classifier = details.classifier
+    classes: list[ClassOut] = []
+    calibrated: bool | None = None
+    if classifier is not None:
+        # sorted() keeps the stored order of equal ones, like the models' own choice of the top.
+        classes = [
+            ClassOut(label=label, probability=probability)
+            for label, probability in sorted(
+                classifier.probabilities.items(), key=lambda item: -item[1]
+            )
+        ]
+        calibrated = (
+            classifier.temperature is not None
+            if classifier.calibrated is None
+            else classifier.calibrated
+        )
     segmentation = details.segmentation
     if segmentation is not None and segmentation.note:
         segmentation = segmentation.model_copy(update={"note": GPU_OUT_OF_MEMORY_NOTICE})
@@ -215,6 +252,8 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
             "gate": details.gate,
             "segmentation": segmentation,
             "volumes": details.volumes,
+            "classes": classes,
+            "calibrated": calibrated,
             "location_note": LOCATION_NOTES.get(location.reason or "") if location else None,
         }
     )

@@ -31,7 +31,10 @@ def details(**changes: object) -> dict[str, object]:
         },
         "volumes": {"tumor_core_ml": 44.3, "whole_tumor_ml": 57.6},
         "location": {"verified": True, "reason": None},
-        "classifier": {"probabilities": {"glioma": 0.99}, "calibrated": False},
+        "classifier": {
+            "probabilities": {"glioma": 0.62, "meningioma": 0.08, "pituitary": 0.30},
+            "calibrated": False,
+        },
         "gate": None,
     }
     return stored | changes
@@ -47,6 +50,35 @@ def test_a_3d_result_shows_its_setting_and_both_volumes() -> None:
     assert out.volumes is not None
     assert (out.volumes.tumor_core_ml, out.volumes.whole_tumor_ml) == (44.3, 57.6)
     assert out.location_note is None
+
+
+def test_the_classes_come_most_likely_first_and_say_whether_they_are_calibrated() -> None:
+    out = analyzer_out(Analysis(model_name="nnunet3d-cls3d-v1", model_details=details()))
+    assert [(c.label.value, c.probability) for c in out.classes] == [
+        ("glioma", 0.62),
+        ("pituitary", 0.30),
+        ("meningioma", 0.08),
+    ]
+    assert out.calibrated is False
+    # The 2D models store the temperature they were calibrated with (D153).
+    two_d = {"temperature": 0.611, "probabilities": {"no_tumor": 0.9, "glioma": 0.1}}
+    out = analyzer_out(
+        Analysis(
+            model_name="gate2-cls4-v1",
+            model_details={"files": [FILE], "gate": None, "classifier": two_d},
+        )
+    )
+    assert [c.label.value for c in out.classes] == ["no_tumor", "glioma"]
+    assert out.calibrated is True
+
+
+def test_without_a_classifier_there_are_no_classes() -> None:
+    """A 3D scan without a tumor: the classifier does not run (D178)."""
+    out = analyzer_out(
+        Analysis(model_name="nnunet3d-cls3d-v1", model_details=details(classifier=None))
+    )
+    assert out.classes == []
+    assert out.calibrated is None
 
 
 def test_a_gpu_out_of_memory_rerun_is_shown_in_words() -> None:

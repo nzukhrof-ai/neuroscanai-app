@@ -164,7 +164,14 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
-    assert event.details == {"scan_id": str(scan.id), "status": "done", "error_code": None}
+    assert event.details == {
+        "scan_id": str(scan.id),
+        "status": "done",
+        "error_code": None,
+        # Which models made it: in the audit log, not on the page (D179).
+        "analyzer": "gate2-cls4-v1",
+        "models": "gate2-resnet18 v1, cls4-convnext-tiny v1",
+    }
 
 
 def test_a_dicom_study_is_stored_as_two_clean_volumes_on_one_grid(
@@ -949,7 +956,10 @@ class FakeThreeD:
         return ThreeDResult(
             REAL_3D_ANALYZER,
             self.finding,
-            {"analyzer": REAL_3D_ANALYZER, "segmentation": {"setting": "B"}},
+            {
+                "analyzer": REAL_3D_ANALYZER,
+                "segmentation": {"setting": "B", "device": "cpu", "note": "gpu_out_of_memory"},
+            },
             labels,
         )
 
@@ -998,7 +1008,18 @@ def test_a_real_3d_study_is_analysed_by_the_3d_models(
     assert analysis.model_name == REAL_3D_ANALYZER
     assert analysis.model_details == {
         "analyzer": REAL_3D_ANALYZER,
-        "segmentation": {"setting": "B"},
+        "segmentation": {"setting": "B", "device": "cpu", "note": "gpu_out_of_memory"},
+    }
+    event = audit_events(db)[-1]
+    assert event.event_type == "scan.finished"
+    assert event.details == {
+        "scan_id": str(scan.id),
+        "status": "done",
+        "error_code": None,
+        "analyzer": REAL_3D_ANALYZER,
+        "setting": "B",
+        "device": "cpu",
+        "note": "gpu_out_of_memory",
     }
     card = _card(db, scan)
     assert card["volume_ml"] == 24.1  # the tumor core volume, as the models measured it

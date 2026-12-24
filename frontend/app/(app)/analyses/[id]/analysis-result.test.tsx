@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { niftiGz } from "@/e2e/support/synthetic-images";
 import type { FactsCard, Scan } from "@/lib/api/scans";
-import { elapsedText, percent } from "@/lib/results/texts";
+import { classificationLine, elapsedText, percent } from "@/lib/results/texts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
 
@@ -160,7 +160,7 @@ describe("a finished 2D scan", () => {
     expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
     expect(within(result).getByText("Cannot measure")).toBeDefined();
     expect(within(result).queryByText("Uncertain")).toBeNull();
-    expect(screen.getByText(/made by a test model \(mock-1\)/)).toBeDefined();
+    expect(screen.getByText("This result was made by a test model. It has no medical meaning.")).toBeDefined();
     expect(screen.queryByText("Text in the image")).toBeNull();
   });
 
@@ -234,7 +234,7 @@ describe("a finished 2D scan", () => {
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
-  it("the trained 2D models: no outline, said plainly, and the models by name", async () => {
+  it("the trained 2D models: no outline, said plainly, and no model names on the page", async () => {
     const files = [
       {
         model: "gate2-resnet18",
@@ -266,6 +266,11 @@ describe("a finished 2D scan", () => {
       mock: false,
       files,
       gate: { probability: 0.9991, threshold: 0.9976 },
+      classes: [
+        { label: "glioma" as const, probability: 0.93 },
+        { label: "no_tumor" as const, probability: 0.05 },
+      ],
+      calibrated: true,
     };
     const { sent } = open({
       [CALL]: () => scan({ analyzer, facts: { ...FACTS, mask_file: null } }),
@@ -281,13 +286,14 @@ describe("a finished 2D scan", () => {
       screen.queryByRole("checkbox", { name: "Show tumor outline" }),
     ).toBeNull();
     expect(sent(`${CALL}/mask`)).toHaveLength(0); // no outline is asked for, none is drawn
-    expect(screen.getByTestId("models-note").textContent).toBe(
-      "Models: gate2-resnet18 v1, cls4-convnext-tiny v1 (5 models). Their file checksums are stored with this result.",
+    expect(screen.getByTestId("classification").textContent).toBe(
+      "Most likely glioma (93%); no tumor also possible (5%).",
     );
+    expect(document.body.textContent).not.toMatch(/gate2|convnext|checksum|calibrat/i);
     expect(screen.queryByText("Test model")).toBeNull();
   });
 
-  it("the real 3D models: tumor core and whole tumor volume, the setting, and why no location", async () => {
+  it("the real 3D models: both volumes, why no location, and no technical notes on the page", async () => {
     const files = [
       {
         model: "nnunet3d-dataset501",
@@ -310,6 +316,12 @@ describe("a finished 2D scan", () => {
       volumes: { tumor_core_ml: 44.32, whole_tumor_ml: 57.55 },
       location_note:
         "Side and regions cannot be verified for this scan: it is not on the brain atlas grid.",
+      classes: [
+        { label: "glioma" as const, probability: 0.6299 },
+        { label: "meningioma" as const, probability: 0.3 },
+        { label: "pituitary" as const, probability: 0.0701 },
+      ],
+      calibrated: false,
     };
     const facts: FactsCard = {
       ...FACTS,
@@ -318,7 +330,13 @@ describe("a finished 2D scan", () => {
       regions: [],
     };
     open({
-      [CALL]: () => scan({ analyzer, facts, input_type: "3d_volume" }),
+      [CALL]: () =>
+        scan({
+          analyzer,
+          facts,
+          input_type: "3d_volume",
+          uncertain: "Uncertain — specialist review recommended",
+        }),
       ...FILES,
     });
     expect(await screen.findByText("Tumor core volume")).toBeDefined();
@@ -327,10 +345,11 @@ describe("a finished 2D scan", () => {
     expect(screen.getByText("57.5 ml")).toBeDefined();
     expect(screen.queryByText("Volume")).toBeNull();
     expect(screen.getByText(/not on the brain atlas grid/)).toBeDefined();
-    expect(screen.getByTestId("segmentation-setting").textContent).toBe(
-      "Segmentation: setting B (2 folds, left-right mirroring), on the processor.",
+    expect(screen.getByTestId("classification").textContent).toBe(
+      "Most likely glioma (62%); meningioma also possible (30%). Uncertain — specialist review recommended.",
     );
-    expect(screen.getByText(/ran out of memory/)).toBeDefined();
+    // Stored with the result, the audit log and the export; never on the clinical page (owner's rule).
+    expect(document.body.textContent).not.toMatch(/nnunet|setting B|folds|graphics card|processor|calibrat/i);
   });
 
   it("a mock result with an outline has no such line", async () => {
@@ -339,7 +358,7 @@ describe("a finished 2D scan", () => {
       await screen.findByRole("img", { name: /with the tumor outline/ }),
     ).toBeDefined();
     expect(screen.queryByTestId("no-outline")).toBeNull();
-    expect(screen.queryByTestId("models-note")).toBeNull();
+    expect(screen.queryByTestId("classification")).toBeNull();
   });
 
   it("a missing outline is said out loud, not hidden", async () => {
@@ -574,6 +593,141 @@ describe("a finished 3D scan", () => {
   });
 });
 
+describe("a finished 3D study", () => {
+  // 2 x 2 x 5 voxels: tumor core on axial slices 3 and 4, edema on 2 to 4 (largest on 3).
+  const dims = [2, 2, 5] as const;
+  const labels = new Uint8Array(20);
+  labels.set([0, 0, 0, 2], 4);
+  labels.set([1, 1, 2, 2], 8);
+  labels.set([1, 0, 0, 2], 12);
+  const volume = (grey: number, size: readonly [number, number, number] = dims) =>
+    file(niftiGz(Float32Array.from({ length: size[0] * size[1] * size[2] }, (_, i) => i * grey), size));
+  const T2 = `${CALL}/image/t2`;
+  const study = (changes: Partial<Scan> = {}) =>
+    scan({
+      input_type: "3d_volume",
+      upload_format: "nifti_gz",
+      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null },
+      facts: { ...FACTS, input_type: "3d_volume", hemisphere: "left", regions: ["insula"], volume_ml: 0.1 },
+      analyzer: { name: "real", mock: false, volumes: { tumor_core_ml: 0.1, whole_tumor_ml: 0.2 } },
+      ...changes,
+    });
+  const files: Record<string, Handler> = {
+    [`${CALL}/image`]: () => volume(1),
+    [T2]: () => volume(100),
+    [`${CALL}/mask`]: () => file(niftiGz(labels, dims)),
+  };
+  const slice = () => screen.getByTestId("slice").textContent;
+  const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  const picture = (name: string | RegExp) => screen.findByRole("img", { name });
+
+  it("the outline has two parts, each with its own switch; both off means no outline", async () => {
+    open({ [CALL]: () => study(), ...files });
+    await picture("T1C, Axial slice 3 of 5, with the outline of the tumor core and the edema");
+    const toggle = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
+    toggle("Edema");
+    await picture("T1C, Axial slice 3 of 5, with the outline of the tumor core");
+    fireEvent.keyDown(screen.getByTestId("viewport"), { key: "PageDown" });
+    fireEvent.keyDown(screen.getByTestId("viewport"), { key: "ArrowUp" });
+    await picture("T1C, Axial slice 2 of 5"); // edema only on this one, and it is off
+    toggle("Tumor core");
+    expect(screen.queryByTestId("mask-layer")).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("slider", { name: "Outline opacity" }).disabled).toBe(true);
+    toggle("Edema");
+    await picture("T1C, Axial slice 2 of 5, with the outline of the edema");
+    expect(screen.queryByRole("checkbox", { name: "Show tumor outline" })).toBeNull();
+  });
+
+  it("a tumor without edema says so", async () => {
+    const core = labels.map((label) => (label === 1 ? 1 : 0));
+    open({ [CALL]: () => study(), ...files, [`${CALL}/mask`]: () => file(niftiGz(core, dims)) });
+    const edema = await screen.findByRole<HTMLButtonElement>("checkbox", { name: "Edema: none found" });
+    expect(edema.disabled).toBe(true);
+  });
+
+  it("shows the T2 on the same slice, fetched once and only when asked; each has its own window", async () => {
+    const { sent } = open({ [CALL]: () => study(), ...files });
+    await picture(/^T1C, Axial slice 3/);
+    expect(sent(T2)).toHaveLength(0);
+    const level = () => screen.getByRole<HTMLInputElement>("slider", { name: "Level" }).value;
+    fireEvent.change(screen.getByRole("slider", { name: "Level" }), { target: { value: "5" } });
+    const own = level();
+    fireEvent.click(screen.getByRole("button", { name: "T2" }));
+    expect([pressed("T1C"), pressed("T2")]).toEqual(["true", "false"]); // still the T1C on the screen
+    expect(screen.getByText("Loading the T2")).toBeDefined();
+    await picture("T2, Axial slice 3 of 5, with the outline of the tumor core and the edema");
+    expect([pressed("T1C"), pressed("T2")]).toEqual(["false", "true"]);
+    expect(Number(level())).toBeGreaterThan(100);
+    fireEvent.click(screen.getByRole("button", { name: "T1C" }));
+    await picture(/^T1C/);
+    expect(level()).toBe(own);
+    fireEvent.click(screen.getByRole("button", { name: "T2" }));
+    await picture(/^T2/);
+    expect(sent(T2)).toHaveLength(1);
+  });
+
+  it.each([
+    ["cannot be loaded", refuse(500, "The stored file could not be read."), "The stored file could not be read."],
+    ["is on another grid", () => volume(1, [2, 5, 2]), "The T2 does not fit the T1C."],
+  ] as [string, Handler, string][])("a T2 that %s: the T1C stays, with the reason, and it can be tried again", async (_, first, text) => {
+    let answer = first;
+    open({ [CALL]: () => study(), ...files, [T2]: (body) => answer(body) });
+    await picture(/^T1C/);
+    fireEvent.click(screen.getByRole("button", { name: "T2" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(text);
+    expect(screen.getByRole("img", { name: /^T1C/ })).toBeDefined();
+    answer = files[T2]!;
+    fireEvent.click(screen.getByRole("button", { name: "T2" }));
+    await picture(/^T2/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("plays the slices at a steady speed, pauses, and stops at the last one", async () => {
+    open({ [CALL]: () => study(), ...files });
+    await picture(/slice 3 of 5/);
+    vi.useFakeTimers();
+    const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const button = (name: string) => screen.getByRole("button", { name });
+    fireEvent.change(screen.getByRole("slider", { name: "Slice" }), { target: { value: "1" } });
+    fireEvent.click(button("Play slices"));
+    await tick(100);
+    expect(slice()).toBe("2 of 5");
+    await tick(100);
+    expect(slice()).toBe("3 of 5");
+    fireEvent.click(button("Pause slices"));
+    await tick(1000);
+    expect(slice()).toBe("3 of 5");
+    fireEvent.keyDown(screen.getByTestId("viewport"), { key: " " }); // the keyboard, from the image
+    await tick(1000);
+    expect(slice()).toBe("5 of 5");
+    expect(button("Play slices")).toBeDefined(); // stopped by itself
+    fireEvent.click(button("Play slices")); // from the end: from the first slice again
+    expect(slice()).toBe("1 of 5");
+    await tick(100);
+    expect(slice()).toBe("2 of 5");
+    fireEvent.keyDown(screen.getByTestId("viewport"), { key: "ArrowDown" }); // choosing a slice stops it
+    await tick(1000);
+    expect(slice()).toBe("1 of 5");
+    fireEvent.click(button("Play slices"));
+    fireEvent.click(button("Coronal")); // so does another plane
+    const there = slice();
+    await tick(1000);
+    expect(slice()).toBe(there);
+  });
+
+  it("says when it could not be checked that the two files belong together", async () => {
+    const match_warning = "These files do not record the patient or the study.";
+    open({ [CALL]: () => study({ study: { ...study().study!, match_warning } }), ...files });
+    expect(await screen.findByText(match_warning)).toBeDefined();
+  });
+
+  it("a scan with one sequence has no sequence switch", async () => {
+    open({ [CALL]: () => study({ study: null }), ...files });
+    await picture(/^Axial slice 3 of 5/);
+    expect(screen.queryByRole("group", { name: "Sequence" })).toBeNull();
+  });
+});
+
 describe("before and instead of a result", () => {
   const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -606,14 +760,29 @@ describe("before and instead of a result", () => {
     };
     open({ [CALL]: () => current, ...FILES });
     await tick(0);
-    expect(screen.getByText("Checking the files")).toBeDefined();
+    expect(screen.getByRole("timer").previousSibling?.textContent).toBe("Checking the files");
     current = {
       ...waiting("processing"),
       progress: "Segmenting: outlining the tumor",
     };
     await tick(2000);
-    expect(screen.getByText("Segmenting: outlining the tumor")).toBeDefined();
+    expect(screen.getByRole("timer").previousSibling?.textContent).toBe("Segmenting: outlining the tumor");
+    expect(screen.getByRole("status").textContent).toBe("Segmenting: outlining the tumor"); // read out
     expect(screen.queryByText("Checking the files")).toBeNull();
+    current = scan();
+    await tick(2000);
+    expect(screen.queryByText(/Segmenting/)).toBeNull(); // only while it runs
+  });
+
+  it("a 3D study is not called slow while it takes its normal minutes", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:08:00Z") });
+    const study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null } as Scan["study"];
+    open({ [CALL]: () => ({ ...waiting("processing"), study }) });
+    await tick(0);
+    expect(screen.getByText(/usually takes several minutes/)).toBeDefined();
+    expect(screen.queryByText(/longer than usual/)).toBeNull();
+    await tick(13 * 60_000);
+    expect(screen.getByText(/longer than usual/)).toBeDefined();
   });
 
   it("keeps checking when the connection drops, and stops when the page is left", async () => {
@@ -746,6 +915,19 @@ describe("before and instead of a result", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Glioma")).toBeDefined();
   });
+});
+
+it("names the most likely type and the runner-up, rounded down, and no runner-up below 1%", () => {
+  const classes = (...p: number[]) =>
+    (["pituitary", "glioma", "meningioma"] as const).map((label, i) => ({ label, probability: p[i]! }));
+  expect(classificationLine(classes(0.6999, 0.2999, 0.0002), null)).toBe(
+    "Most likely pituitary tumor (69%); glioma also possible (29%).",
+  );
+  expect(classificationLine(classes(0.9949, 0.0099, 0.0001), null)).toBe(
+    "Most likely pituitary tumor (99%); every other type is below 1%.",
+  );
+  expect(classificationLine([], "Uncertain")).toBeNull();
+  expect(classificationLine(undefined, null)).toBeNull();
 });
 
 it("writes percentages and times plainly", () => {

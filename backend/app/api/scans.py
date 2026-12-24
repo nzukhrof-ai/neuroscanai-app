@@ -43,7 +43,7 @@ from app.core.permissions import Action
 from app.core.rate_limit import RateLimiter
 from app.inference.contract import TumorLabel
 from app.inference.registry import ANALYZER_FOR, is_mock
-from app.models import FileKind, InputType, MriSequence, ScanStatus
+from app.models import DEFAULT_SEQUENCE, FileKind, InputType, MriSequence, ScanStatus
 from app.schemas.scans import (
     AnalyzerOut,
     AnalyzersOut,
@@ -72,6 +72,7 @@ UPLOAD_CONTENT_TYPE = "application/octet-stream"
 SCAN_NOT_FOUND = "Scan not found."
 BAD_CURSOR = "This page of the list is not valid. Load the list again."
 NO_IMAGE = "There is no image for this scan."
+NO_T2 = "There is no T2 image for this scan."
 NO_MASK = "There is no tumor outline for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
@@ -416,10 +417,17 @@ def _send_file(
     db: Session,
     limiter: RateLimiter,
     store: FileStore,
+    sequence: MriSequence = DEFAULT_SEQUENCE,
 ) -> Response:
     try:
         opened = scan_service.open_own_file(
-            db, store, limiter, user=current.user, scan_id=scan_id, kind=kind
+            db,
+            store,
+            limiter,
+            user=current.user,
+            scan_id=scan_id,
+            kind=kind,
+            sequence=sequence,
         )
     except scan_service.ScanNotFoundError:
         return _refuse(status.HTTP_404_NOT_FOUND, SCAN_NOT_FOUND)
@@ -450,6 +458,25 @@ def get_scan_image(
     """The cleaned image of one of your own finished scans: PNG for a PNG or JPEG upload,
     otherwise NIfTI (.nii.gz). The raw upload is never served."""
     return _send_file(scan_id, FileKind.IMAGE, NO_IMAGE, current, db, limiter, store)
+
+
+@router.get(
+    "/{scan_id}/image/t2",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_image_t2(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """The cleaned T2 (.nii.gz) of one of your own finished 3D studies, on the grid of its T1C,
+    which is the study's image."""
+    return _send_file(
+        scan_id, FileKind.IMAGE, NO_T2, current, db, limiter, store, sequence=MriSequence.T2
+    )
 
 
 @router.get(

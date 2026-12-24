@@ -88,7 +88,8 @@ What is inside
   downloads of your data, with the network (IP) address where it was recorded. Failed sign-ins and
   locks have no address: it may belong to somebody else.
 - scans/<date>_<scan id>/: one folder for each scan. Times are in UTC.
-    result.json       the result, with all notices that belong to it
+    result.json       the result, with all notices that belong to it, and under
+                      "technical_details" which models made it and how they ran
     image.png or image.nii.gz   the stored image, without patient details
     image_t2.nii.gz   a 3D study only: its T2 (image.nii.gz is then its T1C)
     outline.nii.gz    the tumor outline, if a tumor was found
@@ -234,6 +235,9 @@ def _result(shown: ScanOut, parts: _ScanParts, files: list[str], left_out: list[
             }
             if image and image.sequence
             else None,
+            # Everything the models stored with the result: settings, device, times, raw numbers.
+            # The page leaves these out (owner's rule, D179).
+            "technical_details": parts.analysis.model_details if parts.analysis else None,
             "files": files,
             "files_that_could_not_be_read": left_out,
         }

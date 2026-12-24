@@ -168,6 +168,19 @@ def test_files_come_out_as_they_went_in(
     }
 
 
+def test_the_technical_details_are_inside_in_full(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    """The page leaves them out, so the export has everything that was stored (D179)."""
+    scan = whole_scan(db, store, user)
+    assert result_of(export(client), scan)["technical_details"] is None  # the mock stores none
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    stored = {"files": [], "segmentation": {"setting": "B", "seconds": 355.1, "folds": [0, 1]}}
+    analysis.model_details = stored
+    db.commit()
+    assert result_of(export(client), scan)["technical_details"] == stored
+
+
 def test_a_report_is_inside_as_data_and_as_pdf(
     client: TestClient, db: Session, store: FileStore, user: User
 ) -> None:

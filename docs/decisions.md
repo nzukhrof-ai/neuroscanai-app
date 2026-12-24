@@ -2255,9 +2255,10 @@ Also asked: the result line with top class and runner-up (D175, step 4).
 - Not yet: a 3D gatekeeper (step 5 trial); registration to SRI24; the top class and runner-up line (D175, step 4).
 - Owner's answers recorded (2026-12-24): the tumor-only run log (`train_log.csv`, `results_cls3d.json`) is in
   `D:\models\cls3d_tumoronly\`; it has 29 epochs, best validation balanced accuracy 0.97676, the same as the results
-  file. The results file still lacks the tumor-only text, so that the run used the masking rests on the owner's word.
-  The pituitary "_T1" files (Pandit 2025) were used as the T1C channel; whether they are contrast-enhanced is
-  UNCONFIRMED. Some pituitary cases have no T2; nnU-Net was trained with a zero T2 channel for those
+  file. The results file still lacks the tumor-only text, so that the run used the masking rests on the owner's word
+  (supporting evidence: see the step 3 review below).
+  The pituitary "_T1" files (Pandit 2025) were used as the T1C channel; they are contrast-enhanced (confirmed, see the
+  step 3 review below). Some pituitary cases have no T2; nnU-Net was trained with a zero T2 channel for those
   (`nnunet3d_kaggle.py`, `prep3d_kaggle.py`). Uploads still require T1C + T2.
 - Real-model check (`ml/evaluation/seg3d/run_case.py`, one BraTS case BraTS-GLI-00000-000, CPU, setting B): models load
   in 9.7 s; segmentation 576 s (slowed by a test run at the same time; D174 measured 355 s alone); whole tumor
@@ -2265,3 +2266,60 @@ Also asked: the result line with top class and runner-up (D175, step 4).
   ganglia, ventricles; glioma 0.9949 (0.9957 without the tumor-only masking: one case, not a measurement).
 - Skipped and noted: `cases.csv` and the test cases in `D:\testdata\3d\` are not there yet, so the duplicate pituitary
   check and the local check on held-out cases wait for them (step 5).
+- Step 3 review (owner, 2026-12-24):
+  - The pituitary T1 is contrast-enhanced. Source: the dataset paper, Pandit et al. 2025, Scientific Data, doi
+    10.1038/s41597-024-04218-8: "high-resolution T1 contrast-enhanced MR scans of 136 patients". This answers the open
+    question of D176 point 3: glioma, meningioma and pituitary all reach the classifier as T1C.
+  - Tumor-only masking, supporting evidence besides the owner's word: in the results file of `cls3d_tumoronly` the balanced
+    accuracy with the tumor blacked out is 0.667 (read from `results_cls3d.json`), against 0.785 for the whole-cube run in
+    `cls3d` (the owner's figure; that file is not on this laptop). Masking removes most of the surroundings, so a lower
+    figure is what one expects. It is support, not proof. 0.667 is still well above chance (0.333): with the tumor and
+    3 voxels round it blacked out, a thin shell remains, whose size and shape still say something about the type.
+  - BraTS-GLI-00000-000 has split "test" in `cases.csv` (checked). Neither nnU-Net nor the classifier was trained or tuned
+    on it, so the Dice of 0.942 (whole tumor) and 0.979 (core) is an honest unseen result. This corrects D174, which
+    called the case "probably in the training data". It is one case, not an estimate of the average.
+  - Duplicate pituitary scans (`cases.csv`: 2387 cases, 474 test, of which 28 pituitary; no patient id in both splits):
+
+    | Pair | Split | Effect |
+    |---|---|---|
+    | PIT_124 = PIT_125 | PIT_124 test, PIT_125 trainval fold 0: **split across test and trainval** | see below |
+    | PIT_2 = PIT_87 | both trainval fold 0 | none on the test set; counted twice in the validation fold |
+
+    nnU-Net: no effect, `nnunet3d_kaggle.py` leaves out PIT_125 and PIT_87. Classifier: `cls3d_train_tumoronly.py` trains on
+    folds 1 to 4 and uses fold 0 only to choose the best epoch, so its weights never saw PIT_125; the scan had a part
+    only in choosing the epoch. Without PIT_124 the pituitary recall is 27 of 27 instead of 28 of 28 (all were right), so the
+    test balanced accuracy stays 0.9857. If PIT_124 were counted as wrong it would be 0.9738. The figure can be reported as
+    it is, with this note. The two copies carry different tumor masks (PIT_124 9.9 mL and PIT_125 6.4 mL; PIT_2 1.0 mL and
+    PIT_87 2.3 mL), so the dataset's own outlines disagree on the same image. That the images are the same comes from the
+    owner's audit (correlation 0.9999998); the scans are not on this laptop.
+  - `results_cls3d.json` holds its confusion matrix with the outer key as the PREDICTED class (the column sums are the 252,
+    194 and 28 true cases). Read it that way when it goes to the Benchmarks page.
+  - `D:\testdata\3d\` now has 6 cases: GLI_01666_000, MEN_01431_000, PIT_90 (fold 0) and GLI_00000_000, MEN_00010_000, PIT_101
+    (test); splits checked in `cases.csv`. The full runs are step 5. PIT_90 has no T2 (`has_t2` false; its T2 file is
+    151 kB and holds only zeros), as 36 of the 136 pituitary cases.
+
+**D179. The 3D results page** (2026-12-24; M-3D step 4).
+- Outline in two colours, tumor core cyan (as before) and edema yellow. Yellow and cyan stay apart for red-green colour-blind
+  people; no status colour is cyan, and the legend names both. Each has a checkbox that is also the legend. One
+  line separates the two parts (the core's). "Edema: none found" when the mask has none. Older and 2D masks, which have no
+  parts, keep the single "Show tumor outline".
+- T1C / T2 switch: the T2 is fetched only when chosen, once (`GET /scans/{id}/image/t2`, audited as `image_t2`). Until it has
+  arrived the screen shows, and says, T1C. Slice, plane, zoom and outline stay; window and level are kept per sequence.
+- Cine: Play / Pause beside the slice slider, 10 slices a second (155 slices in about 15 s), stops at the last slice; Play
+  at the end starts from the first. Choosing a slice or a plane stops it. Keyboard: the button, or Space on the image.
+- Classification line (D175), 3D and 2D: "Most likely glioma (62%); meningioma also possible (30%). Uncertain — specialist
+  review recommended." The last sentence only below the threshold. A runner-up under 1% is not named: "every other type is
+  below 1%". A 3D scan without a tumor has no line (the classifier did not run).
+- **The 3D confidence is not calibrated.** The owner asked for calibrated confidence; the 3D classifier has no temperature
+  (D175), so its numbers are plain softmax. The page says "Model confidence" and never "calibrated"; the stored result
+  and the export say `calibrated: false`. To calibrate it, the validation outputs (logits) of the training run are needed. The 2D numbers are calibrated.
+- Owner's rule: no model names, CPU/GPU setting or technical notes on the clinical page. Removed there: the models line, the
+  segmentation setting, the GPU-out-of-memory note (this replaces "shown with it" in D176 and "shown in words" in D178),
+  the mock's name in the "Test model" notice (the notice itself stays: it is a safety warning), and the grid sizes in the
+  "not aligned to the brain atlas" reason. They are kept in `analyses.model_details`, in the audit log entry
+  `scan.finished` (analyzer, models, setting, device, note) and in full in the export (`technical_details` in result.json).
+  The brain MRI score on a refused scan stays: it is the owner's earlier decision (D156).
+- Found and fixed: the text that a study's files do not record the patient (D177 says the page shows it) was in the API but
+  not on the page.
+- Progress text while a scan runs only, also read out by screen readers. A study is called slow after 20 minutes instead
+  of 2, because several minutes are normal.

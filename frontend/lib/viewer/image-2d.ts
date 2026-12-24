@@ -23,7 +23,7 @@ export interface GreyWindow {
   level: number;
 }
 
-/** 1 inside the tumor, 0 outside; row by row like the image. */
+/** 0 outside the tumor, 1 inside (3D: the tumor core), 2 in the edema; row by row like the image. */
 export type MaskImage = Uint8Array;
 
 const MASK_MISMATCH = "The tumor outline does not fit the image.";
