@@ -153,6 +153,11 @@ function noOutline(scan: Scan): boolean {
   return scan.facts?.tumor_present === true && scan.facts.mask_file === null;
 }
 
+/** A missing T2 cannot be shown, and an empty one is only black (D181). */
+function hasT2(scan: Scan): boolean {
+  return scan.study !== null && scan.study.t2_warning === null;
+}
+
 function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
   const scans = useMemo(() => scansApi(client), [client]);
@@ -207,7 +212,7 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
           noTumor={scan.facts?.tumor_present === false}
           oriented={scan.orientation_warning === null}
           divided={Boolean(scan.analyzer?.volumes)}
-          loadT2={scan.study ? loadT2 : undefined}
+          loadT2={hasT2(scan) ? loadT2 : undefined}
         />
       ) : (
         <ImageViewer image={state.picture.image} mask={state.picture.mask} />
@@ -237,6 +242,12 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
           <AlertDescription className="text-text">
             The model is not confident enough for this result to stand on its own.
           </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {scan.study?.t2_warning ? (
+        <Alert tone="warning">
+          <AlertDescription className="text-text">{scan.study.t2_warning}</AlertDescription>
         </Alert>
       ) : null}
 

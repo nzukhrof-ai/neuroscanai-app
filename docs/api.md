@@ -310,6 +310,14 @@ voxel step and 0.05 mm at the origin). Otherwise the study is `rejected` with `s
 | 413, 415, 429 | As for `POST /scans`; 415 also for a file that cannot hold a volume |
 | 422 | Not an MRI sequence name |
 
+### `POST /scans/{id}/sequences/t2/missing` (D181)
+Starts one of your own waiting studies without a T2, with the T1C alone. No body. 202
+`{"scan_id": "<uuid>", "status": "queued"}`. Only on the user's word: a T2 that does not arrive never starts the study by
+itself. The result carries `study.t2_warning`. 404 and 409 as above. Audited as `scan.study_without_t2`.
+
+A T2 whose voxels all have one value is taken like any other file; the study is analysed as if it had none, with the
+same warning.
+
 ### `GET /scans`
 Your own scans, newest first. Not audited, like status checks. Query, all optional:
 `status` (`active` = waiting for files, waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
@@ -356,7 +364,8 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
   "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg  (a study: its T1C's)",
   "input_type": "3d_volume | 2d_image | null",
   "study": {"sequences": ["t1c", "t2"], "waiting_for": ["t2"], "wait_minutes": 30,
-            "match_warning": "text to show when the files could not show they are one examination, or null"}  (the whole object is null for a single upload),
+            "match_warning": "text to show when the files could not show they are one examination, or null",
+            "t2_warning": "T2 is empty or missing; the outline may be less accurate., or null"}  (`sequences` is ["t1c"] for a study started without a T2; the whole object is null for a single upload),
   "burned_in_text_warning": "text to show, or null",
   "orientation_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",
@@ -384,7 +393,7 @@ to; say that the result has no medical meaning while its `mock` is true (D95). F
 `files` lists every model file with its SHA-256; `gate` is the gatekeeper's score and threshold, also on a scan it
 refused. Both are empty or null for the mock and older results.
 
-For the real 3D models (D178) `gate` is null (no 3D gatekeeper yet) and three more fields are set:
+For the real 3D models (D178) `gate` is null (no image gate for 3D, D183) and three more fields are set:
 ```json
 {"segmentation": {"setting": "B", "description": "2 folds, left-right mirroring", "device": "cpu",
                   "note": "text to show when the GPU ran out of memory and the CPU ran the scan, or null"},
@@ -394,9 +403,9 @@ For the real 3D models (D178) `gate` is null (no 3D gatekeeper yet) and three mo
 Real models of both kinds also give every class with its probability, most likely first, for the line "Most likely glioma
 (62%); meningioma also possible (30%)." (D175, D179):
 ```json
-{"classes": [{"label": "glioma", "probability": 0.62}, {"label": "meningioma", "probability": 0.30}], "calibrated": false}
+{"classes": [{"label": "glioma", "probability": 0.62}, {"label": "meningioma", "probability": 0.30}], "calibrated": true}
 ```
-`calibrated` is true for the 2D classifier and false for the 3D one: never call the 3D numbers calibrated. Both are `[]` and
+`calibrated` is true for both classifiers (temperature scaling, D153, D180); false only for a 3D result from before D180. They are `[]` and
 null when no classifier ran. Do not show `name`, `files`, `segmentation` or `calibrated` on the result page (D179); they are
 for the audit log and the export.
 

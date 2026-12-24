@@ -68,6 +68,27 @@ test("a 3D study: each folder is zipped in a background thread, without names, T
   expect(started).toBeLessThan(api.calls.indexOf(`PUT /scans/${api.scan.id}/sequences/t2`));
 });
 
+test("a 3D study without a T2: the T1C is sent, the analysis started, and the result says so", async ({
+  page,
+  api,
+}, info) => {
+  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] });
+  const warning = "T2 is empty or missing; the outline may be less accurate.";
+  Object.assign(api.scan.study!, { sequences: ["t1c"], t2_warning: warning });
+  await open(page);
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page.getByLabel("T1C folder").setInputFiles(writeSeriesFolder(info.outputPath("t1c"), 5));
+  await page.getByRole("checkbox", { name: "This examination has no T2" }).click();
+  await expect(page.getByLabel("T2 folder")).toHaveCount(0);
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await onResultsPage(page);
+  expect(api.count(`POST /scans/${api.scan.id}/sequences/t2/missing`)).toBe(1);
+  expect(api.count(`PUT /scans/${api.scan.id}/sequences/t2`)).toBe(0);
+  await expect(page.getByText(warning)).toBeVisible();
+  await expect(page.getByRole("img", { name: /Axial slice/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "T2", exact: true })).toHaveCount(0);
+});
+
 test("a series in the 2D upload is pointed to the 3D study before anything is sent", async ({ page, api }, info) => {
   api.signIn();
   await open(page);

@@ -17,7 +17,9 @@ Order of work:
 
 A 3D study (D177) is two uploads: `start_study` takes the T1C and creates the scan waiting for its
 files (counted as active, so it holds one of the user's slots); `add_sequence` takes the T2 and
-queues the scan. Only formats that can hold a 3D volume are taken (a DICOM series as a zip, NIfTI).
+queues the scan. `start_without_t2` queues it with the T1C alone, when the user says there is no T2
+(D181): never by itself, so a T2 that got lost on the way is not mistaken for one. Only formats
+that can hold a 3D volume are taken (a DICOM series as a zip, NIfTI).
 Each file is checked like any upload; that they belong together is checked in the worker.
 """
 
@@ -34,7 +36,16 @@ from app.core import permissions
 from app.core.file_types import SNIFF_BYTES, detect_format, is_2d_format
 from app.core.permissions import Action
 from app.core.rate_limit import Limit, RateLimiter, RedisContext, RedisUnavailableError
-from app.models import FileKind, MriSequence, Scan, ScanStatus, StoredFile, UploadFormat, User
+from app.models import (
+    FileKind,
+    MriSequence,
+    Scan,
+    ScanStatus,
+    StoredFile,
+    T2State,
+    UploadFormat,
+    User,
+)
 from app.services import job_queue
 from app.services.audit import AuditEvent, DetailValue, record_event
 from app.services.storage import FileStore
@@ -290,6 +301,35 @@ def add_sequence(
     )
     _enqueue(redis, accepted.scan_id)
     return accepted
+
+
+def start_without_t2(
+    db: Session, redis: RedisContext, *, user: User, scan_id: uuid.UUID
+) -> uuid.UUID:
+    """The user has no T2 for this study: queue it with the T1C alone (D181)."""
+    permissions.require(user, Action.UPLOAD_SCAN)
+    # Locked like a T2 that arrives: whichever comes second sees the study is not waiting.
+    scan = db.scalar(
+        select(Scan).where(Scan.id == scan_id, Scan.owner_id == user.id).with_for_update()
+    )
+    try:
+        if scan is None or not scan.study_3d:
+            raise StudyNotFoundError
+        _check_waiting_for(db, scan, MriSequence.T2)
+    except (StudyNotFoundError, UploadRefusedError):
+        db.rollback()
+        raise
+    scan.study_t2 = T2State.MISSING
+    scan.status = ScanStatus.QUEUED
+    record_event(
+        db,
+        AuditEvent.STUDY_WITHOUT_T2,
+        actor_user_id=user.id,
+        details={"scan_id": str(scan_id)},
+    )
+    db.commit()
+    _enqueue(redis, scan_id)
+    return scan_id
 
 
 def _guarded(db: Session, work: Callable[[], Accepted]) -> Accepted:

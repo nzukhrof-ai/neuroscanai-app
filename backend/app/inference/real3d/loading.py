@@ -18,6 +18,7 @@ This module imports torch, nnU-Net and MONAI: only the inference process imports
 import hashlib
 import io
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ from app.inference.real3d.manifest import (
     READER,
     REGIONS_CLASS_ORDER,
     SEGMENTATION,
+    TEMPERATURE_TOLERANCE,
     Cls3dSpec,
     ModelFile,
     Seg3dSpec,
@@ -77,6 +79,7 @@ class Segmentation:
 @dataclass(frozen=True)
 class Classifier:
     network: torch.nn.Module
+    temperature: float  # the mean logits are divided by it before softmax (D180)
     files: tuple[FileRecord, ...]
 
 
@@ -202,11 +205,28 @@ def load_segmentation(folder: Path | None, spec: Seg3dSpec = SEGMENTATION) -> Se
     )
 
 
+def _temperature(calibration: dict[str, Any], spec: Cls3dSpec) -> float:
+    value = calibration.get("temperature")
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+        or value <= 0
+        or abs(value - spec.temperature) > TEMPERATURE_TOLERANCE
+    ):
+        raise ModelUnavailableError(UnavailableReason.BAD_RESULTS_FILE, spec.name)
+    return float(value)
+
+
 def load_classifier(folder: Path | None, spec: Cls3dSpec = CLASSIFIER) -> Classifier:
     """The 3D tumor-type classifier from CLS3D_MODEL_DIR, every file checked."""
     if folder is None:
         raise ModelUnavailableError(UnavailableReason.NOT_CONFIGURED, spec.name)
     _json(_read_checked(folder, spec.name, spec.results, MAX_JSON_FILE_BYTES), spec.name)
+    calibration = _json(
+        _read_checked(folder, spec.name, spec.calibration, MAX_JSON_FILE_BYTES), spec.name
+    )
+    temperature = _temperature(calibration, spec)
     data = _read_checked(folder, spec.name, spec.weights, MAX_MODEL_FILE_BYTES)
     try:
         # Safe: the bytes passed their SHA-256 check; weights_only refuses pickled code (D153).
@@ -219,6 +239,6 @@ def load_classifier(folder: Path | None, spec: Cls3dSpec = CLASSIFIER) -> Classi
         raise ModelUnavailableError(UnavailableReason.LOAD_FAILED, spec.name) from exc
     records = tuple(
         FileRecord(spec.name, spec.version, item.relative, item.sha256)
-        for item in (spec.weights, spec.results)
+        for item in (spec.weights, spec.results, spec.calibration)
     )
-    return Classifier(network=_frozen(network), files=records)
+    return Classifier(network=_frozen(network), temperature=temperature, files=records)

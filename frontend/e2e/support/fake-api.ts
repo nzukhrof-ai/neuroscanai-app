@@ -226,7 +226,7 @@ export class FakeApi {
     const ml = (counts: (label: number) => boolean) => Math.round(labels.filter(counts).length * voxel * 10) / 10;
     Object.assign(this.scan, {
       upload_format: "nifti_gz",
-      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null },
+      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning: null },
       analyzer: {
         name: "nnunet3d-cls3d-v1",
         mock: false,
@@ -239,7 +239,7 @@ export class FakeApi {
           { label: "meningioma", probability: 0.0612 },
           { label: "pituitary", probability: 0.0088 },
         ],
-        calibrated: false,
+        calibrated: true,
         location_note: null,
       },
     });
@@ -433,6 +433,11 @@ export class FakeApi {
     }
 
     if (call.includes(" /auth/admin/")) return this.session() ?? this.admin(call, request);
+
+    // No T2 for the study (D181): it is analysed with the T1C alone.
+    if (call === `POST /scans/${SCAN_ID}/sequences/t2/missing`) {
+      return this.session() ?? json(202, { scan_id: SCAN_ID, status: "queued" });
+    }
 
     // A 3D study (D177): the T1C starts it, the T2 completes it.
     if (call === "POST /scans/studies" || /^PUT \/scans\/[0-9a-f-]{36}\/sequences\/t2$/.test(call)) {

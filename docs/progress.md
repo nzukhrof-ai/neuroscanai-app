@@ -943,7 +943,7 @@ Agreed answers (owner, 2026-12-24): see D171.
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Done: `cba7e83` (D177) |
 | 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Done: `7e95fc4` (D178), not pushed. Reviewed by the owner |
 | 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Done (D179), not pushed; waiting for the owner's design review |
-| 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Next |
+| 5 CI tests with synthetic volumes; local check on six cases (3 fold-0 validation, 3 locked test); 3D gate trial; docs | Done (D180 to D183); waiting for the owner's review |
 
 Step 1 notes:
 - Settings `SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` (in `.env.example`, empty). After pulling: `uv sync` in `backend/`, set
@@ -999,8 +999,22 @@ Step 4 notes (D179):
 - Tests: backend 1681 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before); frontend 321 unit and 70 browser
   tests passed. Not run yet: a real scan through the real models and this page together (step 5).
 - Screenshots: `docs/screenshots/analysis-result-3d-study*.png`, `analysis-waiting-3d-study*.png` (synthetic head).
-- Open, for the owner: the 3D classifier is not calibrated; it needs the validation logits of the training run.
-- For step 5: PIT_90 has no T2 (its T2 file holds only zeros); decide what the app does with an empty T2.
+
+Step 5 notes (D180 to D183):
+- The 3D classifier is calibrated (T = 0.7584). `CLS3D_MODEL_DIR` must now also hold `calibration_cls3d.json`; without it the
+  3D models are unavailable. After pulling: `uv run alembic upgrade head` (migration 0010) and `npm run build`.
+- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page.
+- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page says the app cannot check for a brain.
+- A `.nii.gz` that unpacks to at most 128 MB may pass the zip-bomb ratio (an all-zero T2 needs it).
+- Six real cases (table in D182): type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
+  PIT_101 has an outline of the right size mostly in the wrong place (Dice 0.335).
+- Tests: backend 1714 passed, 9 skipped (real-model, real-LLM and Linux-only tests, as before; run as two halves, each on its own
+  test database); frontend 326 unit and 71 browser tests passed. Do not run the suites together on this laptop: test
+  processes crashed under the load, and the unit tests had to be run again.
+- Not done: a real study through the browser, worker and page together; the cases ran through the same cleaning and
+  analysis code, but without upload, database or page. No screenshot yet of the page with the T2 warning.
+- Open, for the owner: what the page says, or leaves out, when there is no T2 (D182); the T2 warning in the report and
+  its PDF (D181).
 
 ## Requirements for later milestones
 

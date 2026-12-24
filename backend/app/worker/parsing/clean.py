@@ -11,6 +11,8 @@ A 3D study (T1C + T2, D177) is cleaned by clean_study, which also checks that th
 together: both 3D; the same patient and study where both files record them (DICOM); not the same
 series or image twice; and the same voxel grid, which one shared mask needs. Files on different
 grids are refused, never resampled: without registration that would be a guess.
+A study may come without a T2, or with an empty one (every voxel the same): then the T2 voxels are
+zeros, as nnU-Net was trained on cases without a T2, and the result carries a warning (D181).
 """
 
 import warnings
@@ -120,12 +122,14 @@ class CleanedStudy:
 
     burned_in_text: bool
     orientation_missing: bool
-    # True only when both files recorded patient and study, and both matched (D177).
-    match_checked: bool
+    # True only when both files recorded patient and study, and both matched (D177). None without
+    # a T2: there is nothing to match.
+    match_checked: bool | None
     t1c_image: bytes
-    t2_image: bytes
+    t2_image: bytes | None  # None without a T2; an empty one is kept as uploaded
+    t2_empty: bool
     t1c: AnalysisInput
-    t2_voxels: npt.NDArray[np.float32]
+    t2_voxels: npt.NDArray[np.float32]  # for the models: zeros for an empty or missing T2
     affine: npt.NDArray[np.float64]
 
     @property
@@ -172,10 +176,34 @@ def _match_checked(t1c: Volume, t2: Volume) -> bool:
     return bool(a.patient and b.patient and a.study and b.study)
 
 
-def clean_study(t1c: tuple[UploadFormat, bytes], t2: tuple[UploadFormat, bytes]) -> CleanedStudy:
+def _is_empty(voxels: npt.NDArray[np.float32]) -> bool:
+    return bool(voxels.size == 0 or voxels.min() == voxels.max())
+
+
+def _clean_without_t2(t1c_volume: Volume) -> CleanedStudy:
+    voxels, affine = canonical(t1c_volume)
+    return CleanedStudy(
+        burned_in_text=t1c_volume.burned_in_text,
+        orientation_missing=t1c_volume.orientation_missing,
+        match_checked=None,
+        t1c_image=nifti_gz(voxels, affine, orientation_known=not t1c_volume.orientation_missing),
+        t2_image=None,
+        t2_empty=False,
+        t1c=AnalysisInput(InputType.VOLUME_3D, voxels, float(abs(np.linalg.det(affine[:3, :3])))),
+        t2_voxels=np.zeros(voxels.shape, dtype=np.float32),
+        affine=affine,
+    )
+
+
+def clean_study(
+    t1c: tuple[UploadFormat, bytes], t2: tuple[UploadFormat, bytes] | None
+) -> CleanedStudy:
+    """`t2` None: the user started the study without one (D181)."""
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore")
         t1c_volume = _study_volume(*t1c)
+        if t2 is None:
+            return _clean_without_t2(t1c_volume)
         t2_volume = _study_volume(*t2)
         match_checked = _match_checked(t1c_volume, t2_volume)
         if t1c_volume.orientation_missing != t2_volume.orientation_missing:
@@ -188,6 +216,7 @@ def clean_study(t1c: tuple[UploadFormat, bytes], t2: tuple[UploadFormat, bytes])
             raise ParseError(ErrorCode.STUDY_SAME_IMAGE)
         orientation_missing = t1c_volume.orientation_missing
         known = not orientation_missing
+        t2_empty = _is_empty(t2_voxels)
         return CleanedStudy(
             burned_in_text=t1c_volume.burned_in_text or t2_volume.burned_in_text,
             orientation_missing=orientation_missing,
@@ -195,9 +224,10 @@ def clean_study(t1c: tuple[UploadFormat, bytes], t2: tuple[UploadFormat, bytes])
             t1c_image=nifti_gz(t1c_voxels, affine, orientation_known=known),
             # Written on the T1C's grid: the same within the tolerances, and then exactly one grid.
             t2_image=nifti_gz(t2_voxels, affine, orientation_known=known),
+            t2_empty=t2_empty,
             t1c=AnalysisInput(
                 InputType.VOLUME_3D, t1c_voxels, float(abs(np.linalg.det(affine[:3, :3])))
             ),
-            t2_voxels=t2_voxels,
+            t2_voxels=np.zeros_like(t2_voxels) if t2_empty else t2_voxels,
             affine=affine,
         )

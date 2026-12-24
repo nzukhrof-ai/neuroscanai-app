@@ -200,6 +200,19 @@ def test_links_password_entries_and_nested_archives_are_refused() -> None:
         assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_UNSAFE
 
 
+def test_an_empty_volume_may_pass_the_ratio() -> None:
+    """An all-zero T2 of a real size packs far over 100:1 and is no bomb (D181)."""
+    shape = (251, 201, 172)
+    t2 = synthetic.empty_t2(shape)
+    unpacked = gunzip_limited(t2)
+    assert len(unpacked) > limits.MAX_COMPRESSION_RATIO * len(t2)
+    t1c = np.random.default_rng(0).uniform(1, 100, shape).astype(np.float32)
+    header = nib.Nifti1Image.from_bytes(unpacked)
+    t1c_file = nib.Nifti1Image(t1c, header.affine, header.header).to_bytes()
+    study = clean_study((UploadFormat.NIFTI, t1c_file), (UploadFormat.NIFTI_GZ, t2))
+    assert study.t2_empty is True
+
+
 def test_zip_bomb_is_refused_by_ratio() -> None:
     bomb = synthetic.zip_of([("bomb.dcm", bytes(20 * 1024 * 1024))])  # ~1000:1
     assert _refused(UploadFormat.DICOM_ZIP, bomb) is ErrorCode.ARCHIVE_UNSAFE
@@ -335,9 +348,10 @@ def test_damaged_nifti_is_unreadable(data: bytes) -> None:
 
 
 def test_gzip_limits() -> None:
-    assert _refused(UploadFormat.NIFTI_GZ, synthetic.gz(bytes(20 * 1024 * 1024))) is (
-        ErrorCode.ARCHIVE_UNSAFE  # about 1000:1
-    )
+    # About 200:1 or more, and past the size up to which any ratio is allowed (D181).
+    bomb = gzip.compress(bytes(limits.GZIP_ANY_RATIO_BYTES + 1), compresslevel=1)
+    assert len(bomb) * limits.MAX_COMPRESSION_RATIO < limits.GZIP_ANY_RATIO_BYTES
+    assert _refused(UploadFormat.NIFTI_GZ, bomb) is ErrorCode.ARCHIVE_UNSAFE
     good = synthetic.gz(synthetic.nifti())
     assert _refused(UploadFormat.NIFTI_GZ, good[:-12]) is ErrorCode.UNREADABLE  # cut off
     assert _refused(UploadFormat.NIFTI_GZ, good + good) is ErrorCode.UNREADABLE  # two members
@@ -444,12 +458,55 @@ def test_study_files_may_differ_in_float_precision_only(shift: float, same: bool
         return
     study = clean_study(t1c, t2)
     t1c_image = nib.Nifti1Image.from_bytes(gzip.decompress(study.t1c_image))
+    assert study.t2_image is not None
     t2_image = nib.Nifti1Image.from_bytes(gzip.decompress(study.t2_image))
     assert np.array_equal(t2_image.affine, t1c_image.affine)  # written on exactly one grid
     assert t2_image.shape == t1c_image.shape
     assert study.match_checked is False
     for image in (study.t1c_image, study.t2_image):
         assert [v for v in IDENTIFYING if v in gzip.decompress(image)] == []
+
+
+@pytest.mark.parametrize("value", [0.0, 7.0])
+def test_an_empty_t2_is_accepted_and_given_to_the_models_as_zeros(value: float) -> None:
+    t1c, _ = synthetic.study_niftis()
+    study = clean_study(
+        (UploadFormat.NIFTI_GZ, t1c), (UploadFormat.NIFTI_GZ, synthetic.empty_t2(value=value))
+    )
+    assert study.t2_empty is True
+    assert study.t2_voxels.shape == study.t1c.pixels.shape
+    assert not study.t2_voxels.any()
+    assert study.t2_image is not None  # kept as uploaded
+    stored = nib.Nifti1Image.from_bytes(gzip.decompress(study.t2_image))
+    assert set(np.unique(np.asarray(stored.dataobj)).tolist()) == {value}
+
+
+def test_a_t2_with_one_different_voxel_is_not_empty() -> None:
+    t1c, t2 = synthetic.study_niftis()
+    study = clean_study((UploadFormat.NIFTI_GZ, t1c), (UploadFormat.NIFTI_GZ, t2))
+    assert study.t2_empty is False
+    assert study.t2_voxels.any()
+
+
+def test_a_study_without_a_t2_is_the_t1c_and_zeros() -> None:
+    t1c, t2 = synthetic.study_niftis()
+    alone = clean_study((UploadFormat.NIFTI_GZ, t1c), None)
+    both = clean_study((UploadFormat.NIFTI_GZ, t1c), (UploadFormat.NIFTI_GZ, t2))
+    assert alone.t2_image is None
+    assert alone.match_checked is None  # nothing to match
+    assert alone.t2_empty is False
+    assert not alone.t2_voxels.any()
+    assert alone.t2_voxels.shape == alone.t1c.pixels.shape
+    assert alone.t1c_image == both.t1c_image
+    assert np.array_equal(alone.t1c.pixels, both.t1c.pixels)
+    assert np.array_equal(alone.affine, both.affine)
+
+
+def test_a_slice_is_no_study_without_a_t2_either() -> None:
+    one_slice = synthetic.series_zip([synthetic.dicom_slice()])
+    with pytest.raises(ParseError) as refused:
+        clean_study((UploadFormat.DICOM_ZIP, one_slice), None)
+    assert refused.value.code is ErrorCode.STUDY_NOT_3D
 
 
 @pytest.mark.parametrize("field", ["patient_id", "study_uid", "frame_uid"])

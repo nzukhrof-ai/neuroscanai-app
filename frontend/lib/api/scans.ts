@@ -50,6 +50,7 @@ export interface UploadedScan {
 
 /** A 3D study: T1C + T2 of one examination, sent one after the other (D177). */
 export interface StudyInfo {
+  /** Only the T1C when the study was started without a T2. */
   sequences: ("t1c" | "t2")[];
   /** What the study still waits for; empty once it is complete. */
   waiting_for: "t2"[];
@@ -57,6 +58,8 @@ export interface StudyInfo {
   wait_minutes: number;
   /** Set when the files could not show they are of the same patient and examination (NIfTI). */
   match_warning: string | null;
+  /** Set when the study was analysed with an empty T2, or without one (D181). */
+  t2_warning: string | null;
 }
 
 export type TumorLabel = "glioma" | "meningioma" | "pituitary" | "no_tumor";
@@ -285,6 +288,14 @@ export function scansApi(client: ApiClient = apiClient()) {
           `${scanPath(id)}/sequences/t2`,
           file,
           { ...options, method: "PUT" },
+        )
+      ).data,
+    /** The user has no T2 for a waiting 3D study: it is analysed with the T1C alone (D181). */
+    startWithoutT2: async (id: string) =>
+      (
+        await client.request<UploadedScan>(
+          "POST",
+          `${scanPath(id)}/sequences/t2/missing`,
         )
       ).data,
     get: async (id: string, signal?: AbortSignal) =>

@@ -52,6 +52,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Allowed: DICOM (single file or zip series), NIfTI (.nii, .nii.gz), PNG, JPEG.
 - Check real file type by magic bytes, not by extension.
 - Size limits: 2D 20 MB, 3D 500 MB. Zip: max file count, max uncompressed size, compression-ratio check (zip bombs), no `../` paths.
+  A `.nii.gz` may pass the ratio only while it unpacks to at most 128 MB (an all-zero T2, D181).
 - Parsing happens in the worker with time and memory limits, never in the web process.
 - DICOM de-identification (DICOM PS3.15 Basic Profile) before anything is stored: names, IDs, dates, institution removed.
   Burned-in text warning shown if the image type commonly has it.

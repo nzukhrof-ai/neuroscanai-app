@@ -3,7 +3,8 @@
 1. Claim it: queued -> processing, in one UPDATE, so two workers never take the same scan.
 2. Decrypt the quarantine file into memory (never to disk) and hand it to the sandboxed child,
    which cleans it and runs the analyzer on the clean pixels. A 3D study (D177) has two quarantine
-   files, T1C and T2, which go to the child together; it checks they belong together. A 2D image
+   files, T1C and T2, which go to the child together; it checks they belong together (one file,
+   the T1C, when the user started the study without a T2, D181). A 2D image
    comes back as an 8-bit picture instead, which the worker's inference process analyses with the
    real 2D models (D152). A study for the real 3D models comes back as clean voxels, which the
    worker's 3D inference process analyses (D178): segmentation, classifier, side and regions. The
@@ -48,6 +49,7 @@ from app.models import (
     Scan,
     ScanStatus,
     StoredFile,
+    T2State,
     UploadFormat,
 )
 from app.services.audit import AuditEvent, DetailValue, record_event
@@ -71,6 +73,7 @@ from app.worker.sandbox import Outcome, SandboxResult, run_sandboxed
 logger = logging.getLogger(__name__)
 
 CHILD_MODULE = "app.worker.child"
+NO_T2 = "none"  # app.worker.child NO_T2: the study has no T2
 STUDY_SEQUENCES = (MriSequence.T1C, MriSequence.T2)  # the files of a 3D study, in this order
 CHECKING_FILES = "checking_files"  # the first step the page shows (then the 3D process's steps)
 MASK_LABELS = frozenset({0, 1, 2})  # the real 3D mask: 1 tumor core, 2 edema (D145, D178)
@@ -281,17 +284,20 @@ def process_scan(
         return
     image = files.get("image")
     image_t2 = files.get("image_t2")
+    has_t2 = scan.study_3d and scan.study_t2 is not T2State.MISSING
     if (
         image is None
         or report.input_type is None
         or report.image_format is not image_format_for(scan.upload_format)
         # A 2D image always comes back as a picture for the real models, never analysed.
         or (report.input_type is InputType.IMAGE_2D) != (report.picture_shape is not None)
-        # A study comes back as a 3D volume with its T2 and the match check; nothing else does,
+        # A study comes back as a 3D volume, with its T2 and the match check unless it was started
+        # without a T2 (D181); nothing else does,
         # and a single upload is never analysed as 3D (the child refuses it: needs_t2).
         or scan.study_3d != (report.input_type is InputType.VOLUME_3D)
-        or scan.study_3d != (image_t2 is not None)
-        or scan.study_3d != (report.study_match_checked is not None)
+        or has_t2 != (image_t2 is not None)
+        or has_t2 != (report.study_match_checked is not None)
+        or (report.t2_empty and not has_t2)
         # Voxels come exactly for a study with the real 3D models (checked in _analyze_3d).
         or (real_3d and scan.study_3d) != (report.volume_shape is not None)
     ):
@@ -346,6 +352,11 @@ def process_scan(
     scan.burned_in_text_warning = report.burned_in_text
     scan.orientation_missing = report.orientation_missing
     scan.study_match_checked = report.study_match_checked
+    if has_t2:
+        scan.study_t2 = T2State.EMPTY if report.t2_empty else T2State.PRESENT
+    technical = _technical(model_name, details)
+    if scan.study_t2 in (T2State.EMPTY, T2State.MISSING):
+        technical["t2"] = scan.study_t2.value
     db.add(
         Analysis(
             scan_id=scan.id,
@@ -372,14 +383,14 @@ def process_scan(
         ) as writer:
             writer.write(image_t2)
     if not card.is_brain_mri:
-        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, _technical(model_name, details))
+        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, technical)
         return
     if mask is not None:
         with store.create(
             db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MASK, file_id=mask_id
         ) as writer:
             writer.write(mask)
-    finish(db, store, scan, ScanStatus.DONE, technical=_technical(model_name, details))
+    finish(db, store, scan, ScanStatus.DONE, technical=technical)
 
 
 def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str], bytes] | ErrorCode:
@@ -396,11 +407,13 @@ def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str],
         return [upload_format.value], plaintext
 
     by_sequence = {f.sequence: f for f in files}
-    if len(files) != len(STUDY_SEQUENCES) or set(by_sequence) != set(STUDY_SEQUENCES):
+    without_t2 = scan.study_t2 is T2State.MISSING
+    wanted = STUDY_SEQUENCES[:1] if without_t2 else STUDY_SEQUENCES
+    if len(files) != len(wanted) or set(by_sequence) != set(wanted):
         return ErrorCode.EXPIRED
     formats: list[UploadFormat] = []
     contents: list[bytes] = []
-    for sequence in STUDY_SEQUENCES:
+    for sequence in wanted:
         stored = by_sequence[sequence]
         if stored.upload_format is None:
             return ErrorCode.WORKER_FAILED  # every study file records its format
@@ -411,7 +424,10 @@ def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str],
         contents.append(content)
     plaintext = pack_inputs(contents)
     del contents
-    return ["study", *(f.value for f in formats)], plaintext
+    names = [f.value for f in formats]
+    if without_t2:
+        names.append(NO_T2)
+    return ["study", *names], plaintext
 
 
 def _read(store: FileStore, stored: StoredFile, max_bytes: int) -> bytes | None:

@@ -30,6 +30,7 @@ from app.models import (
     Scan,
     ScanStatus,
     StoredFile,
+    T2State,
     UploadFormat,
     User,
 )
@@ -1032,6 +1033,79 @@ def test_a_real_3d_study_is_analysed_by_the_3d_models(
         1: 4,
         2: 3,
     }
+
+
+def _study_without_t2(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:
+    t1c, _ = synthetic.study_niftis()
+    accepted = uploads.start_study(db, store, user=user, chunks=iter([t1c]), declared_bytes=None)
+    uploads.start_without_t2(db, redis, user=user, scan_id=accepted.scan_id)
+    scan = db.get(Scan, accepted.scan_id)
+    assert scan is not None
+    return scan
+
+
+def test_a_study_without_a_t2_is_analysed_with_zeros_and_marked(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _study_without_t2(db, store, redis, user)
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert scan.study_t2 is T2State.MISSING
+    assert scan.study_match_checked is None
+    [volumes] = three_d.volumes
+    assert volumes.t2 == bytes(6 * 7 * 5 * 4)
+    assert any(volumes.t1c)
+    assert [f.sequence for f in _files(db, scan, FileKind.IMAGE)] == [MriSequence.T1C]
+    assert len(_files(db, scan, FileKind.MASK)) == 1
+    assert _files(db, scan, FileKind.QUARANTINE) == []
+    details = audit_events(db)[-1].details
+    assert details is not None
+    assert details["t2"] == "missing"
+
+
+def test_an_empty_t2_is_analysed_with_zeros_and_marked(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    t1c, _ = synthetic.study_niftis()
+    scan = _study(db, store, redis, user, t1c, synthetic.empty_t2())
+    three_d = FakeThreeD()
+    _real_3d(db, scan, store, three_d)
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    assert scan.study_t2 is T2State.EMPTY
+    assert three_d.volumes[0].t2 == bytes(6 * 7 * 5 * 4)
+    assert len(_files(db, scan, FileKind.IMAGE)) == 2  # the empty file is kept as uploaded
+    details = audit_events(db)[-1].details
+    assert details is not None
+    assert details["t2"] == "empty"
+
+
+def test_a_full_t2_is_marked_present_and_not_in_the_audit_details(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, FakeThreeD())
+    db.refresh(scan)
+    assert scan.study_t2 is T2State.PRESENT
+    assert "t2" not in (audit_events(db)[-1].details or {})
+
+
+@pytest.mark.parametrize("t2_empty", [False, True])
+def test_a_child_that_sends_a_t2_for_a_study_without_one_is_a_worker_failure(
+    db: Session, store: FileStore, redis: RedisContext, user: User, t2_empty: bool
+) -> None:
+    scan = _study_without_t2(db, store, redis, user)
+    _real_3d(
+        db,
+        scan,
+        store,
+        FakeThreeD(),
+        sandbox=_voxel_answer(voxels=True, shape=True, t2_empty=t2_empty),
+    )
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
 
 
 def test_a_real_3d_study_without_a_tumor_stores_no_mask(

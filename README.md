@@ -73,7 +73,8 @@ uv run python -m app.worker
 # the repository: set GATE2_MODEL_DIR and CLS4_MODEL_DIR in .env to the folders that hold them (for
 # example D:\models\gate2 and D:\models\cls4). The worker loads them once at start-up (about 35 s);
 # without them every 2D upload fails with "The analysis model is not available on this server".
-# 3D scans still use the test model mock-1.
+# 3D studies (T1C + T2) are analysed by the real 3D models: set SEG3D_MODEL_DIR and CLS3D_MODEL_DIR (see
+# .env.example). They load at the first 3D study. On a CPU one study takes several minutes.
 
 # 5. Frontend (second terminal)
 cd frontend

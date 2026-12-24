@@ -98,11 +98,9 @@ def main() -> None:
             .astype(np.float32)
         )
         cube = np.ascontiguousarray(cube[8:104, 8:104, 8:104])
-        unmasked = predict.classify(
-            models.classifier.network, cube, torch.device(args.device)
-        )
+        unmasked = predict.classify(models.classifier, cube, torch.device(args.device))
         masked = predict.classify(
-            models.classifier.network,
+            models.classifier,
             cube * ndimage.binary_dilation(np.pad(m > 0, 56)[
                 tuple(slice(ci - 56, ci + 56) for ci in c)][8:104, 8:104, 8:104], iterations=5),
             torch.device(args.device),

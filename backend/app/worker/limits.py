@@ -10,6 +10,9 @@ GB = 1024 * MB
 MAX_ZIP_ENTRIES = 2000
 MAX_UNPACKED_BYTES = 1 * GB  # also the limit for a gzip (.nii.gz)
 MAX_COMPRESSION_RATIO = 100  # per zip entry, and for a gzip as a whole
+# A gzip may pass that ratio as long as it unpacks to no more than this. An empty T2 (all zeros)
+# packs over 200:1 and must be accepted (D181); a 1.3 MB file may unpack to this much anyway.
+GZIP_ANY_RATIO_BYTES = 128 * MB
 
 # 2D images (PNG, JPEG): checked from the header before any pixel is decoded.
 MAX_IMAGE_SIDE = 8192

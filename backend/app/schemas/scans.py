@@ -17,6 +17,7 @@ from app.models import (
     ReportStatus,
     Scan,
     ScanStatus,
+    T2State,
     UploadFormat,
 )
 from app.worker.errors import ErrorCode
@@ -33,6 +34,7 @@ STUDY_MATCH_NOTICE = (
     "These files do not record the patient or the study, so it could not be checked that the T1C "
     "and the T2 belong to the same examination."
 )
+T2_NOTICE = "T2 is empty or missing; the outline may be less accurate."  # the owner's words, D181
 STUDY_WAIT_MINUTES = 30  # app/worker/sweep.py STUDY_WAIT
 
 # Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
@@ -159,8 +161,9 @@ class AnalyzerOut(BaseModel):
     # The real 3D models only (D178).
     segmentation: SegmentationOut | None = None
     volumes: VolumesOut | None = None
-    # Every class of the classifier, most likely first (D175); empty when it did not run. Only the
-    # 2D classifier is calibrated (temperature-scaled); null without a classifier.
+    # Every class of the classifier, most likely first (D175); empty when it did not run. Both
+    # classifiers are calibrated (temperature-scaled, D153, D180); a 3D result from before D180
+    # says false; null without a classifier.
     classes: list[ClassOut] = []
     calibrated: bool | None = None
     # Why a 3D result has no side and no regions, when that is not the missing orientation
@@ -183,7 +186,7 @@ class _StoredLocation(BaseModel):
 
 
 class _StoredClassifier(BaseModel):
-    """The 2D models store their temperature, the 3D models say `calibrated` themselves."""
+    """Both store their temperature; the 3D models also say `calibrated` (false before D180)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -194,7 +197,7 @@ class _StoredClassifier(BaseModel):
 
 class _StoredDetails(BaseModel):
     """analyses.model_details as written by app/inference/real2d/predict.py and
-    app/inference/real3d/predict.py (no gate for 3D yet; segmentation, volumes, location)."""
+    app/inference/real3d/predict.py (no gate for 3D, D183; segmentation, volumes, location)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -267,11 +270,13 @@ class ScanUploadedOut(BaseModel):
 class StudyOut(BaseModel):
     """A 3D study (D177): its sequences, which it still waits for, and what could be checked."""
 
-    sequences: list[MriSequence]
+    sequences: list[MriSequence]  # only the T1C when the study was started without a T2
     waiting_for: list[MriSequence]
     wait_minutes: int  # from the T1C's upload; then the study is deleted
     # Set when the files could not show they are of the same patient and study (NIfTI).
     match_warning: str | None
+    # Set when the study was analysed with an empty T2, or without one (D181).
+    t2_warning: str | None
 
 
 class ScanOut(BaseModel):
@@ -349,11 +354,14 @@ def study_out(scan: Scan) -> StudyOut | None:
         return None
     waiting = scan.status is ScanStatus.AWAITING_FILES
     return StudyOut(
-        sequences=[MriSequence.T1C, MriSequence.T2],
+        sequences=[MriSequence.T1C]
+        if scan.study_t2 is T2State.MISSING
+        else [MriSequence.T1C, MriSequence.T2],
         # The T1C starts a study, so a waiting study waits for its T2.
         waiting_for=[MriSequence.T2] if waiting else [],
         wait_minutes=STUDY_WAIT_MINUTES,
         match_warning=STUDY_MATCH_NOTICE if scan.study_match_checked is False else None,
+        t2_warning=T2_NOTICE if scan.study_t2 in (T2State.EMPTY, T2State.MISSING) else None,
     )
 
 

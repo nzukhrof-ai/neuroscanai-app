@@ -63,6 +63,14 @@ class InputType(StrEnum):
     IMAGE_2D = "2d_image"
 
 
+class T2State(StrEnum):
+    """The T2 of a 3D study (D181). Without a usable one the models get a T2 of zeros."""
+
+    PRESENT = "present"
+    EMPTY = "empty"  # a file was uploaded, but every voxel has the same value
+    MISSING = "missing"  # the user chose to analyse the study without a T2
+
+
 class Scan(Base):
     __tablename__ = "scans"
 
@@ -87,6 +95,9 @@ class Scan(Base):
     # 3D studies only, set by the worker: true when both files recorded the patient and study and
     # these matched (DICOM); false when the files cannot show it (NIfTI). Null otherwise.
     study_match_checked: Mapped[bool | None]
+    # 3D studies only: "missing" is set when the user starts the analysis without a T2, the others
+    # by the worker. Null otherwise, and for studies from before migration 0010 (all had a T2).
+    study_t2: Mapped[T2State | None] = mapped_column(_enum(T2State, "study_t2"))
     # What the worker is doing now, as a fixed code (app/worker/progress.py); null when idle.
     progress_step: Mapped[str | None] = mapped_column(String(32))
     # A fixed code (never free text from the file) when status is failed or rejected.

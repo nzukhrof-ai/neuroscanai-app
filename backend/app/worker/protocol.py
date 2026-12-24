@@ -4,7 +4,8 @@
     header = {"report": {...}, "files": [["image", <length>], ["mask", <length>]]}
 
 A 3D study (D177) also sends "image_t2", the cleaned T2 on the T1C's grid, and says whether the
-files showed they are of the same patient and study (`study_match_checked`). Its two uploads go to
+files showed they are of the same patient and study (`study_match_checked`). A study without a T2
+(D181) has neither; `t2_empty` says that the T2 sent holds nothing. Its two uploads go to
 the child on stdin one after another, each after its length (pack_inputs).
 
 For a 2D image the child does not analyse: it sends "picture", the 8-bit image the real 2D
@@ -59,6 +60,7 @@ class ChildReport(BaseModel):
     picture_shape: tuple[PictureSide, PictureSide] | None = None
     # 3D studies only (D177); null for a single upload.
     study_match_checked: bool | None = None
+    t2_empty: bool = False
     # A study for the real 3D models (D178): the shape of the voxel files and the grid (4 x 4,
     # row by row) of the clean T1C, on which the T2 and the mask lie too.
     volume_shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None

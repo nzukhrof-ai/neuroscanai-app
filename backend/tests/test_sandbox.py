@@ -14,6 +14,7 @@ import pytest
 from app.inference.analyzer import AnalysisInput, Analyzer, AnalyzerOutput
 from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
 from app.inference.mock import MockAnalyzer
+from app.inference.registry import REAL_3D_ANALYZER
 from app.models import InputType, UploadFormat
 from app.worker import child
 from app.worker.errors import ErrorCode
@@ -160,6 +161,24 @@ def test_real_child_cleans_and_analyses_a_3d_study_end_to_end() -> None:
     assert report.finding == MockAnalyzer().analyze(study.t1c).finding
 
 
+def test_real_child_takes_a_study_without_a_t2() -> None:
+    t1c, _ = synthetic.study_niftis()
+    result = run_sandboxed(
+        "app.worker.child",
+        ["study", "nifti_gz", "none", REAL_3D_ANALYZER],
+        pack_inputs([t1c]),
+        timeout_seconds=60,
+        memory_bytes=3 * GB,
+    )
+    assert result.outcome is Outcome.FINISHED
+    report, files = decode(result.stdout)
+    assert report.ok
+    assert report.study_match_checked is None
+    assert report.t2_empty is False
+    assert set(files) == {"image", "t1c_voxels", "t2_voxels"}
+    assert files["t2_voxels"] == bytes(6 * 7 * 5 * 4)  # zeros for the models
+
+
 def test_real_child_refuses_a_single_3d_upload() -> None:
     result = run_sandboxed(
         "app.worker.child",
@@ -181,6 +200,7 @@ def test_real_child_refuses_a_single_3d_upload() -> None:
         ["nope", "mock-1"],
         ["study", "nifti_gz", "mock-1"],
         ["study", "nifti_gz", "nope", "mock-1"],
+        ["study", "none", "nifti_gz", "mock-1"],  # only the T2 may be missing
         ["nifti_gz", "nifti_gz", "nifti_gz", "mock-1"],
     ],
 )

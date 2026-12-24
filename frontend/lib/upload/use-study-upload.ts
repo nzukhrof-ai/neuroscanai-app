@@ -13,7 +13,8 @@ import { zipInBackground } from "./zip-in-background";
 // A 3D study from choice to answer (D177): the T1C and the T2 of one examination, each chosen on
 // its own, then sent one after the other. The T1C starts the study on the server, the T2 completes
 // it. If the T2 fails after the T1C has arrived, the study waits on the server, and sending again
-// sends only the T2. Everything after a choice runs under one AbortController, as in use-upload.
+// sends only the T2. When the user says there is no T2, the study is started with the T1C alone (D181).
+// Everything after a choice runs under one AbortController, as in use-upload.
 
 export type Sequence = "t1c" | "t2";
 
@@ -43,6 +44,8 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
   const [run, setRun] = useState<StudyRun>({ step: "idle", problem: null, cancelled: false });
   /** The study on the server whose T1C has arrived; only its T2 is still to send. */
   const [waitingId, setWaitingId] = useState<string | null>(null);
+  /** The user has said that this examination has no T2. */
+  const [noT2, setNoT2] = useState(false);
   const running = useRef<AbortController | null>(null);
 
   const restart = useCallback(() => {
@@ -81,7 +84,7 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
   const send = useCallback(async () => {
     const t1c = slots.t1c.selection;
     const t2 = slots.t2.selection;
-    if (!t1c || !t2) return;
+    if (!t1c || (!t2 && !noT2)) return;
     const signal = restart();
     const show = (next: StudyRun) => {
       if (!signal.aborted) setRun(next);
@@ -114,6 +117,13 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
         scanId = (await scans.startStudy(first, progress("t1c"))).scan_id;
         if (!signal.aborted) setWaitingId(scanId);
       }
+      if (noT2 || !t2) {
+        signal.throwIfAborted();
+        show({ step: "finishing", which: "t1c" });
+        await scans.startWithoutT2(scanId);
+        show({ step: "done", scanId });
+        return;
+      }
       const second = await body("t2", t2);
       signal.throwIfAborted();
       show({ step: "sending", which: "t2", done: 0, total: second.size });
@@ -124,7 +134,7 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
       if (scanId !== null && studyGone(error)) setWaitingId(null); // sending again starts anew
       setRun({ step: "idle", problem: problemText(error), cancelled: false });
     }
-  }, [restart, scans, slots, waitingId, zipper]);
+  }, [noT2, restart, scans, slots, waitingId, zipper]);
 
   /** Stops the upload and keeps both choices. A study whose T1C has arrived keeps waiting. */
   const cancel = useCallback(() => {
@@ -142,5 +152,15 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
     [abandon, restart],
   );
 
-  return { slots, run, waitingId, choose, send, cancel, clear };
+  /** Keeps a T2 that was chosen: unticking brings it back. */
+  const declareNoT2 = useCallback(
+    (none: boolean) => {
+      restart();
+      setNoT2(none);
+      setRun({ step: "idle", problem: null, cancelled: false });
+    },
+    [restart],
+  );
+
+  return { slots, run, waitingId, noT2, declareNoT2, choose, send, cancel, clear };
 }

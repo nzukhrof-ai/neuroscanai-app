@@ -315,6 +315,26 @@ async def add_study_sequence(
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
 
 
+@router.post(
+    "/{scan_id}/sequences/t2/missing",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={403: {}, 404: {}, 409: {}},
+)
+def start_study_without_t2(
+    scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep, redis: RedisDep
+) -> ScanUploadedOut | JSONResponse:
+    """Analyse one of your own waiting 3D studies without a T2. The result says the outline may be
+    less accurate (D181)."""
+    try:
+        uploads.start_without_t2(db, redis, user=current.user, scan_id=scan_id)
+    except uploads.StudyNotFoundError:
+        return _refuse(status.HTTP_404_NOT_FOUND, STUDY_NOT_FOUND)
+    except UploadRefusedError as exc:
+        return _refuse(*_refusal_text(exc.reason))
+    return ScanUploadedOut(scan_id=scan_id, status=ScanStatus.QUEUED)
+
+
 @router.get("/analyzer", response_model=AnalyzersOut)
 def get_analyzer_info(current: CurrentSessionDep) -> AnalyzersOut:
     """The analyzers new uploads get, for 2D images and for 3D volumes, and whether each is a mock

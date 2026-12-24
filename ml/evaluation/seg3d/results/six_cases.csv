@@ -1,0 +1,7 @@
+case,set,t2_empty,true_type,predicted_type,calibrated_confidence,dice_whole_tumor,dice_tumor_core,core_ml,whole_ml,label_core_ml,label_whole_ml,side,pieces_removed,setting,cleaning_seconds,segmentation_seconds,analysis_seconds
+GLI_01666_000,validation (fold 0),False,glioma,glioma,0.9897038340568542,0.92,0.758,52.67,122.85,60.126,135.746,left,0,B,3.6,188.9,194.6
+MEN_01431_000,validation (fold 0),False,meningioma,glioma,0.7926561832427979,0.781,0.889,1.77,7.93,2.135,10.435,cannot_verify,0,B,3.5,512.0,515.7
+PIT_90,validation (fold 0),True,pituitary,pituitary,0.9999774694442749,0.891,0.889,3.66,3.71,3.769,3.769,cannot_verify,0,B,3.9,597.8,599.6
+GLI_00000_000,locked test,False,glioma,glioma,0.999060332775116,0.942,0.979,44.32,57.55,44.469,57.305,left,0,B,2.1,403.9,412.0
+MEN_00010_000,locked test,False,meningioma,meningioma,0.9999732971191406,0.954,0.954,4.91,4.95,5.029,5.029,left,0,B,2.9,530.4,534.8
+PIT_101,locked test,False,pituitary,pituitary,0.9999556541442871,0.335,0.323,1.28,1.31,1.269,1.269,cannot_verify,0,B,5.3,845.6,849.2

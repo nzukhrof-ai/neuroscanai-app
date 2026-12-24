@@ -215,6 +215,13 @@ def study_niftis(*, shape: tuple[int, ...] = (6, 7, 5), **changes: object) -> tu
     return t1c, t2
 
 
+def empty_t2(shape: tuple[int, int, int] = (6, 7, 5), value: float = 0.0) -> bytes:
+    """A T2 (.nii.gz) on the grid of study_niftis whose voxels all have one value (D181)."""
+    image = nib.Nifti1Image.from_bytes(nifti(shape, offset=1000.0))
+    flat = np.full(shape, value, dtype=np.float32)
+    return gz(nib.Nifti1Image(flat, image.affine, image.header).to_bytes())
+
+
 def gz(data: bytes) -> bytes:
     return gzip.compress(data, mtime=0)
 

@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { LeaveWarning } from "@/components/leave-warning";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useSession } from "@/lib/session/session-provider";
 import { formatBytes } from "@/lib/upload/formats";
@@ -20,7 +22,12 @@ const NAMES: Record<Sequence, { short: string; title: string }> = {
 };
 const WAIT_MINUTES = 30; // backend STUDY_WAIT
 
-function stepText(run: StudyRun, cancelled: boolean): string {
+function stepText(run: StudyRun, cancelled: boolean, noT2: boolean): string {
+  if (noT2 && (run.step === "preparing" || run.step === "sending")) {
+    return run.step === "preparing"
+      ? "Preparing the T1C files on this computer"
+      : "Uploading the T1C";
+  }
   if (run.step === "preparing" || run.step === "sending") {
     const step = run.which === "t1c" ? "Step 1 of 2" : "Step 2 of 2";
     const name = NAMES[run.which].short;
@@ -38,12 +45,14 @@ function SlotPanel({
   busy,
   onFiles,
   onClear,
+  children,
 }: {
   which: Sequence;
   slot: Slot;
   busy: boolean;
   onFiles: (files: readonly File[] | Promise<readonly File[]>) => void;
   onClear: () => void;
+  children?: ReactNode;
 }) {
   const name = NAMES[which];
   return (
@@ -66,18 +75,43 @@ function SlotPanel({
       ) : (
         <DropZone name={name.short} checking={slot.checking} onFiles={onFiles} className="py-8" />
       )}
+      {children}
     </section>
+  );
+}
+
+function NoT2({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (none: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox
+        id="no-t2"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(value) => onChange(value === true)}
+      />
+      <Label htmlFor="no-t2" className="text-13 text-text">
+        This examination has no T2
+      </Label>
+    </div>
   );
 }
 
 /** A 3D study: the T1C and the T2 of one examination, sent one after the other (D177). */
 export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boolean) => void }) {
   const { client } = useSession();
-  const { slots, run, waitingId, choose, send, cancel, clear } = useStudyUpload(client, zipper);
+  const { slots, run, waitingId, noT2, declareNoT2, choose, send, cancel, clear } = useStudyUpload(client, zipper);
   const router = useRouter();
 
   const busy = run.step === "preparing" || run.step === "sending" || run.step === "finishing";
-  const ready = slots.t1c.selection !== null && slots.t2.selection !== null;
+  const ready = slots.t1c.selection !== null && (noT2 || slots.t2.selection !== null);
   useEffect(() => onBusy(busy), [busy, onBusy]);
 
   const scanId = run.step === "done" ? run.scanId : null;
@@ -89,21 +123,40 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
   }, [scanId, router]);
 
   const idle = run.step === "idle" ? run : null;
-  const status = stepText(run, idle?.cancelled ?? false);
+  const status = stepText(run, idle?.cancelled ?? false, noT2);
 
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
-        {(["t1c", "t2"] as const).map((which) => (
+        <SlotPanel
+          which="t1c"
+          slot={slots.t1c}
+          busy={busy}
+          onFiles={(files) => void choose("t1c", files)}
+          onClear={() => clear("t1c")}
+        />
+        {noT2 ? (
+          <section aria-label={NAMES.t2.title} className="grid content-start gap-2">
+            <h2 className="text-sm font-medium text-text">{NAMES.t2.title}</h2>
+            <div className="rounded-md border border-border bg-surface p-4">
+              <p className="text-13 text-text">
+                The study is analysed with the T1C alone. The outline may be less accurate, and the result will say
+                so.
+              </p>
+            </div>
+            <NoT2 checked onChange={declareNoT2} disabled={busy} />
+          </section>
+        ) : (
           <SlotPanel
-            key={which}
-            which={which}
-            slot={slots[which]}
+            which="t2"
+            slot={slots.t2}
             busy={busy}
-            onFiles={(files) => void choose(which, files)}
-            onClear={() => clear(which)}
-          />
-        ))}
+            onFiles={(files) => void choose("t2", files)}
+            onClear={() => clear("t2")}
+          >
+            <NoT2 checked={false} onChange={declareNoT2} disabled={busy} />
+          </SlotPanel>
+        )}
       </div>
 
       <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
@@ -113,6 +166,7 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
         </li>
         <li>A DICOM series: choose all its files, its folder, or a .zip. Size limit: 500 MB for each file.</li>
         <li>Where the files record the patient and examination, they must match. NIfTI files do not record them.</li>
+        <li>The app cannot check that a 3D file shows a brain. Upload brain MRI only.</li>
         <li>The files are encrypted as they arrive, and patient details in them are removed before analysis.</li>
       </ul>
 
@@ -124,15 +178,16 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
 
       {waitingId && !busy && run.step !== "done" ? (
         <p className="text-13 text-text">
-          The T1C has arrived. The study waits {WAIT_MINUTES} minutes from its upload for the T2; sending again
-          sends only the T2.
+          {noT2
+            ? "The T1C has arrived. Start the analysis to use it without a T2."
+            : `The T1C has arrived. The study waits ${WAIT_MINUTES} minutes from its upload for the T2; sending again sends only the T2.`}
         </p>
       ) : null}
 
       {!busy && run.step !== "done" ? (
         <div>
           <Button onClick={() => void send()} disabled={!ready}>
-            {waitingId ? "Upload T2 again" : "Upload study"}
+            {!waitingId ? "Upload study" : noT2 ? "Start analysis without T2" : "Upload T2 again"}
           </Button>
         </div>
       ) : null}

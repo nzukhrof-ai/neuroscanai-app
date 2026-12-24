@@ -5,7 +5,7 @@ Run locally (PowerShell, from backend/):
     $env:RUN_REAL_MODELS="1"; uv run pytest tests/test_real3d_local.py -v
 
 Checks that the files are the ones in the manifest and that they load through the checked path.
-The end-to-end check on real cases comes with the inference code (M-3D step 5).
+Real cases are run with ml/evaluation/seg3d/run_case.py (results in that folder, D182).
 """
 
 import os
@@ -52,5 +52,6 @@ def test_the_real_files_load_through_the_checked_path() -> None:
             *manifest.SEGMENTATION.folds,
         )
     ]
+    assert cls.temperature == pytest.approx(0.7584, abs=5e-5)
     with torch.inference_mode():
         assert cls.network(torch.zeros(1, 1, 96, 96, 96)).shape == (1, 3)

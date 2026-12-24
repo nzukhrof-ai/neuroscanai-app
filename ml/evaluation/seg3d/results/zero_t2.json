@@ -1,0 +1,98 @@
+[
+  {
+    "case": "MEN_01431_000",
+    "set": "validation (fold 0)",
+    "t2_empty": true,
+    "true_type": "meningioma",
+    "predicted_type": "meningioma",
+    "calibrated_confidence": 0.6432047486305237,
+    "probabilities": {
+      "glioma": 0.024702275171875954,
+      "meningioma": 0.6432047486305237,
+      "pituitary": 0.3320930004119873
+    },
+    "probabilities_expert_outline": {
+      "glioma": 0.9057469367980957,
+      "meningioma": 0.09425048530101776,
+      "pituitary": 2.5561444090271834e-06
+    },
+    "dice_whole_tumor": 0.164,
+    "dice_tumor_core": 0.428,
+    "core_ml": 3.1,
+    "whole_ml": 3.34,
+    "label_core_ml": 2.135,
+    "label_whole_ml": 10.435,
+    "side": "midline",
+    "regions": [
+      "parietal lobe",
+      "brainstem"
+    ],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 2.0,
+    "segmentation_seconds": 390.0,
+    "analysis_seconds": 395.2
+  },
+  {
+    "case": "GLI_00000_000",
+    "set": "locked test",
+    "t2_empty": true,
+    "true_type": "glioma",
+    "predicted_type": "glioma",
+    "calibrated_confidence": 0.9766934514045715,
+    "probabilities": {
+      "glioma": 0.9766934514045715,
+      "meningioma": 0.02303071692585945,
+      "pituitary": 0.0002758645568974316
+    },
+    "probabilities_expert_outline": {
+      "glioma": 0.9979842901229858,
+      "meningioma": 0.002013622084632516,
+      "pituitary": 2.01892908080481e-06
+    },
+    "dice_whole_tumor": 0.839,
+    "dice_tumor_core": 0.943,
+    "core_ml": 45.4,
+    "whole_ml": 50.38,
+    "label_core_ml": 44.469,
+    "label_whole_ml": 57.305,
+    "side": "left",
+    "regions": [
+      "frontal lobe",
+      "temporal lobe",
+      "insula",
+      "basal ganglia",
+      "corpus callosum",
+      "ventricles"
+    ],
+    "location": {
+      "verified": true,
+      "reason": null,
+      "part": "tumor_core",
+      "part_note": null,
+      "regions_left_out": 0
+    },
+    "pieces_removed": 0,
+    "shape": [
+      240,
+      240,
+      155
+    ],
+    "setting": "B",
+    "cleaning_seconds": 2.3,
+    "segmentation_seconds": 400.2,
+    "analysis_seconds": 407.3
+  }
+]

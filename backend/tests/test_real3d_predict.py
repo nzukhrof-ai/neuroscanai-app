@@ -13,6 +13,7 @@ from scipy import ndimage
 from app.inference.contract import Hemisphere, Region, TumorLabel
 from app.inference.real3d import predict
 from app.inference.real3d.classifier_input import CUBE, classifier_cube
+from app.inference.real3d.loading import Classifier
 from app.inference.real3d.postprocess import MIN_PIECE_ML, remove_specks, voxel_ml
 from tests.test_cgvm_mask_facts import ATLAS, LEFT_FRONT, SHAPE, box
 
@@ -122,6 +123,25 @@ def test_an_empty_mask_has_no_cube() -> None:
         classifier_cube(_volume((10, 10, 10)), np.zeros((10, 10, 10), dtype=bool), (1, 1, 1))
 
 
+# ------------------------------------------------------------------ calibration (D180)
+
+
+def test_the_mean_of_both_logits_is_divided_by_the_temperature_before_softmax() -> None:
+    class Network(torch.nn.Module):
+        """Other logits for the flipped cube, so a softmax taken before the mean would show."""
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            flipped = bool(x[0, 0, 0, 0, 0] == 0)
+            return torch.tensor([[1.0, 5.0, 0.0]] if flipped else [[3.0, 1.0, 0.0]])
+
+    cube = np.zeros((4, 4, 4), dtype=np.float32)
+    cube[0] = 1  # the left-right flip moves this to the other end
+    classifier = Classifier(network=Network(), temperature=0.5, files=())
+    probabilities = predict.classify(classifier, cube, torch.device("cpu"))
+    expected = np.exp(np.array([2.0, 3.0, 0.0]) / 0.5)
+    assert probabilities == pytest.approx(list(expected / expected.sum()), rel=1e-5)
+
+
 # ------------------------------------------------------------------ analyze_study with fakes
 
 
@@ -148,7 +168,7 @@ class Fakes:
                 raise torch.cuda.OutOfMemoryError("CUDA out of memory. Tried to allocate 2 GiB")
             return labels.copy(), top
 
-        def classify(network: Any, cube: Any, device: Any) -> list[float]:
+        def classify(classifier: Any, cube: Any, device: Any) -> list[float]:
             self.classify_calls += 1
             assert cube.shape == (CUBE, CUBE, CUBE)
             return list(probabilities)
@@ -160,6 +180,7 @@ class Fakes:
 class _Files:
     files: tuple[Any, ...] = ()
     network = None
+    temperature = 0.7584
 
 
 MODELS = predict.Models(segmentation=_Files(), classifier=_Files())  # type: ignore[arg-type]
@@ -201,8 +222,11 @@ def test_a_tumor_gets_type_side_regions_and_the_core_volume(
     assert finding.volume_ml == 0.2  # the tumor core: 216 voxels at 1 mm
     assert result.details["volumes"] == {"tumor_core_ml": 0.22, "whole_tumor_ml": 1.0}
     assert result.details["segmentation"]["setting"] == "B"  # the CPU default
+    assert result.details["gate"] is None  # no image gate for 3D (D183)
+    assert result.details["image_check"] == "No image gate for 3D; file and shape checks only."
     assert result.details["location"]["verified"] is True
-    assert result.details["classifier"]["calibrated"] is False
+    assert result.details["classifier"]["calibrated"] is True
+    assert result.details["classifier"]["temperature"] == 0.7584
     assert set(np.unique(result.labels)) == {0, 1, 2}
     assert result.details["_steps"] == ["segmenting", "classifying", "measuring"]
     assert fakes.segment_calls == [("B", "cpu")] and fakes.classify_calls == 1

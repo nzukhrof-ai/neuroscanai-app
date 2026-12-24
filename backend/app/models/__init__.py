@@ -7,7 +7,7 @@ from app.models.external_identity import ExternalIdentity, IdentityProvider
 from app.models.recovery_code import RecoveryCode
 from app.models.refresh_token import RefreshToken
 from app.models.report import ReportRecord, ReportStatus
-from app.models.scan import InputType, Scan, ScanStatus, UploadFormat
+from app.models.scan import InputType, Scan, ScanStatus, T2State, UploadFormat
 from app.models.stored_file import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
 from app.models.user import User, UserRole
 
@@ -29,6 +29,7 @@ __all__ = [
     "Scan",
     "ScanStatus",
     "StoredFile",
+    "T2State",
     "UploadFormat",
     "User",
     "UserRole",

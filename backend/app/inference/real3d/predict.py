@@ -12,7 +12,7 @@
    tumor core; the whole tumor if the core is under 1 mL), the same measurement the CGVM checker
    makes. Another grid, or a file without orientation: cannot_verify, and the reason is stored.
 4. Classifier on the 96 mm cube round the predicted tumor (classifier_input.py), the cube and its
-   left-right flip, logits averaged, then softmax; plain softmax, not calibrated (D175).
+   left-right flip, logits averaged, divided by the temperature, then softmax: calibrated (D180).
 
 This module imports torch and nnU-Net: only the 3D inference process imports it.
 """
@@ -55,6 +55,10 @@ SETTING_B = SegSetting("B", "2 folds, left-right mirroring", 2, (2,))
 # Steps the page shows while a 3D scan runs (scans.progress_step), in this order. Removing the
 # specks belongs to segmenting; side, regions and volumes to measuring.
 SEGMENTING, CLASSIFYING, MEASURING = "segmenting", "classifying", "measuring"
+
+
+# The 2D gatekeeper refused a real glioma case in the trial on 3D scans, so it is not used (D183).
+IMAGE_CHECK = "No image gate for 3D; file and shape checks only."
 
 
 class LocationReason:
@@ -143,16 +147,17 @@ def _is_out_of_memory(exc: BaseException) -> bool:
 
 
 def classify(
-    network: torch.nn.Module, cube: npt.NDArray[np.float32], device: torch.device
+    classifier: Classifier, cube: npt.NDArray[np.float32], device: torch.device
 ) -> list[float]:
-    """As training's predict(): (model(x) + model(x.flip(2))) / 2, then softmax."""
+    """As training's predict(): (model(x) + model(x.flip(2))) / 2; then softmax(logits / T), with
+    the temperature fitted on logits averaged in this same way (D180)."""
     x = torch.from_numpy(cube)[None, None].to(device)
     with torch.inference_mode():
-        net = network.to(device)
+        net = classifier.network.to(device)
         logits = (net(x) + net(x.flip(2))) / 2  # dim 2 = the first spatial axis, left-right
         if logits.shape != (1, len(CLASS_ORDER)):
             raise ValueError("the classifier must give one logit per class")
-        probabilities = torch.softmax(logits.float(), 1)[0].cpu()
+        probabilities = torch.softmax(logits.float() / classifier.temperature, 1)[0].cpu()
     return [float(p) for p in probabilities]
 
 
@@ -258,7 +263,8 @@ def analyze_study(
         },
         "location": None,
         "classifier": None,
-        "gate": None,  # no image gate for 3D yet (step 5): file and shape checks only
+        "gate": None,
+        "image_check": IMAGE_CHECK,
     }
     if not cleaned.tumor_found:
         confidence = min(1.0, max(0.0, 1.0 - top_probability))
@@ -269,12 +275,12 @@ def analyze_study(
     progress(CLASSIFYING)
     cube = classifier_cube(t1c, cleaned.labels > 0, zooms3)
     try:
-        probabilities = classify(models.classifier.network, cube, device)
+        probabilities = classify(models.classifier, cube, device)
     except RuntimeError as exc:
         if device.type != "cuda" or not _is_out_of_memory(exc):
             raise
         torch.cuda.empty_cache()
-        probabilities = classify(models.classifier.network, cube, torch.device("cpu"))
+        probabilities = classify(models.classifier, cube, torch.device("cpu"))
         details["segmentation"]["note"] = note or "gpu_out_of_memory_classifier"
     progress(MEASURING)
     hemisphere, regions, location = _location(cleaned.labels, affine, orientation_known, atlas)
@@ -285,7 +291,8 @@ def analyze_study(
         "probabilities": {
             label.value: p for label, p in zip(CLASS_ORDER, probabilities, strict=True)
         },
-        "calibrated": False,
+        "calibrated": True,
+        "temperature": models.classifier.temperature,
         "input": "96 mm cube round the predicted tumor, tumor + 5 voxels kept, left-right flip TTA",
     }
     finding = Finding(

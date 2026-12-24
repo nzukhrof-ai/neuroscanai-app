@@ -2,6 +2,7 @@
 
     python -m app.worker.child <upload format> <analyzer>                   one upload
     python -m app.worker.child study <T1C format> <T2 format> <analyzer>    a 3D study (D177)
+    python -m app.worker.child study <T1C format> none <analyzer>           without a T2 (D181)
 
 Reads the plaintext from stdin (a study: both files, app.worker.protocol.pack_inputs), cleans it,
 and writes the result (app/worker/protocol.py) to stdout. `<analyzer>` is the one for 3D volumes.
@@ -38,6 +39,7 @@ from app.worker.parsing.volume import nifti_gz
 from app.worker.protocol import ChildReport, ProtocolError, encode, unpack_inputs
 
 STUDY = "study"
+NO_T2 = "none"  # in place of the T2's format
 
 
 def _failed(code: ErrorCode) -> bytes:
@@ -79,22 +81,29 @@ def run(upload_format: UploadFormat, data: bytes) -> bytes:
 
 
 def run_study(
-    formats: tuple[UploadFormat, UploadFormat], analyzer: Analyzer | None, data: bytes
+    formats: tuple[UploadFormat, UploadFormat | None], analyzer: Analyzer | None, data: bytes
 ) -> bytes:
-    """`analyzer` None: the real 3D models analyse the study outside the child (D178)."""
+    """`analyzer` None: the real 3D models analyse the study outside the child (D178). A T2 format
+    of None: the study has no T2, and `data` holds the T1C only (D181)."""
+    t1c_format, t2_format = formats
     try:
-        t1c_data, t2_data = unpack_inputs(data, 2)
+        inputs = unpack_inputs(data, 1 if t2_format is None else 2)
     except ProtocolError:
         return _failed(ErrorCode.WORKER_FAILED)  # the parent sent something malformed
     try:
-        study = clean_study((formats[0], t1c_data), (formats[1], t2_data))
+        study = clean_study(
+            (t1c_format, inputs[0]), None if t2_format is None else (t2_format, inputs[1])
+        )
     except ParseError as exc:
         return _failed(exc.code)
     except MemoryError:
         return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
     except Exception:
         return _failed(ErrorCode.UNREADABLE)
-    del t1c_data, t2_data
+    del inputs
+    images = {"image": study.t1c_image}
+    if study.t2_image is not None:
+        images["image_t2"] = study.t2_image
 
     if analyzer is None:
         try:
@@ -110,12 +119,12 @@ def run_study(
                 orientation_missing=study.orientation_missing,
                 image_format=ImageFormat.NIFTI_GZ,
                 study_match_checked=study.match_checked,
+                t2_empty=study.t2_empty,
                 volume_shape=(x, y, z),
                 affine=tuple(float(v) for v in np.asarray(study.affine, dtype=np.float64).ravel()),
             )
             files = {
-                "image": study.t1c_image,
-                "image_t2": study.t2_image,
+                **images,
                 "t1c_voxels": t1c_voxels.tobytes(),
                 "t2_voxels": t2_voxels.tobytes(),
             }
@@ -126,7 +135,7 @@ def run_study(
     try:
         output = analyzer.analyze(study.t1c)
         check_output(study.t1c, output)
-        files = {"image": study.t1c_image, "image_t2": study.t2_image}
+        files = dict(images)
         if output.mask is not None:
             files["mask"] = nifti_gz(
                 output.mask, study.affine, orientation_known=study.orientation_known
@@ -145,6 +154,7 @@ def run_study(
         model_name=analyzer.name,
         finding=output.finding,
         study_match_checked=study.match_checked,
+        t2_empty=study.t2_empty,
     )
     return encode(report, files)
 
@@ -162,11 +172,13 @@ def main() -> int:
         return 2
     analyzer = None if args[-1] == REAL_3D_ANALYZER else get_analyzer(args[-1])
     if len(args) == 4 and args[0] == STUDY:
-        formats = _formats(args[1:3])
+        with_t2 = args[2] != NO_T2
+        formats = _formats(args[1:3] if with_t2 else args[1:2])
         if formats is None:
             return 2
+        t2_format = formats[1] if with_t2 else None
         data = sys.stdin.buffer.read()
-        sys.stdout.buffer.write(run_study((formats[0], formats[1]), analyzer, data))
+        sys.stdout.buffer.write(run_study((formats[0], t2_format), analyzer, data))
     elif len(args) == 2:
         single = _formats(args[:1])
         if single is None:

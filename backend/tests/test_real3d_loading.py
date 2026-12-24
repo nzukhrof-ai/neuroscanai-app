@@ -93,7 +93,7 @@ def _tiny_plans() -> dict[str, Any]:
         },
         "experiment_planner_used": "ExperimentPlanner",
         "label_manager": "LabelManager",
-        "foreground_intensity_properties_per_channel": {},
+        "foreground_intensity_properties_per_channel": {"0": {}, "1": {}},
     }
 
 
@@ -208,6 +208,7 @@ def test_the_manifest_matches_the_training_scripts() -> None:
         *manifest.SEGMENTATION.folds,
         manifest.CLASSIFIER.weights,
         manifest.CLASSIFIER.results,
+        manifest.CLASSIFIER.calibration,
     ):
         assert re.fullmatch(r"[0-9a-f]{64}", item.sha256)
 
@@ -373,21 +374,30 @@ def test_plans_that_are_not_json_are_refused(seg_files: dict[str, bytes], tmp_pa
 # ---------------------------------------------------------------- classifier
 
 
-@pytest.fixture(scope="module")
-def cls_folder(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Cls3dSpec]:
-    folder = tmp_path_factory.mktemp("cls3d")
+def _write_cls(folder: Path) -> Cls3dSpec:
+    """A classifier folder with random weights, and its manifest."""
     torch.manual_seed(0)
     buffer = io.BytesIO()
     torch.save(DenseNet121(spatial_dims=3, in_channels=1, out_channels=3).state_dict(), buffer)
     (folder / "model_cls3d.pt").write_bytes(buffer.getvalue())
     (folder / "results_cls3d.json").write_bytes(b'{"test_balanced_accuracy": 0.9}')
-    spec = Cls3dSpec(
+    (folder / "calibration_cls3d.json").write_bytes(b'{"temperature": 0.76, "n_validation": 9}')
+    return Cls3dSpec(
         name="tiny-cls",
         version="test",
         weights=ModelFile("model_cls3d.pt", _sha(buffer.getvalue())),
         results=ModelFile("results_cls3d.json", _sha((folder / "results_cls3d.json").read_bytes())),
+        calibration=ModelFile(
+            "calibration_cls3d.json", _sha((folder / "calibration_cls3d.json").read_bytes())
+        ),
+        temperature=0.76,
     )
-    return folder, spec
+
+
+@pytest.fixture(scope="module")
+def cls_folder(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Cls3dSpec]:
+    folder = tmp_path_factory.mktemp("cls3d")
+    return folder, _write_cls(folder)
 
 
 def test_the_classifier_loads(cls_folder: tuple[Path, Cls3dSpec]) -> None:
@@ -397,14 +407,67 @@ def test_the_classifier_loads(cls_folder: tuple[Path, Cls3dSpec]) -> None:
     with torch.inference_mode():
         out = model.network(torch.zeros(1, 1, 32, 32, 32))
     assert out.shape == (1, 3)
-    assert [r.file for r in model.files] == ["model_cls3d.pt", "results_cls3d.json"]
+    assert [r.file for r in model.files] == [
+        "model_cls3d.pt",
+        "results_cls3d.json",
+        "calibration_cls3d.json",
+    ]
+    assert model.temperature == 0.76
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b'{"temperature": 0.9}',  # not the temperature the manifest names
+        b'{"temperature": "0.76"}',
+        b'{"temperature": true}',
+        b'{"temperature": NaN}',
+        b'{"T": 0.76}',
+        b"[0.76]",
+        b"not json",
+    ],
+)
+def test_a_calibration_file_that_says_something_else_is_refused(
+    cls_folder: tuple[Path, Cls3dSpec], tmp_path: Path, content: bytes
+) -> None:
+    folder, spec = cls_folder
+    shutil.copytree(folder, tmp_path, dirs_exist_ok=True)
+    (tmp_path / "calibration_cls3d.json").write_bytes(content)
+    spec = replace(spec, calibration=ModelFile("calibration_cls3d.json", _sha(content)))
+    with pytest.raises(ModelUnavailableError) as caught:
+        load_classifier(tmp_path, spec)
+    assert caught.value.reason is UnavailableReason.BAD_RESULTS_FILE
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (None, UnavailableReason.FILE_MISSING),
+        (b'{"temperature": 0.7600}', UnavailableReason.CHECKSUM_MISMATCH),
+    ],
+)
+def test_a_missing_or_changed_calibration_file_is_refused(
+    cls_folder: tuple[Path, Cls3dSpec],
+    tmp_path: Path,
+    change: bytes | None,
+    reason: UnavailableReason,
+) -> None:
+    """No fallback to uncalibrated numbers."""
+    folder, spec = cls_folder
+    shutil.copytree(folder, tmp_path, dirs_exist_ok=True)
+    (tmp_path / "calibration_cls3d.json").unlink()
+    if change is not None:
+        (tmp_path / "calibration_cls3d.json").write_bytes(change)
+    with pytest.raises(ModelUnavailableError) as caught:
+        load_classifier(tmp_path, spec)
+    assert caught.value.reason is reason
 
 
 def test_a_classifier_with_another_number_of_classes_is_refused(
     cls_folder: tuple[Path, Cls3dSpec], tmp_path: Path
 ) -> None:
     folder, spec = cls_folder
-    shutil.copy(folder / "results_cls3d.json", tmp_path / "results_cls3d.json")
+    shutil.copytree(folder, tmp_path, dirs_exist_ok=True)
     buffer = io.BytesIO()
     torch.save(DenseNet121(spatial_dims=3, in_channels=1, out_channels=4).state_dict(), buffer)
     (tmp_path / "model_cls3d.pt").write_bytes(buffer.getvalue())

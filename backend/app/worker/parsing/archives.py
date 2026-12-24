@@ -95,8 +95,8 @@ def _read_entry(archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, budget: int
 
 def gunzip_limited(data: bytes) -> bytes:
     """A single gzip member, unpacked to at most MAX_UNPACKED_BYTES and at most
-    MAX_COMPRESSION_RATIO times its packed size."""
-    by_ratio = limits.MAX_COMPRESSION_RATIO * len(data)
+    MAX_COMPRESSION_RATIO times its packed size, or GZIP_ANY_RATIO_BYTES if that is more."""
+    by_ratio = max(limits.MAX_COMPRESSION_RATIO * len(data), limits.GZIP_ANY_RATIO_BYTES)
     ceiling = min(limits.MAX_UNPACKED_BYTES, by_ratio)
     inflater = zlib.decompressobj(wbits=31)  # gzip header and checksum
     try:

@@ -31,6 +31,7 @@ const nifti = (name: string) => new File([niftiBytes], name);
 const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], "picture.png");
 
 const STUDY = "00000000-0000-4000-8000-0000000000c1";
+const WITHOUT_T2 = `/scans/${STUDY}/sequences/t2/missing`;
 const accepted = (status: string) => ({ status: 202, data: { scan_id: STUDY, status } });
 
 function studyMode() {
@@ -43,7 +44,7 @@ async function chooseFor(which: "T1C" | "T2", files: File[]) {
 }
 
 /** An upload the test finishes by hand. */
-function setup() {
+function setup(withoutT2: () => unknown = () => accepted("queued")) {
   const uploads: {
     path: string;
     file: Blob;
@@ -52,7 +53,7 @@ function setup() {
     reject: (error: unknown) => void;
   }[] = [];
   const zips: { files: readonly File[]; options: ZipOptions; resolve: (zip: Blob) => void }[] = [];
-  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }) });
+  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }), [`POST ${WITHOUT_T2}`]: withoutT2 });
   api.client.upload = ((path: string, file: Blob, options: PostFileOptions) =>
     new Promise((resolve, reject) => uploads.push({ path, file, options, resolve, reject }))) as never;
   const zipper = (files: readonly File[], options: ZipOptions) =>
@@ -216,6 +217,55 @@ describe("3D study upload", () => {
     await act(async () => uploads[1]!.resolve(accepted("queued")));
     expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
     expect(closingAsks()).toBe(false);
+  });
+
+  it("without a T2: sends the T1C, starts the analysis, then opens its page", async () => {
+    const { uploads, api } = setup();
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
+    expect(screen.getByText(/The outline may be less accurate/)).toBeDefined();
+    expect(screen.queryByLabelText("T2 files")).toBeNull();
+
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(screen.getByText("Uploading the T1C")).toBeDefined();
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(0);
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(1);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("without a T2, a failed start can be tried again without sending the T1C again", async () => {
+    let answer = (): unknown => {
+      throw new ApiError(0, "The connection was lost.");
+    };
+    const { uploads, api } = setup(() => answer());
+    studyMode();
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
+    click("Upload study");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
+    expect((await screen.findByRole("alert")).textContent).toBe("The connection was lost.");
+    answer = () => accepted("queued");
+    click("Start analysis without T2");
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
+    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(2);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("a chosen T2 comes back when the box is unticked", async () => {
+    setup();
+    studyMode();
+    await chooseFor("T2", [nifti("t2.nii")]);
+    const box = () => screen.getByRole("checkbox", { name: "This examination has no T2" });
+    fireEvent.click(box());
+    expect(screen.queryByText("t2.nii")).toBeNull();
+    fireEvent.click(box());
+    expect(screen.getByText("t2.nii")).toBeDefined();
   });
 
   it("refuses an image or a single slice for either file", async () => {

@@ -321,7 +321,7 @@ describe("a finished 2D scan", () => {
         { label: "meningioma" as const, probability: 0.3 },
         { label: "pituitary" as const, probability: 0.0701 },
       ],
-      calibrated: false,
+      calibrated: true,
     };
     const facts: FactsCard = {
       ...FACTS,
@@ -607,7 +607,7 @@ describe("a finished 3D study", () => {
     scan({
       input_type: "3d_volume",
       upload_format: "nifti_gz",
-      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null },
+      study: { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning: null },
       facts: { ...FACTS, input_type: "3d_volume", hemisphere: "left", regions: ["insula"], volume_ml: 0.1 },
       analyzer: { name: "real", mock: false, volumes: { tumor_core_ml: 0.1, whole_tumor_ml: 0.2 } },
       ...changes,
@@ -636,6 +636,21 @@ describe("a finished 3D study", () => {
     toggle("Edema");
     await picture("T1C, Axial slice 2 of 5, with the outline of the edema");
     expect(screen.queryByRole("checkbox", { name: "Show tumor outline" })).toBeNull();
+  });
+
+  it.each([
+    ["missing", ["t1c"]],
+    ["empty", ["t1c", "t2"]],
+  ] as [string, ("t1c" | "t2")[]][])("a %s T2: the warning is on the page and no T2 is offered", async (_, sequences) => {
+    const t2_warning = "T2 is empty or missing; the outline may be less accurate.";
+    const { sent } = open({
+      [CALL]: () => study({ study: { sequences, waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning } }),
+      ...files,
+    });
+    await picture(/Axial slice 3 of 5/);
+    expect(screen.getByText(t2_warning)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "T2" })).toBeNull();
+    expect(sent(T2)).toHaveLength(0);
   });
 
   it("a tumor without edema says so", async () => {
@@ -776,7 +791,7 @@ describe("before and instead of a result", () => {
 
   it("a 3D study is not called slow while it takes its normal minutes", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-15T10:08:00Z") });
-    const study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null } as Scan["study"];
+    const study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning: null } as Scan["study"];
     open({ [CALL]: () => ({ ...waiting("processing"), study }) });
     await tick(0);
     expect(screen.getByText(/usually takes several minutes/)).toBeDefined();

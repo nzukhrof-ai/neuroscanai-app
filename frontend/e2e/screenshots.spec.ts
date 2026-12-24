@@ -278,10 +278,16 @@ for (const theme of ["light", "dark"] as const) {
       scan.study!.match_warning =
         "These files do not record the patient or the study, so it could not be checked that the T1C and the T2 belong to the same examination.";
     },
+    "analysis-result-3d-study-no-t2": (api) => {
+      api.scan.burned_in_text_warning = null;
+      const { scan } = api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+      scan.study!.sequences = ["t1c"];
+      scan.study!.t2_warning = "T2 is empty or missing; the outline may be less accurate.";
+    },
     "analysis-waiting-3d-study": ({ scan }) => {
       scan.status = "processing";
       scan.progress = "Segmenting: outlining the tumor";
-      scan.study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null };
+      scan.study = { sequences: ["t1c", "t2"], waiting_for: [], wait_minutes: 30, match_warning: null, t2_warning: null };
       scan.created_at = new Date(Date.now() - 134_000).toISOString();
     },
     "analysis-result-3d-no-orientation": (api) => {

@@ -44,6 +44,8 @@ class Cls3dSpec:
     version: str
     weights: ModelFile
     results: ModelFile
+    calibration: ModelFile  # the temperature, fitted after training (D180)
+    temperature: float  # what that file must say, within TEMPERATURE_TOLERANCE
 
 
 SEGMENTATION = Seg3dSpec(
@@ -83,7 +85,13 @@ CLASSIFIER = Cls3dSpec(
     results=ModelFile(
         "results_cls3d.json", "e41ae884c63b0b0a1e08f17f8372f9428ce4204a76ba136d70d9f6c5bafdf9cc"
     ),
+    calibration=ModelFile(
+        "calibration_cls3d.json",
+        "33ac2c8793fa43efb017c6c2c0a04016e72497230fb65cc8d3c505c1af118c7d",
+    ),
+    temperature=0.7584,
 )
+TEMPERATURE_TOLERANCE = 0.0005  # rounding only, as the 2D models (D153)
 
 # What dataset.json must say: input channels in this order, and the region-based labels
 # (1 tumor core, 2 edema; whole tumor = 1 + 2). Any other file is refused.

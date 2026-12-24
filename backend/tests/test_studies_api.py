@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.cookies import CSRF_HEADER
 from app.core.rate_limit import RedisContext
 from app.models import FileKind, MriSequence, Scan, ScanStatus, StoredFile, UploadFormat
-from app.schemas.scans import STUDY_MATCH_NOTICE, STUDY_WAIT_MINUTES
+from app.schemas.scans import STUDY_MATCH_NOTICE, STUDY_WAIT_MINUTES, T2_NOTICE
 from app.services import uploads
 from app.services.storage import FileStore
 from app.services.uploads import Refusal, UploadRefusedError
@@ -76,6 +76,7 @@ def test_the_t1c_starts_a_study_that_waits_for_its_t2(
         "waiting_for": ["t2"],
         "wait_minutes": STUDY_WAIT_MINUTES,
         "match_warning": None,
+        "t2_warning": None,
     }
     [t1c] = quarantine(db, scan_id).values()
     assert (t1c.sequence, t1c.upload_format) == (MriSequence.T1C, UploadFormat.NIFTI_GZ)
@@ -118,6 +119,77 @@ def test_a_finished_nifti_study_says_the_match_could_not_be_checked(
     assert body["status"] == "done"
     assert body["input_type"] == "3d_volume"
     assert body["study"]["match_warning"] == STUDY_MATCH_NOTICE
+    assert body["study"]["t2_warning"] is None
+
+
+def without_t2(api: TestClient, scan_id: str) -> int:
+    return api.post(f"/scans/{scan_id}/sequences/t2/missing").status_code
+
+
+def test_a_study_can_be_started_without_a_t2_and_says_so(
+    client: TestClient, db: Session, storage: Path, redis: RedisContext
+) -> None:
+    sign_in(client, db)
+    scan_id = start(client)
+    response = client.post(f"/scans/{scan_id}/sequences/t2/missing")
+    assert response.status_code == 202
+    assert response.json() == {"scan_id": scan_id, "status": "queued"}
+    assert queued_jobs(redis) == [uuid.UUID(scan_id)]
+    [event] = [e for e in audit_events(db) if e.event_type == "scan.study_without_t2"]
+    assert event.details == {"scan_id": scan_id}
+
+    # The study no longer waits: neither a T2 nor a second start is taken.
+    assert add_t2(client, scan_id) == 409
+    assert without_t2(client, scan_id) == 409
+
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id))
+    body = client.get(f"/scans/{scan_id}").json()
+    assert body["status"] == "done"
+    assert T2_NOTICE == "T2 is empty or missing; the outline may be less accurate."
+    assert body["study"] == {
+        "sequences": ["t1c"],
+        "waiting_for": [],
+        "wait_minutes": STUDY_WAIT_MINUTES,
+        "match_warning": None,
+        "t2_warning": T2_NOTICE,
+    }
+    assert client.get(f"/scans/{scan_id}/image").status_code == 200
+    assert client.get(f"/scans/{scan_id}/image/t2").status_code == 404
+
+
+def test_an_empty_t2_has_the_same_warning(client: TestClient, db: Session, storage: Path) -> None:
+    sign_in(client, db)
+    scan_id = upload_study(client, T1C, synthetic.empty_t2())
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id))
+    body = client.get(f"/scans/{scan_id}").json()
+    assert body["status"] == "done"
+    assert body["study"]["sequences"] == ["t1c", "t2"]
+    assert body["study"]["t2_warning"] == T2_NOTICE
+
+
+def test_only_the_owner_can_start_a_waiting_study_without_its_t2(
+    make_api: ApiFactory, db: Session, storage: Path, redis: RedisContext
+) -> None:
+    owner = make_api(storage_dir=storage)
+    assert without_t2(owner, str(uuid.uuid4())) == 401
+    sign_in(owner, db, "owner@example.com")
+    scan_id = start(owner)
+    single = owner.post("/scans", content=synthetic.png(), headers=OCTET).json()["scan_id"]
+    jobs = queued_jobs(redis)
+    other = make_api(storage_dir=storage)
+    sign_in(other, db, "other@example.com")
+    for target in (scan_id, str(uuid.uuid4())):
+        response = other.post(f"/scans/{target}/sequences/t2/missing")
+        assert response.status_code == 404
+        assert response.json() == {"detail": "3D study not found."}
+    assert without_t2(owner, single) == 404  # a single upload is not a study
+    del owner.headers[CSRF_HEADER]
+    assert without_t2(owner, scan_id) == 403
+    db.expire_all()
+    scan = db.get(Scan, uuid.UUID(scan_id))
+    assert scan is not None
+    assert scan.status is ScanStatus.AWAITING_FILES
+    assert queued_jobs(redis) == jobs
 
 
 def test_a_matched_dicom_study_has_no_match_warning(
