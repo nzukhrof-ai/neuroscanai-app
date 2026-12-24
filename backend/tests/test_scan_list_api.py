@@ -112,7 +112,12 @@ def test_the_list_is_newest_first_and_only_your_own(client: TestClient, db: Sess
         "status": "done",
         "upload_format": "png",
         "input_type": "2d_image",
-        "result": {"label": "glioma", "confidence": 0.9, "uncertain": False},
+        "result": {
+            "label": "glioma",
+            "confidence": 0.9,
+            "uncertain": False,
+            "checks_disagree": False,
+        },
         "analyzer": {"name": "mock-1", "mock": True, "files": [], "gate": None, **NO_3D},
         "report": None,
         "created_at": body["scans"][0]["created_at"],

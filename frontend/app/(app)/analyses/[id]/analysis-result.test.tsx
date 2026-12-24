@@ -349,6 +349,55 @@ describe("a finished 2D scan", () => {
     expect(sent(`${CALL}/mask`)).toHaveLength(0);
   });
 
+  it("nothing on that page reads as 0% or null once the image is there either", async () => {
+    // The zoom used to be written "100%", which appeared only when the image had loaded.
+    open({
+      [CALL]: () =>
+        scan({
+          facts: {
+            ...FACTS,
+            mask_file: null,
+            tumor_type: { label: "cannot_determine", confidence: null, uncertain: true },
+          },
+        }),
+      ...FILES,
+    });
+    expect(await screen.findByRole("img", { name: /The uploaded scan/ })).toBeDefined();
+    expect(screen.getByTestId("zoom").textContent).toBe("1\u00d7");
+    expect(document.body.textContent).not.toMatch(/NaN|null|undefined|%/);
+  });
+
+  it("checks that disagree: the headline, the type small, no percentage, the outline stays (D191)", async () => {
+    const headline = "Checks disagree: possible abnormal area. Specialist review required.";
+    open({
+      [CALL]: () =>
+        scan({
+          analyzer: {
+            name: "gate2-cls4-seg2d-crop-v1",
+            mock: false,
+            classes: [
+              { label: "pituitary", probability: 0.986 },
+              { label: "glioma", probability: 0.012 },
+              { label: "meningioma", probability: 0.002 },
+            ],
+            outline_area_percent: 1.256,
+          },
+          uncertain: "Uncertain \u2014 specialist review recommended",
+          uncertain_reason: "The two checks disagree.",
+          checks_disagree: { headline, resembles: "Outline resembles: pituitary" },
+          facts: { ...FACTS, tumor_type: { label: "pituitary", confidence: 0.986, uncertain: true } },
+        }),
+      ...FILES,
+    });
+    expect(await screen.findByRole("img", { name: /with the tumor outline/ })).toBeDefined();
+    expect(screen.getByTestId("tumor-type").textContent).toBe(headline);
+    expect(screen.getByTestId("resembles").textContent).toBe("Outline resembles: pituitary");
+    expect(screen.getByRole("checkbox", { name: "Show tumor outline" })).toBeDefined();
+    expect(screen.queryByRole("meter")).toBeNull();
+    expect(screen.queryByTestId("classification")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/98|Pituitary tumor|confidence/i);
+  });
+
   it("the real 3D models: both volumes, why no location, and no technical notes on the page", async () => {
     const files = [
       {
@@ -536,7 +585,7 @@ describe("a finished 3D scan", () => {
     expect(slice()).toBe("6 of 6");
     fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true }); // zooms
     expect(slice()).toBe("6 of 6");
-    expect(screen.getByTestId("zoom").textContent).not.toBe("100%");
+    expect(screen.getByTestId("zoom").textContent).not.toBe("1\u00d7");
     fireEvent.click(screen.getByRole("button", { name: "Jump to tumor" }));
     expect(slice()).toBe("3 of 6");
   });

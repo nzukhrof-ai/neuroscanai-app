@@ -64,6 +64,22 @@ test("a suspected tumor that could not be outlined: uncertain, no type, no confi
   await expect(page.getByTestId("no-outline")).toBeVisible();
 });
 
+test("checks that disagree: the headline, no percentage of confidence, and the outline", async ({ page, api }) => {
+  const headline = "Checks disagree: possible abnormal area. Specialist review required.";
+  Object.assign(api.scan, {
+    uncertain: "Uncertain \u2014 specialist review recommended",
+    uncertain_reason: "The two checks disagree.",
+    checks_disagree: { headline, resembles: "Outline resembles: pituitary" },
+  });
+  Object.assign(api.scan.facts, { tumor_type: { label: "pituitary", confidence: 0.98, uncertain: true } });
+  await page.goto(PAGE);
+  await expect(page.getByTestId("tumor-type")).toHaveText(headline);
+  await expect(page.getByTestId("resembles")).toHaveText("Outline resembles: pituitary");
+  await expect(page.getByTestId("mask-layer")).toBeVisible();
+  await expect(page.getByRole("meter")).toHaveCount(0);
+  await expect(page.getByRole("main")).not.toContainText("98%");
+});
+
 test("an address that is no scan id is not found, and never reaches the API", async ({ page, api }) => {
   await page.goto("/analyses/not-a-scan");
   await expect(page.getByRole("heading", { level: 1, name: "Scan not found" })).toBeVisible();

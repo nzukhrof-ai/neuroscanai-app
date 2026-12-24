@@ -33,6 +33,7 @@ def opened(
     study_t2: T2State | None = None,
     at: datetime | None = None,
     zone: tzinfo = UTC,
+    presence: str | None = None,
 ) -> ReportOut:
     now = at or utcnow()
     scan = Scan(
@@ -42,7 +43,11 @@ def opened(
         study_t2=study_t2,
     )
     analysis = Analysis(
-        scan_id=SCAN_ID, facts=facts.model_dump(mode="json"), model_name="mock-1", created_at=now
+        scan_id=SCAN_ID,
+        facts=facts.model_dump(mode="json"),
+        model_name="mock-1",
+        created_at=now,
+        model_details={"files": [], "presence": {"result": presence}} if presence else None,
     )
     record = ReportRecord(status=ReportStatus.DONE, created_at=now, finished_at=now)
     return report_out(OpenedReport(scan, analysis, record, content), zone)

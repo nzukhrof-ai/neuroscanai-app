@@ -1,5 +1,5 @@
 import { Panel } from "@/components/ui/panel";
-import type { FactsCard } from "@/lib/api/scans";
+import type { ChecksDisagree, FactsCard } from "@/lib/api/scans";
 import { locationFacts, percent, TUMOR_NAMES } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +11,7 @@ export function FactsPanel({
   volumes = null,
   classification = null,
   outlineArea = null,
+  disagree = null,
 }: {
   facts: FactsCard;
   disclaimer: string;
@@ -22,6 +23,8 @@ export function FactsPanel({
   classification?: string | null;
   /** The real 2D models: how much of the image is outlined, in percent (D186). */
   outlineArea?: number | null;
+  /** The two checks disagree: this is the headline, and no confidence is shown (D191). */
+  disagree?: ChecksDisagree | null;
 }) {
   const type = facts.tumor_type;
   if (!type) return null;
@@ -33,12 +36,16 @@ export function FactsPanel({
       <div className="grid gap-3 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <p className="text-xl font-medium text-text" data-testid="tumor-type">
-            {TUMOR_NAMES[type.label]}
+            {disagree ? disagree.headline : TUMOR_NAMES[type.label]}
           </p>
           {/* The line below says it when there is one. */}
-          {type.uncertain && !classification ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
+          {type.uncertain && (disagree || !classification) ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
         </div>
-        {confidence === null ? (
+        {disagree ? (
+          <p className="text-13 text-text" data-testid="resembles">
+            {disagree.resembles}
+          </p>
+        ) : confidence === null ? (
           <p className="text-13 text-text">There is no type and no confidence for this result.</p>
         ) : (
         <div className="grid gap-1.5">
@@ -62,7 +69,7 @@ export function FactsPanel({
           </div>
         </div>
         )}
-        {classification ? (
+        {classification && !disagree ? (
           <p className="text-13 text-text" data-testid="classification">
             {classification}
           </p>

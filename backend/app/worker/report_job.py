@@ -24,7 +24,7 @@ from app.models import Analysis, FileKind, ReportRecord, ReportStatus, Scan
 from app.reports.build import InvalidReportError, build_report
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
 from app.reports.registry import CHECKERS, DEFAULT_CHECKER
-from app.schemas.scans import stored_card
+from app.schemas.scans import checks_disagree, stored_card
 from app.services.audit import AuditEvent, record_event
 from app.services.scans import mask_of
 from app.services.storage import FileStore
@@ -122,8 +122,9 @@ def process_report(
         if facts is None:
             raise InvalidReportError("no facts card")
         mask = _mask_file(db, store, scan, analysis)
+        disagree = checks_disagree(analysis) is not None  # read before the rollback
         db.rollback()  # end the read transaction; nothing is held while the report is written
-        content = build_report(writer, checker, facts, mask)
+        content = build_report(writer, checker, facts, mask, checks_disagree=disagree)
     except (InvalidReportError, DecryptionError, ValueError) as exc:
         # Only the kind of error: a message could hold report text.
         logger.warning("report %s refused: %s", report_id, type(exc).__name__)

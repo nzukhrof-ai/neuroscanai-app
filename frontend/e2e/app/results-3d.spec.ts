@@ -86,10 +86,10 @@ test("slider, wheel and keyboard go through the slices; jump to tumor comes back
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -300);
   await page.keyboard.up("Control");
-  await expect(page.getByTestId("zoom")).not.toHaveText("100%");
+  await expect(page.getByTestId("zoom")).not.toHaveText("1\u00d7");
   await expect(slice).toHaveText(start);
   await page.getByRole("button", { name: "Reset view" }).click();
-  await expect(page.getByTestId("zoom")).toHaveText("100%");
+  await expect(page.getByTestId("zoom")).toHaveText("1\u00d7");
 
   await page.getByRole("slider", { name: "Outline opacity" }).fill("30");
   await expect(page.getByTestId("mask-layer")).toHaveCSS("opacity", "0.3");

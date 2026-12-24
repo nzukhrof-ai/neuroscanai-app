@@ -83,7 +83,7 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
 
   const scrolled = await page.evaluate(() => window.scrollY);
   await page.mouse.wheel(0, -500);
-  await expect(zoom).not.toHaveText("100%");
+  await expect(zoom).not.toHaveText("1\u00d7");
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
   const image = page.getByTestId("image-layer");
@@ -95,14 +95,14 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
   expect(to.y - from.y).toBeCloseTo(30, 0);
 
   await page.getByRole("button", { name: "Reset view" }).click();
-  await expect(zoom).toHaveText("100%");
+  await expect(zoom).toHaveText("1\u00d7");
   expect(await pixel(page, "image-layer", 30, 70)).toEqual(before);
 
   await viewport.focus();
   await page.keyboard.press("+");
-  await expect(zoom).toHaveText("125%");
+  await expect(zoom).toHaveText("1.25\u00d7");
   await page.keyboard.press("0");
-  await expect(zoom).toHaveText("100%");
+  await expect(zoom).toHaveText("1\u00d7");
 
   await page.getByRole("slider", { name: "Outline opacity" }).fill("30");
   await expect(page.getByTestId("mask-layer")).toHaveCSS("opacity", "0.3");

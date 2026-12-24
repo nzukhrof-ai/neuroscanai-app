@@ -14,7 +14,9 @@ from app.core.local_time import zone_of
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import InputType, T2State
 from app.reports import pdf
+from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
+from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
 from app.schemas.scans import (
@@ -33,7 +35,7 @@ from tests.make_report_samples import (
     opened,
     uncertain_fault_card,
 )
-from tests.test_reports import card, fault_card, sound_card
+from tests.test_reports import card, disagree_card, fault_card, sound_card, unused_mask
 
 
 def read(out: ReportOut) -> PdfReader:
@@ -116,6 +118,21 @@ def test_the_reason_for_uncertain_is_at_the_top() -> None:
     first = pages(out)[0]
     assert first.index(UNCERTAIN_NOTICE) < first.index("The two checks disagree.")
     assert first.index("The two checks disagree.") < first.index("Clinical information")
+
+
+def test_checks_that_disagree_are_the_headline_without_a_percentage() -> None:
+    facts = disagree_card()
+    stored = build_report(
+        MockReportWriter(), MockReportChecker(), facts, unused_mask(), checks_disagree=True
+    )
+    out = opened(facts, stored, presence="checks_disagree")
+    first = pages(out)[0]
+    headline = "Checks disagree: possible abnormal area. Specialist review required."
+    order = [headline, "Outline resembles: pituitary", UNCERTAIN_NOTICE, "Clinical information"]
+    places = [first.index(text) for text in order]
+    assert places == sorted(places)
+    text = text_of(out)
+    assert "%" not in text and "pituitary tumor" not in text.lower()
 
 
 def test_uncertain_is_at_the_top() -> None:

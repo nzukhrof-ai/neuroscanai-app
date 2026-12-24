@@ -20,6 +20,7 @@ import {
   MIN_ZOOM,
   windowLimits,
   zoomAt,
+  zoomText,
   type MaskParts,
   type Size,
   type View,
@@ -365,7 +366,7 @@ export function ImageViewer({
             <ZoomOut aria-hidden="true" />
           </Button>
           <span className="w-12 text-center text-13" data-testid="zoom">
-            {Math.round(view.zoom * 100)}%
+            {zoomText(view.zoom)}
           </span>
           <Button
             size="sm"

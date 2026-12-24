@@ -83,6 +83,15 @@ describe("history", () => {
     expect(replace).toHaveBeenLastCalledWith("/history", { scroll: false });
   });
 
+  it("says that the checks disagree instead of the type, without a confidence (D191)", async () => {
+    const result = { label: "pituitary" as const, confidence: null, uncertain: true, checks_disagree: true };
+    open({ "GET /scans?limit=25": () => page([{ ...ROWS[2]!, status: "done", result }]) });
+    const row = (await screen.findAllByRole("row"))[1]!;
+    expect(within(row).getByText("Checks disagree: possible abnormal area")).toBeDefined();
+    expect(within(row).getByText("Uncertain")).toBeDefined();
+    expect(row.textContent).not.toMatch(/Pituitary|%/);
+  });
+
   it("drops filter values the API does not know", () => {
     const made = new URLSearchParams("status=<script>&result=x&uncertain=maybe&other=1");
     expect(filterQuery(filtersFrom(made))).toBe("");

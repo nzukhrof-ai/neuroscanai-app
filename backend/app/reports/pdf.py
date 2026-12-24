@@ -178,8 +178,15 @@ def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowabl
     yield _text(f"{written}Scan reference: {scan_id}", _SMALL)
     yield Spacer(1, 10)
 
-    if out.uncertain:
-        yield from _box([line for line in (out.uncertain, out.uncertain_reason) if line], _AMBER)
+    # When the checks disagree, that is the headline (D191).
+    disagree = out.checks_disagree
+    notice = [
+        *((disagree.headline, disagree.resembles) if disagree else ()),
+        out.uncertain,
+        out.uncertain_reason,
+    ]
+    if lines := [line for line in notice if line]:
+        yield from _box(lines, _AMBER)
     if out.t2_warning:
         yield from _box([out.t2_warning], _AMBER)
     if out.contradicted:

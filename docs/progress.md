@@ -1036,6 +1036,7 @@ Steps, each committed and pushed:
 4. [x] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
 5. [x] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
 6. [x] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
+7. [x] When the two checks disagree, that is the headline, without a type or a percentage (D191); the viewer writes its zoom as "1×".
 
 Result: the pipeline runs in the app. In the real-model check (D189) all six tumor images got the right type, one of the two images
 without a tumor was marked uncertain with a wrong tumor type, and the three skull-stripped slices were refused.

@@ -88,6 +88,13 @@ export interface FactsCard {
   mask_file: string | null;
 }
 
+/** The two checks of a 2D image disagree: ready-made texts, the same as in the PDF (D191). */
+export interface ChecksDisagree {
+  headline: string;
+  /** "Outline resembles: pituitary" */
+  resembles: string;
+}
+
 export interface Scan {
   id: string;
   status:
@@ -106,6 +113,8 @@ export interface Scan {
   uncertain: string | null;
   /** Why it is uncertain, when that is not a low confidence (D187). */
   uncertain_reason?: string | null;
+  /** When set, shown instead of the type and its confidence (D191). */
+  checks_disagree?: ChecksDisagree | null;
   /** While a stand-in checks the reports: the banner's words. */
   test_banner?: string | null;
   disclaimer: string;
@@ -200,6 +209,8 @@ export interface ScanReport {
   uncertain: string | null;
   /** Why it is uncertain, when that is not a low confidence (D187). */
   uncertain_reason: string | null;
+  /** When set, the headline of the report (D191). */
+  checks_disagree?: ChecksDisagree | null;
   verified_note: string;
   background_title: string;
   background_note: string;
@@ -217,8 +228,10 @@ export interface ScanListItem {
   /** Null while running, and for a scan that was not accepted. */
   result: {
     label: TumorLabel;
+    /** Null also when the checks disagree. */
     confidence: number | null;
     uncertain: boolean;
+    checks_disagree?: boolean;
   } | null;
   analyzer: AnalyzerInfo | null;
   report: ReportStatus | null;

@@ -65,7 +65,8 @@ A 2D tumor result has the outline as its mask_file (D185); results from before t
 A 2D image where a tumor is suspected but could not be outlined (D186): tumor_present is true, tumor_type is
 {"label": "cannot_determine", "confidence": null, "uncertain": true}, mask_file is null. This label exists for 2D only.
 A 2D image where the two checks disagree (no tumor found on the whole image, but an area outlined, D187): the type is given and
-"uncertain" is always true.
+"uncertain" is always true. Pages, report and PDF then show "Checks disagree: possible abnormal area. Specialist review required."
+instead of the type and its confidence (D191).
 A skull-stripped 2D image is rejected without any facts card (D188).
 A 3D file that does not record its orientation (NIfTI with qform and sform codes both 0): hemisphere is
 "cannot_verify" and regions is [], because left/right, front/back and up/down would be a guess. volume_ml stays.

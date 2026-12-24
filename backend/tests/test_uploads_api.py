@@ -597,9 +597,26 @@ def test_the_reason_for_uncertain_is_given(
     assert (body["uncertain"], body["uncertain_reason"]) == (UNCERTAIN_NOTICE, reason)
     assert body["facts"]["tumor_type"]["label"] == finding.label
     assert body["facts"]["tumor_type"]["confidence"] == finding.confidence
-    # In the user's list too, with a confidence that may be null.
+    disagree = presence == "checks_disagree"
+    assert body["checks_disagree"] == (
+        {
+            "headline": "Checks disagree: possible abnormal area. Specialist review required.",
+            "resembles": "Outline resembles: pituitary",
+        }
+        if disagree
+        else None
+    )
+    # In the user's list too, without a confidence: there is none, or the checks disagree (D191).
     [listed] = client.get("/scans").json()["scans"]
-    assert listed["result"]["confidence"] == finding.confidence
+    assert listed["result"] == {
+        "label": finding.label,
+        "confidence": None,
+        "uncertain": True,
+        "checks_disagree": disagree,
+    }
+    # The confidence is in the audit log.
+    [finished] = [e for e in audit_events(db) if e.event_type == "scan.finished"]
+    assert finished.details.get("type") == ("glioma 0.91000" if disagree else None)
 
 
 def test_audit_details_hold_no_file_content_or_names(client: TestClient, db: Session) -> None:

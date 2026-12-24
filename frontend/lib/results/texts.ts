@@ -16,6 +16,9 @@ export const TUMOR_NAMES: Record<TumorLabel, string> = {
   cannot_determine: "Tumor suspected, type not determined",
 };
 
+/** In a list, instead of the type; the scan's own page has the whole headline (D191). */
+export const CHECKS_DISAGREE = "Checks disagree: possible abnormal area";
+
 const HEMISPHERES: Record<Hemisphere, string> = {
   left: "Left",
   right: "Right",

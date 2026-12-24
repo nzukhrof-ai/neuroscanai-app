@@ -54,6 +54,30 @@ SUSPECTED_FINDINGS = (
 )
 SUSPECTED_IMPRESSION = "A tumor is suspected; its type cannot be determined from this image."
 
+# The two checks of a 2D image disagree (D187, D191). Fixed for every writer: neither a type as the
+# finding nor a confidence may be written about it. The impression is the page's headline.
+DISAGREE_FINDING = "An area is outlined, but the check of the whole image found no tumor."
+DISAGREE_IMPRESSION = (
+    "Checks disagree: possible abnormal area.",
+    "Specialist review required.",
+)
+
+
+def disagree_report(facts: FactsCard, model: str) -> Report:
+    if facts.tumor_type is None:
+        raise ValueError("no result to write about")
+    return Report(
+        findings=[
+            DISAGREE_FINDING,
+            f"Outline resembles: {facts.tumor_type.label.value}.",
+            "The side and region of the outlined area cannot be verified for this scan.",
+            "The volume cannot be measured on a 2D image.",
+        ],
+        impression=[*DISAGREE_IMPRESSION],
+        sources=[],
+        model=model,
+    )
+
 
 def _has_fault(facts: FactsCard) -> bool:
     if facts.hemisphere not in _OPPOSITE:

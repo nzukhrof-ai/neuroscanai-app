@@ -3,8 +3,8 @@
 from app.inference.contract import FactsCard, Hemisphere
 from app.reports.claims import names_location, names_place_word
 from app.reports.contract import StoredReport
-from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
-from app.reports.mock import MockReportWriter
+from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter, WrittenReport
+from app.reports.mock import MockReportWriter, disagree_report
 
 
 class InvalidReportError(ValueError):
@@ -12,9 +12,19 @@ class InvalidReportError(ValueError):
 
 
 def build_report(
-    writer: ReportWriter, checker: ReportChecker, facts: FactsCard, mask: MaskFile | None
+    writer: ReportWriter,
+    checker: ReportChecker,
+    facts: FactsCard,
+    mask: MaskFile | None,
+    *,
+    checks_disagree: bool = False,
 ) -> StoredReport:
-    written = writer.write(facts)
+    """`checks_disagree`: the facts card cannot say it, so the writer is not asked and the report
+    is the fixed sentences of D191. No language model can state a type or a confidence then."""
+    if checks_disagree:
+        written = WrittenReport(disagree_report(facts, writer.name))
+    else:
+        written = writer.write(facts)
     report = written.report
     # A fallback report is the fixed-sentence writer's and says so (D165).
     expected = MockReportWriter.name if written.fallback else writer.name

@@ -270,6 +270,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
               volumes={scan.analyzer?.volumes ?? null}
               classification={classificationLine(scan.analyzer?.classes, scan.uncertain)}
               outlineArea={scan.analyzer?.outline_area_percent ?? null}
+              disagree={scan.checks_disagree ?? null}
             />
           ) : null}
           <TestModelNotice scan={scan} />

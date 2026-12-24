@@ -63,6 +63,7 @@ function finishedScan() {
     },
     uncertain: null as string | null,
     uncertain_reason: null as string | null,
+    checks_disagree: null as { headline: string; resembles: string } | null,
     analyzer: { name: "mock-1", mock: true } as AnalyzerInfo,
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: new Date().toISOString(),

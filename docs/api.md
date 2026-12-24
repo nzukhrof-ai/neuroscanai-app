@@ -327,7 +327,7 @@ Your own scans, newest first. Not audited, like status checks. Query, all option
 {
   "scans": [{
     "id": "<uuid>", "status": "done", "upload_format": "png", "input_type": "2d_image",
-    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false, "checks_disagree": false},
     "analyzer": {"name": "mock-1", "mock": true},
     "report": "done", "created_at": "...", "finished_at": "..."
   }],
@@ -373,6 +373,8 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
   "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "uncertain_reason": "why, when it is not a low confidence (D187), or null",
+  "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
+                      "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
   "test_banner": "Test version — report checking is simulated, or null once the real checker runs",
   "analyzer": {"name": "mock-1", "mock": true},
   "report": "queued | processing | done | failed, or null when no report was asked for",
@@ -579,6 +581,8 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "uncertain_reason": "why, when it is not a low confidence (D187), or null",
+  "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
+                      "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
   "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
   "background_title": "Background from the reference library",
   "background_note": "General knowledge about this tumor type, not a finding about this scan. ...",

@@ -2485,7 +2485,8 @@ D177, which refused a missing T2).
   trial read the file without its EXIF note, which says the picture must be turned by 180 degrees. The app turns it (the head is then upright),
   and the false outline is **1.256%**, larger than the smallest real tumor, so no minimum area can remove it. The limit stays at
   0.1%, and the cross-check is what catches this case.
-- What remains: that healthy image is shown as "Pituitary tumor", 98%, with an outline, marked uncertain with the reason. High
+- What remains: that healthy image still gets an outline and the type "pituitary" (0.986). Since D191 the headline says that the checks
+  disagree, not "Pituitary tumor", 98%. High
   confidence here only means "if this area is a tumor, it looks like a pituitary one".
 
 **D188. Skull-stripped 2D images are refused** (owner's decision, 2026-12-25).
@@ -2527,3 +2528,17 @@ D177, which refused a missing T2).
   when a real checker is the default (`checker_is_mock`); a report keeps the banner of the checker that checked it.
 - The pages already used the computer's time zone. The report and the PDF now do too: the browser sends its zone (`?tz=`). A missing or unknown
   zone gives UTC. The text always names the offset, because a PDF is read elsewhere. The data export keeps UTC.
+
+**D191. When the two checks disagree, that is the headline** (owner's decision, 2026-12-25; changes how D187 is shown).
+- cls4 says no tumor but an area is outlined: the headline is "Checks disagree: possible abnormal area. Specialist review required.", with
+  "Outline resembles: pituitary" small below it. No type as the headline, no confidence, no runner-up. The outline stays visible.
+- The same words are on the result page, the report and the PDF. The history and the dashboard say "Checks disagree: possible abnormal area"
+  with an empty confidence. The label "Uncertain — specialist review recommended" and the reason stay.
+- The facts card does not change, so the confidence is in the data export (`result.json`) and in the audit log (`type`). It is also in the
+  answer of `GET /scans/{id}`, which the export shares; the page does not show it.
+- The report is fixed sentences, and the report writer is not asked: a language model can then not state a type or a percentage. The facts
+  card cannot say that the checks disagree, so the worker reads it from the stored details (`presence`).
+- The history filter still finds such a scan under the type its outline resembles.
+- A report written before this change keeps its old sentences; it only gets the new headline.
+- The viewer writes its zoom as "1×", "1.25×" instead of "100%", "125%". The CI failure on 31ffaf3 was this text: a test that
+  allows no "0%" on the page ran after the image had appeared. It depended on speed, not on the language or time zone.

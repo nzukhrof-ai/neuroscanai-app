@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import type { ScanListItem } from "@/lib/api/scans";
-import { percent, scanKind, shortReference, STATUS_NAMES, TUMOR_NAMES, whenText } from "@/lib/results/texts";
+import { CHECKS_DISAGREE, percent, scanKind, shortReference, STATUS_NAMES, TUMOR_NAMES, whenText } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
 const HEAD = "sticky top-0 z-10 bg-surface px-4 py-2 text-left font-medium text-muted xl:top-12";
@@ -16,7 +16,7 @@ function Result({ scan }: { scan: ScanListItem }) {
   }
   return (
     <>
-      {TUMOR_NAMES[scan.result.label]}
+      {scan.result.checks_disagree ? CHECKS_DISAGREE : TUMOR_NAMES[scan.result.label]}
       {scan.result.uncertain ? <span className="ml-2 font-medium text-uncertain">Uncertain</span> : null}
     </>
   );

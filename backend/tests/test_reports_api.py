@@ -54,7 +54,7 @@ from app.worker import sweep
 from app.worker.report_job import ReportError, process_report
 from tests.conftest import ApiFactory
 from tests.helpers import PASSWORD, add_user, audit_events
-from tests.test_reports import card, fault_card, sound_card
+from tests.test_reports import card, disagree_card, fault_card, sound_card
 
 MASTER = bytes(range(32))
 MASK = b"synthetic mask bytes"
@@ -290,6 +290,28 @@ def test_an_uncertain_result_says_so(
     scan = finished_scan(db, store, user, card(confidence=0.6))
     ask_and_write(client, db, store, scan)
     assert client.get(f"/scans/{scan.id}/report").json()["uncertain"] == UNCERTAIN_NOTICE
+
+
+def test_checks_that_disagree_give_the_headline_and_no_confidence(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, disagree_card())
+    analysis = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id)).one()
+    analysis.model_details = {"files": [], "presence": {"result": "checks_disagree"}}
+    db.commit()
+    ask_and_write(client, db, store, scan)
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["status"] == "done"
+    assert body["checks_disagree"] == {
+        "headline": "Checks disagree: possible abnormal area. Specialist review required.",
+        "resembles": "Outline resembles: pituitary",
+    }
+    assert body["report"]["impression"][0] == "Checks disagree: possible abnormal area."
+    assert "98" not in json.dumps(body["report"]) and "%" not in json.dumps(body["report"])
+    # The page and the export get the same answer; the confidence is in its facts card only.
+    result = client.get(f"/scans/{scan.id}").json()
+    assert result["facts"]["tumor_type"]["confidence"] == 0.98
+    assert result["checks_disagree"] == body["checks_disagree"]
 
 
 # ---------------------------------------------------------------- asking

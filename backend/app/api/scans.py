@@ -53,6 +53,7 @@ from app.schemas.scans import (
     ScanOut,
     ScanSummaryOut,
     ScanUploadedOut,
+    checks_disagree,
     scan_out,
     stored_card,
 )
@@ -352,12 +353,18 @@ def _list_item(row: ScanRow) -> ScanListItem:
     card = stored_card(row.analysis.facts if row.analysis else None)
     kind = card.tumor_type if card else None
     name = row.analysis.model_name if row.analysis else None
+    disagree = checks_disagree(row.analysis) is not None
     return ScanListItem(
         id=row.scan.id,
         status=row.scan.status,
         upload_format=row.scan.upload_format,
         input_type=row.scan.input_type,
-        result=ResultOut(label=kind.label, confidence=kind.confidence, uncertain=kind.uncertain)
+        result=ResultOut(
+            label=kind.label,
+            confidence=None if disagree else kind.confidence,
+            uncertain=kind.uncertain,
+            checks_disagree=disagree,
+        )
         if kind
         else None,
         analyzer=AnalyzerOut(name=name, mock=is_mock(name)) if name else None,

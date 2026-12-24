@@ -128,6 +128,16 @@ describe("a finished report", () => {
     expect(text).toContain(data.verified_note);
   });
 
+  it("checks that disagree: the headline first, then what the outline resembles (D191)", async () => {
+    const headline = "Checks disagree: possible abnormal area. Specialist review required.";
+    const data = reportOf({ checks_disagree: { headline, resembles: "Outline resembles: pituitary" } });
+    open({ [CALL]: () => data });
+    const text = (await theReport()).textContent!;
+    expect(text.startsWith(headline)).toBe(true);
+    expect(text.indexOf("Outline resembles: pituitary")).toBeLessThan(text.indexOf(data.uncertain!));
+    expect(text.indexOf(data.uncertain!)).toBeLessThan(text.indexOf("Findings"));
+  });
+
   it("shows the background under the impression with its note and each source (D165)", async () => {
     const data = reportOf();
     data.report!.sources = ["chunk_0001", "other#1"];

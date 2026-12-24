@@ -16,6 +16,8 @@ from app.schemas.scans import (
     NO_T2_LOCATION_NOTICE,
     ORIENTATION_NOTICE,
     UNCERTAIN_NOTICE,
+    ChecksDisagreeOut,
+    checks_disagree,
     is_uncertain,
     stored_card,
     t2_warning,
@@ -90,6 +92,7 @@ class ReportOut(BaseModel):
     location_warning: str | None
     uncertain: str | None
     uncertain_reason: str | None  # when it is not a low confidence (D187)
+    checks_disagree: ChecksDisagreeOut | None  # the headline of the report when set (D191)
     verified_note: str = VERIFIED_NOTE
     background_title: str = BACKGROUND_TITLE
     background_note: str = BACKGROUND_NOTE
@@ -166,6 +169,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         location_warning=_location_warning(facts, scan),
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         uncertain_reason=uncertain_reason(analysis) if is_uncertain(facts) else None,
+        checks_disagree=checks_disagree(analysis),
         created_at=record.created_at,
         finished_at=record.finished_at,
     )

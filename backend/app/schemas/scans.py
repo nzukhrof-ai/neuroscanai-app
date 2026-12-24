@@ -46,6 +46,9 @@ UNCERTAIN_REASONS = {
         "outlined as one."
     ),
 }
+# The headline of a result whose two checks disagree, instead of a type and a confidence (D191; the
+# owner's words). The fixed report sentences say the same (app/reports/mock.py).
+CHECKS_DISAGREE_HEADLINE = "Checks disagree: possible abnormal area. Specialist review required."
 # Shown on every result and report while the stand-in checker runs (owner's words).
 TEST_BANNER = "Test version — report checking is simulated"
 T2_NOTICE = "T2 is empty or missing; the outline may be less accurate."  # the owner's words, D181
@@ -231,6 +234,13 @@ class _StoredOutline(BaseModel):
     area_percent: float
 
 
+class ChecksDisagreeOut(BaseModel):
+    """What the result page, the report and the PDF show instead of a type and a confidence."""
+
+    headline: str
+    resembles: str
+
+
 class _StoredDetails(BaseModel):
     """analyses.model_details as written by app/inference/real2d/predict.py (presence and outline
     since D185) and app/inference/real3d/predict.py (no gate, D183; segmentation, volumes,
@@ -262,6 +272,22 @@ def uncertain_reason(analysis: Analysis | None) -> str | None:
     if details is None or details.presence is None:
         return None
     return UNCERTAIN_REASONS.get(details.presence.result)
+
+
+def checks_disagree(analysis: Analysis | None) -> ChecksDisagreeOut | None:
+    """Set when the whole image showed no tumor, but an area was outlined (D187, D191)."""
+    details = _stored_details(analysis) if analysis else None
+    if analysis is None or details is None or details.presence is None:
+        return None
+    if details.presence.result != Presence.CHECKS_DISAGREE.value:
+        return None
+    card = stored_card(analysis.facts)
+    if card is None or card.tumor_type is None:
+        return None
+    return ChecksDisagreeOut(
+        headline=CHECKS_DISAGREE_HEADLINE,
+        resembles=f"Outline resembles: {card.tumor_type.label.value}",
+    )
 
 
 # Why a 3D tumor has no side and regions (app/inference/real3d/predict.py LocationReason).
@@ -354,6 +380,9 @@ class ScanOut(BaseModel):
     uncertain: str | None
     # Why, when it is not a low confidence (D187).
     uncertain_reason: str | None
+    # When set, pages show this instead of the type and its confidence, which stay in `facts` for
+    # the data export (D191).
+    checks_disagree: ChecksDisagreeOut | None
     # Set while the report checker is a stand-in; shown on the page as it is.
     test_banner: str | None
     # The analyzer that made this result; null until there is one.
@@ -371,8 +400,10 @@ class ResultOut(BaseModel):
     """The part of the facts card a list needs."""
 
     label: TumorLabel
-    confidence: float | None  # null when the type cannot be determined (D186)
+    # Null when the type cannot be determined (D186), and when the checks disagree (D191).
+    confidence: float | None
     uncertain: bool
+    checks_disagree: bool = False
 
 
 class ScanListItem(BaseModel):
@@ -468,6 +499,7 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         facts=facts,
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         uncertain_reason=uncertain_reason(analysis) if is_uncertain(facts) else None,
+        checks_disagree=checks_disagree(analysis),
         test_banner=test_banner(),
         analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
