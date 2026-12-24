@@ -2080,3 +2080,50 @@ later).
   predictions (an open point for the owner; it needs the validation outputs from the training run).
 - Same rule for 2D later: the 2D classifier has four classes, so its runner-up may be "no tumor"; the line then reads
   "no tumor also possible (N%)".
+
+**D176. Owner's answers to the step 1 questions; the two scripts added by the owner checked** (2026-12-24).
+1. Segmentation setting: on the CPU setting B of D174 (2 folds, left-right mirroring only, about 6 min); with a GPU
+   setting A (2 folds, mirroring on 3 axes, as validated). The setting used is stored with every result
+   (`analyses.model_details`) and shown with it. The demo runs on Ayesha's RTX 3050 Ti (setting A).
+2. Classifier: `ml/training/cls3d_train_tumoronly.py` is the script behind `cls3d_tumoronly`, run with
+   `NSA_TUMOR_ONLY=5`. Its only changes against `cls3d_train.py`: the `NSA_IN` input folder, `weights_only` on the two
+   loads, the results text, and one line in the data loader. The app copies its preprocessing exactly (step 3):
+   T1C and mask turned to the closest RAS orientation; resampled to 1 mm (linear for the image, nearest for the mask)
+   only if a voxel side differs from 1 mm by more than 0.05; brain = voxels above 0; z-score over the brain, 0 outside;
+   centre = the rounded mean position of the whole-tumor voxels (labels above 0); padded by 56 voxels, a 112 cube cut
+   round the centre and stored as float16; the central 96 cube taken (offset 8, no shift at test time); then
+   `x * binary_dilation(m > 0, iterations=5)` on that 96 cube (scipy's default cross: everything within 5 steps along
+   the axes, not a 5 mm ball); the model run on the cube and on its left-right flip (axis 2 of the batch), logits
+   averaged, then softmax. Training took the mask from the ground truth; the app takes the predicted whole tumor
+   (core + edema), so the cube and the kept region can differ from training where the prediction differs.
+   **Not consistent:** `results_cls3d.json` in `D:\models\cls3d_tumoronly` (checksum in the manifest) does not
+   contain the text ", TUMOR-ONLY input (outside tumor + 5 mm set to 0)", which this script writes into the "model"
+   field whenever `NSA_TUMOR_ONLY` is above 0. So that results file was written by another version of the script, or
+   by a run without the variable. The weights cannot show which. The app follows the owner's statement (masking on);
+   the owner is asked for the run's log or notebook to confirm. A quick check in step 3: the classifier on the local
+   BraTS case with and without the masking (one case only, not a measurement).
+3. Split and pituitary preparation: `ml/training/prep3d_kaggle.py`. Checked:
+   - Patients: BraTS `patient_id` is the tag and number (`GLI-00000`), so all time points of one patient share it;
+     pituitary `PIT-<id>`, one per scan. `StratifiedGroupKFold(5, shuffle=True, random_state=42)` over patients, the
+     first fold is the locked test set (about 20 %); the trainval patients get 5 folds the same way. Both asserts are
+     there (each patient in one split; each trainval patient in one fold). nnU-Net's `splits_final.json` is made from
+     the same `cases.csv`, test cases excluded (matches D171 answer 1).
+   - Labels: BraTS 1 and 3 -> tumor core 1, 2 -> edema 2; pituitary tumor -> 1 (no edema label).
+   - Pituitary skull-stripping: HD-BET 2.0.1 on the T1 file, then the brain mask grown by one margin for all cases;
+     the T1 and T2 are multiplied by it. The margin is the smallest of 0, 2, ..., 30 mm at which at least 98 % of the
+     pituitary cases keep at least 99 % of their tumor. Recorded weak points: the margin is chosen from the tumor masks
+     of all pituitary cases, test cases included (one number for the whole dataset, no per-case use of a mask); the
+     T2 is masked with the T1's brain mask and saved with the T1's affine without checking that the two grids agree
+     (only that the shapes match, or numpy would fail); a pituitary case without T2 was trained with an all-zero T2
+     channel (`has_t2`).
+   - Open question for the owner: the pituitary channel 0 is the dataset's `*_T1.nii*` file. The script does not show
+     whether it is contrast-enhanced; the models call the channel T1C. If those scans are plain T1, the classifier
+     can tell pituitary partly by the missing contrast, which a real pituitary T1C upload would not have.
+   - For the app: every training image was skull-stripped (BraTS by its own pipeline, pituitary by HD-BET). An upload
+     that is not skull-stripped is outside what the models saw, and the app has no skull-stripping. Handled in
+     step 3 or 5 (a check or a warning), decided with the test cases.
+4. Duplicate pituitary pairs (PIT_124 = PIT_125, PIT_2 = PIT_87): different `patient_id`s, so the split can put one of
+   a pair in test and the other in trainval. Checked when the owner sends `cases.csv`; the effect is recorded (at most
+   2 of the 28 pituitary test cases).
+5. The 2D gatekeeper on skull-stripped slices scoring just above its threshold: decided in step 5, as planned.
+Also asked: the result line with top class and runner-up (D175, step 4).

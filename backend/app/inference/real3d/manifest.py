@@ -6,7 +6,8 @@ The SHA-256 values were recorded on 2026-12-24 from the files the owner download
 not a proof that these are the evaluated files (as D153). A file with another checksum is refused.
 
 Training code: ml/training/nnunet3d_kaggle.py and nnunet3d_colab.py (segmentation),
-ml/training/cls3d_train.py (classifier).
+ml/training/cls3d_train_tumoronly.py run with NSA_TUMOR_ONLY=5 (classifier, D176);
+ml/training/prep3d_kaggle.py (labels, split, pituitary skull-stripping).
 """
 
 from dataclasses import dataclass
@@ -91,7 +92,7 @@ LABELS = {"background": 0, "whole_tumor": [1, 2], "tumor_core": 1}
 REGIONS_CLASS_ORDER = [2, 1]
 READER = "NibabelIOWithReorient"
 
-# The classifier's output order, as in training (cls3d_train.py TUM). "No tumor" is decided by the
-# segmentation (an empty mask), never by the classifier.
+# The classifier's output order, as in training (cls3d_train_tumoronly.py TUM). "No tumor" is
+# decided by the segmentation (an empty mask), never by the classifier.
 CLASS_ORDER = (TumorLabel.GLIOMA, TumorLabel.MENINGIOMA, TumorLabel.PITUITARY)
 CLS3D_CUBE = 96  # voxels at 1 mm, centred on the tumor

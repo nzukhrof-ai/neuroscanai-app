@@ -8,7 +8,9 @@ Training notes and model export for the real models (Phase 3).
   preparation), `gate_kaggle.py` (the brain-MRI gatekeeper, Kaggle) and `cls4_colab.py` (the 4-class classifier,
   Google Colab). The app's preprocessing copies them exactly. The 3D models (D171): `nnunet3d_kaggle.py`
   (nnU-Net dataset, preprocessing and training on Kaggle) and `nnunet3d_colab.py` (the same training on Colab), and
-  `cls3d_train.py` (the 3D tumor-type classifier).
+  `cls3d_train.py` (the first 3D tumor-type classifier, `cls3d`). Added by the owner (D176): `prep3d_kaggle.py`
+  (3D labels, pituitary skull-stripping, patient-level split, `cases.csv`) and `cls3d_train_tumoronly.py` (the
+  classifier the app runs, `cls3d_tumoronly`, run with `NSA_TUMOR_ONLY=5`).
 - `evaluation/seg3d/time_inference.py`: how long the 3D segmentation takes on a computer, per setting (D174).
 
 The code the app runs lives in the backend, because the worker imports it (D73):

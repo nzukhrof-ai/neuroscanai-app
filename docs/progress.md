@@ -938,7 +938,7 @@ Agreed answers (owner, 2026-12-24): see D171.
 
 | Step | State |
 |---|---|
-| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Waiting for the owner's choice of the CPU setting (D174) |
+| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done: `b6c5617`. Owner's answers and the two added scripts: D176 |
 | 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Next |
 | 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Open |
 | 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; top class and runner-up with confidence (D175); screenshots for the design review | Open |
@@ -951,7 +951,10 @@ Step 1 notes:
   left-right mirroring 355 s; 2 folds mirroring on 3 axes (validation setting) 1474 s (24.6 min). Peak memory 3.6 GB.
   All four agree closely (Dice against the full setting 0.979 to 0.992 whole tumor, 0.994 to 0.997 core).
 - Found on the way: timm goes back to 1.0.22 (nnunetv2's requirement, D172), with identical 2D model outputs.
-- Open questions for the owner (step 1 report): the committed `cls3d_train.py` matches the earlier `cls3d` run, not
+- Answered by the owner (D176): CPU setting B, GPU setting A; `cls3d_train_tumoronly.py` and `prep3d_kaggle.py` added.
+  Still open: the tumor-only results file lacks the tumor-only text (D176 point 2); is the pituitary T1 contrast-enhanced
+  (D176 point 3); `cases.csv` for the duplicate pituitary pairs (D176 point 4); the 3D test cases for `D:\testdata\3d`.
+- Earlier questions (step 1 report, now answered): the committed `cls3d_train.py` matches the earlier `cls3d` run, not
   `cls3d_tumoronly` (no tumor-only masking in it; the two results files differ); the duplicate pituitary scans that
   nnU-Net excludes are not excluded in `cls3d_train.py`; the patient-level split cannot be checked without the prep3d
   script.
