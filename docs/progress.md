@@ -796,7 +796,7 @@ Agreed answers (owner, 2026-12-23):
 | Tests with random weights, local test with the real weights (D158) | Done (this branch) |
 | Benchmarks page with the real offline results (D159) | Done (this branch) |
 | A real DICOM slice through the app, compared with a JPG of the same image | Waiting: needs a de-identified or public DICOM slice |
-| 2D segmentation (an outline for 2D) | Not started; needs a model |
+| 2D segmentation (an outline for 2D) | Done in M-2D (D185) |
 
 What step 3 delivered:
 - `backend/app/inference/real2d/`: manifest, loading, preprocessing, prediction. `backend/app/worker/inference_server.py`,
@@ -1035,7 +1035,15 @@ Steps, each committed and pushed:
 3. [x] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
 4. [x] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
 5. [x] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
-6. [ ] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
+6. [x] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
+
+Result: the pipeline runs in the app. In the real-model check (D189) all six tumor images got the right type, one of the two images
+without a tumor was marked uncertain with a wrong tumor type, and the three skull-stripped slices were refused.
+
+Open:
+- The real report checker (CGVM) still has to replace the mock; until then every result and report carries the "simulated" banner.
+- The 2D models have been tried in the app on 8 images only. A run over the locked test images through the app is still to do.
+- A real DICOM slice through the app is still to do (needs a de-identified or public one).
 
 ## Requirements for later milestones
 

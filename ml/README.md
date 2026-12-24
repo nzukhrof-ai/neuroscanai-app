@@ -11,6 +11,8 @@ Training notes and model export for the real models (Phase 3).
   `cls3d_train.py` (the first 3D tumor-type classifier, `cls3d`). Added by the owner (D176): `prep3d_kaggle.py`
   (3D labels, pituitary skull-stripping, patient-level split, `cases.csv`) and `cls3d_train_tumoronly.py` (the
   classifier the app runs, `cls3d_tumoronly`, run with `NSA_TUMOR_ONLY=5`).
+- `evaluation/seg2d/run_cases.py`: eight 2D images and three skull-stripped slices through the app's 2D analysis, a check that
+  the app runs the models as intended, not an evaluation (D189).
 - `evaluation/seg3d/time_inference.py`: how long the 3D segmentation takes on a computer, per setting (D174).
 
 The code the app runs lives in the backend, because the worker imports it (D73):
@@ -18,11 +20,13 @@ The code the app runs lives in the backend, because the worker imports it (D73):
 - `backend/app/inference/analyzer.py`: the `Analyzer` interface every model implements.
 - `backend/app/inference/mock.py`: the deterministic mock (`mock-1`) used until the real models are ready.
 - `backend/app/inference/registry.py`: which analyzer each kind of upload goes to: 2D images to the real
-  models (`gate2-cls4-v1`), 3D volumes to the mock until the 3D model is added.
+  models (`gate2-cls4-seg2d-crop-v1`), 3D studies to the real 3D models.
 - `backend/app/inference/real2d/`: the real 2D models: the manifest of files and SHA-256 (`manifest.py`),
-  checked loading (`loading.py`), preprocessing (`preprocess.py`, `slices.py`) and prediction (`predict.py`).
+  checked loading (`loading.py`), preprocessing (`preprocess.py`, `slices.py`), the skull check (`skull_check.py`), the
+  outline (`segment.py`), the cross-check (`presence.py`), the tumor type from the outlined tumor (`crop.py`) and the
+  whole analysis (`predict.py`), D185 to D188.
   They run in the worker's own inference process (`backend/app/worker/inference_server.py`), never in the web app.
-  The weights live outside the repository (`GATE2_MODEL_DIR`, `CLS4_MODEL_DIR` in `.env`).
+  The weights live outside the repository (`GATE2_MODEL_DIR`, `CLS4_MODEL_DIR`, `SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR` in `.env`).
 - `backend/app/inference/real3d/`: the real 3D models (D171): the manifest (`manifest.py`) and checked loading
   (`loading.py`); the weights live outside the repository (`SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` in `.env`).
 

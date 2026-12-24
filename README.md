@@ -70,9 +70,9 @@ uv run python -m app.worker
 # Without it, uploads stay "queued"; a queued upload is deleted after 1 hour (expired).
 # Stop with Ctrl+C. Several workers may run at once.
 # 2D images (JPG, PNG, one DICOM slice) are analysed by the real models (D152). Their files are not in
-# the repository: set GATE2_MODEL_DIR and CLS4_MODEL_DIR in .env to the folders that hold them (for
-# example D:\models\gate2 and D:\models\cls4). The worker loads them once at start-up (about 35 s);
-# without them every 2D upload fails with "The analysis model is not available on this server".
+# the repository: set GATE2_MODEL_DIR, CLS4_MODEL_DIR and CLS2D_CROP_MODEL_DIR in .env to the folders that
+# hold them, and SEG2D_MODEL_PATH to the outline model's file (examples in .env.example). The worker loads
+# them once at start-up (about 40 s); one image then takes about 5 s on a CPU. Without all four every 2D upload fails with "The analysis model is not available on this server".
 # 3D studies (T1C + T2) are analysed by the real 3D models: set SEG3D_MODEL_DIR and CLS3D_MODEL_DIR (see
 # .env.example). They load at the first 3D study. On a CPU one study takes several minutes.
 
