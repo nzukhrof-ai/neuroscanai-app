@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     # "model not available"; there is no fallback to the mock.
     gate2_model_dir: Path | None = None
     cls4_model_dir: Path | None = None
+    # Folders of the real 3D models, outside the repository (D171). SEG3D_MODEL_DIR is nnU-Net's
+    # trained-model folder (plans.json, dataset.json, dataset_fingerprint.json, fold_0/ and fold_1/
+    # checkpoint_final.pth); CLS3D_MODEL_DIR holds model_cls3d.pt and results_cls3d.json. Every file
+    # is checked against app/inference/real3d/manifest.py. Empty: 3D scans fail with "model not
+    # available"; there is no fallback to the mock.
+    seg3d_model_dir: Path | None = None
+    cls3d_model_dir: Path | None = None
     # Who writes the report text (B5): "rag-report-1", the local LLM with the reference library,
     # labelled fixed sentences when it is not available; or "mock-report-1", the test writer.
     report_writer: Literal["rag-report-1", "mock-report-1"] = "rag-report-1"
@@ -136,7 +143,9 @@ class Settings(BaseSettings):
         path = Path(str(value))
         return path if path.is_absolute() else REPO_ROOT / path
 
-    @field_validator("gate2_model_dir", "cls4_model_dir", mode="before")
+    @field_validator(
+        "gate2_model_dir", "cls4_model_dir", "seg3d_model_dir", "cls3d_model_dir", mode="before"
+    )
     @classmethod
     def _empty_model_dir(cls, value: object) -> object:
         """Empty means not configured. A relative path is taken from the repository root."""

@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-24
 
 ## M0 — repository setup (done, on main)
 
@@ -923,6 +923,38 @@ Notes:
   (22,446 words, about 7% of the library) dropped: reference entries 472, title and affiliation lines 254, table
   fragments 244, licence and declaration text 150. Chunks 728 -> 668. Rated-useful passages (27 rated 2) keep 96% of
   their text on average; what goes from them is page headers and affiliation lines.
+
+## Phase 3 - the 3D models in the app
+
+Step 5: put the trained 3D models into the app. Goal in simple words: a 3D study is two files of the same patient,
+T1C and T2. The segmentation model outlines the tumor core and the swelling around it (edema), the app measures both
+volumes and finds side and regions on the SRI24 map, then the 3D classifier names the tumor type from a cube around the
+outline. The result page shows both sequences with the outline. Branch `phase3-3d`, from `phase3-rag-integration`
+(rebased on `main` after the RAG pull request is merged). Decisions D171 onwards. The RAG code is not changed.
+
+If this was compacted or started fresh: read this section, D171 onwards and `git log`, continue from the next open step.
+
+Agreed answers (owner, 2026-12-24): see D171.
+
+| Step | State |
+|---|---|
+| 1 Branch, packages (D172), manifest and checked loading (D173), CPU timing on one case | Done in code and tests; timing: see below. Stops here for the owner's choice of the CPU setting |
+| 2 3D study upload: T1C + T2, matching and same-space checks, refusals, migration 0009 (progress step) | Next |
+| 3 Worker: segmentation, volumes, regions, crop, classifier, GPU/CPU, progress messages; "tumor core volume" wording | Open |
+| 4 Results page: T1C/T2 viewer, core and edema overlay, volumes, progress; screenshots for the design review | Open |
+| 5 CI tests with synthetic volumes; local check on 3 fold-0 validation cases; 3D gate trial; docs | Open |
+
+Step 1 notes:
+- Settings `SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR` (in `.env.example`, empty). After pulling: `uv sync` in `backend/`, set
+  both in `.env` (examples in `.env.example`).
+- Timing (D174, one BraTS case, CPU, 4 threads): 1 fold no mirroring 94 s; 2 folds no mirroring 183 s; 2 folds
+  left-right mirroring 355 s; 2 folds mirroring on 3 axes (validation setting) 1474 s (24.6 min). Peak memory 3.6 GB.
+  All four agree closely (Dice against the full setting 0.979 to 0.992 whole tumor, 0.994 to 0.997 core).
+- Found on the way: timm goes back to 1.0.22 (nnunetv2's requirement, D172), with identical 2D model outputs.
+- Open questions for the owner (step 1 report): the committed `cls3d_train.py` matches the earlier `cls3d` run, not
+  `cls3d_tumoronly` (no tumor-only masking in it; the two results files differ); the duplicate pituitary scans that
+  nnU-Net excludes are not excluded in `cls3d_train.py`; the patient-level split cannot be checked without the prep3d
+  script.
 
 ## Requirements for later milestones
 

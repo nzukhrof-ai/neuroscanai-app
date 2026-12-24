@@ -13,7 +13,9 @@ dependencies = [
     "fastapi>=0.160",
     "httpx2>=2.18",
     "joserfc>=1.8",
+    "monai>=1.5",
     "nibabel>=5.5.0",
+    "nnunetv2==2.8.1",
     "numpy>=2.4.6",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.2",
@@ -111,6 +113,11 @@ module = ["torchvision", "torchvision.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# nnunetv2 ships no type information; used only in app/inference/real3d (D172).
+module = ["nnunetv2", "nnunetv2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 # rank_bm25 ships no type information.
 module = ["rank_bm25"]
 ignore_missing_imports = true
@@ -131,7 +138,13 @@ timeout = 120
 markers = [
   "real_llm: calls the real local LLM in Ollama; skipped unless RUN_REAL_LLM=1",
 ]
-filterwarnings = ["error"]  # any warning fails the test run, so deprecations are fixed early
+# Any warning fails the test run, so deprecations are fixed early. One exception: timm 1.0.22, held
+# back by nnunetv2 2.8.1 (D172), calls torch.jit.interface, which torch 2.15 deprecates. Ignored by
+# its exact message only; remove when nnunetv2 allows a newer timm.
+filterwarnings = [
+    "error",
+    "ignore:`torch.jit.interface` is deprecated. Please use `torch.compile` instead.:FutureWarning",
+]
 
 # ---------- bandit ----------
 [tool.bandit]

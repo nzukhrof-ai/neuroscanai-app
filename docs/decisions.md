@@ -1980,3 +1980,88 @@ so the offline re-check of D170 waits for her run folder.
    refers_back); the model's "No tumor is seen." dropped as a duplicate in the 5 no-tumor reports; 0 contradicted.
    Ayesha's 38 replies: waiting for her run folder. `real_run.py` now stores each card's passage ids, and the
    re-check warns if the search finds other ones.
+
+## Phase 3 step 5: the 3D models in the app (2026-12-24)
+
+Branch `phase3-3d`, from `phase3-rag-integration` (rebased on `main` after the RAG pull request is merged). The RAG
+code is not changed in this step.
+
+**D171. Plan and the owner's answers** (2026-12-24).
+- A 3D study is T1C + T2 of the same patient (NIfTI or DICOM series). Both are checked (same patient where the files
+  can show it, same space); a missing T2 is refused with a clear message, never guessed. 2D uploads are unchanged.
+- Worker: nnU-Net (Dataset501, 2-fold ensemble) -> mask with labels 1 tumor core, 2 edema (D145), encrypted ->
+  tumor core and whole tumor volumes -> side and regions from the SRI24 map (D137 to D140) -> a 96 mm cube around the
+  PREDICTED tumor -> the 3D classifier. No tumor found: said so, the classifier is not run. Below 0.70: "Uncertain".
+- Model files outside the repository (`SEG3D_MODEL_DIR`, `CLS3D_MODEL_DIR`), checked by SHA-256 in
+  `app/inference/real3d/manifest.py` like the 2D models (D153); no fallback to the mock.
+- Owner's answers:
+  1. Honest numbers. nnU-Net was trained only on the "trainval" cases of prep3d `cases.csv`; the 474 "test" cases (the
+     classifier's locked test set) went to imagesTs/labelsTs and were seen by neither fold. Checked in
+     `ml/training/nnunet3d_kaggle.py` (test `test_the_locked_test_cases_are_not_in_the_nnunet_training_folders`): the
+     split is case by case from the same `cases.csv`. The local functional check uses three fold-0 validation cases,
+     labelled "fold-0 validation case" (each was trained on by fold 1, so the ensemble's number on them is not honest).
+     The honest end-to-end number (nnU-Net mask -> classifier) is run later on the locked test set; the owner provides
+     those cases.
+  2. Pituitary data: checked on PIT_90 (its fold-0 prediction file has the input's header): 251 x 201 x 172 voxels,
+     1 mm, RAS, sform only. Not the SRI24 grid (240 x 240 x 155), so pituitary scans get `cannot_verify` and no regions
+     until registration exists. Skull-stripping is checked once the T1C file is in `D:\testdata\3d` (cls3d_train.py
+     notes that the pituitary scans keep a band of non-brain tissue).
+  3. Registration to SRI24 is postponed (a later step, listed in progress.md). Other scans get no side and no regions;
+     the page says why.
+  4. 3D gate: the 2D gatekeeper is tried on 5 middle T1C slices of the 3 local cases; if it refuses any real BraTS case
+     it is dropped and the result says "no image gate for 3D; file and shape checks only".
+  5. Smallest tumor: connected pieces under 0.1 mL are removed before measuring; a whole tumor under 0.1 mL is "no
+     tumor".
+  6. Training code committed: `ml/training/cls3d_train.py`, `nnunet3d_kaggle.py`, `nnunet3d_colab.py`.
+  7. The facts card's `volume_ml` becomes the tumor core volume (the part CGVM measures, D140); the report must say
+     "tumor core volume" so a reader does not take it for the whole lesion. Both volumes are shown on the page.
+  8. An optional `gpu` dependency extra (CUDA torch) for Ayesha's laptop; the code uses the GPU when present, the CPU
+     otherwise; a GPU out-of-memory error runs the scan once on the CPU, logged and shown.
+
+**D172. New packages: nnunetv2 2.8.1 and MONAI; timm goes back to 1.0.22** (2026-12-24).
+- `nnunetv2==2.8.1`, exactly the version the folds were trained with (the Kaggle script installs it), so the app runs
+  nnU-Net's own preprocessing, sliding window and region handling instead of a copy. `monai>=1.5` (1.6.2) for the
+  classifier's DenseNet121, as in `cls3d_train.py`. 37 packages come with them (SimpleITK, scikit-image, pandas,
+  batchgenerators, dynamic-network-architectures, ...). pip-audit as in CI: no known vulnerabilities (the Pillow
+  ignore of D160 unchanged).
+- nnunetv2 2.8.1 needs dynamic-network-architectures 0.4.4, which requires timm below 1.0.23; the lock had 1.0.32.
+  Before accepting 1.0.22 the real 2D models were run under both versions on the same 6 pictures (noise, an ellipse,
+  4 axial slices of a BraTS case): the gatekeeper probability and all 4 class probabilities are bit-for-bit identical
+  (largest difference 0.0). No override is used.
+- timm 1.0.22 calls `torch.jit.interface`, which torch 2.15 deprecates; pytest turns every warning into an error, so
+  that one message is ignored by its exact text in `pyproject.toml` (remove when nnunetv2 allows a newer timm).
+  nnunetv2 ships no type information: mypy accepts its imports (`[[tool.mypy.overrides]]`), as for scipy.
+
+**D173. Checked loading of the 3D models** (2026-12-24; `app/inference/real3d/loading.py`).
+- SHA-256 first for all 7 nnU-Net files (plans, dataset, fingerprint, 2 checkpoints) and the 2 classifier files.
+- nnU-Net's checkpoints do not load with plain `weights_only=True`: their training log holds numpy numbers. Exactly
+  numpy's scalar and dtype types (`torch.serialization.get_unsafe_globals_in_checkpoint` lists only these two) are
+  allowed for that load; no code can run, anything else is still refused. nnU-Net's own loader uses
+  `weights_only=False` and imports the trainer class named in the checkpoint; the app does neither: the network is built
+  from plans.json with nnU-Net's standard builder. `nnUNetTrainer_NSA250` only sets 250 epochs and a checkpoint every 10
+  epochs (both training scripts), so the architecture is the standard one.
+- Each checkpoint must be the final one (epoch 250), name the trainer and `3d_fullres`, carry exactly the plans and
+  dataset description of the files beside it, and fit the network with every key (strict). dataset.json must say
+  channels T1C then T2, the region labels, regions order [2, 1] and the reorienting reader.
+- On the real files: both folds pass, mirroring allowed on all 3 axes, loading takes about 57 s on this laptop
+  (hashing about 500 MB plus importing torch, nnU-Net and MONAI).
+- Tests: `tests/test_real3d_loading.py` (a tiny nnU-Net plan and DenseNet121 with random weights, every refusal) and
+  `tests/test_real3d_local.py` (the real files, `RUN_REAL_MODELS=1`).
+
+**D174. Segmentation time on this laptop's CPU** (2026-12-24; `ml/evaluation/seg3d/time_inference.py`).
+Intel i5-8365U (4 cores, 8 threads, low-power laptop chip), 16 GB, no GPU; 4 torch threads (as the 2D process, D152).
+One case: BraTS-GLI-00000-000 from `BRATS_DIR` (240 x 240 x 155, 1 mm, T1C + T2). This case was probably in the
+training data, so its Dice is a sanity check of the code path, not a result. nnU-Net's sliding window, step 0.5,
+Gaussian weighting; models loaded once beforehand (57 s the first time, 3 s when the files are in the disk cache).
+
+| Setting | Time | Whole tumor / core (mL) | Dice vs label WT / TC | Dice vs A WT / TC |
+|---|---|---|---|---|
+| D 1 fold, no mirroring | 94 s (1.6 min) | 56.58 / 44.22 | 0.945 / 0.979 | 0.979 / 0.994 |
+| C 2 folds, no mirroring | 183 s (3.1 min); 170 s on a second run | 57.61 / 44.32 | 0.941 / 0.979 | 0.989 / 0.997 |
+| B 2 folds, left-right mirroring | 355 s (5.9 min) | 57.55 / 44.32 | 0.942 / 0.979 | 0.992 / 0.997 |
+| A 2 folds, mirroring on 3 axes (validation setting) | 1474 s (24.6 min) | 57.87 / 44.36 | 0.943 / 0.979 | (reference) |
+
+Peak memory of the process: 3.6 GB (setting C, measured by the script; about 3.2 GB seen from outside during D).
+Each mirrored copy costs one more full pass: time grows with folds x mirrored copies (1, 2, 4, 8). The CPU default is
+the owner's choice (step 1 report); the GPU is expected to run setting A in under a minute (measured on Ayesha's laptop
+later).
