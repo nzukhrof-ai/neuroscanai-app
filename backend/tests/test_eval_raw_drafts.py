@@ -148,6 +148,27 @@ def test_the_split_needs_the_whole_list_and_the_same_patients(tmp_path: Path) ->
         rd.check_numbers(cases, {21: 5.0, 22: 7.0}, lambda _: 5.0)
 
 
+def test_a_core_under_1_ml_is_compared_by_the_whole_tumor_as_in_d149(tmp_path: Path) -> None:
+    x, y, z = np.argwhere(left_frontal() == 1).min(0)
+    small = np.zeros((240, 240, 155), dtype=np.uint8)
+    small[x - 5 : x + 15, y - 5 : y + 15, z - 5 : z + 15] = 2  # whole tumor 8 mL
+    small[x : x + 9, y : y + 10, z : z + 10] = 3  # core 0.9 mL ...
+    small[x, y : y + 10, z : z + 10] = 1  # ... with both core labels
+    exact = small.copy()
+    exact[x + 9, y : y + 10, z : z + 10] = 3  # core 1 mL: not under the limit, so the core counts
+    cases = [
+        ev.Case(27, save_nifti(tmp_path / "small.nii.gz", small)),
+        ev.Case(28, save_nifti(tmp_path / "exact.nii.gz", exact)),
+    ]
+    atlas = load_atlas()
+    reference = {c.number: ev.measure(c, atlas).core.volume_ml for c in cases}
+    assert reference == {27: 8.0, 28: 1.0}  # what eval_cgvm.py writes as core_volume_ml
+    rd.check_numbers(cases, reference)
+    for wrong in ({27: 0.9, 28: 1.0}, {27: 8.02, 28: 1.0}, {27: 8.0, 28: 8.0}):
+        with pytest.raises(SystemExit, match="1 of 2 cases are not the cases"):
+            rd.check_numbers(cases, wrong)
+
+
 def test_the_reference_holds_exactly_the_test_split() -> None:
     assert sorted(rd.reference_volumes()) == list(range(21, 121))
 
