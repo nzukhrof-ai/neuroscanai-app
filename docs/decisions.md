@@ -2670,3 +2670,20 @@ D183 are shown, and the texts of D171, D177 and D192).
   card works rather than that the checker is needed. The checker's own strength is measured with injected mistakes (D149).
 - Seen in both pituitary drafts: "The location cannot be determined from a single image", although the scans are 3D. The writer replaced it. It names no
   place, so it is not a claim and is counted nowhere except as a removed sentence.
+
+## Phase 3: realistic report layout, patient details kept apart from the AI (2026-12-25)
+
+**D205. The report has the sections of a radiology report** (owner's decision, 2026-12-25; changes D165, D190 and D191 for the display only).
+- Header, notices, Examination, Technique, Clinical indication, Findings, Impression, Limitations, Disclaimer. Built once, in `app/reports/layout.py`, and sent as
+  `document`, so the page and the PDF cannot differ.
+- Everything outside Findings and Impression is written by the app from the upload. It is not checked and has no status.
+- Comparison, background and sources are not shown. Background and sources stay in the stored report, in the API's `report` and in the export; the Report
+  trail page (Block C) will show them. The fallback notice no longer mentions background for the same reason.
+- A sequence is named only for a 3D study, where the user labelled the files. For a 2D image and for older single 3D files it is "not recorded", never guessed.
+- The grey notice about a missing location moved from the top to Limitations. The amber T2 warning is in both places: it changes how the result is read.
+- Nothing about writing a report changed: same prompt (`52d919ef151c`), same facts card, same stored file. Older reports open in the new layout.
+
+**D206. The impression always ends with "Specialist review recommended."** (owner's decision, 2026-12-25).
+- The app's own older closing sentences ("Review by a qualified specialist is required." and two like it) are left out of what is shown, because they say the
+  same. The stored report keeps them. The disclaimer still says that review is required, on every page of the PDF.
+- The line has no status: it is not a claim. The headline "Checks disagree: ... Specialist review required." keeps its words (D191).

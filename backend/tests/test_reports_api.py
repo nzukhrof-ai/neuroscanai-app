@@ -40,6 +40,7 @@ from app.models import (
 )
 from app.reports.contract import SentenceCheck
 from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
+from app.reports.layout import LIMITATION_2D, LIMITATION_AI, SPECIALIST_LINE
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.scans import (
@@ -171,6 +172,7 @@ def test_from_request_to_report(
     assert job_queue.decode_report_job(jobs(redis)[0]) == record.id
     waiting = client.get(f"/scans/{scan.id}/report").json()
     assert (waiting["status"], waiting["report"], waiting["checks"]) == ("queued", None, None)
+    assert waiting["document"] is None
     assert client.get(f"/scans/{scan.id}").json()["report"] == "queued"
 
     process_report(db, store, record.id, writer=MockReportWriter())
@@ -185,8 +187,6 @@ def test_from_request_to_report(
         "source_details",
     ]
     assert body["report"]["background"] == [] and body["report"]["source_details"] == []
-    assert body["background_title"] == "Background from the reference library"
-    assert body["background_note"].startswith("General knowledge about this tumor type")
     assert len(body["checks"]["findings"]) == len(body["report"]["findings"])
     assert len(body["checks"]["impression"]) == len(body["report"]["impression"])
     assert body["writer"] == {"name": "mock-report-1", "mock": True}
@@ -194,11 +194,19 @@ def test_from_request_to_report(
     assert body["analyzer"] == {"name": "mock-1", "mock": True}
     assert body["disclaimer"] == DISCLAIMER
     assert body["verified_note"] == schemas.VERIFIED_NOTE
-    assert body["clinical_information"][:2] == [
-        schemas.NO_CLINICAL_INFORMATION,
-        "Scan type: 3D scan.",
+    assert list(body["document"]) == [
+        "header",
+        "examination",
+        "technique",
+        "indication",
+        "findings",
+        "impression",
+        "limitations",
     ]
-    assert (body["test_fault"], body["error"], body["location_warning"]) == (None, None, None)
+    assert body["document"]["indication"] == "Not provided"
+    assert body["document"]["limitations"] == [LIMITATION_AI]
+    assert body["document"]["impression"][-1] == {"text": SPECIALIST_LINE, "check": None}
+    assert (body["test_fault"], body["error"]) == (None, None)
     assert body["t2_warning"] is None
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
 
@@ -209,14 +217,16 @@ def test_the_dates_follow_the_browsers_time_zone(
     scan = finished_scan(db, store, user)
     ask_and_write(client, db, store, scan)
 
-    def analysed(query: str) -> str:
+    def written(query: str) -> str:
         response = client.get(f"/scans/{scan.id}/report{query}")
         assert response.status_code == 200
-        return str(response.json()["clinical_information"][-1])
+        field = response.json()["document"]["header"][-1]
+        assert field["label"] == "Report date"
+        return str(field["value"])
 
-    assert analysed("?tz=Asia/Karachi").endswith("(UTC+05:00).")
+    assert written("?tz=Asia/Karachi").endswith("(UTC+05:00)")
     for query in ("", "?tz=", "?tz=Mars/Base", "?tz=../../etc/passwd", "?tz=C:%5CWindows"):
-        assert analysed(query).endswith("(UTC).")  # labelled, never refused
+        assert written(query).endswith("(UTC)")  # labelled, never refused
     assert client.get(f"/scans/{scan.id}/report?tz={'A' * 65}").status_code == 422
     for query in ("", "?tz=Asia/Karachi"):
         pdf = client.get(f"/scans/{scan.id}/report/pdf{query}")
@@ -254,7 +264,7 @@ def test_the_report_is_encrypted_on_disk(
 @pytest.mark.parametrize(
     ("facts", "orientation_missing", "warning"),
     [
-        (card(input_type=InputType.IMAGE_2D), False, schemas.IMAGE_2D_NOTICE),
+        (card(input_type=InputType.IMAGE_2D), False, LIMITATION_2D),
         (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
         (card(label=TumorLabel.NO_TUMOR), True, None),
     ],
@@ -272,7 +282,8 @@ def test_the_reason_for_no_location_is_given(
     scan = finished_scan(db, store, user, facts, orientation_missing=orientation_missing)
     assert ask_and_write(client, db, store, scan).status is ReportStatus.DONE
     body = client.get(f"/scans/{scan.id}/report").json()
-    assert body["location_warning"] == warning
+    expected = [LIMITATION_AI] if warning is None else [warning, LIMITATION_AI]
+    assert body["document"]["limitations"] == expected
     statuses = {check["status"] for part in body["checks"].values() for check in part}
     assert "contradicted" not in statuses
 
@@ -297,7 +308,9 @@ def test_a_study_without_a_usable_t2_is_warned_about(
     db.commit()
     assert ask_and_write(client, db, store, scan).status is ReportStatus.DONE
     body = client.get(f"/scans/{scan.id}/report").json()
-    assert (body["t2_warning"], body["location_warning"]) == (T2_NOTICE, reason)
+    assert body["t2_warning"] == T2_NOTICE
+    expected = [T2_NOTICE, *([reason] if reason else []), LIMITATION_AI]
+    assert body["document"]["limitations"] == expected
 
 
 def test_an_uncertain_result_says_so(

@@ -10,7 +10,6 @@ import html
 import threading
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, tzinfo
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -33,10 +32,10 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.core.local_time import moment_text
 from app.reports.contract import SentenceStatus
+from app.reports.layout import HeaderField, ShownSentence
 from app.reports.wording import ShownCheck
-from app.schemas.reports import CONTRADICTED_HINT, ReportOut, source_line
+from app.schemas.reports import CONTRADICTED_HINT, ReportOut
 
 _FONTS = Path(__file__).parent / "fonts"
 REGULAR, BOLD = "IBMPlexSans", "IBMPlexSans-SemiBold"
@@ -64,6 +63,7 @@ _PAGE_WIDTH, _PAGE_HEIGHT = A4
 _MARGIN = 56.0
 _WIDTH = _PAGE_WIDTH - 2 * _MARGIN
 _STATUS_WIDTH = 124.0
+_LABEL_WIDTH = 110.0
 
 
 def _style(size: float, color: str = _INK, font: str = REGULAR) -> ParagraphStyle:
@@ -78,6 +78,7 @@ def _style(size: float, color: str = _INK, font: str = REGULAR) -> ParagraphStyl
 
 _BODY = _style(10)
 _SMALL = _style(8.5, _MUTED)
+_LABEL = _style(10, _MUTED)
 
 
 def _drawable(text: str) -> str:
@@ -120,7 +121,27 @@ def _status_cell(shown: ShownCheck) -> Paragraph:
     return _text(tick + shown.label, _style(10, _STATUS_COLOR[shown.status], BOLD))
 
 
-def _sentences(sentences: list[str], checks: list[ShownCheck]) -> Table:
+def _header_table(fields: list[HeaderField]) -> Table:
+    """Label and value side by side, one field a line, like the head of a radiology report."""
+    rows = [[_text(field.label, _LABEL), _text(field.value)] for field in fields]
+    table = Table(rows, colWidths=[_LABEL_WIDTH, _WIDTH - _LABEL_WIDTH])
+    table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEABOVE", (0, 0), (-1, 0), 0.75, HexColor(_LINE)),
+                ("LINEBELOW", (0, -1), (-1, -1), 0.75, HexColor(_LINE)),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    return table
+
+
+def _sentences(sentences: list[ShownSentence]) -> Table:
     rows: list[list[object]] = []
     style: list[Any] = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -130,8 +151,12 @@ def _sentences(sentences: list[str], checks: list[ShownCheck]) -> Table:
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]
-    for row, (sentence, check) in enumerate(zip(sentences, checks, strict=True)):
-        content = [_text(sentence)]
+    for row, sentence in enumerate(sentences):
+        content = [_text(sentence.text)]
+        check = sentence.check
+        if check is None:  # a fixed line of the app: not checked, no status
+            rows.append([content, ""])
+            continue
         if check.reason:
             content.append(_text(check.reason, _SMALL))
         content += [_text(f"Claim: {line}", _SMALL) for line in check.claims]
@@ -143,14 +168,15 @@ def _sentences(sentences: list[str], checks: list[ShownCheck]) -> Table:
     return table
 
 
-def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowable]:
-    report, checks = out.report, out.shown
-    if report is None or checks is None:
+def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
+    document = out.document
+    if document is None:
         raise ValueError("only a finished report can be made into a PDF")
-    written = f"Written on {moment_text(out.finished_at, zone)}. " if out.finished_at else ""
     yield _text("Brain MRI analysis report", _style(16, _INK, BOLD))
     yield Spacer(1, 4)
-    yield _text(f"{written}Scan reference: {scan_id}", _SMALL)
+    yield _text(f"Scan reference: {scan_id}", _SMALL)
+    yield Spacer(1, 10)
+    yield _header_table(document.header)
     yield Spacer(1, 10)
 
     # When the checks disagree, that is the headline (D191).
@@ -170,32 +196,26 @@ def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowabl
         yield from _box(["Deliberate test mistake", out.test_fault], _GREY)
     if out.fallback:
         yield from _box(["Written without the language model", out.fallback], _GREY)
-    if out.location_warning:
-        yield from _box([out.location_warning], _GREY)
 
-    yield from _heading("Clinical information")
-    for line in out.clinical_information:
-        yield _text(line)
+    yield from _heading("Examination")
+    yield _text(document.examination)
+    yield from _heading("Technique")
+    yield _text(" ".join(document.technique))
+    yield from _heading("Clinical indication")
+    yield _text(document.indication)
     yield from _heading("Findings")
-    yield _sentences(report.findings, checks.findings)
+    yield _sentences(document.findings)
     yield from _heading("Impression")
-    yield _sentences(report.impression, checks.impression)
-    if report.background:
-        yield from _heading(out.background_title)
-        yield _text(out.background_note, _SMALL)
-        for item in report.background:
-            yield Spacer(1, 4)
-            yield _text(item.text)
-            yield _text(source_line(report.source_of(item)), _SMALL)
+    yield _sentences(document.impression)
     yield Spacer(1, 8)
     yield _text(out.verified_note, _SMALL)
     if out.checker_notice:
         yield _text(out.checker_notice, _SMALL)
-    listed = [s for s in report.sources if s not in {d.id for d in report.source_details}]
-    if listed:
-        yield from _heading("Sources")
-        for source in listed:
-            yield _text(source, _SMALL)
+    yield from _heading("Limitations")
+    for line in document.limitations:
+        yield _text(line)
+    yield from _heading("Disclaimer")
+    yield _text(out.disclaimer)
 
 
 # ReportLab's embedded TrueType fonts keep shared state while a PDF is written, and two PDFs
@@ -204,16 +224,14 @@ def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowabl
 _RENDER_LOCK = threading.Lock()
 
 
-def render_pdf(out: ReportOut, *, scan_id: uuid.UUID, zone: tzinfo = UTC) -> bytes:
+def render_pdf(out: ReportOut, *, scan_id: uuid.UUID) -> bytes:
     """Laid out twice: "Page 1 of 3" needs the number of pages, so a lost page is noticed."""
     with _RENDER_LOCK:
-        _, page_count = _render(out, scan_id, zone, page_count=0)
-        return _render(out, scan_id, zone, page_count=page_count)[0]
+        _, page_count = _render(out, scan_id, page_count=0)
+        return _render(out, scan_id, page_count=page_count)[0]
 
 
-def _render(
-    out: ReportOut, scan_id: uuid.UUID, zone: tzinfo, *, page_count: int
-) -> tuple[bytes, int]:
+def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[bytes, int]:
     notices = [line for line in (out.test_banner, out.test_model) if line]
     top = [_text(" ".join(notices), _style(9, _AMBER[0], BOLD))] if notices else []
     bottom = _text(out.disclaimer, _style(9, _INK, BOLD))
@@ -249,5 +267,5 @@ def _render(
     body_height = _PAGE_HEIGHT - 52 - top_height - 14 - body_bottom
     frame = Frame(_MARGIN, body_bottom, _WIDTH, body_height, 0, 0, 0, 0)
     document.addPageTemplates([PageTemplate(frames=[frame], onPage=every_page)])
-    document.build(list(_story(out, scan_id, zone)))
+    document.build(list(_story(out, scan_id)))
     return buffer.getvalue(), document.page

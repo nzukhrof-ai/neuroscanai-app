@@ -113,8 +113,7 @@ def get_report_pdf(
         ) from None
     # The name holds a random id only, nothing about the patient or the file that was uploaded.
     name = f"neuroscanai-report-{scan_id.hex[:8]}.pdf"
-    zone = zone_of(tz)
     return PdfResponse(
-        render_pdf(report_out(opened, zone), scan_id=scan_id, zone=zone),
+        render_pdf(report_out(opened, zone_of(tz)), scan_id=scan_id),
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

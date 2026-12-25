@@ -30,6 +30,7 @@ def opened(
     content: StoredReport,
     *,
     orientation_missing: bool = False,
+    study_3d: bool = False,
     study_t2: T2State | None = None,
     at: datetime | None = None,
     zone: tzinfo = UTC,
@@ -40,6 +41,7 @@ def opened(
         id=SCAN_ID,
         input_type=facts.input_type or InputType.VOLUME_3D,
         orientation_missing=orientation_missing,
+        study_3d=study_3d or study_t2 is not None,
         study_t2=study_t2,
     )
     analysis = Analysis(

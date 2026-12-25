@@ -583,26 +583,31 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
   "analyzer": {"name": "mock-1", "mock": true},
   "test_model": "which parts of the content a test model made (no names), or null when none",
   "test_banner": "Test version — report checking is simulated, or null once the real checker runs",
-  "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
+  "document": {
+    "header": [{"label": "Patient name", "value": "Not recorded"}, ..., {"label": "Report date", "value": "25 December 2026, 14:05 (UTC+05:00)"}],
+    "examination": "MRI brain, 3D: post-contrast T1 (T1C) and T2",
+    "technique": ["The post-contrast T1 (T1C) and T2 volumes were analysed together.", "The sequences are as labelled at upload."],
+    "indication": "Not provided",
+    "findings": [{"text": "A tumor is outlined in the left hemisphere.", "check": {"status": "verified", ...}}],
+    "impression": [..., {"text": "Specialist review recommended.", "check": null}],
+    "limitations": ["This is an AI-generated draft for decision support."]
+  },
   "t2_warning": "T2 is empty or missing; the outline may be less accurate., or null",
-  "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
   "uncertain_reason": "why, when it is not a low confidence (D187), or null",
   "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
                       "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
   "verified_note": "A green mark means ... It does not mean that the finding, or the outline itself, is correct. A dash marks ...",
-  "background_title": "Background from the reference library",
-  "background_note": "General knowledge about this tumor type, not a finding about this scan. ...",
   "disclaimer": "...",
   "created_at": "...", "finished_at": "... or null"
 }
 ```
-`report`, `checks`, `shown`, `writer` and `checker` are null until the status is `done`. `checks` (what the checker stored) and
+`document` is the report as the page and the PDF show it, in this order (D205); `check` null marks a line of the app that is not checked.
+`report` is what is stored: its background and sources are not shown, and its own closing sentence is replaced by the fixed one (D206).
+`report`, `checks`, `shown`, `document`, `writer` and `checker` are null until the status is `done`. `checks` (what the checker stored) and
 `shown` (the words for the page, the same as in the PDF, D201) have one entry per sentence, in the same order. `reason` is set
 only for contradicted and cannot verify; `claims` in `shown` has ready-made lines, only when such a sentence holds several claims. The
-language model's raw draft (D200) is not in this answer. Show every text that is not null, and `verified_note` and `disclaimer` always. When
-`report.background` is not empty, show `background_title`, `background_note`, and each sentence with the line
-"Source: <title>, <year>, page <page>." from its `source_details` entry.
+language model's raw draft (D200) is not in this answer. Show every text that is not null, and `verified_note` and `disclaimer` always.
 
 The status is about the claims of a sentence only: side and region, volume, size and midline crossing. With several claims
 the worst one wins: contradicted, then cannot verify, then verified (D115).
@@ -644,7 +649,7 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. Takes `?tz=` like the report. The disclaimer, `test_banner` and `test_model` are on every page; `uncertain` with
 its reason, a count of contradicted sentences,
-`test_fault`, `fallback`, `t2_warning` and `location_warning` at the top. Every sentence is kept, with its label, and its reason when it is contradicted or cannot be verified. No patient name, no
+`test_fault`, `fallback`, `t2_warning` at the top; then the sections of `document`. Every sentence is kept, with its label, and its reason when it is contradicted or cannot be verified. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |

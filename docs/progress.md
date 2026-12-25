@@ -1148,7 +1148,7 @@ Tests in CI use small made-up masks: tumor on one side, both sides, midline, wro
 
 ## Phase 3 - realistic report layout, patient details kept apart from the AI (Block B, plan of 2026-12-25)
 
-Branch `phase3-report-b`, from `main` at `4706f9e` (PR #28 merged). Decisions from D205. **State: plan written, waiting for the owner's "go".**
+Branch `phase3-report-b`, from `main` at `4706f9e` (PR #28 merged). Decisions from D205. **State: "go" on 2026-12-25, all four suggested answers accepted.**
 
 In simple words: the report gets the sections of a real radiology report. The clinician can add who the patient is. Those details are kept
 in their own encrypted table, no AI step ever gets them, and they are put into the report only when it is shown or downloaded.
@@ -1211,7 +1211,7 @@ The note about the green mark stays under Impression. Background and sources are
 
 ### Steps (each: tests, commit, push)
 
-1. [ ] **Report layout, backend.** New `reports/layout.py` (all app-written sections, one place for page and PDF), `schemas/reports.py`, `reports/pdf.py`,
+1. [x] **Report layout, backend.** (D205, D206) New `reports/layout.py` (all app-written sections, one place for page and PDF), `schemas/reports.py`, `reports/pdf.py`,
    `docs/api.md`. Tests: order of sections, 2D / 3D / no T2 / older texts, limitations only when they apply, background and sources stored but not shown.
 2. [ ] **Report layout, page.** `report-document.tsx`, `lib/api/scans.ts`, fake API and tests. `docs/DESIGN.md` (sections of the report).
 3. [ ] **Patient details, storage and API.** `models/patient_details.py`, migration 0011, `services/patient_details.py`, `schemas/patient_details.py`,
