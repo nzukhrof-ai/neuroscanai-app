@@ -68,7 +68,7 @@ describe("a finished report", () => {
   it("lists the claims of a doubtful sentence that holds several", async () => {
     const data = reportOf();
     const line = '"cerebellum": location cerebellum, hedged. Location contradicted.';
-    data.shown!.findings[0]!.claims = ['"left frontal lobe": location left, frontal lobe. Location verified.', line];
+    data.document!.findings[0]!.check!.claims = ['"left frontal lobe": location left, frontal lobe. Location verified.', line];
     open({ [CALL]: () => data });
     await theReport();
     const claims = screen.getAllByRole("list", { name: "Claims in this sentence" });
@@ -86,12 +86,12 @@ describe("a finished report", () => {
   });
 
   it("shows every notice before the text, and the disclaimer in the report itself", async () => {
-    const data = reportOf({ location_warning: "Why there is no side.", t2_warning: "The T2 is missing.", uncertain_reason: "The two checks disagree." });
+    const data = reportOf({ t2_warning: "The T2 is missing.", uncertain_reason: "The two checks disagree." });
     open({ [CALL]: () => data });
     const text = (await theReport()).textContent!;
-    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.uncertain_reason, data.test_model, data.location_warning, data.t2_warning]) {
+    for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.uncertain_reason, data.test_model, data.t2_warning]) {
       expect(text).toContain(notice!);
-      expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Findings"));
+      expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Examination"));
     }
     expect(text).toContain(data.disclaimer);
     expect(text).toContain(data.verified_note);
@@ -102,35 +102,49 @@ describe("a finished report", () => {
     const data = reportOf({ checks_disagree: { headline, resembles: "Outline resembles: pituitary" } });
     open({ [CALL]: () => data });
     const text = (await theReport()).textContent!;
-    expect(text.startsWith(headline)).toBe(true);
+    expect(text.indexOf(headline)).toBeLessThan(text.indexOf("Outline resembles: pituitary"));
     expect(text.indexOf("Outline resembles: pituitary")).toBeLessThan(text.indexOf(data.uncertain!));
     expect(text.indexOf(data.uncertain!)).toBeLessThan(text.indexOf("Findings"));
   });
 
-  it("shows the background under the impression with its note and each source (D165)", async () => {
+  it("has the sections of a radiology report, in their order (D205)", async () => {
+    open({ [CALL]: () => reportOf() });
+    const article = await theReport();
+    const titles = within(article).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(titles).toEqual([
+      "Examination",
+      "Technique",
+      "Clinical indication",
+      "Findings",
+      "Impression",
+      "Limitations",
+      "Disclaimer",
+    ]);
+    const labels = within(article).getAllByRole("term").map((term) => term.textContent);
+    expect(labels).toEqual(["Patient name", "Patient ID", "Age", "Sex", "Referring doctor", "Exam date", "Report date"]);
+    expect(article.textContent!.indexOf("Report date")).toBeLessThan(article.textContent!.indexOf("Examination"));
+  });
+
+  it("does not show background, sources or a comparison, although the answer holds them (D205)", async () => {
     const data = reportOf();
     data.report!.sources = ["chunk_0001", "other#1"];
     data.report!.background = [{ text: "Typically, gliomas show heterogeneous enhancement.", source: "chunk_0001" }];
     data.report!.source_details = [{ id: "chunk_0001", title: "Glioma imaging review", year: 2023, page: 4 }];
     open({ [CALL]: () => data });
     const text = (await theReport()).textContent!;
-    const background = screen.getByRole("region", { name: data.background_title });
-    expect(within(background).getByText(data.background_note)).toBeDefined();
-    expect(within(background).getByText("Typically, gliomas show heterogeneous enhancement.")).toBeDefined();
-    expect(within(background).getByText("Source: Glioma imaging review, 2023, page 4.")).toBeDefined();
-    expect(text.indexOf("Impression")).toBeLessThan(text.indexOf(data.background_title));
-    expect(text.indexOf(data.background_title)).toBeLessThan(text.indexOf(data.disclaimer));
-    const sources = screen.getByRole("region", { name: "Sources" });
-    expect(within(sources).getByText("other#1")).toBeDefined();
-    expect(within(sources).queryByText("chunk_0001")).toBeNull();
+    for (const hidden of ["Background", "Sources", "Comparison", "Typically", "Glioma imaging review", "other#1"]) {
+      expect(text).not.toContain(hidden);
+    }
   });
 
-  it("shows no background part when there is none", async () => {
-    const data = reportOf();
-    open({ [CALL]: () => data });
-    await theReport();
-    expect(screen.queryByRole("region", { name: data.background_title })).toBeNull();
-    expect(screen.queryByText(data.background_note)).toBeNull();
+  it("ends the impression with the app's own line, which has no status (D206)", async () => {
+    open({ [CALL]: () => reportOf() });
+    const impression = within(await theReport()).getByRole("region", { name: "Impression" });
+    const items = within(impression).getAllByRole("listitem");
+    const last = items[items.length - 1]!;
+    expect(last.textContent).toBe("Specialist review recommended.");
+    expect(last.hasAttribute("data-status")).toBe(false);
+    expect(within(impression).queryByText("Review by a qualified specialist is required.")).toBeNull();
   });
 
   it("keeps the banner and names the earlier checker only for an older report (D203)", async () => {
@@ -148,7 +162,7 @@ describe("a finished report", () => {
 
   it("says when the report was written without the language model", async () => {
     const fallback =
-      "The local language model could not write this report, so it was written with fixed sentences from the scan result. It has no background from the reference library.";
+      "The local language model could not write this report, so it was written with fixed sentences from the scan result.";
     open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, fallback }) });
     await theReport();
     const note = within(screen.getByText(fallback).closest("[role=note]") as HTMLElement);
@@ -165,18 +179,21 @@ describe("a finished report", () => {
   it("prints markup as text", async () => {
     const data = reportOf();
     const markup = "<img src=x onerror=alert(1)> & <b>bold</b>";
-    data.report!.findings[0] = markup;
+    data.document!.findings[0]!.text = markup;
+    data.document!.indication = `${markup} too`;
     open({ [CALL]: () => data });
     expect(await screen.findByText(markup)).toBeDefined();
+    expect(screen.getByText(`${markup} too`)).toBeDefined();
     expect(document.querySelector("article img, article b")).toBeNull();
   });
 
   it("never shows a sentence without a check as verified", async () => {
     const data = reportOf();
-    data.shown!.impression = [];
+    data.document!.impression[1]!.check = null;
     open({ [CALL]: () => data });
     await theReport();
-    expect(row("The tumor is in the left hemisphere.").getByText("Cannot verify")).toBeDefined();
+    const plain = row("The tumor is in the left hemisphere.");
+    expect(plain.getAllByRole("paragraph")).toHaveLength(1); // the sentence alone: no mark, no label
   });
 });
 

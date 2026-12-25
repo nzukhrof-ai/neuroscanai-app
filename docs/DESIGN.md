@@ -44,7 +44,8 @@ Key screens
 - Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
-- Report: looks like a real radiology report document (Clinical information, Findings, Impression).
+- Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
+  Clinical indication, Findings, Impression, Limitations, Disclaimer. No comparison, background or sources.
   Each sentence has a small status label in words that fit the claim (D201): Location verified,
   Matches the measured volume, Location contradicted, Cannot verify, or a plain dash for no claim.
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are

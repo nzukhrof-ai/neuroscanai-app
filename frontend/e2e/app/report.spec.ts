@@ -61,10 +61,11 @@ test.describe("reading and downloading", () => {
     const data = reportOf();
     api.report = data;
     await page.goto(PAGE);
-    const plain = await row(page, data.report!.findings[1]!).evaluate((e) => getComputedStyle(e).backgroundColor);
+    const plain = await row(page, data.document!.findings[1]!.text).evaluate((e) => getComputedStyle(e).backgroundColor);
     for (const part of ["findings", "impression"] as const) {
-      for (const [index, sentence] of data.report![part].entries()) {
-        const { status, label, reason } = data.shown![part][index]!;
+      for (const { text: sentence, check } of data.document![part]) {
+        if (!check) continue; // the app's own last line
+        const { status, label, reason } = check;
         const item = row(page, sentence);
         const words = status === "no_location_claim" ? "No location claim" : label;
         await expect(item.getByText(words, { exact: true })).toHaveCount(1);
@@ -93,8 +94,8 @@ test.describe("reading and downloading", () => {
   test("a 2D image: the reason why no location is named, and no status on any sentence", async ({ page, api }) => {
     api.report = report2d();
     await page.goto(PAGE);
-    await expect(article(page).getByText(api.report.location_warning!)).toBeVisible();
-    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(6);
+    await expect(article(page).getByText(api.report.document!.limitations[0]!)).toBeVisible();
+    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(5);
     await expect(article(page).locator("li svg")).toHaveCount(0);
   });
 

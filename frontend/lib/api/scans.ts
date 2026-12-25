@@ -182,7 +182,7 @@ export interface BackgroundSentence {
   source: string;
 }
 
-/** The report text. `background` and `source_details` are empty for older reports. */
+/** The stored text, more than the page shows (D205). `background` and `source_details` are empty for older reports. */
 export interface ReportText {
   findings: string[];
   impression: string[];
@@ -192,9 +192,21 @@ export interface ReportText {
   source_details: SourceDetail[];
 }
 
-/** The line under a background sentence; the PDF writes the same words. */
-export function sourceLine(detail: SourceDetail): string {
-  return `Source: ${detail.title}, ${detail.year}, page ${detail.page}.`;
+/** One line of the shown report; `check` is null for a fixed line of the app, which has no status. */
+export interface ShownSentence {
+  text: string;
+  check: ShownCheck | null;
+}
+
+/** The report as the page and the PDF show it, in this order (D205). */
+export interface ReportSections {
+  header: { label: string; value: string }[];
+  examination: string;
+  technique: string[];
+  indication: string;
+  findings: ShownSentence[];
+  impression: ShownSentence[];
+  limitations: string[];
 }
 
 /** GET /scans/{id}/report. Every text is ready to show; null when it does not apply. */
@@ -216,18 +228,16 @@ export interface ScanReport {
   test_model: string | null;
   /** While a stand-in checks the reports: the banner's words. */
   test_banner: string | null;
-  clinical_information: string[];
+  /** Null until the status is done. */
+  document: ReportSections | null;
   /** Set when the study was analysed with an empty T2, or without one (D184). */
   t2_warning: string | null;
-  location_warning: string | null;
   uncertain: string | null;
   /** Why it is uncertain, when that is not a low confidence (D187). */
   uncertain_reason: string | null;
   /** When set, the headline of the report (D191). */
   checks_disagree?: ChecksDisagree | null;
   verified_note: string;
-  background_title: string;
-  background_note: string;
   disclaimer: string;
   created_at: string;
   finished_at: string | null;

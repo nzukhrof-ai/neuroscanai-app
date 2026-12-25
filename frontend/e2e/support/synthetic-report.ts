@@ -1,4 +1,4 @@
-import type { ClaimCheck, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
+import type { ClaimCheck, ReportSections, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
@@ -24,9 +24,39 @@ function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" |
   };
 }
 
+const CLOSING = "Review by a qualified specialist is required.";
+
+/** The shown sections as the backend builds them (app/reports/layout.py, D205, D206). */
+function sectionsOf({ report, shown }: ScanReport): ReportSections | null {
+  if (!report || !shown) return null;
+  const lines = (part: "findings" | "impression") =>
+    report[part].map((text, index) => ({ text, check: shown[part][index]! }));
+  return {
+    header: [
+      ...["Patient name", "Patient ID", "Age", "Sex", "Referring doctor", "Exam date"].map((label) => ({
+        label,
+        value: "Not recorded",
+      })),
+      { label: "Report date", value: "15 December 2026, 10:01 (UTC)" },
+    ],
+    examination: "MRI brain, 3D: post-contrast T1 (T1C) and T2",
+    technique: [
+      "The post-contrast T1 (T1C) and T2 volumes were analysed together.",
+      "The sequences are as labelled at upload.",
+    ],
+    indication: "Not provided",
+    findings: lines("findings"),
+    impression: [
+      ...lines("impression").filter(({ text }) => text !== CLOSING),
+      { text: "Specialist review recommended.", check: null },
+    ],
+    limitations: ["This is an AI-generated draft for decision support."],
+  };
+}
+
 /** GET /scans/{id}/report for a report checked by the real checker, with every status (D201, D202). */
 export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
-  return {
+  const data: ScanReport = {
     status: "done",
     error: null,
     report: {
@@ -113,25 +143,18 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     test_model:
       "Made with a test model: result, report text. It has no medical meaning.",
     test_banner: null,
-    clinical_information: [
-      "No clinical information was provided.",
-      "Scan type: 3D scan.",
-      "Analysed on 15 December 2026, 10:00 (UTC).",
-    ],
+    document: null,
     t2_warning: null,
-    location_warning: null,
     uncertain: "Uncertain \u2014 specialist review recommended",
     uncertain_reason: null,
     verified_note:
       "A green mark means the side, region, volume or size in the sentence matches the tumor outline. It does not mean that the finding, or the outline itself, is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
-    background_title: "Background from the reference library",
-    background_note:
-      "General knowledge about this tumor type, not a finding about this scan. These sentences are not checked against the tumor outline.",
     disclaimer: "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
     created_at: "2026-12-15T10:01:00Z",
     finished_at: "2026-12-15T10:01:05Z",
     ...changes,
   };
+  return { ...data, document: changes.document ?? sectionsOf(data) };
 }
 
 /** Written and checked before the real checker: it keeps the banner and says so (D203). */
@@ -150,19 +173,17 @@ export function report2d(): ScanReport {
     "The volume cannot be measured on a 2D image.",
     "The appearance suggests a glioma (model confidence 93%).",
   ];
-  const impression = ["The result suggests a glioma.", "Review by a qualified specialist is required."];
-  return reportOf({
+  const impression = ["The result suggests a glioma.", CLOSING];
+  const data = reportOf({
     report: { findings, impression, sources: [], model: "mock-report-1", background: [], source_details: [] },
     checks: { findings: findings.map(() => NO_CLAIM), impression: impression.map(() => NO_CLAIM) },
     shown: { findings: findings.map(() => DASH), impression: impression.map(() => DASH) },
-    clinical_information: [
-      "No clinical information was provided.",
-      "Scan type: 2D image.",
-      "Analysed on 15 December 2026, 10:00 (UTC).",
-    ],
-    location_warning: "This is a single 2D image, so location cannot be verified.",
     uncertain: null,
     contradicted: null,
     test_fault: null,
   });
+  data.document!.examination = "MRI brain, single 2D image";
+  data.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
+  data.document!.limitations.unshift("Side and region cannot be determined from a single 2D image.");
+  return data;
 }

@@ -1213,7 +1213,7 @@ The note about the green mark stays under Impression. Background and sources are
 
 1. [x] **Report layout, backend.** (D205, D206) New `reports/layout.py` (all app-written sections, one place for page and PDF), `schemas/reports.py`, `reports/pdf.py`,
    `docs/api.md`. Tests: order of sections, 2D / 3D / no T2 / older texts, limitations only when they apply, background and sources stored but not shown.
-2. [ ] **Report layout, page.** `report-document.tsx`, `lib/api/scans.ts`, fake API and tests. `docs/DESIGN.md` (sections of the report).
+2. [x] **Report layout, page.** `report-document.tsx`, `lib/api/scans.ts`, fake API and tests. `docs/DESIGN.md` (sections of the report).
 3. [ ] **Patient details, storage and API.** `models/patient_details.py`, migration 0011, `services/patient_details.py`, `schemas/patient_details.py`,
    `api/patient_details.py`, `core/permissions.py`, `services/audit.py`. Tests: encrypted at rest, 404 for others, audit without values, errors without values.
 4. [ ] **Into the report, export and deletion.** `services/reports.py`, `reports/layout.py`, `services/data_export.py`, `services/scans.py`,
