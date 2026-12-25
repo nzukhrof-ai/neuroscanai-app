@@ -1121,7 +1121,8 @@ value decides its side, its regions or its volume.
 6. [x] **Evaluation.** (D204; both modes run on 2 cases here, the full run waits for the GPU laptop) `ml/evaluation/cgvm/eval_raw_drafts.py` (default: the six cases of `D:\testdata\3d\`), table as CSV and Markdown, and
    `docs/eval_raw_drafts.md` for the GPU laptop. Run on 1 or 2 cases here. It has its own time limit for the language model: at the app's limit
    most reports on this laptop fell back to fixed sentences (32 of 38, D167). Raw texts stay in a git-ignored folder; only numbers are committed.
-7. [ ] All suites, docs, last push. No pull request, no merge.
+7. [x] All suites, docs, last push. No pull request, no merge. Backend 1872 passed, 9 skipped (real models, real LLM); frontend unit tests, types and
+   build clean; browser tests 82 passed and 27 screenshot tests passed (after step 5, no frontend change since).
 
 Tests in CI use small made-up masks: tumor on one side, both sides, midline, wrong grid, missing T2, 2D, no claims, wrong volume, core under
 1 mL, older mock report, raw draft that breaks the report format. Real models and the language model run locally only.
