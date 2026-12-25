@@ -29,9 +29,13 @@ function uint16(value: number): Buffer {
   return bytes;
 }
 
+/** The T2 belongs to the examination of the T1C: another series and other pixels, the rest the same. */
+type Sequence = "T1C" | "T2";
+
 /** One slice of side x side pixels (2 bytes each), with a gradient so it has contrast. */
-export function dicomSlice(index: number, side = 16): Buffer {
-  const instance = `${ROOT_UID}.9${index}`;
+export function dicomSlice(index: number, side = 16, sequence: Sequence = "T1C"): Buffer {
+  const t2 = sequence === "T2";
+  const instance = `${ROOT_UID}.${t2 ? 8 : 9}${index}`;
   const meta = Buffer.concat([
     element(0x0002, 0x0001, "OB", Buffer.from([0, 1])),
     element(0x0002, 0x0002, "UI", MR_IMAGE),
@@ -43,7 +47,10 @@ export function dicomSlice(index: number, side = 16): Buffer {
   metaLength.writeUInt32LE(meta.length);
 
   const pixels = Buffer.alloc(side * side * 2);
-  for (let i = 0; i < side * side; i += 1) pixels.writeUInt16LE((i * 7 + index * 13) % 4096, i * 2);
+  for (let i = 0; i < side * side; i += 1) {
+    const value = (i * 7 + index * 13) % 4096;
+    pixels.writeUInt16LE(t2 ? 4095 - value : value, i * 2);
+  }
 
   return Buffer.concat([
     Buffer.alloc(128),
@@ -57,7 +64,7 @@ export function dicomSlice(index: number, side = 16): Buffer {
     element(0x0010, 0x0010, "PN", FAKE_NAME),
     element(0x0018, 0x0050, "DS", "2"),
     element(0x0020, 0x000d, "UI", `${ROOT_UID}.777`),
-    element(0x0020, 0x000e, "UI", `${ROOT_UID}.555`),
+    element(0x0020, 0x000e, "UI", `${ROOT_UID}.${t2 ? 556 : 555}`),
     element(0x0020, 0x0032, "DS", `-10\\-20\\${index * 2}`),
     element(0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0"),
     element(0x0028, 0x0002, "US", uint16(1)),
@@ -74,10 +81,17 @@ export function dicomSlice(index: number, side = 16): Buffer {
 }
 
 /** A folder like a hospital export: slices in a subfolder, named after the patient, and a note. */
-export function writeSeriesFolder(folder: string, slices: number, side = 16): string {
+export function writeSeriesFolder(folder: string, slices: number, side = 16, sequence: Sequence = "T1C"): string {
   const images = path.join(folder, "SYNTHETIC PATIENT", "SE0001");
   mkdirSync(images, { recursive: true });
-  for (let i = 0; i < slices; i += 1) writeFileSync(path.join(images, `SYNTHETIC_IM${i}`), dicomSlice(i, side));
+  for (let i = 0; i < slices; i += 1) writeFileSync(path.join(images, `SYNTHETIC_IM${i}`), dicomSlice(i, side, sequence));
   writeFileSync(path.join(folder, "README.TXT"), "Viewer instructions");
+  return folder;
+}
+
+/** The folder of one examination, for "Choose case folder": a T1C and a T2 series, each in its own folder. */
+export function writeCaseFolder(folder: string, slices: number, side = 16, t2Slices = slices): string {
+  writeSeriesFolder(path.join(folder, "T1C"), slices, side);
+  writeSeriesFolder(path.join(folder, "T2"), t2Slices, side, "T2");
   return folder;
 }

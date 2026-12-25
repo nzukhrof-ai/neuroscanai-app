@@ -5,16 +5,19 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import type { ScanReport } from "../lib/api/scans";
-import { newSignedInAccount, signedInSharedAccount } from "./support/live";
-import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { analyseStudy, chooseCase, newSignedInAccount, signedInSharedAccount, STUDY_TIMEOUT } from "./support/live";
+import { writeCaseFolder } from "./support/synthetic-dicom";
 
 // From upload to PDF for real: browser, Caddy, API, worker, encryption. Creates two synthetic accounts
 // and a scan in the development database, so only when asked:
 //   $env:E2E_LIVE="1"; npx playwright test e2e/live-report.spec.ts
-// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed). Start the worker with
-// REPORT_WRITER=mock-report-1: the deliberate test mistake checked here comes only from the mock writer.
+// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed). Works with
+// any report writer: it compares the page and the PDF with what the API says. What a contradicted sentence
+// looks like is checked in e2e/app/report.spec.ts. The study and the report take several minutes on a CPU.
 
 test.skip(!process.env.E2E_LIVE, "live check: set E2E_LIVE=1 to run against the real API");
+
+const REPORT_TIMEOUT = 10 * 60_000; // the local language model on a CPU
 
 const READ_PDF = [
   "import io, json, sys",
@@ -30,21 +33,15 @@ function pdfPages(pdf: Buffer): string[] {
 }
 
 test("from upload to PDF: the PDF says what the page says", async ({ page, browser }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(STUDY_TIMEOUT + REPORT_TIMEOUT + 120_000);
   await signedInSharedAccount(page);
-  await page.goto("/analyses/new");
-  // A size for which the mock model is uncertain, and the mock writer names the wrong side on purpose (D109).
-  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 10, 24));
-  await page.getByRole("button", { name: "Upload scan" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: 60_000 });
-  const id = new URL(page.url()).pathname.split("/").pop()!;
+  await chooseCase(page, writeCaseFolder(info.outputPath("case"), 10, 24));
+  const id = await analyseStudy(page);
 
   await page.getByRole("button", { name: "Write report" }).click();
   const article = page.getByRole("article", { name: "Report" });
-  await expect(article).toBeVisible({ timeout: 60_000 });
+  await expect(article).toBeVisible({ timeout: REPORT_TIMEOUT });
   const data = await page.evaluate(async (url) => (await (await fetch(url)).json()) as ScanReport, `/scans/${id}/report`);
-  expect(data.test_fault, "no deliberate mistake any more: choose another size").not.toBeNull();
-  expect(data.uncertain, "not uncertain any more: choose another size").not.toBeNull();
 
   const saving = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download PDF" }).click();
@@ -53,16 +50,21 @@ test("from upload to PDF: the PDF says what the page says", async ({ page, brows
   const pages = pdfPages(readFileSync(await file.path()));
 
   const checks = [...data.checks!.findings, ...data.checks!.impression];
-  expect(checks.map((check) => check.status)).toContain("contradicted");
+  expect(checks.length).toBeGreaterThan(0);
   const evidence = checks.filter((check) => check.status !== "no_location_claim").map((check) => check.evidence);
-  const texts = [...data.report!.findings, ...data.report!.impression, ...evidence];
-  texts.push(data.uncertain!, data.contradicted!, data.test_fault!, data.disclaimer, "Location contradicted", id);
+  const notices = [data.uncertain, data.uncertain_reason, data.contradicted, data.test_fault];
+  const texts = [...data.report!.findings, ...data.report!.impression, ...evidence, data.disclaimer, id];
+  texts.push(...notices.filter((notice) => notice !== null));
   const pdf = pages.join(" ");
   for (const text of texts) {
     expect(pdf, "in the PDF").toContain(text);
     await expect(article, "on the page").toContainText(text);
   }
   for (const text of pages) expect(text, "the disclaimer is on every page").toContain(data.disclaimer);
+  if (data.test_banner) {
+    await expect(page.getByText(data.test_banner)).toBeVisible();
+    for (const text of pages) expect(text, "the banner is on every page").toContain(data.test_banner);
+  }
   expect(pdf, "the fake patient name of the upload").not.toMatch(/SYNTHETIC/i);
 
   // Another account gets neither the report nor the PDF.

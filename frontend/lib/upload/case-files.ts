@@ -5,11 +5,10 @@
 export type Sequence = "t1c" | "t2";
 
 // A sequence name must stand on its own: "t1c" in "case-t1c.nii.gz", not in "att1cus.nii.gz".
-const word = (names: string) => new RegExp(`(?:^|[^a-z0-9])(?:${names})(?:[^a-z0-9]|$)`);
-const T1C = word("t1c|t1ce|t1gd|t1[ _-]?contrast");
-const T2 = word("t2|t2w");
+const T1C = /(?:^|[^a-z0-9])(?:t1c|t1ce|t1gd|t1[ _-]?contrast)(?:[^a-z0-9]|$)/;
+const T2 = /(?:^|[^a-z0-9])(?:t2|t2w)(?:[^a-z0-9]|$)/;
 /** Other sequences that also say "T2", and outlines drawn on a sequence. */
-const OTHER = word("t2f|flair|star|seg|mask|labels?");
+const OTHER = /(?:^|[^a-z0-9])(?:t2f|flair|star|seg|mask|labels?)(?:[^a-z0-9]|$)/;
 
 const EXTENSION = /(?:\.nii)?(?:\.gz)?$|\.zip$/;
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);

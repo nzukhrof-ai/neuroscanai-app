@@ -5,13 +5,14 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { PASSWORD } from "./support/fake-api";
-import { newSignedInAccount } from "./support/live";
-import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { analyseStudy, chooseCase, newSignedInAccount, STUDY_TIMEOUT } from "./support/live";
+import { writeCaseFolder } from "./support/synthetic-dicom";
 
 // M7 for real (browser, Caddy, API, worker, encryption): upload, the Benchmarks page, export my data,
 // delete my account. Creates a synthetic account in the development database and deletes it again:
 //   $env:E2E_LIVE="1"; npx playwright test e2e/live-data.spec.ts
-// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed).
+// (with the API, the worker, Caddy, Next.js and Mailpit running, and uv installed). The study goes
+// through the real 3D models, so on a CPU it takes several minutes.
 
 test.skip(!process.env.E2E_LIVE, "live check: set E2E_LIVE=1 to run against the real API");
 
@@ -44,7 +45,7 @@ interface LogEntry {
 }
 
 test("upload, benchmarks, export my data and delete my account, behind Caddy", async ({ page, browser }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(STUDY_TIMEOUT + 240_000);
   const email = await newSignedInAccount(page);
 
   // A failed sign-in from another browser: in the export without its address (D127).
@@ -57,11 +58,8 @@ test("upload, benchmarks, export my data and delete my account, behind Caddy", a
   await expect(stranger.getByText("Email or password is incorrect.")).toBeVisible();
   await context.close();
 
-  await page.goto("/analyses/new");
-  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 12, 24));
-  await page.getByRole("button", { name: "Upload scan" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: 60_000 });
-  const id = new URL(page.url()).pathname.split("/").pop()!;
+  await chooseCase(page, writeCaseFolder(info.outputPath("case"), 12, 24));
+  const id = await analyseStudy(page);
 
   await page.getByRole("link", { name: "Benchmarks" }).click();
   // The committed results file (D159): the real 2D models' offline figures.
@@ -81,7 +79,9 @@ test("upload, benchmarks, export my data and delete my account, behind Caddy", a
   const folder = zip.names.find((name) => name.endsWith(`_${id}/result.json`));
   expect(folder, "the scan's folder").toBeDefined();
   expect(zip.names).toEqual(expect.arrayContaining(["README.txt", "account.json", "security-log.json"]));
-  expect(zip.names).toContain(folder!.replace("result.json", "image.nii.gz"));
+  for (const name of ["image.nii.gz", "image_t2.nii.gz"]) {
+    expect(zip.names).toContain(folder!.replace("result.json", name));
+  }
   const failed = zip.log.filter((entry) => entry.event === "auth.login_failed");
   expect(failed.length).toBeGreaterThanOrEqual(1);
   for (const entry of failed) expect(entry.details).not.toHaveProperty("ip");
