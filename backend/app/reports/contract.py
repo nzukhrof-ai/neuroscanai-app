@@ -338,6 +338,23 @@ class RawDraft(BaseModel):
     sentences_left_out: Annotated[int, Field(ge=0)] = 0  # over MAX_RAW_SENTENCES
 
 
+MAX_PASSAGES = 10
+MAX_EXCERPT = 200  # about two lines on the page; the whole passage is never stored
+
+
+class RetrievedPassage(BaseModel):
+    """One passage the report writer was given (D211): where it is from and a short excerpt. `id`
+    matches BackgroundSentence.source."""
+
+    model_config = _STRICT
+
+    id: ChunkId
+    title: Annotated[str, Field(min_length=1, max_length=MAX_TITLE), AfterValidator(_plain_title)]
+    year: Annotated[int, Field(ge=1900, le=2100)]
+    page: Annotated[int, Field(ge=1, le=10_000)]
+    excerpt: Annotated[str, Field(max_length=MAX_EXCERPT)] | None = None
+
+
 class StoredReport(BaseModel):
     """The content of the encrypted report file."""
 
@@ -354,6 +371,9 @@ class StoredReport(BaseModel):
     writer_details: WriterDetails | None = None
     # None for fixed sentences, when the model gave no answer, and for reports before D200.
     raw_draft: RawDraft | None = None
+    # Every passage the writer was given, best first; empty when it needed none. None: a report
+    # from before they were stored (D211).
+    passages: Annotated[list[RetrievedPassage], Field(max_length=MAX_PASSAGES)] | None = None
 
     @model_validator(mode="after")
     def _one_check_per_sentence(self) -> Self:

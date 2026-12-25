@@ -15,7 +15,7 @@ const COLOUR: Record<Exclude<SentenceStatus, "no_location_claim">, string> = {
   cannot_verify: "text-unverifiable",
 };
 
-function Status({ check }: { check: ShownCheck }) {
+export function Status({ check }: { check: ShownCheck }) {
   if (check.status === "no_location_claim") {
     return (
       <p className="text-13 text-text" title="No location claim">
@@ -47,7 +47,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Sentences({ sentences }: { sentences: ShownSentence[] }) {
   return (
     <ul className="border-t border-border">
-      {sentences.map(({ text, check }, index) => (
+      {sentences.map(({ text, check, edited }, index) => (
         <li
           key={index}
           data-status={check?.status}
@@ -59,6 +59,7 @@ function Sentences({ sentences }: { sentences: ShownSentence[] }) {
         >
           <div className="min-w-0">
             <p className="text-sm break-words text-text">{text}</p>
+            {edited ? <p className="mt-0.5 text-13 text-muted">Edited by the clinician.</p> : null}
             {check?.reason ? <p className="mt-0.5 text-13 break-words text-muted">{check.reason}</p> : null}
             {check && check.claims.length > 0 ? (
               <ul aria-label="Claims in this sentence" className="mt-0.5 text-13 break-words text-muted">
@@ -102,7 +103,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       <div className="grid gap-3 empty:hidden">
         {data.uncertain ? (
           <Alert tone="warning">
-            <AlertTitle>{data.checks_disagree?.headline ?? data.uncertain}</AlertTitle>
+            <AlertTitle>{data.checks_disagree?.headline ?? data.type_line ?? data.uncertain}</AlertTitle>
             {data.checks_disagree ? (
               <AlertDescription className="text-text">
                 <p>{data.checks_disagree.resembles}</p>

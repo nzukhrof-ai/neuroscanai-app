@@ -2,11 +2,14 @@
 
   uv run python -m app.cli set-role  --email someone@example.com --role admin
   uv run python -m app.cli reset-2fa --email someone@example.com
+  uv run python -m app.cli review-stats
 
 set-role:  clinician, researcher or admin. Admin needs a confirmed account with 2FA already on.
 reset-2fa: turns the authenticator app off for someone who lost their phone and recovery codes,
            and signs them out everywhere. Check who is asking first (in person or by phone).
            An admin is changed to another role first.
+review-stats: how many report sentences clinicians changed and how many edits were saved after a
+           warning (for the thesis). Numbers only; reads, changes nothing.
 Every change is written to the audit log and the account owner gets an email.
 """
 
@@ -21,6 +24,7 @@ from app.core.mailer import Mailer, OutgoingEmail, SmtpMailer, send_quietly
 from app.models import UserRole
 from app.services import admin_tools, two_factor
 from app.services.accounts import find_user
+from app.services.report_review import review_counts
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -31,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     role.add_argument("--role", required=True, choices=[r.value for r in UserRole])
     reset = commands.add_parser("reset-2fa", help="turn two-factor off for a locked-out user")
     reset.add_argument("--email", required=True)
+    commands.add_parser("review-stats", help="count edited and approved reports, numbers only")
     return parser
 
 
@@ -43,6 +48,11 @@ def run(
     out: Callable[[str], None] = print,
 ) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "review-stats":
+        with session_factory() as db:
+            for label, count in review_counts(db).items():
+                out(f"{label}: {count}")
+        return 0
     with session_factory() as db:
         user = find_user(db, args.email, for_update=True)
         if user is None:

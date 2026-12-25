@@ -20,6 +20,7 @@ from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
 from app.api.owner_check import OwnerNotConfirmedError, owner_not_confirmed
 from app.api.patient_details import router as patient_details_router
+from app.api.report_review import router as report_review_router
 from app.api.reports import router as reports_router
 from app.api.scans import router as scans_router
 from app.api.security_headers import add_security_headers
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(google_router)
     app.include_router(account_router)
     app.include_router(admin_router)
+    app.include_router(report_review_router)  # /scans/atlas-regions before /scans/{scan_id}
     app.include_router(scans_router)
     app.include_router(reports_router)
     app.include_router(patient_details_router)

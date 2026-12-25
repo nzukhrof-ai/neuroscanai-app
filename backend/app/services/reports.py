@@ -22,10 +22,12 @@ from app.models import (
     User,
 )
 from app.reports.contract import StoredReport
+from app.reports.review import NO_REVIEW, Review
 from app.schemas.patient_details import PatientDetails
 from app.services import job_queue
 from app.services.audit import AuditEvent, record_event
 from app.services.patient_details import PatientVault, ShownIn, details_to_show
+from app.services.review_store import ReviewVault, read_review
 from app.services.scans import get_own_scan, latest_analysis
 from app.services.storage import FileStore
 
@@ -56,6 +58,7 @@ class OpenedReport:
     content: StoredReport | None  # only when the report is done
     patient: PatientDetails | None = None  # for the header; not part of the stored report (D207)
     patient_unreadable: bool = False
+    review: Review = NO_REVIEW  # the clinician's edits and approval, only when done (D212)
 
 
 def report_of(db: Session, analysis: Analysis | None) -> ReportRecord | None:
@@ -134,7 +137,13 @@ def request_report(
 
 
 def open_own_report(
-    db: Session, store: FileStore, vault: PatientVault, *, user: User, scan_id: uuid.UUID
+    db: Session,
+    store: FileStore,
+    vault: PatientVault,
+    reviews: ReviewVault,
+    *,
+    user: User,
+    scan_id: uuid.UUID,
 ) -> OpenedReport:
     """The report about the scan's newest result. Reading a finished one is audited; asking for
     the state of an unfinished one is not. Raises DecryptionError, OSError or ValueError if the
@@ -143,6 +152,7 @@ def open_own_report(
         db,
         store,
         vault,
+        reviews,
         user,
         scan_id,
         action=Action.VIEW_REPORT,
@@ -151,10 +161,31 @@ def open_own_report(
     )
 
 
+def open_own_report_for_trail(
+    db: Session, store: FileStore, reviews: ReviewVault, *, user: User, scan_id: uuid.UUID
+) -> OpenedReport:
+    """How a finished report was made (D211). Without the patient details: the trail shows none."""
+    opened = _open(
+        db,
+        store,
+        None,
+        reviews,
+        user,
+        scan_id,
+        action=Action.VIEW_REPORT_TRAIL,
+        event=AuditEvent.REPORT_VIEWED,
+        where="report",
+    )
+    if opened.content is None:
+        raise ReportNotReadyError
+    return opened
+
+
 def open_own_report_for_pdf(
     db: Session,
     store: FileStore,
     vault: PatientVault,
+    reviews: ReviewVault,
     limiter: RateLimiter,
     *,
     user: User,
@@ -167,6 +198,7 @@ def open_own_report_for_pdf(
         db,
         store,
         vault,
+        reviews,
         user,
         scan_id,
         action=Action.DOWNLOAD_REPORT,
@@ -181,7 +213,8 @@ def open_own_report_for_pdf(
 def _open(
     db: Session,
     store: FileStore,
-    vault: PatientVault,
+    vault: PatientVault | None,
+    reviews: ReviewVault,
     user: User,
     scan_id: uuid.UUID,
     *,
@@ -197,6 +230,7 @@ def _open(
     if record.status is not ReportStatus.DONE:
         return OpenedReport(scan, analysis, record, None)
     content = read_content(store, file_of(db, record))
+    review = read_review(db, reviews, user, report_id=record.id, scan_id=scan.id)
     record_event(
         db,
         event,
@@ -205,9 +239,9 @@ def _open(
     )
     patient, unreadable = None, False
     try:
-        patient = details_to_show(db, vault, user, scan.id, where)
+        patient = details_to_show(db, vault, user, scan.id, where) if vault else None
     except DecryptionError:  # the report itself is fine, and entering them again repairs it
         logger.error("scan %s: the patient details failed their check", scan.id)
         unreadable = True
     db.commit()
-    return OpenedReport(scan, analysis, record, content, patient, unreadable)
+    return OpenedReport(scan, analysis, record, content, patient, unreadable, review)

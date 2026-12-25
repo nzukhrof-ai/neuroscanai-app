@@ -1,5 +1,6 @@
 """What a report writer and a report checker must implement: mocks now, the LLM and the real CGVM
-in Phase 3. Both run in the worker, never in a web request."""
+in Phase 3. Both run in the worker. The checker also runs in a web request, for one sentence that a
+clinician edited (app/services/report_review.py)."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
@@ -13,6 +14,7 @@ from app.reports.contract import (
     FallbackReason,
     RawDraft,
     Report,
+    RetrievedPassage,
     SentenceCheck,
     WriterDetails,
 )
@@ -28,6 +30,8 @@ class WrittenReport:
     details: WriterDetails | None = None
     # What the language model wrote before the app's rules, not yet checked (D200).
     raw_draft: RawDraft | None = None
+    # What the writer was given from the reference library (D211).
+    passages: tuple[RetrievedPassage, ...] = ()
 
 
 class ReportWriter(ABC):

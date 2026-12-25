@@ -114,6 +114,26 @@ export function headStudy({ dims: [nx, ny, nz] }: HeadSize): { t2: Float32Array;
   return { t2, labels };
 }
 
+/**
+ * A made-up region map for that head (label = region code x 10 + side, as the backend stores it):
+ * frontal lobe (1) in front, parietal lobe (2) behind; side 1 is the patient's left.
+ */
+export function headRegions({ dims: [nx, ny, nz] }: HeadSize): Uint8Array {
+  const { image } = headVolume({ dims: [nx, ny, nz], spacing: [1, 1, 1] });
+  const labels = new Uint8Array(image.length);
+  let i = 0;
+  for (let k = 0; k < nz; k += 1) {
+    for (let j = 0; j < ny; j += 1) {
+      for (let h = 0; h < nx; h += 1, i += 1) {
+        const [x, y, z] = [1 - (h + 0.5) / nx, 1 - (j + 0.5) / ny, 1 - (k + 0.5) / nz];
+        const depth = ((x - 0.5) / 0.36) ** 2 + ((y - 0.5) / 0.405) ** 2 + ((z - 0.52) / 0.41) ** 2;
+        if (depth <= 1) labels[i] = (y < 0.5 ? 10 : 20) + (x > 0.5 ? 1 : 2);
+      }
+    }
+  }
+  return labels;
+}
+
 export function greyPng(pixels: Uint8Array, width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, "latin1"), data]);

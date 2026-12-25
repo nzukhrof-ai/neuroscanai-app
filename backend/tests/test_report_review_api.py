@@ -1,0 +1,480 @@
+# ruff: noqa: F811 - the fixtures of test_reports_api are imported
+"""Editing and approving a report (D212 to D215): the AI's text stays, a sentence that does not fit
+is warned about first, an edit ends an approval, and only the owner with the clinician role may.
+Real database, real location and size check, made-up outline."""
+
+import json
+from contextlib import nullcontext
+from io import BytesIO
+from zipfile import ZipFile
+
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.api.report_review import (
+    CHANGED,
+    LAST_SENTENCE,
+    NO_SENTENCE,
+    NOT_A_SENTENCE,
+    NOTHING_CHANGED,
+)
+from app.api.scans import SCAN_NOT_FOUND
+from app.cli import run
+from app.inference.contract import FactsCard
+from app.models import (
+    Analysis,
+    ReportApprovalRecord,
+    ReportEditRecord,
+    ReportRecord,
+    Scan,
+    User,
+    UserRole,
+)
+from app.reports.layout import LIMITATION_AI, LIMITATION_APPROVED
+from app.reports.mock import MockReportWriter
+from app.reports.review import NOT_REVIEWED
+from app.schemas.review import FIELD_ERRORS
+from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
+from app.services.storage import FileStore
+from app.worker.report_job import process_report
+from tests.conftest import Outbox
+from tests.helpers import PASSWORD, add_user, audit_events
+from tests.test_reports import card, disagree_card
+from tests.test_reports_api import (  # noqa: F401
+    client,
+    finished_scan,
+    store,
+    user,
+)
+
+NAME = "Dr. Example Reviewer"
+WRONG_SIDE = "The tumor is in the right frontal lobe."
+
+
+def reported(
+    api: TestClient, db: Session, files: FileStore, owner: User, facts: FactsCard | None = None
+) -> Scan:
+    scan = finished_scan(db, files, owner, facts or card())
+    write(api, db, files, scan)
+    return scan
+
+
+def write(api: TestClient, db: Session, files: FileStore, scan: Scan) -> None:
+    """The fixed sentences, without the test writer's deliberate mistake (D109)."""
+    assert api.post(f"/scans/{scan.id}/report").status_code == 202
+    record = db.scalars(select(ReportRecord).join(Analysis).where(Analysis.scan_id == scan.id))
+    process_report(db, files, record.one().id, writer=MockReportWriter(deliberate_faults=False))
+    db.expire_all()
+
+
+def report(api: TestClient, scan: Scan) -> dict:  # type: ignore[type-arg]
+    response = api.get(f"/scans/{scan.id}/report")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+def edit(api: TestClient, scan: Scan, new: str | None, **more: object):  # type: ignore[no-untyped-def]
+    body = {"section": "findings", "index": 0, "text": new, **more}
+    body.setdefault("version", report(api, scan)["review"]["version"])
+    return api.post(f"/scans/{scan.id}/report/edits", json=body)
+
+
+def approve(api: TestClient, scan: Scan, version: str | None = None):  # type: ignore[no-untyped-def]
+    version = version or report(api, scan)["review"]["version"]
+    return api.post(f"/scans/{scan.id}/report/approval", json={"name": NAME, "version": version})
+
+
+def review_events(db: Session) -> list[tuple[str, dict[str, object]]]:
+    names = ("report.edited", "report.approved", "report.approval_removed")
+    db.expire_all()
+    return [(e.event_type, dict(e.details)) for e in audit_events(db) if e.event_type in names]
+
+
+def pdf_text(api: TestClient, scan: Scan) -> list[str]:
+    response = api.get(f"/scans/{scan.id}/report/pdf")
+    assert response.status_code == 200
+    return [" ".join(p.extract_text().split()) for p in PdfReader(BytesIO(response.content)).pages]
+
+
+# ---------------------------------------------------------------- editing
+
+
+def test_an_edit_is_checked_and_stored_beside_the_ai_text(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    before = report(client, scan)
+    assert before["review"]["status"] == NOT_REVIEWED
+    first = before["document"]["findings"][0]
+    assert first["place"] == {"section": "findings", "index": 0}
+
+    new = "The tumor lies in the left frontal lobe."
+    response = edit(client, scan, f"  {new} ")
+    assert (response.status_code, response.json()) == (200, {"saved": True, "warnings": []})
+    after = report(client, scan)
+    shown = after["document"]["findings"][0]
+    assert (shown["text"], shown["edited"], shown["check"]["status"]) == (new, True, "verified")
+    assert after["report"] == before["report"] and after["checks"] == before["checks"]
+    assert after["review"]["changed"] == 1
+    assert after["review"]["version"] != before["review"]["version"]
+
+    row = db.execute(text("SELECT * FROM report_edits")).mappings().one()
+    assert all(new.encode() not in bytes(v) for v in row.values() if isinstance(v, bytes))
+    assert (row["number"], row["status_before"], row["status_after"]) == (1, "verified", "verified")
+    ((name, details),) = review_events(db)
+    assert name == "report.edited"
+    assert (details["edits"], details["warnings"]) == (1, 0)
+    assert set(details) == {"scan_id", "report_id", "edits", "warnings"}
+
+
+def test_a_contradiction_is_warned_about_and_saved_only_when_confirmed(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    response = edit(client, scan, WRONG_SIDE).json()
+    assert response["saved"] is False
+    (warning,) = response["warnings"]
+    assert warning.startswith("This sentence does not match the measured tumor: ")
+    assert "right frontal lobe" in warning
+    assert report(client, scan)["review"]["changed"] == 0 and review_events(db) == []
+
+    assert edit(client, scan, WRONG_SIDE, confirm=True).json()["saved"] is True
+    body = report(client, scan)
+    assert body["document"]["findings"][0]["check"]["status"] == "contradicted"
+    assert body["contradicted"].startswith("1 sentence in this report is")
+    record = db.scalars(select(ReportEditRecord)).one()
+    assert record.warned_contradiction and not record.warned_type
+    assert review_events(db)[0][1]["warnings"] == 1
+    trail = client.get(f"/scans/{scan.id}/report/trail").json()
+    assert trail["final"]["history"][0]["warnings"] == [warning]
+
+
+def test_another_tumor_type_gives_the_same_warning(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    wrong = "The appearance suggests a meningioma."
+    response = edit(client, scan, wrong).json()
+    assert response == {
+        "saved": False,
+        "warnings": ["This sentence names meningioma, but the result is glioma."],
+    }
+    assert edit(client, scan, wrong, confirm=True).json()["saved"] is True
+    record = db.scalars(select(ReportEditRecord)).one()
+    assert record.warned_type and not record.warned_contradiction
+    assert review_events(db)[0][1]["warnings"] == 1
+
+
+def uncertain_with_classes(db: Session, scan: Scan) -> None:
+    analysis = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id)).one()
+    analysis.model_details = {
+        "files": [],
+        "classifier": {
+            "probabilities": {
+                "glioma": 0.62,
+                "meningioma": 0.30,
+                "pituitary": 0.06,
+                "no_tumor": 0.02,
+            },
+            "temperature": 1.4,
+            "calibrated": True,
+        },
+    }
+    db.commit()
+
+
+def test_an_uncertain_result_accepts_its_best_guess_and_runner_up(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user, card(confidence=0.62))
+    uncertain_with_classes(db, scan)
+    for fine in ("A glioma is most likely.", "A meningioma is also possible."):
+        assert edit(client, scan, fine).json() == {"saved": True, "warnings": []}
+    assert edit(client, scan, "A pituitary adenoma is possible.").json()["saved"] is False
+    line = f"Most likely glioma (62%); meningioma also possible (30%). {UNCERTAIN_NOTICE}."
+    assert report(client, scan)["type_line"] == line
+    assert line in " ".join(pdf_text(client, scan))
+
+
+def test_no_type_line_when_certain_or_when_the_checks_disagree(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    uncertain_with_classes(db, scan)
+    assert report(client, scan)["type_line"] is None  # 93%: certain
+    other = finished_scan(db, store, user, disagree_card())
+    analysis = db.scalars(select(Analysis).where(Analysis.scan_id == other.id)).one()
+    analysis.model_details = {
+        "files": [],
+        "presence": {"result": "checks_disagree"},
+        "classifier": {"probabilities": {"pituitary": 0.98, "glioma": 0.02}, "temperature": 1.4},
+    }
+    db.commit()
+    write(client, db, store, other)
+    body = report(client, other)
+    assert body["checks_disagree"] is not None and body["type_line"] is None
+
+
+def test_a_sentence_can_be_removed_and_put_back_but_not_the_last_one(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    findings = report(client, scan)["document"]["findings"]
+    for sentence in findings[1:]:
+        index = sentence["place"]["index"]
+        assert edit(client, scan, None, index=index).json()["saved"] is True
+    refused = edit(client, scan, None)
+    assert (refused.status_code, refused.json()["detail"]) == (409, LAST_SENTENCE)
+    body = report(client, scan)
+    assert [s["text"] for s in body["review"]["removed"]] == [s["text"] for s in findings[1:]]
+    back = body["review"]["removed"][0]
+    assert edit(client, scan, back["text"], index=back["index"], confirm=True).json()["saved"]
+    now = report(client, scan)["document"]["findings"]
+    assert [s["text"] for s in now] == [s["text"] for s in findings[:2]]
+    assert now[1]["edited"] is False  # it reads as the AI wrote it
+
+
+def test_a_refused_sentence_is_never_repeated(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    refused = {"detail": [{"loc": ["body", "text"], "msg": FIELD_ERRORS["text"]}]}
+    for bad in ("", "   ", "One. Two.", "a" * 501, "سلام", 7):
+        body = {"section": "findings", "index": 0, "text": bad, "version": "0.0"}
+        response = client.post(f"/scans/{scan.id}/report/edits", json=body)
+        assert (response.status_code, response.json()) == (422, refused)
+
+
+def test_what_cannot_be_edited(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    body = report(client, scan)
+    same = edit(client, scan, body["document"]["findings"][0]["text"])
+    assert (same.status_code, same.json()["detail"]) == (422, NOTHING_CHANGED)
+    nowhere = edit(client, scan, "A new sentence.", index=29)
+    assert (nowhere.status_code, nowhere.json()["detail"]) == (404, NO_SENTENCE)
+    closing = len(body["report"]["impression"]) - 1  # the app's own old closing line
+    hidden = edit(client, scan, "Nothing.", section="impression", index=closing)
+    assert (hidden.status_code, hidden.json()["detail"]) == (404, NO_SENTENCE)
+    old = edit(client, scan, "The outline is smooth.", version="7.0")
+    assert (old.status_code, old.json()["detail"]) == (409, CHANGED)
+    impossible = edit(client, scan, f"The volume is {'9' * 400} mL.")
+    assert (impossible.status_code, impossible.json()["detail"]) == (422, NOT_A_SENTENCE)
+    assert db.scalars(select(ReportEditRecord)).all() == []
+
+
+# ---------------------------------------------------------------- approving
+
+
+def test_approval_is_shown_everywhere_and_an_edit_removes_it(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    pages = pdf_text(client, scan)
+    assert all(NOT_REVIEWED in page and DISCLAIMER in page for page in pages)
+    assert LIMITATION_AI in " ".join(pages)
+
+    new = "The tumor lies in the left frontal lobe."
+    edit(client, scan, new)
+    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 204  # again: nothing more happens
+    body = report(client, scan)
+    assert body["review"]["approved"] is True
+    assert body["review"]["status"].startswith(f"Reviewed and approved by {NAME} on ")
+    assert body["review"]["suggested_name"] == NAME
+    assert body["document"]["limitations"] == [LIMITATION_APPROVED]
+    pages = pdf_text(client, scan)
+    everything = " ".join(pages)
+    assert body["review"]["status"] in everything and new in everything
+    assert NOT_REVIEWED not in everything and LIMITATION_AI not in everything
+    assert all("Reviewed and approved" in page and DISCLAIMER in page for page in pages)
+    row = db.execute(text("SELECT * FROM report_approvals")).mappings().one()
+    assert all(NAME.encode() not in bytes(v) for v in row.values() if isinstance(v, bytes))
+
+    edit(client, scan, "The outline is smooth.")
+    body = report(client, scan)
+    assert (body["review"]["approved"], body["review"]["status"]) == (False, NOT_REVIEWED)
+    assert body["review"]["suggested_name"] == NAME
+    events = review_events(db)
+    assert [name for name, _ in events] == [
+        "report.edited",
+        "report.approved",
+        "report.edited",
+        "report.approval_removed",
+    ]
+    assert events[-1][1]["because"] == "edit"
+    assert new not in json.dumps(events) and NAME not in json.dumps(events)
+
+
+def test_changed_patient_details_remove_the_approval(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    old = report(client, scan)["review"]["version"]
+    details = {"name": "Test Patient 001"}
+    url = f"/scans/{scan.id}/patient-details"
+    assert client.put(url, json=details).status_code == 200
+    # The page still shows the old header, so it cannot be approved from there.
+    assert approve(client, scan, old).json()["detail"] == CHANGED
+    assert approve(client, scan).status_code == 204
+    assert client.put(url, json=details).status_code == 200  # nothing changed
+    assert report(client, scan)["review"]["approved"] is True
+    assert client.put(url, json={"name": "Test Patient 002"}).status_code == 200
+    assert report(client, scan)["review"]["approved"] is False
+    assert review_events(db)[-1][1]["because"] == "patient_details"
+    assert approve(client, scan).status_code == 204
+    assert client.delete(url).status_code == 204
+    assert report(client, scan)["review"]["approved"] is False
+
+
+# ---------------------------------------------------------------- the trail
+
+
+def test_the_trail_is_audited_and_never_opens_the_patient_details(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, card())
+    url = f"/scans/{scan.id}/report/trail"
+    assert client.get(url).status_code == 404  # no report yet
+    assert client.post(f"/scans/{scan.id}/report").status_code == 202
+    assert client.get(url).status_code == 409
+    write(client, db, store, scan)
+    details = {"name": "Test Patient 001"}
+    assert client.put(f"/scans/{scan.id}/patient-details", json=details).status_code == 200
+    seen = len(audit_events(db))
+    response = client.get(url)
+    assert response.status_code == 200 and "Test Patient" not in response.text
+    db.expire_all()
+    assert [e.event_type for e in audit_events(db)[seen:]] == ["report.viewed"]
+    regions = client.get("/scans/atlas-regions")
+    assert (regions.status_code, regions.content[:2]) == (200, b"\x1f\x8b")
+
+
+# ---------------------------------------------------------------- who may
+
+
+def test_a_researcher_reads_the_report_but_cannot_review_it(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    user.role = UserRole.RESEARCHER  # admins too: tests/test_permissions.py
+    db.commit()
+    assert report(client, scan)["review"]["can_review"] is False
+    assert client.get(f"/scans/{scan.id}/report/trail").status_code == 403
+    assert client.get("/scans/atlas-regions").status_code == 403
+    assert edit(client, scan, "The outline is smooth.").status_code == 403
+    assert approve(client, scan).status_code == 403
+
+
+def test_nobody_else_reaches_a_report(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    add_user(db, "other@example.com")
+    login = {"email": "other@example.com", "password": PASSWORD}
+    assert client.post("/auth/login", json=login).status_code == 200
+    body = {"section": "findings", "index": 0, "text": "The outline is smooth.", "version": "0.0"}
+    for response in (
+        client.get(f"/scans/{scan.id}/report/trail"),
+        client.post(f"/scans/{scan.id}/report/edits", json=body),
+        approve(client, scan, "0.0"),
+    ):
+        assert (response.status_code, response.json()["detail"]) == (404, SCAN_NOT_FOUND)
+
+
+def test_a_damaged_edit_is_never_hidden(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    """The AI's sentence must not come back as if nobody had changed it."""
+    scan = reported(client, db, store, user)
+    edit(client, scan, "The outline is smooth.")
+    db.execute(text("UPDATE report_edits SET sealed = 'damaged'"))
+    db.commit()
+    assert client.get(f"/scans/{scan.id}/report").status_code == 500
+    assert client.get(f"/scans/{scan.id}/report/pdf").status_code == 500
+
+
+# ---------------------------------------------------------------- export, deletion, counts
+
+
+def test_edits_and_approvals_are_exported_counted_and_deleted(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    outbox: Outbox,
+) -> None:
+    scan = reported(client, db, store, user)
+    edit(client, scan, "The outline is smooth.")
+    edit(client, scan, WRONG_SIDE, confirm=True)
+    edit(client, scan, None, index=1)
+    approve(client, scan)
+
+    printed: list[str] = []
+    status = run(
+        ["review-stats"],
+        session_factory=lambda: nullcontext(db),
+        mailer=outbox,
+        origin="http://localhost:3000",
+        out=printed.append,
+    )
+    assert status == 0
+    assert "sentences changed: 2" in printed and "edits: 3" in printed
+    assert "edits saved after a warning: 1" in printed
+    assert "edits that removed a sentence: 1" in printed
+    assert "reports approved now: 1" in printed
+
+    exported = client.post("/auth/me/export", json={"password": PASSWORD})
+    assert exported.status_code == 200
+    archive = ZipFile(BytesIO(exported.content))
+    name = next(n for n in archive.namelist() if n.endswith("report_review.json"))
+    rows = json.loads(archive.read(name))
+    assert [e["new"] for e in rows["edits"]] == ["The outline is smooth.", WRONG_SIDE, None]
+    assert rows["approvals"][0]["name"] == NAME
+
+    assert client.delete(f"/scans/{scan.id}").status_code == 204
+    db.expire_all()
+    assert db.scalars(select(ReportEditRecord)).all() == []
+    assert db.scalars(select(ReportApprovalRecord)).all() == []

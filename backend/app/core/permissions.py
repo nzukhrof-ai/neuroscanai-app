@@ -25,6 +25,8 @@ class Action(StrEnum):
     CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF
+    VIEW_REPORT_TRAIL = "view_report_trail"  # how the report was made and checked (D211)
+    REVIEW_REPORT = "review_report"  # edit and approve one's own report (D212)
     VIEW_PATIENT_DETAILS = "view_patient_details"  # of one's own scan (D207)
     CHANGE_PATIENT_DETAILS = "change_patient_details"  # add, change, delete
     EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
@@ -35,7 +37,7 @@ class Action(StrEnum):
 
 _ALL_ROLES = frozenset(UserRole)
 
-# Today every role may do everything with its own scans. Tiers will narrow this table.
+# Every role may do almost everything with its own scans. Tiers will narrow this table.
 _RULES: dict[Action, frozenset[UserRole]] = {
     Action.UPLOAD_SCAN: _ALL_ROLES,
     Action.VIEW_SCAN: _ALL_ROLES,
@@ -44,6 +46,9 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.CREATE_REPORT: _ALL_ROLES,
     Action.VIEW_REPORT: _ALL_ROLES,
     Action.DOWNLOAD_REPORT: _ALL_ROLES,
+    # A report "reviewed and approved" must have been read by a clinician (owner's answer, D212).
+    Action.VIEW_REPORT_TRAIL: frozenset({UserRole.CLINICIAN}),
+    Action.REVIEW_REPORT: frozenset({UserRole.CLINICIAN}),
     Action.VIEW_PATIENT_DETAILS: _ALL_ROLES,
     Action.CHANGE_PATIENT_DETAILS: _ALL_ROLES,
     Action.EXPORT_DATA: _ALL_ROLES,

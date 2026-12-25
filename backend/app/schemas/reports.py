@@ -5,6 +5,7 @@ from datetime import UTC, datetime, tzinfo
 
 from pydantic import BaseModel
 
+from app.core.local_time import moment_text
 from app.inference.contract import FactsCard, Hemisphere
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus, Scan
@@ -17,6 +18,13 @@ from app.reports.contract import (
 )
 from app.reports.layout import ReportDocument, report_document
 from app.reports.registry import checker_is_mock, writer_is_mock
+from app.reports.review import (
+    NOT_REVIEWED,
+    CurrentSentence,
+    Review,
+    Section,
+    current_sentences,
+)
 from app.reports.wording import ShownCheck, shown_check
 from app.schemas.scans import (
     DISCLAIMER,
@@ -30,6 +38,7 @@ from app.schemas.scans import (
     t2_warning,
     test_banner,
     uncertain_reason,
+    uncertain_type_line,
 )
 from app.services.reports import OpenedReport
 from app.worker.report_job import ReportError
@@ -74,10 +83,31 @@ class ShownChecks(BaseModel):
     impression: list[ShownCheck]
 
 
+class RemovedSentence(BaseModel):
+    """A sentence the clinician took out; it can be put back."""
+
+    section: Section
+    index: int
+    text: str
+
+
+class ReviewOut(BaseModel):
+    """What the clinician did with the report (D212, D213)."""
+
+    status: str  # beside the title, on the page and in the PDF
+    approved: bool
+    changed: int  # sentences that no longer read as the AI wrote them
+    can_review: bool  # may open the trail, edit and approve
+    version: str  # sent back with an edit or an approval
+    suggested_name: str | None  # the name on this user's last approval
+    removed: list[RemovedSentence]
+
+
 class ReportOut(BaseModel):
     """`checks` is what the checker stored, `shown` what the page and the PDF write about it.
-    `document` is the report as shown. `report`, `checks`, `shown`, `document`, `writer` and
-    `checker` are null until the status is done."""
+    Both, like `report`, are the AI's own text; `document` is the report as shown, with the
+    clinician's edits (D212). `report`, `checks`, `shown`, `document`, `review`,
+    `writer` and `checker` are null until the status is done."""
 
     status: ReportStatus
     error: str | None
@@ -94,6 +124,8 @@ class ReportOut(BaseModel):
     test_model: str | None
     test_banner: str | None  # while the checker is a stand-in
     document: ReportDocument | None  # the sections as shown (app/reports/layout.py)
+    review: ReviewOut | None
+    type_line: str | None  # best guess and runner-up of an uncertain result (D215)
     t2_warning: str | None  # a 3D study with an empty T2, or without one (D184)
     uncertain: str | None
     uncertain_reason: str | None  # when it is not a low confidence (D187)
@@ -137,8 +169,31 @@ def _shown(content: StoredReport) -> ShownChecks:
     )
 
 
-def _contradicted_warning(checks: Checks) -> str | None:
-    statuses = [check.status for check in (*checks.findings, *checks.impression)]
+def review_status(review: Review, zone: tzinfo) -> str:
+    if review.approval is None:
+        return NOT_REVIEWED
+    at = moment_text(review.approval.at, zone)
+    return f"Reviewed and approved by {review.approval.name} on {at}"
+
+
+def _review_out(review: Review, sentences: list[CurrentSentence], zone: tzinfo) -> ReviewOut:
+    return ReviewOut(
+        status=review_status(review, zone),
+        approved=review.approval is not None,
+        changed=sum(s.changed for s in sentences),
+        can_review=review.can_review,
+        version=review.version,
+        suggested_name=review.suggested_name,
+        removed=[
+            RemovedSentence(section=s.section, index=s.index, text=s.original)
+            for s in sentences
+            if s.text is None
+        ],
+    )
+
+
+def _contradicted_warning(sentences: list[CurrentSentence]) -> str | None:
+    statuses = [s.check.status for s in sentences if s.check is not None]
     wrong = statuses.count(SentenceStatus.CONTRADICTED)
     if wrong == 0:
         return None
@@ -169,6 +224,8 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         test_model=None,
         test_banner=test_banner(opened.content.checker if opened.content else None),
         document=None,
+        review=None,
+        type_line=uncertain_type_line(analysis),
         t2_warning=t2_warning(scan),
         uncertain=UNCERTAIN_NOTICE if is_uncertain(facts) else None,
         uncertain_reason=uncertain_reason(analysis) if is_uncertain(facts) else None,
@@ -182,20 +239,22 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         out.checks = content.checks
         out.writer = ModelOut(name=writer, mock=writer_is_mock(writer))
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
-        shown = out.shown = _shown(content)
+        out.shown = _shown(content)
+        sentences = current_sentences(content, opened.review.edits)
+        out.review = _review_out(opened.review, sentences, zone)
         out.document = report_document(
             scan,
-            findings=(content.report.findings, shown.findings),
-            impression=(content.report.impression, shown.impression),
+            sentences=sentences,
             location_reason=_location_reason(facts, scan),
             finished_at=record.finished_at,
             zone=zone,
             patient=opened.patient,
             patient_unreadable=opened.patient_unreadable,
+            approved=out.review.approved,
         )
         if out.checker.mock:
             out.checker_notice = EARLIER_CHECKER_NOTICE
-        out.contradicted = _contradicted_warning(content.checks)
+        out.contradicted = _contradicted_warning(sentences)
         out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
         out.fallback = FALLBACK_NOTICE if content.fallback else None
     out.test_model = _test_model_notice(

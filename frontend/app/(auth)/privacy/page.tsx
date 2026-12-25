@@ -83,12 +83,17 @@ export default function PrivacyPage() {
           patient ID is also shown in your History. You can change or empty them on the report page,
           and they are deleted with the scan.
         </p>
+        <p>
+          Changes you make to a report, and the name you enter when you approve one, are stored encrypted
+          and deleted with the scan too. The original AI text is kept beside your changes.
+        </p>
       </Section>
 
       <Section title="Security log">
         <p>
           Sign-ins, failed sign-ins, password and two-factor changes, uploads, analyses, report views,
-          when patient details are added, viewed, changed or deleted (never what they say), downloads, deletions and administrator actions are recorded with the time and, for
+          when patient details are added, viewed, changed or deleted (never what they say),
+          when a report is edited or approved (never the text or the name), downloads, deletions and administrator actions are recorded with the time and, for
           sign-in events, the network (IP) address. The log helps find misuse. It cannot be changed,
           and it is kept after an account is deleted. It then names the account only by a random number that
           leads to nothing. It never holds passwords, codes, scan content

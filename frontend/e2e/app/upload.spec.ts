@@ -268,6 +268,8 @@ test("patient details inside a .zip are found too; when saving fails, the scan i
   consoleErrors,
 }) => {
   api.signIn();
+  // The fake has no image for this scan: a finished one would ask for it and get two 404s.
+  api.scan.status = "queued";
   api.refusePatient = { status: 429, detail: "Too many changes." };
   await open(page);
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();

@@ -92,6 +92,7 @@ def build_report(
             fallback=written.fallback,
             writer_details=written.details,
             raw_draft=_checked(raw, found[count:]) if raw else None,
+            passages=list(written.passages),
         )
     except ValueError as exc:
         raise InvalidReportError("the checks do not fit the report") from exc

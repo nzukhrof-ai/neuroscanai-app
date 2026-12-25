@@ -77,6 +77,7 @@ from app.reports.contract import (
     SourceDetail,
     WriterDetails,
 )
+from app.reports.excerpts import retrieved
 from app.reports.interfaces import ReportWriter, WrittenReport
 from app.reports.mock import (
     SPECIALIST,
@@ -418,7 +419,10 @@ class LlmReportWriter(ReportWriter):
         for kind in draft.dropped:
             logger.info("report writer dropped: %s", kind)
         return WrittenReport(
-            draft.report, details=self._details(draft.seed), raw_draft=draft.record()
+            draft.report,
+            details=self._details(draft.seed),
+            raw_draft=draft.record(),
+            passages=retrieved(draft.passages, draft.report.background),
         )
 
     def draft(self, facts: FactsCard) -> Draft:
@@ -472,7 +476,11 @@ class LlmReportWriter(ReportWriter):
                 item.reason = item.reason or NOT_USED
             raw = draft.record()
         return WrittenReport(
-            written.report, fallback=reason, details=self._details(None), raw_draft=raw
+            written.report,
+            fallback=reason,
+            details=self._details(None),
+            raw_draft=raw,
+            passages=retrieved(draft.passages, []) if draft is not None else (),
         )
 
     def _details(self, seed: int | None) -> WriterDetails:

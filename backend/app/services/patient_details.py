@@ -24,6 +24,7 @@ from app.core.rate_limit import Limit, RateLimiter
 from app.models import PatientDetailsRecord, Scan, User
 from app.schemas.patient_details import PatientDetails
 from app.services.audit import AuditEvent, record_event
+from app.services.review_store import end_approvals_of_scan
 from app.services.scans import ScanNotFoundError, get_own_scan
 
 logger = logging.getLogger(__name__)
@@ -177,6 +178,8 @@ def save_own(
             actor_user_id=user.id,
             details={"scan_id": str(scan_id), "fields": ", ".join(fields)},
         )
+        # They are printed on the approved report, so it has to be approved again (D213).
+        end_approvals_of_scan(db, user, scan_id, because="patient_details")
     db.commit()
     return details
 
@@ -193,6 +196,7 @@ def _delete(db: Session, user: User, record: PatientDetailsRecord | None) -> Non
         actor_user_id=user.id,
         details={"scan_id": str(scan_id)},
     )
+    end_approvals_of_scan(db, user, scan_id, because="patient_details")
 
 
 def delete_own(db: Session, limiter: RateLimiter, *, user: User, scan_id: uuid.UUID) -> None:

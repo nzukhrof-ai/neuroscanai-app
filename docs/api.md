@@ -131,6 +131,7 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 | `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, device, times, raw numbers; null for a test model, D179), `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
 | `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF. Both have the patient details in the header |
+| `.../report_review.json` | your edits (old and new sentence, warnings) and approvals with the name you entered, if any (D212, D213) |
 | `.../patient_details.json` | the patient details of this scan, if any: `{"note", "patient_details"}`. The note says that they identify a person (D209) |
 
 `orientation` is `{"known", "note"}`, `mri_sequence` is `{"label", "known", "note"}`; `known` is always false for the sequence (D94).
@@ -680,8 +681,39 @@ report the app refused, or the reference library missing or not matching) and th
 used instead, never with the deliberate mistake (D163, D165). The stored report keeps the reason and the writer details
 (language model, embedding model, prompt fingerprint, seed); `test_model` then does not name the report text.
 
+`document` has the clinician's edits (D212); `report`, `checks` and `shown` stay the AI's own text. Each sentence there has `place`
+(`{"section", "index"}`, its place in the stored report; null for a fixed line) and `edited`. `type_line` is set for an uncertain result with calibrated
+percentages: best guess and runner-up, ending with the words of `uncertain` (D215); show it instead of `uncertain`.
+`review` (null until done): `status` ("AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>"), `approved`, `changed` (sentences),
+`can_review`, `version` (send it back with an edit or approval), `suggested_name`, `removed` (`[{"section", "index", "text"}]`).
+
 404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
 report is in the audit log (`report.viewed`); polling an unfinished one is not.
+
+### `GET /scans/{id}/report/trail`
+How a finished report was made (D211), only for the owner of the scan with the clinician role. Takes `?tz=`. Six parts: `facts`, `passages`, `draft`,
+`safety_filter`, `check`, `final` (fields: `backend/app/schemas/trail.py`). Every text is ready to show and names no model or tool. A `note` says why a
+part is empty, for example "Not recorded for reports made before 25 December 2026." In `check`, `atlas_labels` are the values of the named place in the
+region map. Audited as `report.viewed`. No patient details. 403 for other roles, 404, 409 `The report is not finished.`, 500 as above.
+
+### `GET /scans/atlas-regions`
+The region map (NIfTI, .nii.gz, SRI24 space, CC BY-SA), the same for every scan. Clinician role.
+
+### `POST /scans/{id}/report/edits`
+Body: `{"section": "findings | impression", "index", "text", "version", "confirm": false}`. Changes one sentence; `text` null removes it. The new sentence goes
+through the location and size check first. 200 `{"saved", "warnings"}`: with a warning and `confirm` false nothing is saved; send the same again with
+`confirm` true to save anyway. Saving ends an approval. The AI's text is never changed (D212). Audited as `report.edited`.
+
+| Status | Detail |
+|---|---|
+| 404 | `Scan not found.`; `There is no report for this scan.`; `There is no such sentence in this report.` |
+| 409 | `The report changed in another window. Reload the page.`; `Findings and impression each keep at least one sentence.`; not finished |
+| 422 | `text` is not one printable sentence of at most 500 characters (the value is never repeated); `The sentence was not changed.` |
+| 429 | over 300 edits an hour per account |
+
+### `POST /scans/{id}/report/approval`
+Body: `{"name", "version"}`. 204. Approves the report as it was shown (D213); again changes nothing. 409 when it changed since. An edit or a change of the
+patient details ends the approval. Audited as `report.approved`; its end as `report.approval_removed` with `because`. 429 over 60 an hour.
 
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each

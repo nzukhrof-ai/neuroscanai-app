@@ -73,6 +73,10 @@ class AuditEvent(StrEnum):
     REPORT_FINISHED = "report.finished"  # done or failed, with a fixed error code
     REPORT_VIEWED = "report.viewed"
     REPORT_DOWNLOADED = "report.downloaded"  # the PDF, which leaves the app
+    # Edits and approvals (D212, D213): ids and counts only, never a sentence or a name.
+    REPORT_EDITED = "report.edited"
+    REPORT_APPROVED = "report.approved"
+    REPORT_APPROVAL_REMOVED = "report.approval_removed"
     # Patient details (D207): the names of the fields at most, never their values.
     PATIENT_DETAILS_ADDED = "patient.details_added"
     PATIENT_DETAILS_VIEWED = "patient.details_viewed"

@@ -1235,6 +1235,23 @@ The note about the green mark stays under Impression. Background and sources are
 4. **Letters:** the form takes only letters the PDF can print (Latin with accents, Greek, Cyrillic) and says so, instead of printing codes. Urdu needs another font
    and right-to-left text, as a later improvement. Suggested: yes.
 
+## Phase 3 - Report trail, review and approval (Block C, 2026-12-25)
+
+Built on branch `phase3-report-c`, no pull request yet. Decisions D211 to D216.
+
+1. [x] **Flaky browser test** `upload.spec.ts` fixed: the fake scan stays queued, so its results page no longer asks for an image that is not there (D216).
+2. [x] **Report trail**: excerpts of the reference passages are stored with each new report; `GET /scans/{id}/report/trail`; the tab with six steps and the
+   evidence slice.
+3. [x] **Review and approval**: migration 0012, edits with a second check and warnings, approval line on page and PDF, audit, export, `review-stats`.
+4. [x] **Uncertain results**: best guess and runner-up also on the report page and the PDF.
+5. [ ] **On the GPU laptop** (needs the real models and the language model): one real 3D and one real 2D report. Look at the trail: passages with excerpts, the
+   first draft, the filter, and the evidence slice of a real location sentence. Reports written before this block show "Not recorded" for the passages.
+
+Before using it: `uv run alembic upgrade head` (0011 and 0012), then restart the API and the worker. The demo account needs the clinician role:
+`uv run python -m app.cli set-role --email <address> --role clinician`.
+
+Numbers for the thesis: `uv run python -m app.cli review-stats`.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

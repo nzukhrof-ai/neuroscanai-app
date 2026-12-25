@@ -6,15 +6,11 @@ read or change them. No reply or log line of an error repeats a value.
 
 import logging
 import uuid
-from collections.abc import Callable, Coroutine
-from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentSessionDep, DbDep, LimiterDep, PatientVaultDep
+from app.api.quiet import quiet_route
 from app.api.scans import SCAN_NOT_FOUND
 from app.core.crypto import DecryptionError
 from app.schemas.patient_details import FIELD_ERRORS, NOT_VALID, PatientDetails
@@ -25,29 +21,11 @@ logger = logging.getLogger(__name__)
 
 UNREADABLE = "The stored patient details could not be read. Enter them again."
 
-
-class _QuietRoute(APIRoute):
-    """FastAPI's own reply to a refused body repeats the values that were sent. This one names the
-    field and says what is allowed."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def quiet(request: Request) -> Response:
-            try:
-                return await handler(request)
-            except RequestValidationError as exc:
-                names = [str(error["loc"][-1]) for error in exc.errors() if error["loc"]]
-                fields = [name for name in FIELD_ERRORS if name in names]
-                detail: object = [
-                    {"loc": ["body", name], "msg": FIELD_ERRORS[name]} for name in fields
-                ]
-            return JSONResponse({"detail": detail or NOT_VALID}, status_code=422)
-
-        return quiet
-
-
-router = APIRouter(prefix="/scans", tags=["patient details"], route_class=_QuietRoute)
+router = APIRouter(
+    prefix="/scans",
+    tags=["patient details"],
+    route_class=quiet_route(FIELD_ERRORS, NOT_VALID),
+)
 
 
 @router.get(

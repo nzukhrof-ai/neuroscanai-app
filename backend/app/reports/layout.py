@@ -6,14 +6,14 @@ written by the app from the upload: it is not checked and has no status. Compari
 sources are not part of the shown report; background and sources stay stored with it.
 """
 
-from collections.abc import Sequence
 from datetime import datetime, tzinfo
 
 from pydantic import BaseModel
 
 from app.core.local_time import moment_text
 from app.models import InputType, Scan, T2State
-from app.reports.wording import ShownCheck
+from app.reports.review import CurrentSentence, Section
+from app.reports.wording import ShownCheck, shown_check
 from app.schemas.patient_details import PatientDetails
 from app.schemas.scans import t2_warning
 
@@ -35,6 +35,7 @@ CLOSING_SENTENCES = frozenset(
 
 LIMITATION_2D = "Side and region cannot be determined from a single 2D image."
 LIMITATION_AI = "This is an AI-generated draft for decision support."
+LIMITATION_APPROVED = "This report was drafted by AI for decision support."  # approved (D213)
 
 _T1C = "post-contrast T1 (T1C)"
 
@@ -44,9 +45,18 @@ class HeaderField(BaseModel):
     value: str
 
 
+class SentencePlace(BaseModel):
+    """Where a sentence is in the stored report; an edit names it by this."""
+
+    section: Section
+    index: int
+
+
 class ShownSentence(BaseModel):
     text: str
     check: ShownCheck | None  # null: a fixed line of the app, which is not checked
+    place: SentencePlace | None = None  # null: a fixed line of the app, which cannot be edited
+    edited: bool = False  # the clinician's words, not the AI's (D212)
 
 
 class ReportDocument(BaseModel):
@@ -95,13 +105,13 @@ def technique(scan: Scan) -> list[str]:
     ]
 
 
-def limitations(scan: Scan, location_reason: str | None) -> list[str]:
+def limitations(scan: Scan, location_reason: str | None, *, approved: bool = False) -> list[str]:
     """`location_reason`: why the report names no side or region, when that is not the 2D image."""
     lines = [
         LIMITATION_2D if scan.input_type is InputType.IMAGE_2D else None,
         t2_warning(scan),
         location_reason,
-        LIMITATION_AI,
+        LIMITATION_APPROVED if approved else LIMITATION_AI,
     ]
     return [line for line in lines if line]
 
@@ -132,20 +142,33 @@ def _header(
     ]
 
 
-def _lines(sentences: Sequence[str], checks: Sequence[ShownCheck]) -> list[ShownSentence]:
-    return [ShownSentence(text=s, check=c) for s, c in zip(sentences, checks, strict=True)]
+def _shown(sentences: list[CurrentSentence], section: Section) -> list[ShownSentence]:
+    """Without the app's old closing lines and without what the clinician removed."""
+    return [
+        ShownSentence(
+            text=s.text,
+            check=shown_check(s.text, s.check),
+            place=SentencePlace(section=s.section, index=s.index),
+            edited=s.changed,
+        )
+        for s in sentences
+        if s.section == section
+        and s.text is not None
+        and s.check is not None
+        and s.original not in CLOSING_SENTENCES
+    ]
 
 
 def report_document(
     scan: Scan,
     *,
-    findings: tuple[Sequence[str], Sequence[ShownCheck]],
-    impression: tuple[Sequence[str], Sequence[ShownCheck]],
+    sentences: list[CurrentSentence],
     location_reason: str | None,
     finished_at: datetime | None,
     zone: tzinfo,
     patient: PatientDetails | None = None,
     patient_unreadable: bool = False,
+    approved: bool = False,
 ) -> ReportDocument:
     """`patient` comes in only here, when the report is shown: writing and checking it never have
     it (D207)."""
@@ -157,7 +180,7 @@ def report_document(
         examination=examination(scan),
         technique=technique(scan),
         indication=patient.indication or (UNREADABLE if patient_unreadable else NOT_PROVIDED),
-        findings=_lines(*findings),
-        impression=[*(s for s in _lines(*impression) if s.text not in CLOSING_SENTENCES), closing],
-        limitations=limitations(scan, location_reason),
+        findings=_shown(sentences, "findings"),
+        impression=[*_shown(sentences, "impression"), closing],
+        limitations=limitations(scan, location_reason, approved=approved),
     )

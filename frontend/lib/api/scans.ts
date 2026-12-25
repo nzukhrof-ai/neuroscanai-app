@@ -196,6 +196,122 @@ export interface ReportText {
 export interface ShownSentence {
   text: string;
   check: ShownCheck | null;
+  /** Its place in the stored report, sent back with an edit; null for a fixed line of the app. */
+  place: SentencePlace | null;
+  /** The clinician's words, not the AI's (D212). */
+  edited: boolean;
+}
+
+export type ReportPart = "findings" | "impression";
+
+export interface SentencePlace {
+  section: ReportPart;
+  index: number;
+}
+
+/** What the clinician did with the report (D212, D213). */
+export interface ReportReview {
+  /** "AI draft, not yet reviewed" or who approved it and when; the same as on the PDF. */
+  status: string;
+  approved: boolean;
+  /** Sentences that no longer read as the AI wrote them. */
+  changed: number;
+  /** May open the trail, edit and approve: the owner of the scan with the clinician role. */
+  can_review: boolean;
+  /** Sent back with an edit or an approval, so nobody changes a report they are not looking at. */
+  version: string;
+  suggested_name: string | null;
+  removed: (SentencePlace & { text: string })[];
+}
+
+export interface SentenceEdit extends SentencePlace {
+  /** Null removes the sentence. */
+  text: string | null;
+  version: string;
+  /** "Save anyway", after a warning. */
+  confirm: boolean;
+}
+
+/** `saved` false: nothing was stored, because the warnings were not confirmed yet. */
+export interface EditAnswer {
+  saved: boolean;
+  warnings: string[];
+}
+
+interface Fact {
+  label: string;
+  value: string;
+}
+
+export interface TrailClaim {
+  /** The words in the sentence. */
+  quote: string;
+  said: string;
+  status: SentenceStatus;
+  label: string;
+  measured: string[];
+  /** Values of the named place in the region map; empty when there is nothing to colour. */
+  atlas_labels: number[];
+}
+
+export interface TrailSentence {
+  section: ReportPart;
+  text: string;
+  status: SentenceStatus;
+  label: string;
+  reason: string | null;
+  claims: TrailClaim[];
+}
+
+export interface TrailEdit {
+  number: number;
+  at: string;
+  by: string;
+  section: ReportPart;
+  old: string | null;
+  new: string | null;
+  status_before: string;
+  status_after: string;
+  warnings: string[];
+}
+
+/** GET /scans/{id}/report/trail (D211). Every text is ready to show and names no model. */
+export interface ReportTrail {
+  facts: { note: string; given: Fact[]; also_measured: Fact[] };
+  passages: {
+    note: string | null;
+    passages: {
+      title: string;
+      year: number;
+      page: number;
+      excerpt: string | null;
+      /** The background sentences taken from it; empty: not used. */
+      used_for: string[];
+    }[];
+  };
+  draft: {
+    note: string | null;
+    sentences: { section: ReportPart | "background"; text: string }[];
+    reply: string | null;
+  };
+  safety_filter: {
+    note: string | null;
+    removed: { section: ReportPart | "background"; text: string; reason: string }[];
+  };
+  check: { note: string | null; sentences: TrailSentence[] };
+  final: {
+    status: string;
+    sentences: {
+      section: ReportPart;
+      /** Null: removed by the clinician. */
+      text: string | null;
+      /** The AI's sentence, only when it was changed or removed. */
+      original: string | null;
+      status: SentenceStatus | null;
+      label: string | null;
+    }[];
+    history: TrailEdit[];
+  };
 }
 
 /** The report as the page and the PDF show it, in this order (D205). */
@@ -230,6 +346,9 @@ export interface ScanReport {
   test_banner: string | null;
   /** Null until the status is done. */
   document: ReportSections | null;
+  review: ReportReview | null;
+  /** Best guess and runner-up of an uncertain result, ending with the words of `uncertain` (D215). */
+  type_line: string | null;
   /** Set when the study was analysed with an empty T2, or without one (D184). */
   t2_warning: string | null;
   uncertain: string | null;
@@ -425,6 +544,30 @@ export function scansApi(client: ApiClient = apiClient()) {
       ).data,
     reportPdf: async (id: string) =>
       client.download(`${scanPath(id)}/report/pdf${timeZoneQuery()}`),
+    trail: async (id: string, signal?: AbortSignal) =>
+      (
+        await client.request<ReportTrail>(
+          "GET",
+          `${scanPath(id)}/report/trail${timeZoneQuery()}`,
+          { signal },
+        )
+      ).data,
+    editReport: async (id: string, edit: SentenceEdit) =>
+      (
+        await client.request<EditAnswer>(
+          "POST",
+          `${scanPath(id)}/report/edits`,
+          { body: edit },
+        )
+      ).data,
+    approveReport: async (id: string, name: string, version: string) => {
+      await client.request<void>("POST", `${scanPath(id)}/report/approval`, {
+        body: { name, version },
+      });
+    },
+    /** The brain region map (NIfTI, .nii.gz), the same for every scan. */
+    atlasRegions: async (signal?: AbortSignal) =>
+      client.download("/scans/atlas-regions", signal),
     /** NIfTI (.nii.gz) on the image's grid. Real 3D results: 1 tumor core, 2 edema; others: 1 tumor. */
     mask: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/mask`, signal),

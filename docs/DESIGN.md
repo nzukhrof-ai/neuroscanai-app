@@ -51,6 +51,11 @@ Key screens
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
+- Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF.
+- Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
+  draft, safety filter, location and size check, final report. Steps are named by what they do. No model or tool name ever appears on a clinical page.
+  Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in the light accent blue.
+- Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway".
 - Patient details (D207): one form of seven optional fields, on the upload page above the upload button and in "Edit patient details" on the
   report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only, the Dashboard nothing (D208).
 - Uncertain results: amber banner "Uncertain — specialist review recommended".

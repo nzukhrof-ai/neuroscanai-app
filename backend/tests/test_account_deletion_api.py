@@ -73,7 +73,23 @@ def rows(db: Session) -> dict[str, int]:
 
 def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     """Something in every table that can point to a user."""
-    ask_and_write(client, db, store, scan_with_card(db, store, user))
+    scan = scan_with_card(db, store, user)
+    ask_and_write(client, db, store, scan)
+    report = f"/scans/{scan.id}/report"
+    edit = {
+        "section": "findings",
+        "index": 0,
+        "text": "A made-up sentence.",
+        "version": client.get(report).json()["review"]["version"],
+        "confirm": True,
+    }
+    edited = client.post(f"{report}/edits", json=edit)
+    assert edited.status_code == 200, edited.text
+    version = client.get(report).json()["review"]["version"]
+    approved = client.post(
+        f"{report}/approval", json={"name": "Dr. Example Reviewer", "version": version}
+    )
+    assert approved.status_code == 204, approved.text
     named = finished_scan(db, store, user)
     saved = client.put(f"/scans/{named.id}/patient-details", json={"name": "Test Patient 001"})
     assert saved.status_code == 200, saved.text
