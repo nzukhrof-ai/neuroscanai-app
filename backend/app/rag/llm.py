@@ -224,3 +224,8 @@ class LocalOllama:
                 "stream": False,
             },
         )
+
+    def release(self, model: str) -> None:
+        """Take the model out of memory now (D196): keep_alive 0, without a prompt."""
+        check_local_model(model)
+        self._post("/api/generate", {"model": model, "keep_alive": 0, "stream": False})

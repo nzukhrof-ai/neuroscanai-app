@@ -110,11 +110,15 @@ def main() -> None:
         settings.cls2d_crop_model_dir,
     )
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
-    three_d = Study3dService(settings.seg3d_model_dir, settings.cls3d_model_dir)
-    logger.info("3D models: loaded with the first 3D study (%s)", ANALYZER_FOR[InputType.VOLUME_3D])
     # One writer for every report; the library opens with the first report (reports/registry.py).
     writer = make_writer(settings)
     logger.info("report writer: %s", writer.name)
+    three_d = Study3dService(
+        settings.seg3d_model_dir,
+        settings.cls3d_model_dir,
+        before_study=writer.release if isinstance(writer, LlmReportWriter) else None,
+    )
+    logger.info("3D models: loaded with the first 3D study (%s)", ANALYZER_FOR[InputType.VOLUME_3D])
     if isinstance(writer, LlmReportWriter):
         # Load the local model once, in the background, so scans are not held up (D168).
         threading.Thread(target=writer.warm, name="warm-report-model", daemon=True).start()

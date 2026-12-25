@@ -207,6 +207,19 @@ def test_warm_loads_the_model_with_the_given_context_and_keeps_it() -> None:  # 
     assert len(sent) == 1  # a cloud model is refused before anything is sent
 
 
+def test_release_takes_the_model_out_of_memory() -> None:  # D196
+    sent: list[tuple[str, dict]] = []  # type: ignore[type-arg]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        return httpx2.Response(200, json={"done": True})
+
+    _client(handler).release("llama3.1:8b")
+    assert sent == [
+        ("/api/generate", {"model": "llama3.1:8b", "keep_alive": 0, "stream": False}),
+    ]
+
+
 @pytest.mark.parametrize(
     ("response", "words"),
     [

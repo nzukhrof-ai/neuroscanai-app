@@ -535,6 +535,12 @@ class Warmable(FakeModel):
         super().__init__()
         self.error = error
         self.warmed: list[tuple[str, dict[str, Any]]] = []
+        self.released: list[str] = []
+
+    def release(self, model: str) -> None:
+        self.released.append(model)
+        if self.error:
+            raise self.error
 
     def warm(self, model: str, options: Mapping[str, Any]) -> None:
         self.warmed.append((model, dict(options)))
@@ -548,6 +554,14 @@ def test_warm_loads_the_model_with_the_reports_context_size() -> None:
     assert model.warmed == [("llama3.1:8b", {"num_ctx": 4096})]  # the same num_ctx as a report
     assert writer(Warmable(LlmUnavailableError("down"))).warm() is False  # logged, no crash
     assert writer(FakeModel()).warm() is False  # a client that cannot warm
+
+
+def test_release_unloads_the_report_model_and_never_raises() -> None:  # D196
+    model = Warmable()
+    writer(model).release()
+    assert model.released == ["llama3.1:8b"]
+    writer(Warmable(LlmUnavailableError("down"))).release()  # logged, no crash
+    writer(FakeModel()).release()  # a client that cannot release
 
 
 # ------------------------------------------------------------------ D169 (qualifiers, generalising)

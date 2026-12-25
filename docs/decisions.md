@@ -2581,3 +2581,17 @@ D183 are shown, and the texts of D171, D177 and D192).
 - A folder in one box: the DICOM files of one series, or the NIfTI file whose name fits. When none or several fit, a list of the folder's scans to
   pick from. Hidden files, tables, notes and pictures are ignored.
 - DICOM files have no telling names. When their folders do (`T1C/`, `T2/`), those are used.
+
+**D195. The model processes get a placeholder user name** (2026-12-25; fixes D178 on Windows).
+- The worker starts them with a small environment without secrets. MONAI asks for the user name when it is imported, and Windows takes it from
+  `USERNAME`. Without it the 3D process ended while starting, so every 3D study failed with "The analysis model is not available on this
+  server". The six cases of D182 did not show it: they ran outside the worker.
+- `USERNAME` is now always `inference`, never the real name. A test starts the real 3D process with this environment.
+- The live scripts (`e2e/live-*.spec.ts`) run against the real models since 2026-12-25. They check the way through the app, not the tumor type of
+  a drawn head. Which side the outline is on is checked in `e2e/app`.
+**D196. The report model leaves memory before a 3D study** (2026-12-25; changes D168).
+- Measured on this laptop (16 GB): a full-size study needs up to 4.3 GB in the 3D process, and `llama3.1:8b` holds 5.4 GB. With both, a real case
+  (GLI_00000_000) failed with `analysis_failed`: Windows had no memory left to give out. Small drawn studies did pass.
+- Before each 3D study the worker asks Ollama to unload the report model (`keep_alive` 0). The next report loads it again, which takes about
+  half a minute. If Ollama does not answer, the study goes on.
+- The worker does one job at a time, so a report and a study never need the memory together.

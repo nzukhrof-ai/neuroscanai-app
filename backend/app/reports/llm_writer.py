@@ -312,6 +312,19 @@ class LlmReportWriter(ReportWriter):
         logger.info("report model loaded: %s", self._model)
         return True
 
+    def release(self) -> None:
+        """Take the model out of memory (D196): a 3D study does not fit beside it on a 16 GB
+        computer. The next report loads it again. A failure changes nothing for the study."""
+        unload = getattr(self._client, "release", None)
+        if unload is None:
+            return
+        try:
+            unload(self._model)
+        except (LlmUnavailableError, NotLocalError) as exc:
+            logger.warning("report model not released: %s", exc)
+            return
+        logger.info("report model released: %s", self._model)
+
     # ------------------------------------------------------------------ writing
     def write(self, facts: FactsCard) -> WrittenReport:
         if facts.tumor_type is None:
