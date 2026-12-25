@@ -9,8 +9,16 @@ from app.core.local_time import moment_text
 from app.inference.contract import FactsCard, Hemisphere
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus, Scan
-from app.reports.contract import Checks, Report, SentenceStatus, SourceDetail
+from app.reports.contract import (
+    Checks,
+    Report,
+    SentenceCheck,
+    SentenceStatus,
+    SourceDetail,
+    StoredReport,
+)
 from app.reports.registry import checker_is_mock, writer_is_mock
+from app.reports.wording import ShownCheck, shown_check
 from app.schemas.scans import (
     DISCLAIMER,
     NO_T2_LOCATION_NOTICE,
@@ -28,8 +36,9 @@ from app.services.reports import OpenedReport
 from app.worker.report_job import ReportError
 
 VERIFIED_NOTE = (
-    "Location verified means the side, region or volume in the sentence matches the tumor outline. "
-    "It does not mean the finding is correct. "
+    "A green mark means the side, region, volume or size in the sentence matches the tumor "
+    "outline. "
+    "It does not mean that the finding, or the outline itself, is correct. "
     "A dash marks a sentence without a side, region, volume, size or midline crossing."
 )
 TEST_FAULT_NOTICE = (
@@ -52,7 +61,8 @@ def source_line(detail: SourceDetail) -> str:
     return f"Source: {detail.title}, {detail.year}, page {detail.page}."
 
 
-CONTRADICTED_HINT = 'Do not rely on what is marked "Location contradicted" below.'
+CONTRADICTED_HINT = "Do not rely on the sentences marked red below."
+EARLIER_CHECKER_NOTICE = "Checked by the earlier test checker."
 IMAGE_2D_NOTICE = "This is a single 2D image, so location cannot be verified."
 NO_CLINICAL_INFORMATION = "No clinical information was provided."
 ERROR_MESSAGES: dict[str, str] = {
@@ -72,15 +82,25 @@ class ReportRequestedOut(BaseModel):
     status: ReportStatus
 
 
+class ShownChecks(BaseModel):
+    """One entry per sentence, in the order of the report."""
+
+    findings: list[ShownCheck]
+    impression: list[ShownCheck]
+
+
 class ReportOut(BaseModel):
-    """`report`, `checks`, `writer` and `checker` are null until the status is done."""
+    """`checks` is what the checker stored, `shown` what the page and the PDF write about it.
+    `report`, `checks`, `shown`, `writer` and `checker` are null until the status is done."""
 
     status: ReportStatus
     error: str | None
     report: Report | None
     checks: Checks | None
+    shown: ShownChecks | None
     writer: ModelOut | None
     checker: ModelOut | None
+    checker_notice: str | None  # a report checked before the real checker (D203)
     contradicted: str | None
     test_fault: str | None
     fallback: str | None
@@ -135,6 +155,17 @@ def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
     return f"Made with a test model: {', '.join(mocks)}. It has no medical meaning."
 
 
+def _shown(content: StoredReport) -> ShownChecks:
+    def words(sentences: list[str], checks: list[SentenceCheck]) -> list[ShownCheck]:
+        return [shown_check(s, c) for s, c in zip(sentences, checks, strict=True)]
+
+    report, checks = content.report, content.checks
+    return ShownChecks(
+        findings=words(report.findings, checks.findings),
+        impression=words(report.impression, checks.impression),
+    )
+
+
 def _contradicted_warning(checks: Checks) -> str | None:
     statuses = [check.status for check in (*checks.findings, *checks.impression)]
     wrong = statuses.count(SentenceStatus.CONTRADICTED)
@@ -156,8 +187,10 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         error=None if code is None else ERROR_MESSAGES.get(code, GENERIC_ERROR),
         report=None,
         checks=None,
+        shown=None,
         writer=None,
         checker=None,
+        checker_notice=None,
         contradicted=None,
         test_fault=None,
         fallback=None,
@@ -179,6 +212,9 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         out.checks = content.checks
         out.writer = ModelOut(name=writer, mock=writer_is_mock(writer))
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
+        out.shown = _shown(content)
+        if out.checker.mock:
+            out.checker_notice = EARLIER_CHECKER_NOTICE
         out.contradicted = _contradicted_warning(content.checks)
         out.test_fault = TEST_FAULT_NOTICE if content.test_fault else None
         out.fallback = FALLBACK_NOTICE if content.fallback else None

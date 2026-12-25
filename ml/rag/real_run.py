@@ -9,7 +9,7 @@ Before the first card the model is loaded once, as the worker does at start-up (
 first card's time does not include loading the model; that time is recorded as `warm_seconds`.
 
 Each card goes through exactly what the worker does: `make_writer(settings)` (REPORT_WRITER must be
-rag-report-1) -> `build_report(writer, default checker, facts, mask)`. Nothing of the prompt or the
+rag-report-1) -> `build_report(writer, mock checker, facts, mask)`. Nothing of the prompt or the
 rules is changed here; the script only watches:
   - the model's raw replies (a recording wrapper around the local Ollama client),
   - the writer's drop log ("report writer dropped: <kind>", kinds only),
@@ -17,8 +17,8 @@ rules is changed here; the script only watches:
 
 Synthetic cards only (ml/rag/cards.json), no patient data. The cards are prompt cards without
 `mask_file`; the facts-card contract needs one, so a 3D tumor card gets a placeholder name (the model
-never sees it, D162) and a 2D or no-tumor card gets null (D155). The default checker is still the
-mock checker (registry.DEFAULT_CHECKER), which compares each claim with the facts card.
+never sees it, D162) and a 2D or no-tumor card gets null (D155). The checker is the
+mock checker, because these cards have no outline for the real one (D197); it compares each claim with the facts card.
 
 Writes <out>/<card>.json (raw model output: git-ignored, it may echo paper text) and, for a run
 of all cards, <out>/summary.json, which docs/b6_real_run.md is written from. <out> is
@@ -51,7 +51,8 @@ from app.rag.prompt import MAX_PROMPT_TOKENS, MODEL_OPTIONS, prompt_fingerprint 
 from app.reports.build import build_report  # noqa: E402
 from app.reports.contract import SentenceStatus  # noqa: E402
 from app.reports.llm_writer import LlmReportWriter, _sentences  # noqa: E402
-from app.reports.registry import CHECKERS, DEFAULT_CHECKER, make_writer  # noqa: E402
+from app.reports.mock import MockReportChecker  # noqa: E402
+from app.reports.registry import make_writer  # noqa: E402
 
 OUT = HERE / "real_run"
 EXPECTED_CHUNKS = 614  # the rated library (D164, A7)
@@ -138,7 +139,7 @@ def run_card(entry: dict[str, Any], writer: LlmReportWriter, rec: Recording, dro
     drops.trimmed = 0
     facts = facts_of(entry["card"])
     start = time.perf_counter()
-    stored = build_report(writer, CHECKERS[DEFAULT_CHECKER](), facts, None)
+    stored = build_report(writer, MockReportChecker(), facts, None)
     seconds = round(time.perf_counter() - start, 1)
     report, checks = stored.report, stored.checks
     wrote = model_sentences(rec.replies[-1] if rec.replies else None)
@@ -249,7 +250,7 @@ def main() -> None:
               f"contradicted {len(row['contradicted'])}", flush=True)  # fmt: skip
     result = {"summary": summary(rows), "settings": {
         "llm_model": settings.report_llm_model, "embed_model": settings.embed_model,
-        "checker": DEFAULT_CHECKER, "timeout_s": settings.report_llm_timeout_s,
+        "checker": MockReportChecker.name, "timeout_s": settings.report_llm_timeout_s,
         "num_ctx": MODEL_OPTIONS["num_ctx"], "prompt_fingerprint": prompt_fingerprint(),
         "warmed": warmed, "warm_seconds": warm_seconds, "library_chunks": count,
         "max_prompt_tokens_allowed": MAX_PROMPT_TOKENS}, "rows": [{k: v for k, v in r.items() if k != "raw_replies"}

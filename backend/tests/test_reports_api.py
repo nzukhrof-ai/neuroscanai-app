@@ -3,10 +3,13 @@ limited, audited. Real database and Redis; synthetic data only."""
 
 import json
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
+from functools import cache
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
@@ -35,7 +38,7 @@ from app.models import (
     UploadFormat,
     User,
 )
-from app.reports.contract import Checks, Report
+from app.reports.contract import SentenceCheck
 from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
@@ -51,13 +54,25 @@ from app.services import reports as report_service
 from app.services.storage import FileStore
 from app.worker import __main__ as worker_main
 from app.worker import sweep
+from app.worker.parsing.volume import nifti_gz
 from app.worker.report_job import ReportError, process_report
 from tests.conftest import ApiFactory
 from tests.helpers import PASSWORD, add_user, audit_events
-from tests.test_reports import card, disagree_card, fault_card, sound_card
+from tests.test_reports import card, cards_with_sides, disagree_card, fault_card, sound_card
 
 MASTER = bytes(range(32))
-MASK = b"synthetic mask bytes"
+
+
+@cache
+def outline(side: Hemisphere | None, shape: tuple[int, int, int] = (240, 240, 155)) -> bytes:
+    """A made-up tumor of 24.4 mL in one frontal lobe, on the atlas grid unless told otherwise."""
+    voxels = np.zeros(shape, dtype=np.uint8)
+    x = 141 if side is Hemisphere.RIGHT else 70
+    voxels[x : x + 29, 150:179, 80:109] = 1
+    return nifti_gz(voxels, np.eye(4), orientation_known=True)
+
+
+MASK = outline(Hemisphere.LEFT)
 
 
 @pytest.fixture
@@ -88,6 +103,7 @@ def finished_scan(
     facts: FactsCard | None = None,
     *,
     orientation_missing: bool = False,
+    mask: bytes | None = None,
 ) -> Scan:
     facts = facts or sound_card()
     two_d = facts.input_type is InputType.IMAGE_2D
@@ -104,7 +120,7 @@ def finished_scan(
     db.flush()
     if facts.mask_file is not None:
         with store.create(db, owner_id=user.id, scan_id=scan.id, kind=FileKind.MASK) as writer:
-            writer.write(MASK)
+            writer.write(mask or outline(facts.hemisphere))
         assert writer.stored is not None
         facts = facts.model_copy(update={"mask_file": f"masks/{writer.stored.id}.nii.gz"})
     db.add(Analysis(scan_id=scan.id, facts=facts.model_dump(mode="json"), model_name="mock-1"))
@@ -174,7 +190,7 @@ def test_from_request_to_report(
     assert len(body["checks"]["findings"]) == len(body["report"]["findings"])
     assert len(body["checks"]["impression"]) == len(body["report"]["impression"])
     assert body["writer"] == {"name": "mock-report-1", "mock": True}
-    assert body["checker"] == {"name": "mock-check-1", "mock": True}
+    assert body["checker"] == {"name": "cgvm-1", "mock": False}
     assert body["analyzer"] == {"name": "mock-1", "mock": True}
     assert body["disclaimer"] == DISCLAIMER
     assert body["verified_note"] == schemas.VERIFIED_NOTE
@@ -536,9 +552,11 @@ class RecordingChecker(MockReportChecker):
     def __init__(self) -> None:
         self.masks: list[MaskFile | None] = []
 
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
         self.masks.append(mask)
-        return super().check(report, facts, mask)
+        return super().check_sentences(sentences, facts, mask)
 
 
 def test_the_checker_gets_the_mask_path_and_can_read_the_mask(
@@ -546,13 +564,79 @@ def test_the_checker_gets_the_mask_path_and_can_read_the_mask(
 ) -> None:
     """What the real check (CGVM) needs in Phase 3, without a change to the interface."""
     checker = RecordingChecker()
-    report_id = queued(client, db, finished_scan(db, store, user))
+    report_id = queued(client, db, finished_scan(db, store, user, mask=MASK))
     process_report(db, store, report_id, writer=MockReportWriter(), checker=checker)
     (mask,) = checker.masks
     assert mask is not None
     assert mask.path.is_file()
     assert mask.path.read_bytes() != MASK  # encrypted on disk
     assert mask.read() == MASK
+
+
+def finding_statuses(client: TestClient, scan: Scan) -> dict[str, str]:
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["status"] == "done"
+    pairs = zip(body["report"]["findings"], body["checks"]["findings"], strict=True)
+    return {sentence: check["status"] for sentence, check in pairs}
+
+
+@pytest.mark.parametrize("side", [Hemisphere.LEFT, Hemisphere.RIGHT])
+def test_a_new_report_is_checked_against_the_stored_outline(
+    client: TestClient, db: Session, store: FileStore, user: User, side: Hemisphere
+) -> None:
+    sound = (c for c in cards_with_sides() if not MockReportWriter().write(c).test_fault)
+    facts = next(c for c in sound if c.hemisphere is side)
+    scan = finished_scan(db, store, user, facts)
+    ask_and_write(client, db, store, scan)
+    found = finding_statuses(client, scan)
+    assert found[f"A tumor is outlined in the {side.value} hemisphere."] == "verified"
+    assert found["It involves the frontal lobe."] == "verified"
+    assert found["The tumor core volume is 24.1 ml."] == "verified"
+
+
+def test_the_stored_outline_decides_not_the_facts_card(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(
+        db, store, user, card(hemisphere=Hemisphere.LEFT), mask=outline(Hemisphere.RIGHT)
+    )
+    ask_and_write(client, db, store, scan)
+    assert client.get(f"/scans/{scan.id}/report").json()["contradicted"] is not None
+
+
+def test_off_the_atlas_grid_and_without_a_t2_the_volume_is_still_checked(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    other_grid = outline(Hemisphere.LEFT, (200, 200, 120))
+    for mask, t2 in ((other_grid, None), (None, T2State.MISSING)):
+        scan = finished_scan(db, store, user, mask=mask)  # a card that names a side
+        scan.study_t2 = t2
+        db.commit()
+        client.post(f"/scans/{scan.id}/report")
+        record = db.scalars(
+            select(ReportRecord).where(ReportRecord.status == ReportStatus.QUEUED)
+        ).one()
+        process_report(db, store, record.id, writer=MockReportWriter())
+        found = finding_statuses(client, scan)
+        assert found["The tumor core volume is 24.1 ml."] == "verified"
+        assert found["It involves the frontal lobe."] == "cannot_verify"
+
+
+@pytest.mark.parametrize("facts", [card(input_type=InputType.IMAGE_2D), disagree_card()])
+def test_a_2d_report_is_finished_without_opening_its_outline(
+    client: TestClient, db: Session, store: FileStore, user: User, facts: FactsCard
+) -> None:
+    scan = finished_scan(db, store, user, facts, mask=b"never opened")
+    ask_and_write(client, db, store, scan)
+    assert set(finding_statuses(client, scan).values()) == {"no_location_claim"}
+
+
+def test_a_damaged_outline_still_gives_a_report(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, mask=b"not a nifti file")
+    ask_and_write(client, db, store, scan)
+    assert finding_statuses(client, scan)["The tumor core volume is 24.1 ml."] == "cannot_verify"
 
 
 def test_no_mask_without_a_tumor(

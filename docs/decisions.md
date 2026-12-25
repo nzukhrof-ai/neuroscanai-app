@@ -2581,3 +2581,92 @@ D183 are shown, and the texts of D171, D177 and D192).
 - A folder in one box: the DICOM files of one series, or the NIfTI file whose name fits. When none or several fit, a list of the folder's scans to
   pick from. Hidden files, tables, notes and pictures are ignored.
 - DICOM files have no telling names. When their folders do (`T1C/`, `T2/`), those are used.
+
+**D195. The model processes get a placeholder user name** (2026-12-25; fixes D178 on Windows).
+- The worker starts them with a small environment without secrets. MONAI asks for the user name when it is imported, and Windows takes it from
+  `USERNAME`. Without it the 3D process ended while starting, so every 3D study failed with "The analysis model is not available on this
+  server". The six cases of D182 did not show it: they ran outside the worker.
+- `USERNAME` is now always `inference`, never the real name. A test starts the real 3D process with this environment.
+- The live scripts (`e2e/live-*.spec.ts`) run against the real models since 2026-12-25. They check the way through the app, not the tumor type of
+  a drawn head. Which side the outline is on is checked in `e2e/app`.
+**D196. The report model leaves memory before a 3D study** (2026-12-25; changes D168).
+- Measured on this laptop (16 GB): a full-size study needs up to 4.3 GB in the 3D process, and `llama3.1:8b` holds 5.4 GB. With both, a real case
+  (GLI_00000_000) failed with `analysis_failed`: Windows had no memory left to give out. Small drawn studies did pass.
+- Before each 3D study the worker asks Ollama to unload the report model (`keep_alive` 0). The next report loads it again, which takes about
+  half a minute. If Ollama does not answer, the study goes on.
+- The worker does one job at a time, so a report and a study never need the memory together.
+
+## Phase 3: the real report checker switched on (2026-12-25)
+
+**D197. `cgvm-1` checks every new report, with the setting that was evaluated** (owner's go, 2026-12-25; ends the mock of D143).
+- `DEFAULT_CHECKER` is `cgvm-1`. The worker gives it the stored outline, decrypted in memory only, with its labels (D178).
+- `THRESHOLDS` is now the chosen setting of D148: volume within 10% or 1.0 mL (was 2.0), a region not involved from 3 mm (was 5). The published
+  result (863 of 893 mistakes caught, 2 of 639 correct sentences flagged, D149) belongs to this setting. A test compares it with
+  `chosen_setting.json`. The class `Thresholds` keeps the starting values, and the evaluation script uses those as its "defaults", so its
+  tables can be made again.
+- The facts card is not affected: neither value decides its side, its regions or its volume.
+- Reports checked by the mock before this keep their result and are not checked again (D203).
+
+**D198. A volume is compared with the tumor core, however small** (owner's decision; changes D140 for volume claims only).
+- The facts card and the report state the core volume (D178). With a core under 1 mL the checker measured the whole tumor instead, so a correct
+  "0.8 ml" was contradicted by 12.5 mL. Now a volume claim is held to the core; side, region, size and midline keep the 1 mL fallback. A
+  mask without any core voxel is held to the whole tumor.
+- This differs from "exactly as evaluated", for a case the evaluation did not contain: its smallest core was 1.39 mL.
+
+**D199. What is still checked when the place cannot be** (changes D144 rule 6).
+- Outline not on the SRI24 grid: volume and size are measured on its own grid; side, region and midline crossing cannot be verified. Tilted axes: no
+  axial diameter either, so a size can only be contradicted (as D144 rule 5).
+- No usable T2 (D184): side, region and midline crossing cannot be verified, even if an older facts card names a side; volume and size are checked.
+  They match the outline, which may itself be wrong.
+- A 2D image: "A single 2D image has no known orientation."; a volume or size: "cannot be measured on a single 2D image". The 2D outline is never opened.
+- An unreadable, empty or missing outline: every claim cannot be verified, and the report is still finished.
+
+**D200. The language model's raw draft is stored and checked too** (owner's decision, 2026-12-25; for the thesis and the later Report trail page).
+- In the encrypted report file (`StoredReport.raw_draft`, optional, so older reports still open): the reply as text, and every sentence as the
+  model wrote it with its section, whether it was kept, reworded or removed, the reason, its final words, and the result of `cgvm-1`.
+  Final report and draft are checked in one go, so the outline is measured once. No database change.
+- Background sentences are stored but not checked: they are general knowledge. A sentence over 500 characters, or with an impossible number, has no
+  check. A broken draft never costs the report.
+- A report written with fixed sentences after an unusable reply keeps that reply; all its sentences count as removed. No draft exists when the
+  model gave no answer, or was not asked (D186, D191).
+- Not in the logs and not in the answer for the page. In "Export my data" as `report_draft.json`, with a note that it is not a report.
+
+**D201. The label says what was compared** (owner's decision, 2026-12-25; changes the words of D115, not the colours or their meaning).
+- Side or region: "Location verified" / "Location contradicted". Volume: "Matches the measured volume" / "Does not match the measured volume
+  (measured X mL)". Size: the same with mm (the largest diameter). Midline: "Matches the outline" / "Contradicted by the outline". "Cannot
+  verify" for every kind.
+- With several claims the worst status decides (D115), and the label comes from the claims that have it; different kinds are joined.
+- The words are made in one place, `app/reports/wording.py`, and sent as `shown`, so the page and the PDF cannot differ.
+
+**D202. Uncertainty is shown, not hidden** (owner's decision, 2026-12-25; changes D117 and D132 for the display).
+- On the page and in the PDF, contradicted sentences are highlighted in red and those that cannot be verified in grey, each with a short plain
+  reason, such as "The outline is mostly in the left hemisphere (97%)." or "A single 2D image has no known orientation."
+- Verified sentences stay plain, with a small green mark and their label: no evidence line and no claim list.
+- The list of claims is shown only under a highlighted sentence with several claims, where it says which one is meant.
+- All evidence stays in the stored report and in the export.
+- On a finished report red and grey are rare: the writer already removes places and volumes that do not match the facts card, which comes from the
+  same outline. The check of the raw draft (D200) is where most of them are.
+
+**D203. Older reports keep the result of the earlier test checker** (owner's decision, 2026-12-25).
+- They are not checked again. The report and its PDF say "Checked by the earlier test checker." and keep the banner "Test version — report
+  checking is simulated". Its own text is the reason for a highlighted sentence. New reports and all result pages have no banner.
+
+**D204. Evaluation of the raw drafts: what the model wrote, and who caught its mistakes** (owner's decision, 2026-12-25).
+- `ml/evaluation/cgvm/eval_raw_drafts.py`, guide `docs/eval_raw_drafts.md`. Cases go through the app's own report path. N = claims of the raw draft that
+  `cgvm-1` contradicts, A = those in sentences the writer removed, B = contradicted claims in the final report; also by kind: side, region,
+  volume, size, midline.
+- `--masks predicted`: outline from the real 3D models, default the six local cases. `--masks ground-truth` (the owner's addition, because six are too
+  few): outline from the expert, default the 100 cases of the CGVM test split and the 28 pituitary test cases. The full run is for the GPU laptop.
+- The case numbers of D149 depend on the whole list of 1251. The script refuses any other count, and compares the core volume of each of the
+  100 cases with the published test file, so the split is proven to be the same one. `--trial` takes any cases and labels the output "not a result".
+- Expert cards say 95% for every case, because an expert gives no confidence. The expert labels 1 and 3 become the core, 2 the edema.
+- Pituitary scans are off the atlas grid, so side, region and midline are all "cannot verify" there. Only volume and size can be judged. An invented
+  side is counted under "cannot verify", not under N.
+- Committed: numbers only. The drafts and outlines stay in `ml/evaluation/cgvm/raw_drafts/` (git-ignored), since they may echo paper text.
+- Its time limit for one answer is 30 minutes, not the app's 10: the text is measured here, not the speed.
+- **Proof on this laptop, 2 cases per mode, not a result:** 4 of 4 reports written by the model, 13 claims in the drafts, 0 contradicted, 0 in the final
+  reports; about 5 to 6 minutes a report on the CPU. The outlines gave the same core volumes as D182 (52.7 and 3.7 mL).
+- What this suggests, to be tested by the full run: the model mostly copies the card, so N may be small, and then the thesis number says that the
+  card works rather than that the checker is needed. The checker's own strength is measured with injected mistakes (D149).
+- Seen in both pituitary drafts: "The location cannot be determined from a single image", although the scans are 3D. The writer replaced it. It names no
+  place, so it is not a claim and is counted nowhere except as a removed sentence.

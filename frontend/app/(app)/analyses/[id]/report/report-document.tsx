@@ -1,61 +1,42 @@
+import { Check } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { sourceLine, type ClaimCheck, type ScanReport, type SentenceCheck, type SentenceStatus } from "@/lib/api/scans";
+import { sourceLine, type ScanReport, type SentenceStatus, type ShownCheck } from "@/lib/api/scans";
 import { cn } from "@/lib/utils";
 
-// The same words, order and notices as the PDF (backend/app/reports/pdf.py). Every text from a
+// The same words, order and notices as the PDF; the words beside a sentence come from the API
+// (backend/app/reports/wording.py). Every text from a
 // report writer is untrusted and rendered as plain text by React (SECURITY.md section 7).
 
-const STATUS: Record<Exclude<SentenceStatus, "no_location_claim">, { label: string; colour: string }> = {
-  verified: { label: "Location verified", colour: "text-verified" },
-  contradicted: { label: "Location contradicted", colour: "text-error" },
-  cannot_verify: { label: "Cannot verify", colour: "text-unverifiable" },
+const COLOUR: Record<Exclude<SentenceStatus, "no_location_claim">, string> = {
+  verified: "text-verified",
+  contradicted: "text-error",
+  cannot_verify: "text-unverifiable",
 };
 
-const NOT_CHECKED: SentenceCheck = {
+const NOT_CHECKED: ShownCheck = {
   status: "cannot_verify",
-  evidence: "This sentence was not checked.",
+  label: "Cannot verify",
+  reason: "This sentence was not checked.",
   claims: [],
 };
 
-/** 24.1 -> "24.1", 46 -> "46", as the PDF writes it. */
-function number(value: number | null): string {
-  return String(value ?? 0);
-}
-
-/** The same words as `claim_line` in backend/app/reports/pdf.py:
- *  '"left insula": location left, insula, hedged. Location verified.' */
-export function claimLine(sentence: string, claim: ClaimCheck): string {
-  let what: string;
-  if (claim.type === "location") {
-    what = `location ${[claim.side, claim.region].filter((part) => part !== null).join(", ")}`;
-  } else if (claim.type === "volume") {
-    what = `volume ${number(claim.value_ml)} ml`;
-  } else if (claim.type === "size") {
-    what = `largest diameter ${number(claim.max_diameter_mm)} mm`;
-  } else {
-    what = "crosses the midline";
-  }
-  const flags = [
-    ...(claim.polarity === "negated" ? ["negated"] : []),
-    ...(claim.certainty === "hedged" ? ["hedged"] : []),
-  ];
-  const flagged = flags.map((flag) => `, ${flag}`).join("");
-  return `"${sentence.slice(claim.start, claim.end)}": ${what}${flagged}. ${STATUS[claim.status].label}.`;
-}
-
-function Status({ status }: { status: SentenceStatus }) {
-  if (status === "no_location_claim") {
+function Status({ check }: { check: ShownCheck }) {
+  if (check.status === "no_location_claim") {
     return (
       <p className="text-13 text-text" title="No location claim">
-        <span aria-hidden="true">{"–"}</span>
+        <span aria-hidden="true">{check.label}</span>
         <span className="sr-only">No location claim</span>
       </p>
     );
   }
-  const { label, colour } = STATUS[status];
-  return <p className={cn("text-13 font-medium", colour)}>{label}</p>;
+  return (
+    <p className={cn("flex items-start gap-1.5 text-13 font-medium", COLOUR[check.status])}>
+      {check.status === "verified" ? <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
+      <span className="min-w-0">{check.label}</span>
+    </p>
+  );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -70,7 +51,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Sentences({ sentences, checks }: { sentences: string[]; checks: SentenceCheck[] }) {
+function Sentences({ sentences, checks }: { sentences: string[]; checks: ShownCheck[] }) {
   return (
     <ul className="border-t border-border">
       {sentences.map((sentence, index) => {
@@ -79,25 +60,25 @@ function Sentences({ sentences, checks }: { sentences: string[]; checks: Sentenc
         return (
           <li
             key={index}
+            data-status={check.status}
             className={cn(
-              "grid gap-x-6 gap-y-1 border-b border-border px-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem]",
+              "grid gap-x-6 gap-y-1 border-b border-border px-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_12rem]",
               check.status === "contradicted" && "bg-error-bg",
+              check.status === "cannot_verify" && "bg-unverifiable-bg",
             )}
           >
             <div className="min-w-0">
               <p className="text-sm break-words text-text">{sentence}</p>
-              {check.status === "no_location_claim" ? null : (
-                <p className="mt-0.5 text-13 break-words text-muted">Check: {check.evidence}</p>
-              )}
-              {(check.claims ?? []).length > 0 ? (
+              {check.reason ? <p className="mt-0.5 text-13 break-words text-muted">{check.reason}</p> : null}
+              {check.claims.length > 0 ? (
                 <ul aria-label="Claims in this sentence" className="mt-0.5 text-13 break-words text-muted">
-                  {(check.claims ?? []).map((claim, claimIndex) => (
-                    <li key={claimIndex}>Claim: {claimLine(sentence, claim)}</li>
+                  {check.claims.map((claim, claimIndex) => (
+                    <li key={claimIndex}>Claim: {claim}</li>
                   ))}
                 </ul>
               ) : null}
             </div>
-            <Status status={check.status} />
+            <Status check={check} />
           </li>
         );
       })}
@@ -116,8 +97,8 @@ function Note({ title, children }: { title?: string; children: ReactNode }) {
 
 /** A finished report, set like a radiology report (DESIGN.md). */
 export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
-  const { report, checks } = data;
-  if (!report || !checks) return null;
+  const { report, shown } = data;
+  if (!report || !shown) return null;
   // Sources with details are shown under their background sentence; only the others are listed.
   const listed = report.sources.filter((source) => !report.source_details.some((d) => d.id === source));
   return (
@@ -146,7 +127,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
           <Alert tone="error">
             <AlertTitle>{data.contradicted}</AlertTitle>
             <AlertDescription className="text-text">
-              Do not rely on what is marked &quot;Location contradicted&quot; below.
+              Do not rely on the sentences marked red below.
             </AlertDescription>
           </Alert>
         ) : null}
@@ -164,10 +145,10 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
         </div>
       </Section>
       <Section title="Findings">
-        <Sentences sentences={report.findings} checks={checks.findings} />
+        <Sentences sentences={report.findings} checks={shown.findings} />
       </Section>
       <Section title="Impression">
-        <Sentences sentences={report.impression} checks={checks.impression} />
+        <Sentences sentences={report.impression} checks={shown.impression} />
       </Section>
       {report.background.length > 0 ? (
         <Section title={data.background_title}>
@@ -189,6 +170,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       <div className="grid gap-3">
         <p className="rounded-md bg-surface-muted px-4 py-3 text-sm font-medium text-text">{data.disclaimer}</p>
         <p className="text-13 text-muted">{data.verified_note}</p>
+        {data.checker_notice ? <p className="text-13 text-muted">{data.checker_notice}</p> : null}
       </div>
 
       {listed.length > 0 ? (

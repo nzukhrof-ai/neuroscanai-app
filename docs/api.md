@@ -557,7 +557,7 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
 {
   "status": "queued | processing | done | failed",
   "error": "text to show when failed, or null",
-  "report": {"findings": [], "impression": [], "sources": [], "model": "mock-report-1",
+  "report": {"findings": [], "impression": [], "sources": [], "model": "rag-report-1",
              "background": [], "source_details": []},
   "checks": {
     "findings": [{
@@ -569,8 +569,14 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
     }],
     "impression": [{"status": "no_location_claim", "evidence": "...", "claims": []}]
   },
-  "writer": {"name": "mock-report-1", "mock": true},
-  "checker": {"name": "mock-check-1", "mock": true},
+  "shown": {
+    "findings": [{"status": "contradicted", "label": "Location contradicted",
+                  "reason": "The outline is mostly in the left hemisphere (97%).", "claims": []}],
+    "impression": [{"status": "no_location_claim", "label": "–", "reason": null, "claims": []}]
+  },
+  "writer": {"name": "rag-report-1", "mock": false},
+  "checker": {"name": "cgvm-1", "mock": false},
+  "checker_notice": "Checked by the earlier test checker., or null",
   "contradicted": "1 sentence in this report is contradicted by the tumor outline, or null",
   "test_fault": "text to show, or null",
   "fallback": "text to show, or null",
@@ -584,15 +590,17 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
   "uncertain_reason": "why, when it is not a low confidence (D187), or null",
   "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
                       "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
-  "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
+  "verified_note": "A green mark means ... It does not mean that the finding, or the outline itself, is correct. A dash marks ...",
   "background_title": "Background from the reference library",
   "background_note": "General knowledge about this tumor type, not a finding about this scan. ...",
   "disclaimer": "...",
   "created_at": "...", "finished_at": "... or null"
 }
 ```
-`report`, `checks`, `writer` and `checker` are null until the status is `done`. `checks` has one entry per sentence,
-in the same order. Show every text that is not null, and `verified_note` and `disclaimer` always. When
+`report`, `checks`, `shown`, `writer` and `checker` are null until the status is `done`. `checks` (what the checker stored) and
+`shown` (the words for the page, the same as in the PDF, D201) have one entry per sentence, in the same order. `reason` is set
+only for contradicted and cannot verify; `claims` in `shown` has ready-made lines, only when such a sentence holds several claims. The
+language model's raw draft (D200) is not in this answer. Show every text that is not null, and `verified_note` and `disclaimer` always. When
 `report.background` is not empty, show `background_title`, `background_note`, and each sentence with the line
 "Source: <title>, <year>, page <page>." from its `source_details` entry.
 
@@ -610,15 +618,15 @@ status. `start` and `end` are character offsets: `sentence.slice(start, end)` is
 | `polarity` | `affirmed`, or `negated` ("no extension into the insula"); read from the claim's own phrase only |
 | `certainty` | `definite`, or `hedged` ("possible involvement of"); "approximately" is not a hedge |
 
-How the mock checker judges a claim (D133): a hedged claim like a definite one; a negated claim is contradicted when the
-outline shows exactly what it denies, and cannot be verified otherwise; size and midline crossing cannot be verified,
-because the facts card does not hold them. Reports written before claims were stored have `"claims": []`.
+New reports are checked by `cgvm-1` on the stored outline (rules: D144, D197 to D199); each claim then has an `evidence` object with the
+numbers. Reports checked by the earlier test checker (`mock-check-1`, against the facts card, D133) keep their result, have
+`evidence` null, and set `checker_notice` and `test_banner`. Reports written before claims were stored have `"claims": []`.
 
 | Check status | Label | Meaning |
 |---|---|---|
-| `verified` | Location verified (green) | every location claim matches the tumor outline. Says nothing about the rest of the sentence |
-| `contradicted` | Location contradicted (red) | the outline shows another side, region or volume, or exactly what a negated claim denies |
-| `cannot_verify` | Cannot verify (grey) | there is a location claim, but nothing to compare it with: a 2D image, no recorded orientation, no outline, or a sentence about what is absent |
+| `verified` | by kind of claim: Location verified; Matches the measured volume; Matches the measured size; Matches the outline (midline) (green mark) | every claim matches the tumor outline. Says nothing about the rest of the sentence |
+| `contradicted` | Location contradicted; Does not match the measured volume (measured X mL); Does not match the measured size (measured X mm); Contradicted by the outline (red, highlighted) | the outline shows something else, or exactly what a negated claim denies |
+| `cannot_verify` | Cannot verify (grey, highlighted) | there is a claim that cannot be decided: a 2D image, no recorded orientation, no usable T2, not on the atlas grid (places only), no outline, or too close to call |
 | `no_location_claim` | a plain dash, no colour | no claim at all, such as the tumor type, a midline shift or "Review by a qualified specialist is required." |
 
 `test_fault` is set when the mock writer named the wrong side on purpose (about 1 in 4 results with a left or right
@@ -636,7 +644,7 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
 request, never stored. Takes `?tz=` like the report. The disclaimer, `test_banner` and `test_model` are on every page; `uncertain` with
 its reason, a count of contradicted sentences,
-`test_fault`, `fallback`, `t2_warning` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
+`test_fault`, `fallback`, `t2_warning` and `location_warning` at the top. Every sentence is kept, with its label, and its reason when it is contradicted or cannot be verified. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 
 | Status | When |

@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { reportOf } from "@/e2e/support/synthetic-report";
+import { olderReport, reportOf } from "@/e2e/support/synthetic-report";
 import { ApiError } from "@/lib/api/errors";
-import { NO_REPORT_DETAIL, type ClaimCheck, type ScanReport } from "@/lib/api/scans";
+import { NO_REPORT_DETAIL, type ScanReport } from "@/lib/api/scans";
 import * as files from "@/lib/download";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
@@ -32,23 +32,6 @@ function open(handlers: Record<string, Handler>, id = ID) {
   return api;
 }
 
-/** A claim read from `words` in `sentence`, with the fields a test does not care about filled in. */
-function claimAt(sentence: string, words: string): ClaimCheck {
-  const start = sentence.indexOf(words);
-  return {
-    type: "location",
-    side: null,
-    region: null,
-    value_ml: null,
-    max_diameter_mm: null,
-    polarity: "affirmed",
-    certainty: "definite",
-    start,
-    end: start + words.length,
-    status: "cannot_verify",
-  };
-}
-
 const theReport = () => screen.findByRole("article", { name: "Report" });
 const row = (sentence: string) => within(screen.getByText(sentence).closest("li")!);
 
@@ -58,62 +41,48 @@ afterEach(() => {
 });
 
 describe("a finished report", () => {
-  it("gives every sentence its own status and evidence", async () => {
+  it("gives every sentence its label, and the doubtful ones a reason", async () => {
     open({ [CALL]: () => reportOf() });
     await theReport();
     const wrong = row("A tumor is outlined in the right hemisphere.");
     expect(wrong.getByText("Location contradicted")).toBeDefined();
-    expect(wrong.getByText("Check: The tumor outline is in: left hemisphere.")).toBeDefined();
-    expect(row("It involves the frontal lobe.").getByText("Location verified")).toBeDefined();
-    expect(row("There is no extension into the insula.").getByText("Cannot verify")).toBeDefined();
+    expect(wrong.getByText("The outline is mostly in the left hemisphere (97%).")).toBeDefined();
+    const unsure = row("There is no extension into the insula.");
+    expect(unsure.getByText("Cannot verify")).toBeDefined();
+    expect(unsure.getByText(/^The outline lies at the edge of the insula/)).toBeDefined();
+    expect(row("The outlined volume is 24.1 ml.").getByText("Matches the measured volume")).toBeDefined();
   });
 
-  it("lists every claim under its sentence, negated ones marked", async () => {
+  it("keeps verified sentences plain, with a mark, and highlights only the doubtful ones", async () => {
     open({ [CALL]: () => reportOf() });
     await theReport();
-    const negated = row("There is no extension into the insula.");
-    expect(negated.getByText('Claim: "insula": location insula, negated. Cannot verify.')).toBeDefined();
-    expect(
-      row("The outlined volume is 24.1 ml.").getByText('Claim: "24.1 ml": volume 24.1 ml. Location verified.'),
-    ).toBeDefined();
-    expect(row("The result suggests a glioma.").queryByRole("list", { name: "Claims in this sentence" })).toBeNull();
+    const item = (sentence: string) => screen.getByText(sentence).closest("li")!;
+    const verified = item("It involves the frontal lobe.");
+    expect(verified.querySelectorAll("p")).toHaveLength(2); // the sentence and its label
+    expect(verified.querySelector("svg")).not.toBeNull();
+    expect(verified.className).not.toContain("bg-");
+    expect(item("A tumor is outlined in the right hemisphere.").className).toContain("bg-error-bg");
+    expect(item("There is no extension into the insula.").className).toContain("bg-unverifiable-bg");
   });
 
-  it("marks a hedged claim and keeps each claim's own status", async () => {
+  it("lists the claims of a doubtful sentence that holds several", async () => {
     const data = reportOf();
-    const sentence = "The mass is in the left frontal lobe, possibly extending into the cerebellum.";
-    data.report!.findings[1] = sentence;
-    data.checks!.findings[1] = {
-      status: "contradicted",
-      evidence: "Regions of the tumor outline: frontal lobe.",
-      claims: [
-        { ...claimAt(sentence, "left frontal lobe"), side: "left", region: "frontal lobe", status: "verified" },
-        { ...claimAt(sentence, "cerebellum"), region: "cerebellum", certainty: "hedged", status: "contradicted" },
-      ],
-    };
+    const line = '"cerebellum": location cerebellum, hedged. Location contradicted.';
+    data.shown!.findings[0]!.claims = ['"left frontal lobe": location left, frontal lobe. Location verified.', line];
     open({ [CALL]: () => data });
     await theReport();
-    const claims = within(row(sentence).getByRole("list", { name: "Claims in this sentence" }));
-    expect(claims.getByText('Claim: "left frontal lobe": location left, frontal lobe. Location verified.')).toBeDefined();
-    expect(claims.getByText('Claim: "cerebellum": location cerebellum, hedged. Location contradicted.')).toBeDefined();
+    const claims = screen.getAllByRole("list", { name: "Claims in this sentence" });
+    expect(claims).toHaveLength(1);
+    expect(within(claims[0]!).getByText(`Claim: ${line}`)).toBeDefined();
   });
 
-  it("opens a report checked before claims were stored", async () => {
-    const data = reportOf();
-    for (const check of data.checks!.findings) delete (check as Partial<typeof check>).claims;
-    open({ [CALL]: () => data });
-    await theReport();
-    expect(row("It involves the frontal lobe.").getByText("Location verified")).toBeDefined();
-    expect(screen.queryAllByRole("list", { name: "Claims in this sentence" })).toHaveLength(1); // impression only
-  });
-
-  it("shows a dash without evidence when there is no location claim", async () => {
+  it("shows a dash and nothing else when there is no claim", async () => {
     open({ [CALL]: () => reportOf() });
     await theReport();
     const plain = row("The result suggests a glioma.");
     expect(plain.getByText("–")).toBeDefined();
     expect(plain.getByText("No location claim")).toBeDefined(); // for screen readers
-    expect(plain.queryByText(/^Check:/)).toBeNull();
+    expect(plain.getAllByRole("paragraph")).toHaveLength(2);
   });
 
   it("shows every notice before the text, and the disclaimer in the report itself", async () => {
@@ -164,14 +133,17 @@ describe("a finished report", () => {
     expect(screen.queryByText(data.background_note)).toBeNull();
   });
 
-  it("says that the checking is simulated, until the real checker runs", async () => {
-    open({ [CALL]: () => reportOf() });
+  it("keeps the banner and names the earlier checker only for an older report (D203)", async () => {
+    const notice = "Checked by the earlier test checker.";
+    open({ [CALL]: () => olderReport() });
     await theReport();
     expect(screen.getByTestId("test-banner").textContent).toBe("Test version \u2014 report checking is simulated");
+    expect(screen.getByText(notice)).toBeDefined();
     cleanup();
-    open({ [CALL]: () => reportOf({ test_banner: null }) });
+    open({ [CALL]: () => reportOf() });
     await theReport();
     expect(screen.queryByTestId("test-banner")).toBeNull();
+    expect(screen.queryByText(notice)).toBeNull();
   });
 
   it("says when the report was written without the language model", async () => {
@@ -201,7 +173,7 @@ describe("a finished report", () => {
 
   it("never shows a sentence without a check as verified", async () => {
     const data = reportOf();
-    data.checks!.impression = [];
+    data.shown!.impression = [];
     open({ [CALL]: () => data });
     await theReport();
     expect(row("The tumor is in the left hemisphere.").getByText("Cannot verify")).toBeDefined();

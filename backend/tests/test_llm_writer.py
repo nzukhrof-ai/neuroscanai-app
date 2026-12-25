@@ -22,7 +22,7 @@ from app.rag.search import IndexMismatchError
 from app.rag.tokens import UnsupportedTokenizerError
 from app.reports import claims, llm_writer
 from app.reports.build import build_report
-from app.reports.contract import FallbackReason, Report
+from app.reports.contract import FallbackReason, Report, StoredReport
 from app.reports.llm_writer import (
     NO_LOCATION_SENTENCE,
     NO_TUMOR_FINDING,
@@ -535,6 +535,12 @@ class Warmable(FakeModel):
         super().__init__()
         self.error = error
         self.warmed: list[tuple[str, dict[str, Any]]] = []
+        self.released: list[str] = []
+
+    def release(self, model: str) -> None:
+        self.released.append(model)
+        if self.error:
+            raise self.error
 
     def warm(self, model: str, options: Mapping[str, Any]) -> None:
         self.warmed.append((model, dict(options)))
@@ -548,6 +554,14 @@ def test_warm_loads_the_model_with_the_reports_context_size() -> None:
     assert model.warmed == [("llama3.1:8b", {"num_ctx": 4096})]  # the same num_ctx as a report
     assert writer(Warmable(LlmUnavailableError("down"))).warm() is False  # logged, no crash
     assert writer(FakeModel()).warm() is False  # a client that cannot warm
+
+
+def test_release_unloads_the_report_model_and_never_raises() -> None:  # D196
+    model = Warmable()
+    writer(model).release()
+    assert model.released == ["llama3.1:8b"]
+    writer(Warmable(LlmUnavailableError("down"))).release()  # logged, no crash
+    writer(FakeModel()).release()  # a client that cannot release
 
 
 # ------------------------------------------------------------------ D169 (qualifiers, generalising)
@@ -1119,3 +1133,90 @@ def test_the_fallback_says_tumor_core_volume_too() -> None:
     report = MockReportWriter(deliberate_faults=False).write(card()).report
     assert "The tumor core volume is 24.1 ml." in report.findings
     assert not any("outlined volume" in s for s in report.findings)
+
+
+# ------------------------------------------------------------------ the raw draft (D200)
+
+
+def stored_draft(model: FakeModel, facts: FactsCard | None = None) -> StoredReport:
+    return build_report(writer(model), MockReportChecker(), facts or card(), unused_mask())
+
+
+def test_the_raw_draft_keeps_every_sentence_with_what_became_of_it() -> None:
+    model = FakeModel(
+        reply(
+            [
+                "A glioma is present in the right frontal lobe.",
+                "It is in the left frontal lobe",
+                "The volume is 90 ml.",
+                "Contrast enhancement is seen.",
+            ],
+            ["Findings are consistent with a glioma.", "Findings are consistent with a glioma."],
+            [GOOD_BACKGROUND, "Gliomas are often in the frontal lobe [chunk_0001]."],
+        )
+    )
+    stored = stored_draft(model)
+    raw = stored.raw_draft
+    assert raw is not None and raw.usable and not raw.retried
+    assert json.loads(raw.reply)["findings"][2] == "The volume is 90 ml."
+    rows = [(s.section, s.fate.value, s.reason, s.check and s.check.status.value)
+            for s in raw.sentences]  # fmt: skip
+    assert rows[:6] == [
+        ("findings", "removed", "claim not on the facts card", "contradicted"),
+        ("findings", "reworded", None, "verified"),
+        ("findings", "removed", "volume (the app's tumor core sentence)", "contradicted"),
+        ("findings", "removed", "imaging detail", "no_location_claim"),
+        ("impression", "kept", None, "no_location_claim"),
+        ("impression", "removed", "duplicate", "no_location_claim"),
+    ]
+    assert raw.sentences[1].final == "The tumor is in the left frontal lobe."
+    assert [(s.section, s.fate.value, s.check) for s in raw.sentences[6:]] == [
+        ("background", "kept", None),
+        ("background", "removed", None),
+    ]
+    finals = [*stored.report.sentences(), *(b.text for b in stored.report.background)]
+    assert all((s.final in finals) for s in raw.sentences if s.final)
+    assert StoredReport.model_validate_json(stored.model_dump_json()) == stored
+
+
+def test_an_unusable_reply_is_kept_with_the_fallback() -> None:
+    raw = stored_draft(FakeModel("no json", "still \ud800 none")).raw_draft
+    assert raw is not None
+    assert (raw.reply, raw.usable, raw.retried, raw.sentences) == ("still ? none", False, True, [])
+
+
+def test_no_draft_without_an_answer() -> None:
+    assert stored_draft(FakeModel(LlmUnavailableError("down"))).raw_draft is None
+    assert stored_draft(FakeModel(), suspected_card()).raw_draft is None
+
+
+def test_a_draft_that_breaks_every_rule_does_not_cost_the_report() -> None:
+    findings = [
+        "x" * 5000,
+        "A left-sided mass " + "of a kind " * 60 + "is seen.",
+        "The volume is 99999999999 ml.",
+        "Bad \ud800 character\x00.",
+        *["The tumor is on the right."] * 300,
+    ]
+    stored = stored_draft(FakeModel(reply(findings, ["Glioma."])))
+    raw = stored.raw_draft
+    assert raw is not None
+    assert len(raw.sentences) == 200 and raw.sentences_left_out > 0
+    assert len(raw.sentences[0].text) == 4000
+    assert raw.sentences[0].check is None and raw.sentences[1].check is None
+    if stored.fallback:
+        assert all(s.fate.value == "removed" for s in raw.sentences)
+    assert StoredReport.model_validate_json(stored.model_dump_json()) == stored
+
+
+def test_the_raw_text_is_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    stored_draft(FakeModel(reply(["A tumor is in the right occipital lobe."], ["Glioma."])))
+    assert "occipital" not in caplog.text
+
+
+def test_a_report_from_before_the_draft_still_opens() -> None:
+    stored = stored_draft(FakeModel(reply(["A glioma is present."], ["Glioma."])))
+    old = json.loads(stored.model_dump_json())
+    del old["raw_draft"]
+    assert StoredReport.model_validate_json(json.dumps(old)).raw_draft is None

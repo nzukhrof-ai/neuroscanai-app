@@ -45,6 +45,7 @@ from app.services import data_export
 from app.services.audit import AuditEvent, record_event
 from app.services.storage import FileStore
 from app.worker.process import process_scan
+from app.worker.report_job import process_report
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
@@ -57,7 +58,9 @@ from tests.helpers import (
     turn_on_2fa,
     upload_study,
 )
-from tests.test_reports_api import ask_and_write
+from tests.test_llm_writer import FakeModel, reply
+from tests.test_llm_writer import writer as llm_writer
+from tests.test_reports_api import ask_and_write, queued
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, damage_image, finished_scan, sign_in
 
@@ -200,6 +203,29 @@ def test_a_report_is_inside_as_data_and_as_pdf(
     assert report == shown  # with every notice and status of the page
     pages = PdfReader(io.BytesIO(archive.read(folder(scan) + "report.pdf"))).pages
     assert "Decision support only." in " ".join(page.extract_text() for page in pages)
+
+
+def test_the_raw_draft_is_in_the_export_and_nowhere_else(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:  # D200
+    scan = scan_with_card(db, store, user)
+    report_id = queued(client, db, scan)
+    model = FakeModel(
+        reply(["A tumor is seen in the right occipital lobe.", "A tumor is seen."], ["Glioma."])
+    )
+    process_report(db, store, report_id, writer=llm_writer(model))
+    page = client.get(f"/scans/{scan.id}/report")
+    assert "occipital" not in page.text and "raw_draft" not in page.text
+    archive = export(client)
+    assert b"occipital" not in archive.read(folder(scan) + "report.json")
+    draft = json.loads(archive.read(folder(scan) + "report_draft.json"))
+    assert draft["note"].startswith("This is what the language model wrote")
+    assert (draft["checker"], draft["writer"]["llm_model"]) == ("cgvm-1", "llama3.1:8b")
+    first, second = draft["sentences"][:2]
+    assert (first["fate"], first["reason"]) == ("removed", "claim not on the facts card")
+    assert first["check"]["status"] == "contradicted"
+    assert (second["fate"], second["reason"]) == ("kept", None)
+    assert "report_draft.json" in result_of(archive, scan)["files"]
 
 
 def test_another_users_data_is_never_inside(

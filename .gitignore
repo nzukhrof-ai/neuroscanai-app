@@ -68,3 +68,6 @@ ml/atlas/raw/
 
 # Generated Kaggle bundle for the CGVM evaluation (rebuilt from the repo, D146)
 ml/evaluation/cgvm/dist/
+
+# Raw drafts and outlines of the evaluation (D204): texts may echo the reference papers
+ml/evaluation/cgvm/raw_drafts/

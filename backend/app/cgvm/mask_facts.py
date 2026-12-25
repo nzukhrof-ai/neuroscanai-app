@@ -130,6 +130,15 @@ class MaskFacts:
     ]  # every region in Region order; empty when the orientation is unknown
     outside_atlas_fraction: float  # tumor in voxels with no region (outside the atlas brain)
     filled_fraction: float  # tumor in voxels whose region came from the nearest-region fill
+    # The tumor core alone, also when it is too small to be the measured part; None without a core.
+    # This is the volume the facts card and the report state (D178, D198).
+    core_volume_ml: float | None = None
+    on_atlas: bool = True  # False: measured without the region map (outline_facts, D199)
+
+    @property
+    def stated_volume_ml(self) -> float:
+        """The volume a report is held to: the core, or the whole tumor when there is no core."""
+        return self.volume_ml if self.core_volume_ml is None else self.core_volume_ml
 
 
 def _round(value: float) -> float:
@@ -190,6 +199,11 @@ def _crop_box(
     )
 
 
+def _core_ml(mask: npt.NDArray[np.integer], scheme: Scheme, voxel_ml: float) -> float | None:
+    count = int(np.isin(mask, list(SCHEMES[scheme].core)).sum())
+    return _round(count * voxel_ml) if count else None
+
+
 def _choose_part(
     mask: npt.NDArray[np.integer], scheme: Scheme, voxel_ml: float, t: Thresholds
 ) -> tuple[npt.NDArray[np.bool_], TumorPart, str | None]:
@@ -243,6 +257,43 @@ def _crossing(sf: SideFacts, t: Thresholds) -> Crossing:
     return Crossing.UNCERTAIN
 
 
+def outline_facts(
+    mask: npt.NDArray[np.integer],
+    affine: Affine,
+    scheme: Scheme,
+    *,
+    orientation_known: bool = True,
+    thresholds: Thresholds = THRESHOLDS,
+) -> MaskFacts:
+    """Volume and diameters only, for a mask that cannot be laid on the region map: not on the atlas
+    grid, or without a recorded orientation (D199). No side, no regions. The axial diameter needs an
+    orientation and axes that are not tilted."""
+    axial_known = orientation_known
+    if orientation_known:
+        mask, affine = to_ras(mask, affine)
+        axial_known = is_axis_aligned(affine)
+    spacing = spacing_mm(affine)
+    voxel_ml = spacing[0] * spacing[1] * spacing[2] / 1000.0
+    tumor, part, note = _choose_part(mask, scheme, voxel_ml, thresholds)
+    three_d, axial = _diameters(tumor, spacing, axial_known=axial_known)
+    return MaskFacts(
+        part=part,
+        part_note=note,
+        orientation_known=orientation_known,
+        volume_ml=_round(int(tumor.sum()) * voxel_ml),
+        largest_diameter_3d_mm=_round(three_d),
+        largest_axial_diameter_mm=None if axial is None else _round(axial),
+        side=Hemisphere.CANNOT_VERIFY,
+        midline_crossing=Crossing.UNCERTAIN,
+        side_facts=None,
+        regions=(),
+        outside_atlas_fraction=0.0,
+        filled_fraction=0.0,
+        core_volume_ml=_core_ml(mask, scheme, voxel_ml),
+        on_atlas=False,
+    )
+
+
 def mask_facts(
     mask: npt.NDArray[np.integer],
     affine: Affine,
@@ -266,24 +317,7 @@ def mask_facts(
         raise ValueError("the label map must hold integers")
 
     if not orientation_known:
-        spacing = spacing_mm(affine)
-        voxel_ml = spacing[0] * spacing[1] * spacing[2] / 1000.0
-        tumor, part, note = _choose_part(mask, scheme, voxel_ml, t)
-        three_d, _ = _diameters(tumor, spacing, axial_known=False)
-        return MaskFacts(
-            part=part,
-            part_note=note,
-            orientation_known=False,
-            volume_ml=_round(int(tumor.sum()) * voxel_ml),
-            largest_diameter_3d_mm=_round(three_d),
-            largest_axial_diameter_mm=None,
-            side=Hemisphere.CANNOT_VERIFY,
-            midline_crossing=Crossing.UNCERTAIN,
-            side_facts=None,
-            regions=(),
-            outside_atlas_fraction=0.0,
-            filled_fraction=0.0,
-        )
+        return outline_facts(mask, affine, scheme, orientation_known=False, thresholds=t)
 
     atlas = atlas if atlas is not None else load_atlas()
     data, ras_affine = to_ras(mask, affine)
@@ -378,6 +412,7 @@ def mask_facts(
         regions=tuple(region_facts),
         outside_atlas_fraction=_round(int((tumor_labels == 0).sum()) / n),
         filled_fraction=_round(int(tumor_filled.sum()) / n),
+        core_volume_ml=_core_ml(data, scheme, voxel_ml),
     )
 
 

@@ -1050,6 +1050,102 @@ Open:
 - The 2D models have been tried in the app on 8 images only. A run over the locked test images through the app is still to do.
 - Single DICOM slices are no longer taken as 2D (D192). To bring them back, first test the 2D models on real ones.
 
+## Phase 3 - the real report checker switched on (Block A, plan of 2026-12-25)
+
+Branch `phase3-cgvm-on`, from `main` at `d459abd` (PR #27 merged). Decisions from D197. **State: "go" on 2026-12-25, all four suggested answers accepted.**
+
+In simple words: until now a stand-in compared each report sentence with the facts card. From now on `cgvm-1` measures the stored tumor
+outline itself and compares each sentence with that. Sentences that do not match, or cannot be checked, are highlighted with a short reason.
+
+If this was started fresh: read this section, D137 to D149, D184, D195 onwards and `git log`, continue from the next open step.
+
+### Numbers used
+
+| Rule | Value | Today in `thresholds.py` |
+|---|---|---|
+| Measured part for side, region, size, midline | tumor core; the whole tumor if the core is under 1 mL | same |
+| Volume accepted within | 10% or **1.0 mL**, the larger | 10% or 2.0 mL |
+| Size accepted | axial to 3D diameter, 5 mm wider at each end | same |
+| Region involved | at least 10% of the tumor or 1 mL | same |
+| Region not involved | under 1% in it and at least **3 mm** away | 5 mm |
+| Left or right / bilateral / midline | at least 90% / 1 mL each side / 50% in midline structures | same |
+
+The two bold values are the chosen setting of D148. The published result (863 of 893 caught, 2 of 639 wrongly flagged) belongs to that setting;
+the app still has the defaults (851 of 893). They change now, so that the app runs what was evaluated. The facts card does not change: neither
+value decides its side, its regions or its volume.
+
+### Found while planning
+
+1. **Core under 1 mL: a correct volume would be marked wrong.** The report gives the core volume (0.8 mL), the checker then measures the whole
+   tumor (12.5 mL) and says "contradicted" (tried with a made-up mask). The evaluation never met this: its smallest core was 1.39 mL.
+   Plan: a volume is always compared with the core volume the report states; side, region and size keep the 1 mL fallback. Without any core
+   voxels, the whole tumor is used.
+2. **Outside the atlas grid the checker gives up on everything**, volume and size too (D144 rule 6). Plan: measure volume and size without the atlas.
+3. **The checker is not told that the T2 is missing.** It would measure a side on an outline that may be in the wrong place. Plan: the worker
+   passes the reason along with the mask (no T2, no orientation, 2D).
+4. **Few highlights on finished reports.** The writer already removes places and volumes that do not match the facts card, and the facts card
+   comes from the same outline. A finished report without a known location may not name one at all. So red and grey will be rare there,
+   and "A 2D image has no known orientation" appears almost only in the check of the raw draft. The raw draft is where the checker's work shows.
+5. **"Verified" means "matches the outline", not "correct".** If the outline is wrong (PIT_101, D182), a sentence can match a wrong outline.
+   The note under every report keeps saying so.
+
+### Steps (each: tests, commit, push)
+
+0. [x] Commit what the last session left uncommitted: D195 (user name for the model processes), D196 (the report model leaves memory before a
+   3D study), their tests, and 49 redrawn screenshots.
+1. [x] **Checker rules.** (D197 to D199) `cgvm/thresholds.py` (the two values), `cgvm/mask_facts.py` (volume and diameters without the atlas; core volume kept
+   beside the measured part), `cgvm/checker.py` (points 1 to 3; short reasons), `reports/interfaces.py` (why a place cannot be checked).
+   `ml/evaluation/cgvm/eval_cgvm.py` keeps the old values as its "defaults", so its results stay reproducible.
+2. [x] **Switch.** `reports/registry.py`: `DEFAULT_CHECKER = "cgvm-1"`. `worker/report_job.py`: mask decrypted in memory only, passed with the
+   reason. 2D: side and region "Cannot verify", "A single 2D image has no known orientation"; no volume on 2D; the 2D mask is never opened.
+   No claims, no tumor, unreadable mask: a finished report, never a crash.
+3. [x] **Raw draft.** (D200) `reports/contract.py`, `llm_writer.py`, `build.py`: inside the encrypted report file, optional so older reports still open:
+   the model's sentences as written, each removed sentence with its reason, each reworded one, and `cgvm-1`'s check of every raw findings and
+   impression sentence. Raw background is kept but not checked (general knowledge). Also kept when the report fell back after an unusable
+   reply. Never in the logs, never in the page's API answer. No database change.
+4. [x] **Wording.** (D201) New `reports/wording.py`, used by the API, so page and PDF show the same text:
+
+   | Claim | Matches | Does not match |
+   |---|---|---|
+   | Side, region | Location verified | Location contradicted |
+   | Volume | Matches the measured volume | Does not match the measured volume (measured X mL) |
+   | Size | Matches the measured size | Does not match the measured size (measured X mm) |
+   | Midline crossing | Matches the outline | Contradicted by the outline |
+
+   "Cannot verify" for all kinds. With several claims in a sentence the worst decides (D115), and its kind gives the words. Reasons such as
+   "The outline is mostly in the left hemisphere (97%)."
+5. [x] **Page and PDF.** (D202, D203) `report-document.tsx`, `lib/api/scans.ts`, `reports/pdf.py`, `schemas/reports.py`: red and grey sentences highlighted with
+   label and reason; verified ones plain with a small green check mark and label; no claim: a dash. No model names. Reports checked by
+   `mock-check-1` are not checked again, keep the "simulated" banner and say "Checked by the earlier test checker". New reports and result pages
+   have no banner. `docs/DESIGN.md`, `docs/api.md`, `CLAUDE.md` and new screenshots.
+6. [x] **Evaluation.** (D204; both modes run on 2 cases here, the full run waits for the GPU laptop) `ml/evaluation/cgvm/eval_raw_drafts.py` (default: the six cases of `D:\testdata\3d\`), table as CSV and Markdown, and
+   `docs/eval_raw_drafts.md` for the GPU laptop. Run on 1 or 2 cases here. It has its own time limit for the language model: at the app's limit
+   most reports on this laptop fell back to fixed sentences (32 of 38, D167). Raw texts stay in a git-ignored folder; only numbers are committed.
+7. [x] All suites, docs, last push. No pull request, no merge. Backend 1872 passed, 9 skipped (real models, real LLM); frontend unit tests, types and
+   build clean; browser tests 82 passed and 27 screenshot tests passed (after step 5, no frontend change since).
+
+Tests in CI use small made-up masks: tumor on one side, both sides, midline, wrong grid, missing T2, 2D, no claims, wrong volume, core under
+1 mL, older mock report, raw draft that breaks the report format. Real models and the language model run locally only.
+
+### How the totals are counted
+
+"The model made N wrong location or volume claims in its drafts; the writer removed A, CGVM flagged B":
+- N: raw claims that `cgvm-1` marks as contradicted. A: those in sentences the writer removed. B: those still in the final report and flagged there.
+- Counted apart: raw claims that cannot be verified (for example an invented side on a scan outside the atlas grid), and correct sentences removed
+  for other reasons (the writer always replaces the model's volume sentence with its own).
+- Limits to state in the thesis: "wrong" means "does not match the app's own outline". Six cases are few: the two pituitary scans are outside the
+  atlas grid and MEN_01431_000 has no clear side, so only three can show a wrong side. N may be 0.
+
+### Questions for the owner (the plan uses the suggested answer unless told otherwise)
+
+1. The two values of D148 for the app: yes (suggested).
+2. Volume compared with the core also when the core is under 1 mL (point 1): yes (suggested). It differs from "exactly as evaluated", for a case
+   the evaluation did not contain.
+3. Verified sentences without the evidence line and the claim list under them: yes (suggested). This changes D117 ("always shown") for verified
+   sentences only; the evidence stays stored.
+4. The raw draft in "Export my data": yes, as `report_draft.json` with a note that it is unchecked model output (suggested), because the export
+   promises the user everything stored about their scans.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

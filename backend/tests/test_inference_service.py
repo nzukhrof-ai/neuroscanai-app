@@ -14,7 +14,12 @@ import pytest
 
 from app.inference.contract import Finding, TumorLabel
 from app.worker.errors import ErrorCode
-from app.worker.inference_client import InferenceError, InferenceService
+from app.worker.inference_client import (
+    InferenceError,
+    InferenceService,
+    Study3dService,
+    StudyVolumes,
+)
 from tests.test_real2d import TEST_EXPECTED, TEST_FILES, _write_models
 
 BRIGHT = np.full((6, 9), 200, dtype=np.uint8)
@@ -183,3 +188,33 @@ def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
         assert caught.value.code is ErrorCode.MODEL_UNAVAILABLE
     finally:
         broken.close()
+
+
+def test_the_real_3d_process_starts_with_its_small_environment(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """It imports MONAI, which needs a user name on Windows (D195). Without model folders it must
+    still get as far as saying so, instead of ending while it imports."""
+    service = Study3dService(None, None)
+    try:
+        assert service.start() is False
+    finally:
+        service.close()
+    assert "did not start properly" not in caplog.text
+    assert "not_configured" in caplog.text
+
+
+def test_room_is_made_before_the_3d_models_load(monkeypatch: pytest.MonkeyPatch) -> None:  # D196
+    order: list[str] = []
+    service = Study3dService(None, None, before_study=lambda: order.append("room"))
+
+    def no_models() -> None:
+        order.append("models")
+        raise InferenceError(ErrorCode.MODEL_UNAVAILABLE)
+
+    monkeypatch.setattr(service, "_ensure_running", no_models)
+    voxel = b"\0" * 4
+    volumes = StudyVolumes(voxel, voxel, (1, 1, 1), tuple(np.eye(4).ravel()), True)
+    with pytest.raises(InferenceError):
+        service.analyze_study(volumes, lambda step: None)
+    assert order == ["room", "models"]

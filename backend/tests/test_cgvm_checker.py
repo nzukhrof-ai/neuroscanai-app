@@ -9,6 +9,7 @@ largest axial diameter 12.7 mm, 3D diameter 15.6 mm.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +18,9 @@ import pytest
 
 from app.cgvm.checker import (
     IMAGE_2D,
+    IMAGE_2D_MEASURE,
     NO_ORIENTATION,
+    NO_T2,
     NOT_ON_ATLAS,
     UNREADABLE,
     CgvmReportChecker,
@@ -196,12 +199,12 @@ def test_a_denied_hemisphere_close_to_the_plane_cannot_be_verified() -> None:
     ("sentence", "expected"),
     [
         ("The volume is 1 ml.", V),
-        ("The volume is 3 ml.", V),  # 2 mL tolerance is larger than 10% of 1 mL
-        ("The volume is 3.5 ml.", C),
+        ("The volume is 2 ml.", V),  # 1 mL tolerance is larger than 10% of 1 mL
+        ("The volume is 2.5 ml.", C),
         ("The volume is not 5 ml.", CV),
     ],
 )
-def test_volume_with_the_two_ml_floor(sentence: str, expected: SentenceStatus) -> None:
+def test_volume_with_the_one_ml_floor(sentence: str, expected: SentenceStatus) -> None:
     assert status(sentence, left_frontal()) is expected
 
 
@@ -282,11 +285,54 @@ def test_a_mask_without_orientation(sentence: str, expected: SentenceStatus) -> 
 # ------------------------------------------------------------------ nothing to measure (rule 6)
 
 
-def test_a_mask_off_the_atlas_grid_cannot_verify_anything() -> None:
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("The tumor involves the left frontal lobe.", CV),
+        ("A left-sided mass is seen.", CV),
+        ("The tumor crosses the midline.", CV),
+        ("The volume is 1 ml.", V),
+        ("The volume is 4 ml.", C),
+        ("The mass measures 10 mm.", V),
+        ("The mass measures 40 mm.", C),
+        ("The mass measures 2 mm.", C),
+    ],
+)
+def test_off_the_atlas_grid_only_volume_and_size_are_checked(
+    sentence: str, expected: SentenceStatus
+) -> None:  # D199
     other = box(blank((50, 50, 40)), (10, 19), (30, 39), (10, 19))
-    for sentence in ("The tumor involves the left frontal lobe.", "The volume is 1 ml."):
-        found = check(sentence, other)
-        assert (found.status, found.evidence) == (CV, NOT_ON_ATLAS)
+    found = check(sentence, other)
+    assert found.status is expected
+    if expected is CV:
+        assert found.evidence == NOT_ON_ATLAS
+
+
+def test_a_tilted_mask_has_no_axial_diameter_but_a_volume() -> None:
+    turn = np.eye(4)
+    turn[:2, :2] = [[np.cos(0.2), -np.sin(0.2)], [np.sin(0.2), np.cos(0.2)]]
+    data = nifti_gz(left_frontal().astype(np.uint8), turn, orientation_known=True)
+    file = MaskFile(path=Path("m"), read=lambda: data)
+    assert status("The volume is 1 ml.", file) is V
+    assert status("The mass measures 10 mm.", file) is CV
+    assert status("A left-sided mass is seen.", file) is CV
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("The tumor involves the left frontal lobe.", CV),
+        ("A left-sided mass is seen.", CV),
+        ("The tumor does not cross the midline.", CV),
+        ("The volume is 1 ml.", V),
+        ("The mass measures 10 mm.", V),
+    ],
+)
+def test_without_a_usable_t2_no_place_is_checked(sentence: str, expected: SentenceStatus) -> None:
+    found = check(sentence, replace(mask_file(left_frontal()), t2_unusable=True))  # D184, D199
+    assert found.status is expected
+    if expected is CV:
+        assert found.evidence == NO_T2
 
 
 @pytest.mark.parametrize(
@@ -323,13 +369,43 @@ def test_the_3d_models_mask_is_measured_on_its_tumor_core() -> None:
     assert (found.status, found.evidence) == (CV, UNREADABLE)
 
 
+def test_a_core_under_one_ml_is_held_to_its_own_volume() -> None:  # D198
+    """A 0.5 mL core in a 3 mL tumor: the place is judged on the whole tumor (D140), the volume on
+    the core, because the report states the core volume."""
+    whole = box(blank(), (10, 19), (35, 49), (10, 29), 2)
+    voxels = box(whole, (10, 19), (40, 49), (10, 14), 1).astype(np.uint8)
+    data = nifti_gz(voxels, np.eye(4), orientation_known=True)
+    file = MaskFile(path=Path("m"), read=lambda: data, labels="dataset501")
+    found = check("The tumor core volume is 0.5 ml.", file)
+    evidence = found.claims[0].evidence
+    assert found.status is V and evidence is not None
+    assert (evidence.measured_ml, evidence.measured_part) == (0.5, "tumor_core")
+    assert status("The tumor core volume is 3 ml.", file) is C
+    place = check("The tumor involves the left frontal lobe.", file).claims[0].evidence
+    assert place is not None and place.measured_part == "whole_tumor"
+
+
+def test_a_mask_with_edema_only_is_held_to_the_whole_volume() -> None:
+    voxels = box(blank(), (10, 19), (35, 49), (10, 29), 2).astype(np.uint8)
+    data = nifti_gz(voxels, np.eye(4), orientation_known=True)
+    file = MaskFile(path=Path("m"), read=lambda: data, labels="dataset501")
+    assert status("The volume is 3 ml.", file) is V
+
+
 def test_a_2d_image_is_never_read() -> None:
     def read() -> bytes:
         raise AssertionError("a 2D mask must not be read")
 
     facts = card(input_type=InputType.IMAGE_2D)
-    found = check("The volume is 1 ml.", MaskFile(path=Path("m"), read=read), facts)
-    assert (found.status, found.evidence) == (CV, IMAGE_2D)
+    file = MaskFile(path=Path("m"), read=read)
+    for sentence in ("A left-sided mass is seen.", "The tumor involves the frontal lobe."):
+        found = check(sentence, file, facts)
+        assert (found.status, found.evidence) == (CV, IMAGE_2D)
+    for sentence in ("The volume is 1 ml.", "The mass measures 10 mm."):
+        found = check(sentence, file, facts)
+        assert (found.status, found.evidence) == (CV, IMAGE_2D_MEASURE)
+    assert check("The result is uncertain.", file, facts).status is NONE
+    assert check("A left-sided mass is seen.", None, facts).status is CV
 
 
 def test_no_tumor() -> None:
@@ -412,10 +488,10 @@ def test_read_mask_reports_the_orientation_flag() -> None:
     assert not known and int(voxels.sum()) == 1000
 
 
-# ------------------------------------------------------------------ the app is not switched
+# ------------------------------------------------------------------ the app is switched (D197)
 
 
-def test_the_app_still_uses_the_mock_checker() -> None:
-    assert registry.DEFAULT_CHECKER == "mock-check-1"
-    assert "cgvm-1" in registry.CHECKERS
+def test_new_reports_are_checked_by_the_real_checker() -> None:
+    assert registry.DEFAULT_CHECKER == "cgvm-1"
+    assert registry.checker_is_mock("mock-check-1")  # older reports keep their banner
     assert not registry.checker_is_mock("cgvm-1")

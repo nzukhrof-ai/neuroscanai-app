@@ -50,7 +50,7 @@ function finishedScan() {
     orientation_warning: null as string | null,
     error: null as string | null,
     refusal: null as "not_brain_mri" | "skull_stripped" | null,
-    test_banner: "Test version \u2014 report checking is simulated",
+    test_banner: null as string | null,
     facts: {
       input_type: "2d_image",
       is_brain_mri: true,

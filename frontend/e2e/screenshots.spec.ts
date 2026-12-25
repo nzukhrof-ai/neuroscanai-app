@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
 import { writeCaseFolder } from "./support/synthetic-dicom";
-import { report2d, reportOf } from "./support/synthetic-report";
+import { olderReport, report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
@@ -170,7 +170,8 @@ for (const theme of ["light", "dark"] as const) {
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeVisible();
-    await page.screenshot({ path: path.join(OUT, `sign-in-${theme}.png`) });
+    // caret "initial": hiding it changes the fields' style, which React reports if it is still starting.
+    await page.screenshot({ path: path.join(OUT, `sign-in-${theme}.png`), caret: "initial" });
     expect(errors, "no console errors apart from expected 401s").toEqual([]);
   });
 
@@ -219,7 +220,9 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 test("account menu open, light", async ({ page }) => {
-  const errors = await signedIn(page, "light");
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  await new FakeApi().signIn().install(page.context());
   await page.goto("/");
   await settle(page);
   await page.getByRole("button", { name: "Account menu" }).click();
@@ -343,6 +346,7 @@ for (const theme of ["light", "dark"] as const) {
   const reports = {
     report: reportOf(),
     "report-2d": report2d(),
+    "report-older": olderReport(),
     "report-waiting": reportOf({ status: "processing", report: null, checks: null }),
   };
   for (const [name, report] of Object.entries(reports)) {
@@ -351,6 +355,7 @@ for (const theme of ["light", "dark"] as const) {
       await chooseTheme(page, theme);
       const api = new FakeApi().signIn();
       api.report = report;
+      api.reportToCome = report; // a waiting report keeps waiting
       await api.install(page.context());
       await page.goto(`/analyses/${SCAN_ID}/report`);
       await settle(page);

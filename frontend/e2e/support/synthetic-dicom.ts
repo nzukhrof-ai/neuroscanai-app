@@ -62,6 +62,7 @@ export function dicomSlice(index: number, side = 16, sequence: Sequence = "T1C")
     element(0x0008, 0x0018, "UI", instance),
     element(0x0008, 0x0060, "CS", "MR"),
     element(0x0010, 0x0010, "PN", FAKE_NAME),
+    element(0x0010, 0x0020, "LO", "SYNTHETIC-1"),
     element(0x0018, 0x0050, "DS", "2"),
     element(0x0020, 0x000d, "UI", `${ROOT_UID}.777`),
     element(0x0020, 0x000e, "UI", `${ROOT_UID}.${t2 ? 556 : 555}`),

@@ -56,3 +56,7 @@ chosen setting is recorded in `docs/decisions.md` before `test` runs, once.
 
 Local check on the one case in `BRATS_DIR`:
 `uv run --project backend python ml/evaluation/cgvm/eval_cgvm.py --mode smoke --data <BRATS_DIR> --out <folder>`
+
+## Raw drafts of the language model (D204)
+`eval_raw_drafts.py` asks another question: which wrong claims does the language model really write, and
+who catches them, the writer's rules or the checker? How to run it: `docs/eval_raw_drafts.md`.

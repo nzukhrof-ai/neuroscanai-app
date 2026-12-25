@@ -97,6 +97,17 @@ class _TimeoutError(Exception):
     pass
 
 
+def model_env() -> dict[str, str]:
+    """No secrets, as for the parsing child. MONAI (3D) asks for a user name when it is imported,
+    and on Windows it fails without this variable; the name itself means nothing (D195)."""
+    return {
+        **minimal_env(),
+        "OMP_NUM_THREADS": THREADS,
+        "MKL_NUM_THREADS": THREADS,
+        "USERNAME": "inference",
+    }
+
+
 class _ModelProcess:
     """Starting, stopping and timing one long-lived model process (2D or 3D)."""
 
@@ -121,8 +132,7 @@ class _ModelProcess:
     # ---------- lifecycle ----------
 
     def _spawn(self) -> subprocess.Popen[bytes]:
-        env = minimal_env()
-        env.update({"OMP_NUM_THREADS": THREADS, "MKL_NUM_THREADS": THREADS})
+        env = model_env()
         preexec = _linux_limits(self._memory_limit) if sys.platform == "linux" else None
         return subprocess.Popen(  # noqa: S603  # nosec B603  # fixed list, no shell
             [sys.executable, "-E", "-s", "-m", self._module, *self._args],
@@ -358,13 +368,16 @@ class Study3dService(_ModelProcess):
         message_gap: float = MESSAGE_GAP_3D_SECONDS,
         request_timeout: float = REQUEST_TIMEOUT_3D_SECONDS,
         retry_after: float = RETRY_AFTER_SECONDS,
+        before_study: Callable[[], None] | None = None,
     ) -> None:
+        """`before_study` runs before every study, to make room in memory (D196)."""
         super().__init__(
             (seg_dir, classifier_dir),
             module=module,
             startup_timeout=startup_timeout,
             retry_after=retry_after,
         )
+        self._before_study = before_study
         self._message_gap = message_gap
         self._request_timeout = request_timeout
 
@@ -374,6 +387,8 @@ class Study3dService(_ModelProcess):
         voxels = volumes.shape[0] * volumes.shape[1] * volumes.shape[2]
         if len(volumes.t1c) != voxels * 4 or len(volumes.t2) != voxels * 4:
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        if self._before_study is not None:
+            self._before_study()
         self._ensure_running()
         header = {
             "shape": list(volumes.shape),

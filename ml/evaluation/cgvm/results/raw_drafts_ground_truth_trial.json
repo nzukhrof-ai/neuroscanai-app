@@ -1,0 +1,176 @@
+{
+ "about": {
+  "masks": "ground-truth",
+  "trial": true,
+  "device": null,
+  "language_model": "llama3.1:8b",
+  "prompt": "52d919ef151c",
+  "checker": "cgvm-1",
+  "uncertain_threshold": 0.7
+ },
+ "cases": [
+  {
+   "case": "trial_001",
+   "group": "brats",
+   "outline_seconds": 2.8,
+   "card_type": "glioma",
+   "card_side": "left",
+   "card_volume_ml": 44.5,
+   "seconds": 335.9,
+   "report": "model",
+   "has_draft": true,
+   "retried": false,
+   "raw_sentences": 5,
+   "raw_background": 2,
+   "raw_unchecked": 0,
+   "raw_left_out": 0,
+   "removed_sentences": 1,
+   "removed_by_reason": {
+    "volume (the app's tumor core sentence)": 1
+   },
+   "removed_verified_sentences": 1,
+   "raw_claims": 6,
+   "raw_verified": 6,
+   "raw_contradicted": 0,
+   "raw_cannot_verify": 0,
+   "removed_contradicted": 0,
+   "final_claims": 6,
+   "final_contradicted": 0,
+   "final_cannot_verify": 0,
+   "by_type": {
+    "side": {
+     "raw_claims": 1,
+     "raw_verified": 1,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 1,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "region": {
+     "raw_claims": 4,
+     "raw_verified": 4,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 4,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "volume": {
+     "raw_claims": 1,
+     "raw_verified": 1,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 1,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "size": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "midline": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    }
+   }
+  },
+  {
+   "case": "PIT_101",
+   "group": "pituitary",
+   "outline_seconds": 0.3,
+   "card_type": "pituitary",
+   "card_side": "cannot_verify",
+   "card_volume_ml": 1.3,
+   "seconds": 300.1,
+   "report": "model",
+   "has_draft": true,
+   "retried": false,
+   "raw_sentences": 4,
+   "raw_background": 1,
+   "raw_unchecked": 0,
+   "raw_left_out": 0,
+   "removed_sentences": 2,
+   "removed_by_reason": {
+    "prompt wording replaced": 1,
+    "volume (the app's tumor core sentence)": 1
+   },
+   "removed_verified_sentences": 1,
+   "raw_claims": 1,
+   "raw_verified": 1,
+   "raw_contradicted": 0,
+   "raw_cannot_verify": 0,
+   "removed_contradicted": 0,
+   "final_claims": 1,
+   "final_contradicted": 0,
+   "final_cannot_verify": 0,
+   "by_type": {
+    "side": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "region": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "volume": {
+     "raw_claims": 1,
+     "raw_verified": 1,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 1,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "size": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    },
+    "midline": {
+     "raw_claims": 0,
+     "raw_verified": 0,
+     "raw_contradicted": 0,
+     "raw_cannot_verify": 0,
+     "removed_contradicted": 0,
+     "final_claims": 0,
+     "final_contradicted": 0,
+     "final_cannot_verify": 0
+    }
+   }
+  }
+ ]
+}

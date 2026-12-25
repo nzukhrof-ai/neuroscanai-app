@@ -43,7 +43,7 @@ test("an upload opens its own page, which waits and then shows the result", asyn
   await expect(result.getByText("Glioma")).toBeVisible();
   await expect(result.getByText("Decision support only. Not a diagnosis.", { exact: false })).toBeVisible();
   await expect(page.getByTestId("mask-layer")).toBeVisible();
-  await expect(page.getByTestId("test-banner")).toHaveText("Test version \u2014 report checking is simulated");
+  await expect(page.getByTestId("test-banner")).toHaveCount(0); // the real checker runs (D197)
 });
 
 test("the image and the outline are drawn in the right place", async ({ page }) => {

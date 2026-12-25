@@ -34,14 +34,8 @@ from reportlab.platypus import (
 )
 
 from app.core.local_time import moment_text
-from app.reports.contract import (
-    Certainty,
-    ClaimCheck,
-    ClaimType,
-    Polarity,
-    SentenceCheck,
-    SentenceStatus,
-)
+from app.reports.contract import SentenceStatus
+from app.reports.wording import ShownCheck
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut, source_line
 
 _FONTS = Path(__file__).parent / "fonts"
@@ -56,12 +50,15 @@ _INK, _MUTED, _LINE = "#0f172a", "#475569", "#e5e7eb"
 _RED = ("#b91c1c", "#fef2f2", "#fecaca")
 _AMBER = ("#a16207", "#fffbeb", "#fde68a")
 _GREY = ("#475569", "#f1f5f9", "#e2e8f0")
-_STATUS = {
-    SentenceStatus.VERIFIED: ("Location verified", "#15803d"),
-    SentenceStatus.CONTRADICTED: ("Location contradicted", _RED[0]),
-    SentenceStatus.CANNOT_VERIFY: ("Cannot verify", _GREY[0]),
-    SentenceStatus.NO_LOCATION_CLAIM: ("\N{EN DASH}", _INK),
+_GREEN = "#15803d"
+_STATUS_COLOR = {
+    SentenceStatus.VERIFIED: _GREEN,
+    SentenceStatus.CONTRADICTED: _RED[0],
+    SentenceStatus.CANNOT_VERIFY: _GREY[0],
+    SentenceStatus.NO_LOCATION_CLAIM: _INK,
 }
+# Uncertainty is shown, not hidden (D202): these sentences stand out, verified ones stay plain.
+_HIGHLIGHT = {SentenceStatus.CONTRADICTED: _RED[1], SentenceStatus.CANNOT_VERIFY: _GREY[1]}
 
 _PAGE_WIDTH, _PAGE_HEIGHT = A4
 _MARGIN = 56.0
@@ -118,32 +115,12 @@ def _heading(text: str) -> list[Flowable]:
     return [CondPageBreak(90), Spacer(1, 10), _text(text, _style(12, _INK, BOLD)), Spacer(1, 4)]
 
 
-def _number(value: float) -> str:
-    """24.1 -> "24.1", 46.0 -> "46", as the page writes it."""
-    return str(value).removesuffix(".0")
+def _status_cell(shown: ShownCheck) -> Paragraph:
+    tick = "\N{CHECK MARK} " if shown.status is SentenceStatus.VERIFIED else ""
+    return _text(tick + shown.label, _style(10, _STATUS_COLOR[shown.status], BOLD))
 
 
-def claim_line(sentence: str, claim: ClaimCheck) -> str:
-    """One claim under its sentence; the report page writes the same words (report-document.tsx):
-    '"left insula": location left, insula, hedged. Location verified.'"""
-    if claim.type is ClaimType.LOCATION:
-        parts = [p for p in (claim.side, claim.region) if p is not None]
-        what = "location " + ", ".join(parts)
-    elif claim.type is ClaimType.VOLUME:
-        what = f"volume {_number(claim.value_ml or 0)} ml"
-    elif claim.type is ClaimType.SIZE:
-        what = f"largest diameter {_number(claim.max_diameter_mm or 0)} mm"
-    else:
-        what = "crosses the midline"
-    flags = [
-        *(["negated"] if claim.polarity is Polarity.NEGATED else []),
-        *(["hedged"] if claim.certainty is Certainty.HEDGED else []),
-    ]
-    flagged = "".join(f", {flag}" for flag in flags)
-    return f'"{sentence[claim.start : claim.end]}": {what}{flagged}. {_STATUS[claim.status][0]}.'
-
-
-def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
+def _sentences(sentences: list[str], checks: list[ShownCheck]) -> Table:
     rows: list[list[object]] = []
     style: list[Any] = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -154,22 +131,20 @@ def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]
     for row, (sentence, check) in enumerate(zip(sentences, checks, strict=True)):
-        label, color = _STATUS[check.status]
         content = [_text(sentence)]
-        # Without a claim nothing was checked; the dash is explained under the report.
-        if check.status is not SentenceStatus.NO_LOCATION_CLAIM:
-            content.append(_text(f"Check: {check.evidence}", _SMALL))
-            content += [_text(f"Claim: {claim_line(sentence, c)}", _SMALL) for c in check.claims]
-        rows.append([content, _text(label, _style(10, color, BOLD))])
-        if check.status is SentenceStatus.CONTRADICTED:
-            style.append(("BACKGROUND", (0, row), (-1, row), HexColor(_RED[1])))
+        if check.reason:
+            content.append(_text(check.reason, _SMALL))
+        content += [_text(f"Claim: {line}", _SMALL) for line in check.claims]
+        rows.append([content, _status_cell(check)])
+        if check.status in _HIGHLIGHT:
+            style.append(("BACKGROUND", (0, row), (-1, row), HexColor(_HIGHLIGHT[check.status])))
     table = Table(rows, colWidths=[_WIDTH - _STATUS_WIDTH, _STATUS_WIDTH])
     table.setStyle(TableStyle(style))
     return table
 
 
 def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowable]:
-    report, checks = out.report, out.checks
+    report, checks = out.report, out.shown
     if report is None or checks is None:
         raise ValueError("only a finished report can be made into a PDF")
     written = f"Written on {moment_text(out.finished_at, zone)}. " if out.finished_at else ""
@@ -214,6 +189,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowabl
             yield _text(source_line(report.source_of(item)), _SMALL)
     yield Spacer(1, 8)
     yield _text(out.verified_note, _SMALL)
+    if out.checker_notice:
+        yield _text(out.checker_notice, _SMALL)
     listed = [s for s in report.sources if s not in {d.id for d in report.source_details}]
     if listed:
         yield from _heading("Sources")
