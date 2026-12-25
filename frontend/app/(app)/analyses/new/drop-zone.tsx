@@ -16,6 +16,9 @@ export function Chosen({ selection }: { selection: Selection }) {
   return (
     <div className="min-w-0">
       <p className="truncate text-sm font-medium text-text">{series ? "DICOM series" : selection.file.name}</p>
+      {series && selection.folder ? (
+        <p className="mt-0.5 truncate text-13 text-text">Folder: {selection.folder}</p>
+      ) : null}
       <p className="mt-0.5 text-13 text-muted">
         {series ? files(selection.files.length) : formatLabel(selection.format)}, {formatBytes(selection.bytes)}
       </p>

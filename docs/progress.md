@@ -1003,8 +1003,9 @@ Step 4 notes (D179):
 Step 5 notes (D180 to D183):
 - The 3D classifier is calibrated (T = 0.7584). `CLS3D_MODEL_DIR` must now also hold `calibration_cls3d.json`; without it the
   3D models are unavailable. After pulling: `uv run alembic upgrade head` (migration 0010) and `npm run build`.
-- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page.
-- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page says the app cannot check for a brain.
+- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page
+  (the checkbox was removed later, D193; the API keeps it).
+- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page said the app cannot check for a brain (until D193).
 - A `.nii.gz` that unpacks to at most 128 MB may pass the zip-bomb ratio (an all-zero T2 needs it).
 - Six real cases (table in D182), a functional check and not an evaluation: type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
   PIT_101 has an outline of the right size mostly in the wrong place (Dice 0.335).
@@ -1038,6 +1039,8 @@ Steps, each committed and pushed:
 6. [x] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
 7. [x] When the two checks disagree, that is the headline, without a type or a percentage (D191); the viewer writes its zoom as "1×".
 8. [x] 2D takes one PNG or JPEG only; DICOM and NIfTI go under 3D study (D192).
+9. [x] Upload page: requirements only, T2 required (D193); a case folder fills both boxes by file name (D194). Tried in the browser with
+   the six cases of `D:\testdata\3d\`: the right two files each time, never the outline.
 
 Result: the pipeline runs in the app. In the real-model check (D189) all six tumor images got the right type, one of the two images
 without a tumor was marked uncertain with a wrong tumor type, and the three skull-stripped slices were refused.

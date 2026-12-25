@@ -454,11 +454,6 @@ export class FakeApi {
 
     if (call.includes(" /auth/admin/")) return this.session() ?? this.admin(call, request);
 
-    // No T2 for the study (D181): it is analysed with the T1C alone.
-    if (call === `POST /scans/${SCAN_ID}/sequences/t2/missing`) {
-      return this.session() ?? json(202, { scan_id: SCAN_ID, status: "queued" });
-    }
-
     // A 3D study (D177): the T1C starts it, the T2 completes it.
     if (call === "POST /scans/studies" || /^PUT \/scans\/[0-9a-f-]{36}\/sequences\/t2$/.test(call)) {
       const refused = this.session();

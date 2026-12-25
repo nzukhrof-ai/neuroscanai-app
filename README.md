@@ -96,7 +96,7 @@ Test emails arrive in Mailpit: http://localhost:8025
 Everything from the setup must be running: Docker services, API, **worker** and frontend. After pulling changes, run
 `uv run alembic upgrade head` in `backend/` and restart the API and the worker.
 
-Never use scans of real patients. This writes four sample files (a drawn head) to a folder of your choice outside
+Never use scans of real patients. This writes six sample files (a drawn head) to a folder of your choice outside
 the repository:
 
 ```
@@ -106,8 +106,8 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 
 1. Open https://localhost:8443, create an account, confirm it from the email in Mailpit (http://localhost:8025) and
    sign in.
-2. Choose "New analysis" and upload one of the files: the PNG files as "2D image", the others as "3D study" (tick "This
-   examination has no T2"):
+2. Choose "New analysis" and upload one of the files: the PNG files as "2D image", the others as "3D study"
+   (the file in the table as the T1C, the file with `-t2` in its name as the T2):
 
 | File | What you should see |
 |---|---|

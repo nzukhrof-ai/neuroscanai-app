@@ -291,6 +291,9 @@ The T1C of a new 3D study, as the raw body like `POST /scans`. Only a zip of a D
 30 minutes (from this upload) for its T2, then it is deleted (`failed`, `study_incomplete`). A waiting study
 counts as one of the user's 2 active scans. Audited as `scan.uploaded` with `"sequence": "t1c"`.
 
+The upload page can fill both files from one case folder by their names (D194). That happens in the browser: the API gets
+two separate files, never a folder or a file name, and does not check that the T1C is really a T1C.
+
 ### `PUT /scans/{id}/sequences/t2`
 The T2 of one of your own waiting studies, as the raw body. 202 `{"scan_id": "<uuid>", "status": "queued"}`;
 the study is queued. Each file has its own format (a DICOM zip T1C and a NIfTI T2 is allowed). Does not need a
@@ -311,7 +314,7 @@ voxel step and 0.05 mm at the origin). Otherwise the study is `rejected` with `s
 ### `POST /scans/{id}/sequences/t2/missing` (D181)
 Starts one of your own waiting studies without a T2, with the T1C alone. No body. 202
 `{"scan_id": "<uuid>", "status": "queued"}`. Only on the user's word: a T2 that does not arrive never starts the study by
-itself. The result carries `study.t2_warning`. 404 and 409 as above. Audited as `scan.study_without_t2`.
+itself. The result carries `study.t2_warning`. The upload page does not offer this (D193): there the T2 is required. 404 and 409 as above. Audited as `scan.study_without_t2`.
 
 A T2 whose voxels all have one value is taken like any other file; the study is analysed as if it had none, with the
 same warning.

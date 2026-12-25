@@ -5,6 +5,7 @@
 - head.png: one 2D picture.
 - head-series.zip: a DICOM series (3D), with the orientation every series has.
 - head-no-orientation.nii.gz: the same volume as NIfTI with both orientation codes 0 (D104).
+- the same two names with "-t2": the T2 of that examination, which a 3D study needs (D193).
 - blank.png: no contrast at all, which the mock model refuses as "not a brain MRI".
 
 Choose a folder outside the repository. The sizes are chosen so that the mock model finds a tumor
@@ -62,20 +63,35 @@ def _nifti_without_orientation(volume: npt.NDArray[np.uint16]) -> bytes:
     return synthetic.gz(bytes(image.to_bytes()))
 
 
+def _series(volume: npt.NDArray[np.uint16], series_uid: str) -> bytes:
+    return synthetic.zip_of(
+        [
+            (
+                f"{i:06d}.dcm",
+                synthetic.dicom_slice(
+                    index=i,
+                    rows=SHAPE_3D[1],
+                    columns=SHAPE_3D[2],
+                    pixels=pixels,
+                    series_uid=series_uid,
+                ),
+            )
+            for i, pixels in enumerate(volume)
+        ]
+    )
+
+
 def samples() -> dict[str, bytes]:
     flat = (head((1, SIZE_2D, SIZE_2D))[0] / 4).astype(np.uint8)
     volume = head(SHAPE_3D)
-    slices = [
-        (
-            f"{i:06d}.dcm",
-            synthetic.dicom_slice(index=i, rows=SHAPE_3D[1], columns=SHAPE_3D[2], pixels=pixels),
-        )
-        for i, pixels in enumerate(volume)
-    ]
+    # As on a real T2: what is dark in the T1C (fluid) is bright.
+    t2 = np.where(volume > 8, 1000 - volume, 8).astype(np.uint16)
     return {
         "head.png": _png(flat),
-        "head-series.zip": synthetic.zip_of(slices),
+        "head-series.zip": _series(volume, synthetic.SERIES_UID),
+        "head-series-t2.zip": _series(t2, synthetic.T2_SERIES_UID),
         "head-no-orientation.nii.gz": _nifti_without_orientation(volume),
+        "head-no-orientation-t2.nii.gz": _nifti_without_orientation(t2),
         "blank.png": _png(np.zeros((64, 64), dtype=np.uint8)),
     }
 

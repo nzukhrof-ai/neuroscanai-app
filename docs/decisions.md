@@ -2552,3 +2552,32 @@ D177, which refused a missing T2).
   folder drop. Each mode names only its own size limit: 20 MB, or 500 MB for each file.
 - A single DICOM file has no place now: a 3D study needs a whole series, and says so.
 - Kept: the worker can still read a single slice (`real2d/slices.py`), but no upload reaches it. Results made before stay readable.
+
+**D193. The upload page states requirements, not limitations; the T2 is required there** (owner's decision, 2026-12-25; changes how D181 and
+D183 are shown, and the texts of D171, D177 and D192).
+- The checkbox "This examination has no T2" is gone. "Upload study" stays disabled until a T1C and a T2 are chosen.
+- The API is unchanged: `POST /scans/{id}/sequences/t2/missing` still works, and a study with an empty or missing T2 still gets the warning, no
+  side, no regions and "Uncertain" (D181, D184). Someone who really has no T2 can no longer start a study from the page.
+- Limitations the page no longer states. They still hold, and belong in the thesis:
+  - The app cannot check that a 3D file shows a brain. There is no image gate for 3D (D183).
+  - The patient and examination are compared only when both files record them. NIfTI files do not, so two NIfTI files of different patients on the
+    same grid are not noticed. The result says when it was not checked.
+  - Both files must be on one voxel grid. Files on different grids are refused, never resampled (D177).
+  - Names or dates drawn into a 2D picture stay in it. Only the details stored beside the picture are removed.
+  - A 2D image must be PNG or JPEG because single DICOM slices were never tested (D192).
+
+**D194. The files of a case folder are found by name** (owner's decision, 2026-12-25; the number rule and the limits below were added while building).
+- Names only choose the box a file goes in, in the browser. The page shows the choice before anything is sent. What a file is, is still judged by
+  its content, in the browser and on the server. File names are not sent.
+- T1C: `t1c`, `t1ce`, `t1gd`, `t1_contrast`. T2: `t2`, `t2w`. The name must stand on its own, in any case. Never: `t2f`, `flair`, `t2star`, or a name
+  with `seg`, `mask` or `label`. A name that says both is neither.
+- **Numbers.** The files in `D:\testdata\3d\` have no sequence in their names: they are `<case>_0000` and `<case>_0001`, and `<case>` is the outline.
+  Those are the T1C and the T2 of our training set (`channel_names` in `ml/training/nnunet3d_kaggle.py`). This counts only when no name in the
+  folder says T1C or T2, and only for a pair without `_0002`: other nnU-Net sets number four sequences in another order.
+- **A plain `T1` is not guessed.** The original pituitary files are `101_T1` and `101_T2`. A T1 may be without contrast, so the T2 is filled and the
+  page asks for the T1C.
+- "Choose case folder", or a folder dropped beside the boxes, replaces both boxes, so no file of an earlier case stays. A missing file is named:
+  "This folder has no T2 file. Choose the T2 file yourself." A folder that holds several cases is refused: its files could be of several patients.
+- A folder in one box: the DICOM files of one series, or the NIfTI file whose name fits. When none or several fit, a list of the folder's scans to
+  pick from. Hidden files, tables, notes and pictures are ignored.
+- DICOM files have no telling names. When their folders do (`T1C/`, `T2/`), those are used.

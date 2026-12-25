@@ -119,12 +119,8 @@ function ImageUpload({ onBusy }: { onBusy: (busy: boolean) => void }) {
 
       {choosing ? (
         <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
-          <li>Size limit: 20 MB.</li>
-          <li>DICOM and NIfTI scans go under 3D study.</li>
-          <li>
-            The image is encrypted as it arrives, and details stored with it are removed before it is analysed. Names or
-            dates written in the picture itself stay.
-          </li>
+          <li>One PNG or JPEG image, up to 20 MB.</li>
+          <li>Files are encrypted on arrival.</li>
         </ul>
       ) : null}
 

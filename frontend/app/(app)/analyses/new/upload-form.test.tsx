@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Link from "next/link";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -31,7 +31,6 @@ const nifti = (name: string) => new File([niftiBytes], name);
 const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], "picture.png");
 
 const STUDY = "00000000-0000-4000-8000-0000000000c1";
-const WITHOUT_T2 = `/scans/${STUDY}/sequences/t2/missing`;
 const accepted = (status: string) => ({ status: 202, data: { scan_id: STUDY, status } });
 
 function studyMode() {
@@ -44,7 +43,7 @@ async function chooseFor(which: "T1C" | "T2", files: File[]) {
 }
 
 /** An upload the test finishes by hand. */
-function setup(withoutT2: () => unknown = () => accepted("queued")) {
+function setup() {
   const uploads: {
     path: string;
     file: Blob;
@@ -53,7 +52,7 @@ function setup(withoutT2: () => unknown = () => accepted("queued")) {
     reject: (error: unknown) => void;
   }[] = [];
   const zips: { files: readonly File[]; options: ZipOptions; resolve: (zip: Blob) => void }[] = [];
-  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }), [`POST ${WITHOUT_T2}`]: withoutT2 });
+  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }) });
   api.client.upload = ((path: string, file: Blob, options: PostFileOptions) =>
     new Promise((resolve, reject) => uploads.push({ path, file, options, resolve, reject }))) as never;
   const zipper = (files: readonly File[], options: ZipOptions) =>
@@ -120,8 +119,10 @@ describe("upload page", () => {
     expect(screen.getByRole("button", { name: "Choose file" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Choose folder" })).toBeNull();
     expect(screen.queryByLabelText("Scan folder")).toBeNull();
-    expect(screen.getByText("Size limit: 20 MB.")).toBeDefined();
-    expect(document.body.textContent).not.toMatch(/500 MB|DICOM slice/);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "One PNG or JPEG image, up to 20 MB.",
+      "Files are encrypted on arrival.",
+    ]);
   });
 
   it.each([
@@ -208,8 +209,24 @@ describe("3D study upload", () => {
     expect(screen.getAllByRole("button", { name: "Choose folder" })).toHaveLength(2);
     expect(screen.getByLabelText<HTMLInputElement>("T1C files").multiple).toBe(true);
     expect(screen.getByLabelText("T1C folder")).toBeDefined();
-    expect(document.body.textContent).toContain("500 MB");
-    expect(document.body.textContent).not.toContain("20 MB");
+    expect(screen.getByRole("button", { name: "Choose case folder" })).toBeDefined();
+  });
+
+  it("states what to upload, and no limitations; the T2 is required (D193)", async () => {
+    setup();
+    studyMode();
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).",
+      "You can drop one case folder: the T1C and T2 files are found by name.",
+      "DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).",
+      "Files are encrypted on arrival, and patient details are removed before analysis.",
+    ]);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    const upload = () => screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled");
+    await chooseFor("T1C", [nifti("t1c.nii")]);
+    expect(upload()).toBe(true);
+    await chooseFor("T2", [nifti("t2.nii")]);
+    expect(upload()).toBe(false);
   });
 
   it("zips the T1C series, starts the study, adds the T2 to it, then opens its page", async () => {
@@ -246,53 +263,66 @@ describe("3D study upload", () => {
     expect(closingAsks()).toBe(false);
   });
 
-  it("without a T2: sends the T1C, starts the analysis, then opens its page", async () => {
-    const { uploads, api } = setup();
-    studyMode();
-    await chooseFor("T1C", [nifti("t1c.nii")]);
-    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
-    expect(screen.getByText(/The outline may be less accurate/)).toBeDefined();
-    expect(screen.queryByLabelText("T2 files")).toBeNull();
+  const box = (name: string) => within(screen.getByRole("region", { name }));
+  const t1cBox = () => box("T1C (T1 with contrast)");
+  const chooseCase = (files: File[]) => fireEvent.change(screen.getByLabelText("Case folder"), { target: { files } });
 
+  it("a case folder fills both boxes and shows which file went where, before anything is sent (D194)", async () => {
+    const { uploads } = setup();
+    studyMode();
+    chooseCase([nifti("a-seg.nii"), nifti("a-t1c.nii"), nifti("a-t2f.nii"), nifti("a-t2w.nii")]);
+    expect(await t1cBox().findByText("a-t1c.nii")).toBeDefined();
+    expect(box("T2").getByText("a-t2w.nii")).toBeDefined();
+    expect(uploads).toHaveLength(0);
     click("Upload study");
     await waitFor(() => expect(uploads).toHaveLength(1));
-    expect(screen.getByText("Uploading the T1C")).toBeDefined();
-    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(0);
-    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
-    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(1);
-    expect(uploads).toHaveLength(1);
+    expect((uploads[0]!.file as File).name).toBe("a-t1c.nii");
   });
 
-  it("without a T2, a failed start can be tried again without sending the T1C again", async () => {
-    let answer = (): unknown => {
-      throw new ApiError(0, "The connection was lost.");
-    };
-    const { uploads, api } = setup(() => answer());
-    studyMode();
-    await chooseFor("T1C", [nifti("t1c.nii")]);
-    fireEvent.click(screen.getByRole("checkbox", { name: "This examination has no T2" }));
-    click("Upload study");
-    await waitFor(() => expect(uploads).toHaveLength(1));
-    await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
-    expect((await screen.findByRole("alert")).textContent).toBe("The connection was lost.");
-    answer = () => accepted("queued");
-    click("Start analysis without T2");
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
-    expect(api.sent(`POST ${WITHOUT_T2}`)).toHaveLength(2);
-    expect(uploads).toHaveLength(1);
-  });
-
-  it("a chosen T2 comes back when the box is unticked", async () => {
+  it("a case folder without a T2 says so, and leaves nothing of another case", async () => {
     setup();
     studyMode();
-    await chooseFor("T2", [nifti("t2.nii")]);
-    const box = () => screen.getByRole("checkbox", { name: "This examination has no T2" });
-    fireEvent.click(box());
-    expect(screen.queryByText("t2.nii")).toBeNull();
-    fireEvent.click(box());
-    expect(screen.getByText("t2.nii")).toBeDefined();
+    await chooseFor("T2", [nifti("old-t2.nii")]);
+    chooseCase([nifti("a-t1c.nii"), nifti("a-t2f.nii")]);
+    expect((await box("T2").findByRole("alert")).textContent).toBe(
+      "This folder has no T2 file. Choose the T2 file yourself.",
+    );
+    expect(t1cBox().getByText("a-t1c.nii")).toBeDefined();
+    expect(screen.queryByText("old-t2.nii")).toBeNull();
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    await chooseFor("T2", [nifti("mine.nii")]);
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a folder whose names do not say it gives a list to pick from", async () => {
+    setup();
+    studyMode();
+    fireEvent.change(screen.getByLabelText("T1C folder"), { target: { files: [nifti("one.nii"), nifti("two.nii")] } });
+    expect(await screen.findByText("No file name here says T1C. Pick the T1C file.")).toBeDefined();
+    fireEvent.click(within(screen.getByRole("list", { name: "Files to pick the T1C from" })).getByRole("button", { name: /two\.nii/ }));
+    expect(await screen.findByRole("button", { name: "Choose another T1C" })).toBeDefined();
+    expect(t1cBox().getByText("two.nii")).toBeDefined();
+  });
+
+  it("a folder dropped beside the boxes is a case folder; on a filled box, or a loose file, it is not", async () => {
+    setup();
+    studyMode();
+    const entry = (file: File) => ({ isFile: true, fullPath: `/case/${file.name}`, file: (ok: (f: File) => void) => ok(file) });
+    const transfer = (names: string[], isDirectory = true) => {
+      const parts = [names.map((name) => entry(nifti(name))), []];
+      const top = { isFile: !isDirectory, isDirectory, createReader: () => ({ readEntries: (ok: (e: unknown[]) => void) => ok(parts.shift() ?? []) }) };
+      return { items: [{ kind: "file", webkitGetAsEntry: () => top }], files: [] };
+    };
+    const heading = () => screen.getByRole("heading", { name: "New analysis" });
+    fireEvent.drop(heading(), { dataTransfer: transfer(["x_t1c.nii"], false) });
+    expect(screen.queryByText("x_t1c.nii")).toBeNull();
+    fireEvent.drop(heading(), { dataTransfer: transfer(["a_t1c.nii", "a_t2.nii"]) });
+    expect(await screen.findByText("a_t1c.nii")).toBeDefined();
+    expect(screen.getByText("a_t2.nii")).toBeDefined();
+    fireEvent.drop(screen.getByText("a_t1c.nii"), { dataTransfer: transfer(["b_t1c.nii"]) });
+    await act(async () => {});
+    expect(screen.getByText("a_t1c.nii")).toBeDefined();
+    expect(screen.getByText("a_t2.nii")).toBeDefined();
   });
 
   it("refuses an image or a single slice for either file", async () => {

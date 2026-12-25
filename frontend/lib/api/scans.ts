@@ -330,14 +330,6 @@ export function scansApi(client: ApiClient = apiClient()) {
           { ...options, method: "PUT" },
         )
       ).data,
-    /** The user has no T2 for a waiting 3D study: it is analysed with the T1C alone (D181). */
-    startWithoutT2: async (id: string) =>
-      (
-        await client.request<UploadedScan>(
-          "POST",
-          `${scanPath(id)}/sequences/t2/missing`,
-        )
-      ).data,
     get: async (id: string, signal?: AbortSignal) =>
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
