@@ -121,6 +121,8 @@ Before you use the files
 - These files are not encrypted. Keep them in a safe place.
 
 What is not inside
+- The surfaces of the 3D view. They hold nothing of their own: they are made from outline.nii.gz
+  and image.nii.gz, and any program that turns an outline into a 3D model can make them again.
 - The original uploads. They are deleted after processing; only the cleaned image is kept.
 - Scans that are still waiting or being analysed have a result.json without a result.
 - Your password, authenticator key and recovery codes.

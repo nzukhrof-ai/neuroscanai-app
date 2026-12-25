@@ -77,6 +77,7 @@ BAD_CURSOR = "This page of the list is not valid. Load the list again."
 NO_IMAGE = "There is no image for this scan."
 NO_T2 = "There is no T2 image for this scan."
 NO_MASK = "There is no tumor outline for this scan."
+NO_MESH = "There is no 3D model for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
 BAD_LENGTH = "The Content-Length header is not a valid number."
@@ -536,3 +537,21 @@ def get_scan_mask(
 ) -> Response:
     """The tumor mask (.nii.gz) of one of your own finished scans, on the image's own grid."""
     return _send_file(scan_id, FileKind.MASK, NO_MASK, current, db, limiter, store)
+
+
+@router.get(
+    "/{scan_id}/mesh",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_mesh(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """The tumor and the head as surfaces, for the 3D view of one of your own finished 3D scans
+    (format: app/services/mesh.py). 404 without a tumor, and until build-meshes was run for
+    scans from before D217."""
+    return _send_file(scan_id, FileKind.MESH, NO_MESH, current, db, limiter, store)

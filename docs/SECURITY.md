@@ -60,7 +60,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 9. Encryption
 - In transit: HTTPS with TLS 1.2 or higher. Development uses a local certificate (mkcert) behind Caddy.
-- At rest: every uploaded scan, mask and report file encrypted with AES-256-GCM.
+- At rest: every uploaded scan, mask, 3D model (the surfaces of the 3D view, D217) and report file encrypted with AES-256-GCM.
   Each file has its own random data key, which is encrypted by a master key (envelope encryption).
   The master key comes from the environment, never the database or repo. Key rotation script included.
 - Sensitive database fields (e.g. TOTP secrets) encrypted at column level.

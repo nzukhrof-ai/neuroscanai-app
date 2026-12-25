@@ -571,5 +571,8 @@ export function scansApi(client: ApiClient = apiClient()) {
     /** NIfTI (.nii.gz) on the image's grid. Real 3D results: 1 tumor core, 2 edema; others: 1 tumor. */
     mask: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/mask`, signal),
+    /** The 3D view's surfaces (lib/viewer/mesh.ts). 404: no tumor, or not built for an older scan. */
+    mesh: async (id: string, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/mesh`, signal),
   };
 }

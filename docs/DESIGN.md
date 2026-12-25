@@ -25,6 +25,7 @@ Colour
 - One accent colour: clinical blue (#1F5FBF), used for primary buttons, links and focus.
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
+- Tumor outline, in the slices and in the 3D view: tumor core cyan (#22D3EE), edema yellow (#FACC15). Used for nothing else.
 - Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software.
 
 Shape and depth
@@ -44,6 +45,8 @@ Key screens
 - Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
+- 3D view (D217): a second tab beside the slices, only for 3D results with a tumor. The core is solid, the edema see-through, the head or brain outline faint
+  grey and off at first. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
 - Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
   Clinical indication, Findings, Impression, Limitations, Disclaimer. No comparison, background or sources.
   Each sentence has a small status label in words that fit the claim (D201): Location verified,

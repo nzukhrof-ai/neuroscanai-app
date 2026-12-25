@@ -32,7 +32,8 @@ from app.worker.errors import ErrorCode
 DOWNLOADS_PER_USER = Limit("scan-file-user", 300, 60 * 60)
 
 PNG = "image/png"
-# Not "application/gzip": the file is handed over as it is, for the page to unpack.
+# Also the 3D model. Not "application/gzip": the file is handed over as it is, for the page to
+# unpack.
 NIFTI_GZ = "application/octet-stream"
 
 
@@ -99,9 +100,17 @@ def find_file(
     db: Session, scan: Scan, kind: FileKind, sequence: MriSequence = DEFAULT_SEQUENCE
 ) -> StoredFile | None:
     """The mask of the current result, or the image of one sequence (a single upload has only
-    the default; a 3D study also its T2, D177)."""
+    the default; a 3D study also its T2, D177), or the 3D view's surfaces (D217)."""
     if kind is FileKind.MASK:
         return mask_of(db, scan, latest_analysis(db, scan))
+    if kind is FileKind.MESH:
+        return db.scalar(
+            select(StoredFile).where(
+                StoredFile.scan_id == scan.id,
+                StoredFile.owner_id == scan.owner_id,
+                StoredFile.kind == FileKind.MESH,
+            )
+        )
     return db.scalar(
         select(StoredFile).where(
             StoredFile.scan_id == scan.id,
@@ -135,16 +144,16 @@ def open_own_file(
     kind: FileKind,
     sequence: MriSequence = DEFAULT_SEQUENCE,
 ) -> OpenedFile:
-    """The cleaned image (of one sequence) or the mask of a finished scan, decrypted chunk by chunk
-    as it is sent.
+    """The cleaned image (of one sequence), the mask or the 3D view's surfaces of a finished scan,
+    decrypted chunk by chunk as it is sent.
 
     The first chunk is read before anything is answered, so a missing or damaged file is an
     error reply (DecryptionError or OSError here). Every chunk is checked before it is sent; if
     a later one fails, the reply breaks off short of its Content-Length and the browser reports
     a failed download, never a complete one.
     """
-    if kind not in (FileKind.IMAGE, FileKind.MASK):
-        raise ValueError("only the cleaned image and the mask are ever served")
+    if kind not in (FileKind.IMAGE, FileKind.MASK, FileKind.MESH):
+        raise ValueError("only the cleaned image, the mask and the 3D model are ever served")
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)

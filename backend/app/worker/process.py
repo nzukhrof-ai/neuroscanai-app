@@ -17,7 +17,8 @@
    the facts card, with the models' details.
    Not a brain MRI: the scan is rejected, the image is kept so the user can look at it (D156).
    A skull-stripped 2D image: rejected too, with its image but without any card (D188).
-   Otherwise the mask too (kind "mask"), when there is one.
+   Otherwise the mask too (kind "mask"), when there is one, and for a 3D study the surfaces of the
+   3D view made from it (kind "mesh", D217). Those can be missing: they never fail a scan.
 5. Delete the quarantine files and their keys, and record the result, in the same transaction.
 
 The scan row is locked when the result is written, and the result is dropped if the scan is no
@@ -55,6 +56,7 @@ from app.models import (
     UploadFormat,
 )
 from app.services.audit import AuditEvent, DetailValue, record_event
+from app.services.mesh import store_mesh
 from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MAX_3D_BYTES, limit_for
 from app.worker import limits
@@ -451,6 +453,8 @@ def process_scan(
             db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MASK, file_id=mask_id
         ) as writer:
             writer.write(mask)
+        if report.input_type is InputType.VOLUME_3D:
+            store_mesh(db, store, scan, mask, image)
     finish(db, store, scan, ScanStatus.DONE, technical=technical)
 
 

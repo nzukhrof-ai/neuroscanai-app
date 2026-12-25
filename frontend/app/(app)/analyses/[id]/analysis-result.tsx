@@ -10,16 +10,20 @@ import { PageMessage } from "@/components/page-message";
 import { TestBanner } from "@/components/test-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImageViewer } from "@/components/viewer/image-viewer";
+import { ModelViewer, type ModelLegend } from "@/components/viewer/model-viewer";
 import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
 import { classificationLine, elapsedText, noOutlineText, scanSummary, whenText } from "@/lib/results/texts";
 import { isRunning, useScan } from "@/lib/results/use-scan";
 import { imageProblem, useScanImage } from "@/lib/results/use-scan-image";
 import { useWriteReport } from "@/lib/results/use-write-report";
 import { useSession } from "@/lib/session/session-provider";
+import { readMesh } from "@/lib/viewer/mesh";
 import { readSecondVolume, type GreyVolume } from "@/lib/viewer/volume-3d";
 
 import { FactsPanel } from "./facts-panel";
@@ -217,6 +221,59 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   );
 }
 
+/** What the colours of the 3D model are, with the volumes the analysis measured. */
+function modelLegend(scan: Scan): ModelLegend[] {
+  const volumes = scan.analyzer?.volumes;
+  if (!volumes) return [{ name: "Tumor", colour: "bg-tumor", ml: scan.facts?.volume_ml ?? null }];
+  return [
+    { name: "Tumor core", colour: "bg-tumor", ml: volumes.tumor_core_ml },
+    { name: "Edema", colour: "bg-edema", ml: null },
+    { name: "Whole tumor", ml: volumes.whole_tumor_ml },
+  ];
+}
+
+/**
+ * A 3D result with a tumor has two views, the slices and the 3D model (D217); any other has only the
+ * first, without tabs. Both stay in the page once opened, so nothing is fetched twice.
+ */
+function Views({ client, scan }: { client: ApiClient; scan: Scan }) {
+  const scans = useMemo(() => scansApi(client), [client]);
+  const [opened, setOpened] = useState(false);
+  const { id } = scan;
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        return await readMesh(await scans.mesh(id, signal));
+      } catch (error) {
+        const missing = error instanceof ApiError && error.status === 404;
+        throw new Error(
+          missing ? "There is no 3D model for this scan yet. The slices show the same outline." : imageProblem(error),
+          { cause: error },
+        );
+      }
+    },
+    [scans, id],
+  );
+  if (scan.input_type !== "3d_volume" || !scan.facts?.mask_file) return <Viewer client={client} scan={scan} />;
+  const content = "grid min-w-0 gap-4 data-[state=inactive]:hidden";
+  return (
+    <Tabs defaultValue="slices" onValueChange={(tab) => tab === "model" && setOpened(true)}>
+      <TabsList aria-label="Views">
+        <TabsTrigger value="slices">Slices</TabsTrigger>
+        <TabsTrigger value="model">3D view</TabsTrigger>
+      </TabsList>
+      <TabsContent value="slices" forceMount className={content}>
+        <Viewer client={client} scan={scan} />
+      </TabsContent>
+      <TabsContent value="model" forceMount className={content}>
+        {opened ? (
+          <ModelViewer load={load} oriented={scan.orientation_warning === null} legend={modelLegend(scan)} />
+        ) : null}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
   const noOutline = noOutlineText(scan.facts);
   return (
@@ -254,7 +311,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-4">
-          <Viewer client={client} scan={scan} />
+          <Views client={client} scan={scan} />
           {noOutline ? (
             <p className="text-13 text-text" data-testid="no-outline">
               {noOutline}

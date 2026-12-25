@@ -341,6 +341,22 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+// The 3D view (D217) with the drawn head's model.
+test("3D view, light", async ({ page }) => {
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn().use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+  api.scan.burned_in_text_warning = null;
+  await api.install(page.context());
+  await page.goto(`/analyses/${SCAN_ID}`);
+  await settle(page);
+  await page.getByRole("tab", { name: "3D view" }).click();
+  await expect(page.getByTestId("direction-L")).toBeVisible();
+  await page.mouse.click(5, 895); // no focus ring in the picture
+  await page.screenshot({ path: path.join(OUT, "3d-view-light.png"), fullPage: true });
+  expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+});
+
 // Report page (M6 commit 3): made-up reports. The first has every sentence status.
 for (const theme of ["light", "dark"] as const) {
   const reports = {

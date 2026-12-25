@@ -11,6 +11,7 @@ import type {
   SentenceEdit,
   StudyInfo,
 } from "../../lib/api/scans";
+import { headMesh } from "./synthetic-mesh";
 import { headRegions, headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
 import { NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
@@ -223,12 +224,21 @@ export class FakeApi {
   /** The user deleted the account. */
   deleted = false;
 
+  /** The 3D view's model of that head; without it the API has none (use3dScan sets it). */
+  scanMesh: Buffer | null = null;
+
+  useMesh(size: HeadSize, outline: "brain" | "head"): this {
+    this.scanMesh = headMesh(size, outline);
+    return this;
+  }
+
   /** Makes the scan a 3D one: a drawn head with a tumor on the patient's left. */
   use3dScan(size: HeadSize): this {
     const { image, mask } = headVolume(size);
     this.scanImage = niftiGz(image, size.dims, size.spacing);
     this.regions = niftiGz(headRegions(size), size.dims, size.spacing);
     this.scanMask = niftiGz(mask, size.dims, size.spacing);
+    this.useMesh(size, "head");
     Object.assign(this.scan, { upload_format: "dicom_zip", input_type: "3d_volume" });
     const millilitres = (mask.reduce((a, b) => a + b, 0) * size.spacing[0] * size.spacing[1] * size.spacing[2]) / 1000;
     Object.assign(this.scan.facts, {
@@ -607,6 +617,12 @@ export class FakeApi {
         return (
           this.session() ??
           (this.scanT2 ? { status: 200, file: this.scanT2 } : json(404, { detail: "There is no T2 image for this scan." }))
+        );
+
+      case `GET /scans/${SCAN_ID}/mesh`:
+        return (
+          this.session() ??
+          (this.scanMesh ? { status: 200, file: this.scanMesh } : json(404, { detail: "There is no 3D model for this scan." }))
         );
 
       case `GET /scans/${SCAN_ID}/report`: {

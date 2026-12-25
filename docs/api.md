@@ -466,8 +466,8 @@ column, 1) of the stored PNG (D72). When the orientation is not recorded, and al
 codes are 0, "not known" (D122). While `analyzer.mock` is true a result
 shows the format, not a diagnosis (D71).
 
-### `GET /scans/{id}/image`, `GET /scans/{id}/image/t2` and `GET /scans/{id}/mask`
-The cleaned image and the tumor mask of one of your own finished scans (D95). The image is also served for a 2D scan
+### `GET /scans/{id}/image`, `GET /scans/{id}/image/t2`, `GET /scans/{id}/mask` and `GET /scans/{id}/mesh`
+The cleaned image, the tumor mask and the 3D view's model of one of your own finished scans (D95). The image is also served for a 2D scan
 that was refused (`rejected`) as no brain MRI or as skull-stripped (`refusal`), so the user sees what was refused
 (D156, D188); it never has a mask. 200 with the file itself:
 
@@ -477,13 +477,14 @@ that was refused (`rejected`) as no brain MRI or as skull-stripped (`refusal`), 
 | Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (also results of single DICOM slices from before D192) |
 | T2 of a 3D study | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, on the grid of `/image` (the T1C) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, uint8, on the image's grid: 0 and 1; real 3D models 1 tumor core, 2 edema |
+| 3D model of a 3D scan with a tumor (D217) | `application/octet-stream` | gzip; surfaces of core, whole tumor and head in mm (`backend/app/services/mesh.py`) |
 
 `Content-Length` is the file's real size. There is no `Content-Encoding`: the page unpacks the gzip
 itself. If the connection breaks off before that size, the file is incomplete: show an error.
 
 | Status | When |
 |---|---|
-| 404 | `Scan not found.` (missing, or not yours); `There is no T2 image for this scan.` (not a 3D study, or not finished); `There is no image for this scan.` (not finished, failed, or rejected for another reason than D156); `There is no tumor outline for this scan.` (no tumor found) |
+| 404 | `Scan not found.` (missing, or not yours); `There is no T2 image for this scan.` (not a 3D study, or not finished); `There is no image for this scan.` (not finished, failed, or rejected for another reason than D156); `There is no tumor outline for this scan.` (no tumor found); `There is no 3D model for this scan.` (2D, no tumor, or analysed before D217 and `build-meshes` was not run) |
 | 429 | More than 300 files an hour per account (`Retry-After`) |
 | 500 | The stored file is missing or failed its integrity check |
 
