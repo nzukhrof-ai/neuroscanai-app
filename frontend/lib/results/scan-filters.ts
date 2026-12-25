@@ -5,7 +5,13 @@
 import type { ScanFilters, TumorLabel } from "@/lib/api/scans";
 
 const STATUSES = ["active", "done", "failed", "rejected"] as const;
-const RESULTS: readonly TumorLabel[] = ["glioma", "meningioma", "pituitary", "no_tumor"];
+const RESULTS: readonly TumorLabel[] = [
+  "glioma",
+  "meningioma",
+  "pituitary",
+  "no_tumor",
+  "cannot_determine",
+];
 
 export function filtersFrom(params: { get(name: string): string | null }): ScanFilters {
   const status = STATUSES.find((value) => value === params.get("status"));

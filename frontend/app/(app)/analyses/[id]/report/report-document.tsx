@@ -125,7 +125,16 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       <div className="grid gap-3 empty:hidden">
         {data.uncertain ? (
           <Alert tone="warning">
-            <AlertTitle>{data.uncertain}</AlertTitle>
+            <AlertTitle>{data.checks_disagree?.headline ?? data.uncertain}</AlertTitle>
+            {data.checks_disagree ? (
+              <AlertDescription className="text-text">
+                <p>{data.checks_disagree.resembles}</p>
+                <p>{data.uncertain}</p>
+              </AlertDescription>
+            ) : null}
+            {data.uncertain_reason ? (
+              <AlertDescription className="text-text">{data.uncertain_reason}</AlertDescription>
+            ) : null}
           </Alert>
         ) : null}
         {data.t2_warning ? (

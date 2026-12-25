@@ -1,7 +1,11 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 import { unzipSync } from "fflate";
 import type { Page } from "@playwright/test";
 
 import { dicomSlice, writeSeriesFolder } from "../support/synthetic-dicom";
+import { greyPng, headPixels, niftiGz } from "../support/synthetic-images";
 import { expect, test } from "./fixtures";
 
 // The upload page in a real browser: the background thread really runs, under the real CSP (every
@@ -32,7 +36,7 @@ async function open(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "New analysis" })).toBeVisible();
 }
 
-const scan = { name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) };
+const scan = { name: "scan.png", mimeType: "image/png", buffer: greyPng(headPixels(32), 32, 32) };
 /** A finished upload opens the scan's own page. */
 const onResultsPage = (page: Page) => expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
 const uploadButton = (page: Page) => page.getByRole("button", { name: "Upload scan" });
@@ -68,20 +72,57 @@ test("a 3D study: each folder is zipped in a background thread, without names, T
   expect(started).toBeLessThan(api.calls.indexOf(`PUT /scans/${api.scan.id}/sequences/t2`));
 });
 
-test("a 3D study without a T2: the T1C is sent, the analysis started, and the result says so", async ({
-  page,
-  api,
-}, info) => {
-  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] }).useNoT2();
+/** A folder with small synthetic NIfTI files of these names, and a table. */
+function writeCase(folder: string, names: string[]): string {
+  mkdirSync(folder, { recursive: true });
+  const volume = niftiGz(new Uint8Array(8), [2, 2, 2]);
+  for (const name of names) writeFileSync(path.join(folder, `${name}.nii.gz`), volume);
+  writeFileSync(path.join(folder, "cases.csv"), "case,note");
+  return folder;
+}
+
+test("a case folder fills both boxes by file name, and the study is sent", async ({ page, api }, info) => {
+  api.signIn();
+  api.scan.status = "queued";
   await open(page);
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
-  await page.getByLabel("T1C folder").setInputFiles(writeSeriesFolder(info.outputPath("t1c"), 5));
-  await page.getByRole("checkbox", { name: "This examination has no T2" }).click();
-  await expect(page.getByLabel("T2 folder")).toHaveCount(0);
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(0); // the T2 is required (D193)
+  const t1c = page.getByRole("region", { name: "T1C (T1 with contrast)" });
+  const t2 = page.getByRole("region", { name: "T2", exact: true });
+  const upload = page.getByRole("button", { name: "Upload study" });
+
+  await page.getByLabel("Case folder").setInputFiles(writeCase(info.outputPath("no-t2"), ["a-t1c", "a-t2f"]));
+  await expect(t1c.getByText("a-t1c.nii.gz")).toBeVisible();
+  await expect(t2.getByRole("alert")).toHaveText("This folder has no T2 file. Choose the T2 file yourself.");
+  await expect(upload).toBeDisabled();
+
+  await page.getByLabel("Case folder").setInputFiles(writeCase(info.outputPath("b"), ["b-seg", "b-t1c", "b-t1n", "b-t2f", "b-t2w"]));
+  await expect(t1c.getByText("b-t1c.nii.gz")).toBeVisible();
+  await expect(t2.getByText("b-t2w.nii.gz")).toBeVisible();
+  await upload.click();
   await onResultsPage(page);
-  expect(api.count(`POST /scans/${api.scan.id}/sequences/t2/missing`)).toBe(1);
-  expect(api.count(`PUT /scans/${api.scan.id}/sequences/t2`)).toBe(0);
+  expect(api.count(`PUT /scans/${api.scan.id}/sequences/t2`)).toBe(1);
+});
+
+test("a folder in one box: the file is found by name, or picked from a list", async ({ page, api }, info) => {
+  api.signIn();
+  await open(page);
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page.getByLabel("T1C folder").setInputFiles(writeCase(info.outputPath("named"), ["a-t1c", "a-t2w", "a-seg"]));
+  await expect(page.getByRole("region", { name: "T1C (T1 with contrast)" }).getByText("a-t1c.nii.gz")).toBeVisible();
+  await page.getByLabel("T2 folder").setInputFiles(writeCase(info.outputPath("unnamed"), ["first", "second"]));
+  await expect(page.getByText("No file name here says T2. Pick the T2 file.")).toBeVisible();
+  const list = page.getByRole("list", { name: "Files to pick the T2 from" });
+  await expect(list.getByRole("button")).toHaveCount(2); // the table is not offered
+  await list.getByRole("button", { name: /second\.nii\.gz/ }).click();
+  await expect(page.getByRole("region", { name: "T2", exact: true }).getByText("second.nii.gz")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload study" })).toBeEnabled();
+});
+
+test("the result of a study without a T2 says so", async ({ page, api }) => {
+  // The page does not offer it (D193); the API still takes such a study, and older ones exist.
+  api.signIn().use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] }).useNoT2();
+  await page.goto(`/analyses/${api.scan.id}`);
   await expect(page.getByText(api.scan.study!.t2_warning!)).toBeVisible();
   await expect(page.getByText(api.scan.analyzer!.location_note!)).toBeVisible();
   await expect(page.getByText(api.scan.uncertain!, { exact: true })).toBeVisible();
@@ -89,12 +130,26 @@ test("a 3D study without a T2: the T1C is sent, the analysis started, and the re
   await expect(page.getByRole("button", { name: "T2", exact: true })).toHaveCount(0);
 });
 
-test("a series in the 2D upload is pointed to the 3D study before anything is sent", async ({ page, api }, info) => {
+test("2D takes one PNG or JPEG: a DICOM file is pointed to the 3D study before anything is sent", async ({
+  page,
+  api,
+}) => {
   api.signIn();
   await open(page);
-  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 5));
-  await expect(page.getByRole("main").getByRole("alert")).toContainText('choose "3D study" above');
+  await expect(page.getByText("Drag one image here")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose folder" })).toHaveCount(0);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose file", exact: true }).click();
+  expect((await chooser).isMultiple()).toBe(false);
+  await (await chooser).setFiles({ name: "slice.dcm", mimeType: "", buffer: dicomSlice(0) });
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+    "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.",
+  );
   expect(api.count("POST /scans")).toBe(0);
+
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await expect(page.getByRole("button", { name: "Choose files" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Choose folder" })).toHaveCount(2);
 });
 
 test("one file is dropped on the page and sent unchanged", async ({ page, api }) => {
@@ -104,11 +159,11 @@ test("one file is dropped on the page and sent unchanged", async ({ page, api })
   await open(page);
   const data = await page.evaluateHandle((bytes) => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File([new Uint8Array(bytes)], "scan.dcm"));
+    transfer.items.add(new File([new Uint8Array(bytes)], "scan.png"));
     return transfer;
   }, [...scan.buffer]);
   await page.getByTestId("drop-zone").dispatchEvent("drop", { dataTransfer: data });
-  await expect(page.getByText("scan.dcm")).toBeVisible();
+  await expect(page.getByText("scan.png")).toBeVisible();
   await uploadButton(page).click();
   await onResultsPage(page);
   expect((await lastUpload(page)).equals(scan.buffer)).toBe(true);
@@ -118,7 +173,7 @@ test("a wrong file is refused before anything is sent", async ({ page, api }) =>
   api.signIn();
   api.scan.status = "queued";
   await open(page);
-  await page.getByLabel("Scan files").setInputFiles({ ...scan, buffer: Buffer.from("not a scan") });
+  await page.getByLabel("Scan file").setInputFiles({ ...scan, buffer: Buffer.from("not a scan") });
   await expect(page.getByRole("main").getByRole("alert")).toContainText("This file type is not supported.");
   expect(api.count("POST /scans")).toBe(0);
 });
@@ -130,7 +185,7 @@ test("leaving during an upload asks first: link, Back and closing the tab", asyn
   api.holdUploads = new Promise((resolve) => (answer = resolve));
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New analysis" }).click();
-  await page.getByLabel("Scan files").setInputFiles(scan);
+  await page.getByLabel("Scan file").setInputFiles(scan);
   await uploadButton(page).click();
   await expect.poll(() => api.count("POST /scans")).toBe(1);
 
@@ -162,7 +217,7 @@ test("Leave goes where the user was going, by link and by Back", async ({ page, 
   await page.goto("/benchmarks");
   for (const way of ["link", "back"]) {
     await page.getByRole("link", { name: "New analysis" }).click();
-    await page.getByLabel("Scan files").setInputFiles(scan);
+    await page.getByLabel("Scan file").setInputFiles(scan);
     await uploadButton(page).click();
     await expect(page.getByText("Uploading").or(page.getByText(/Waiting for the server/))).toBeVisible();
     if (way === "link") await page.getByRole("link", { name: "Benchmarks" }).click();

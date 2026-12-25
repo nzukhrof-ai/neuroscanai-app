@@ -103,7 +103,12 @@ def main() -> None:
     # In this order: a waiting scan goes before a waiting report.
     queues = [job_queue.queue_key(redis), job_queue.report_queue_key(redis)]
     logger.info("worker started; storage %s", settings.storage_dir)
-    two_d = InferenceService(settings.gate2_model_dir, settings.cls4_model_dir)
+    two_d = InferenceService(
+        settings.gate2_model_dir,
+        settings.cls4_model_dir,
+        settings.seg2d_model_path,
+        settings.cls2d_crop_model_dir,
+    )
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
     three_d = Study3dService(settings.seg3d_model_dir, settings.cls3d_model_dir)
     logger.info("3D models: loaded with the first 3D study (%s)", ANALYZER_FOR[InputType.VOLUME_3D])

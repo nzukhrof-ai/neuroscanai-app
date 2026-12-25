@@ -1,11 +1,12 @@
-"""The inference process: `python -m app.worker.inference_server <gate dir> <classifier dir>`.
+"""The inference process:
+`python -m app.worker.inference_server <gate dir> <cls4 dir> <seg2d file> <cls2d_crop dir>`.
 
 Started once by each worker (app/worker/inference_client.py) and kept running, so the models are
 loaded once per worker, not once per scan (D152). Like the parsing child it has no database, no
 keys and no secrets in its environment. It never sees an upload: only the 8-bit picture the
 parsing child made from the cleaned image.
 
-It loads both models (app/inference/real2d/loading.py) and says whether that worked; if not, it
+It loads the models (app/inference/real2d/loading.py) and says whether that worked; if not, it
 gives the fixed reason and stops. Then it answers one request at a time until its input closes.
 Nothing from a file or a traceback is ever printed; stderr is discarded by the parent.
 """
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 INFERENCE_THREADS = 4
 
 
-def _folder(argument: str) -> Path | None:
+def _path(argument: str) -> Path | None:
     return Path(argument) if argument else None
 
 
@@ -60,23 +61,27 @@ def serve(load: "Callable[[], LoadedModels]", inp: IO[bytes], out: IO[bytes]) ->
         try:
             picture = np.frombuffer(payload, dtype=np.uint8).reshape(request.rows, request.columns)
             result = analyze_picture(models, picture)
+            mask = b"" if result.mask is None else np.ascontiguousarray(result.mask).tobytes()
+            finding, refusal = result.finding, result.refusal
             reply = {
                 "ok": True,
-                "finding": result.finding.model_dump(mode="json"),
+                "finding": finding.model_dump(mode="json") if finding is not None else None,
+                "refusal": refusal.value if refusal is not None else None,
                 "details": result.details,
+                "mask_bytes": len(mask),
             }
         except Exception:  # MemoryError included: this picture failed, the process goes on
-            reply = {"ok": False}
-        write_message(out, reply)
+            reply, mask = {"ok": False}, b""
+        write_message(out, reply, mask)
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 5:
         return 2
-    from app.inference.real2d.loading import load_models
+    from app.inference.real2d.loading import ModelPaths, load_models
 
-    gate_dir, classifier_dir = _folder(sys.argv[1]), _folder(sys.argv[2])
-    return serve(lambda: load_models(gate_dir, classifier_dir), sys.stdin.buffer, sys.stdout.buffer)
+    paths = ModelPaths(*(_path(argument) for argument in sys.argv[1:]))
+    return serve(lambda: load_models(paths), sys.stdin.buffer, sys.stdout.buffer)
 
 
 if __name__ == "__main__":

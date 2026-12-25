@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 
 import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
-import { writeSeriesFolder } from "./support/synthetic-dicom";
+import { writeCaseFolder } from "./support/synthetic-dicom";
 import { report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
@@ -69,7 +69,7 @@ async function signedIn(page: Page, theme: "light" | "dark") {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        image_2d: { name: "gate2-cls4-v1", mock: false },
+        image_2d: { name: "gate2-cls4-seg2d-crop-v1", mock: false },
         volume_3d: { name: "mock-1", mock: true },
       }),
     }),
@@ -94,7 +94,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(address);
       await settle(page);
       await expect(page.getByRole("table")).toBeVisible();
-      await expect(page.getByText(/test model \(mock-1\)/)).toBeVisible();
+      await expect(page.getByText(/test model\./)).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
       if (name === "history") {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -368,7 +368,7 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
-// The upload page with a chosen series (M5 commit 5). Nothing is sent.
+// The upload page: 2D as it opens, and 3D with a chosen case folder (D192 to D194). Nothing is sent.
 for (const theme of ["light", "dark"] as const) {
   test(`upload page, ${theme}`, async ({ page }, info) => {
     const errors = watchErrors(page);
@@ -376,10 +376,13 @@ for (const theme of ["light", "dark"] as const) {
     await new FakeApi().signIn().install(page.context());
     await page.goto("/analyses/new");
     await settle(page);
-    await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), 24, 256));
-    await expect(page.getByText(/^24 files, /)).toBeVisible();
-    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await expect(page.getByText("Drag one image here")).toBeVisible();
     await page.screenshot({ path: path.join(OUT, `new-analysis-${theme}.png`), fullPage: true });
+    await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+    await page.getByLabel("Case folder").setInputFiles(writeCaseFolder(info.outputPath("case"), 24, 256));
+    await expect(page.getByText(/^24 files, /)).toHaveCount(2);
+    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
+    await page.screenshot({ path: path.join(OUT, `new-analysis-3d-${theme}.png`), fullPage: true });
     expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
   });
 }

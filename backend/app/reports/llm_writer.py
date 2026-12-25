@@ -27,6 +27,8 @@
    - a 3D result's volume is the tumor core volume (D171, D178): every model sentence that states
      or mentions a volume gives way to the app's "The tumor core volume is N ml.", so a reader does
      not take it for the whole lesion. The prompt is unchanged (fingerprint 52d919ef151c).
+   A tumor that is suspected but could not be outlined (label "cannot_determine", D186) never
+   reaches the model: its report is fixed sentences, so no type can be invented.
 5. Fallback (D163, D165): when the model is not available, times out, answers invalid JSON twice,
    the library cannot be opened, or the result breaks the report format, the mock writer writes the
    report, labelled as a fallback, and never with its deliberate wrong side.
@@ -67,7 +69,12 @@ from app.reports.contract import (
     WriterDetails,
 )
 from app.reports.interfaces import ReportWriter, WrittenReport
-from app.reports.mock import SPECIALIST, MockReportWriter
+from app.reports.mock import (
+    SPECIALIST,
+    SUSPECTED_FINDINGS,
+    SUSPECTED_IMPRESSION,
+    MockReportWriter,
+)
 from app.schemas.scans import UNCERTAIN_NOTICE
 
 logger = logging.getLogger(__name__)
@@ -309,6 +316,15 @@ class LlmReportWriter(ReportWriter):
     def write(self, facts: FactsCard) -> WrittenReport:
         if facts.tumor_type is None:
             raise ValueError("no result to write about")
+        if facts.tumor_type.confidence is None:
+            return WrittenReport(
+                Report(
+                    findings=[*SUSPECTED_FINDINGS],
+                    impression=[UNCERTAIN_NOTICE, SUSPECTED_IMPRESSION, SPECIALIST],
+                    sources=[],
+                    model=self.name,
+                )
+            )
         try:
             draft = self.draft(facts)
         except LlmUnavailableError:
@@ -381,8 +397,9 @@ class LlmReportWriter(ReportWriter):
         raw = draft.raw or {}
         rules = _Facts(facts)
         kind = facts.tumor_type
-        if kind is None:
+        if kind is None or kind.confidence is None:
             raise ValueError("no result to write about")
+        confidence = _percent(kind.confidence)
         stated: set[str] = set()
 
         def keep(items: list[str], where: str) -> list[str]:
@@ -494,7 +511,7 @@ class LlmReportWriter(ReportWriter):
         if not any(claims.names_tumor_type(s) for s in findings):
             findings.append(
                 f"The appearance suggests {_TYPES[kind.label.value]} "
-                f"(model confidence {_percent(kind.confidence)}%)."
+                f"(model confidence {confidence}%)."
             )
         if kind.uncertain:
             if not any(claims.names_tumor_type(s) for s in impression):

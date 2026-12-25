@@ -8,6 +8,7 @@ deliberate wrong side (D109). `report-sample-long.pdf` is a hand-written text ov
 
 import sys
 import uuid
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 
 from app.core.time import utcnow
@@ -30,8 +31,11 @@ def opened(
     *,
     orientation_missing: bool = False,
     study_t2: T2State | None = None,
+    at: datetime | None = None,
+    zone: tzinfo = UTC,
+    presence: str | None = None,
 ) -> ReportOut:
-    now = utcnow()
+    now = at or utcnow()
     scan = Scan(
         id=SCAN_ID,
         input_type=facts.input_type or InputType.VOLUME_3D,
@@ -39,10 +43,14 @@ def opened(
         study_t2=study_t2,
     )
     analysis = Analysis(
-        scan_id=SCAN_ID, facts=facts.model_dump(mode="json"), model_name="mock-1", created_at=now
+        scan_id=SCAN_ID,
+        facts=facts.model_dump(mode="json"),
+        model_name="mock-1",
+        created_at=now,
+        model_details={"files": [], "presence": {"result": presence}} if presence else None,
     )
     record = ReportRecord(status=ReportStatus.DONE, created_at=now, finished_at=now)
-    return report_out(OpenedReport(scan, analysis, record, content))
+    return report_out(OpenedReport(scan, analysis, record, content), zone)
 
 
 def mock_report(facts: FactsCard) -> StoredReport:

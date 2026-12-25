@@ -268,11 +268,9 @@ scans: another user's scan id answers exactly like an unknown id (404 `Scan not 
 The file itself is the request body: `Content-Type: application/octet-stream` (no form, no file
 name; the name is never sent or stored, D51). Example in the browser:
 `fetch(url, {method: "POST", body: file, credentials: "include", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": token}})`.
-The type is found from the file's first bytes, not its name: DICOM (`.dcm`), a zip of a DICOM series,
-NIfTI (`.nii`, `.nii.gz`), PNG or JPEG.
-This endpoint is for one 2D image. A file that turns out to be a 3D volume is refused by the worker
-(`rejected`, error "This is a 3D scan. A 3D analysis needs the T1C and the T2 ..."): 3D analysis needs a 3D
-study (below, D171, D177).
+This endpoint is for one 2D image: PNG or JPEG only (D192). The type is found from the file's first bytes, not
+its name. DICOM (one file or a zip) is 415 "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study."; NIfTI
+is 415 "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study.". Both go into a 3D study (below, D171, D177).
 
 202 `{"scan_id": "<uuid>", "status": "queued"}` with `Location: /scans/<uuid>`. The file is encrypted
 into quarantine (D50) and queued; poll `GET /scans/{id}`.
@@ -281,8 +279,8 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 |---|---|
 | 400 | Empty file, or a malformed `Content-Length` |
 | 403 | CSRF token missing, or the account may not upload |
-| 413 | PNG/JPEG over 20 MB, any other file over 500 MB (checked from `Content-Length` and while streaming) |
-| 415 | Not `application/octet-stream`, or not one of the accepted types |
+| 413 | The image is over 20 MB (checked from `Content-Length` and while streaming); each file of a 3D study: 500 MB |
+| 415 | Not `application/octet-stream`, or not a PNG or JPEG |
 | (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
@@ -292,6 +290,9 @@ The T1C of a new 3D study, as the raw body like `POST /scans`. Only a zip of a D
 `{"scan_id": "<uuid>", "status": "awaiting_files"}` with `Location`. Nothing is queued yet: the study waits
 30 minutes (from this upload) for its T2, then it is deleted (`failed`, `study_incomplete`). A waiting study
 counts as one of the user's 2 active scans. Audited as `scan.uploaded` with `"sequence": "t1c"`.
+
+The upload page can fill both files from one case folder by their names (D194). That happens in the browser: the API gets
+two separate files, never a folder or a file name, and does not check that the T1C is really a T1C.
 
 ### `PUT /scans/{id}/sequences/t2`
 The T2 of one of your own waiting studies, as the raw body. 202 `{"scan_id": "<uuid>", "status": "queued"}`;
@@ -313,7 +314,7 @@ voxel step and 0.05 mm at the origin). Otherwise the study is `rejected` with `s
 ### `POST /scans/{id}/sequences/t2/missing` (D181)
 Starts one of your own waiting studies without a T2, with the T1C alone. No body. 202
 `{"scan_id": "<uuid>", "status": "queued"}`. Only on the user's word: a T2 that does not arrive never starts the study by
-itself. The result carries `study.t2_warning`. 404 and 409 as above. Audited as `scan.study_without_t2`.
+itself. The result carries `study.t2_warning`. The upload page does not offer this (D193): there the T2 is required. 404 and 409 as above. Audited as `scan.study_without_t2`.
 
 A T2 whose voxels all have one value is taken like any other file; the study is analysed as if it had none, with the
 same warning.
@@ -327,7 +328,7 @@ Your own scans, newest first. Not audited, like status checks. Query, all option
 {
   "scans": [{
     "id": "<uuid>", "status": "done", "upload_format": "png", "input_type": "2d_image",
-    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false},
+    "result": {"label": "glioma", "confidence": 0.93, "uncertain": false, "checks_disagree": false},
     "analyzer": {"name": "mock-1", "mock": true},
     "report": "done", "created_at": "...", "finished_at": "..."
   }],
@@ -349,9 +350,9 @@ undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 ### `GET /scans/analyzer`
 Signed in. 200, per kind of upload (D152):
 ```json
-{"image_2d": {"name": "gate2-cls4-v1", "mock": false, "files": [], "gate": null},
+{"image_2d": {"name": "gate2-cls4-seg2d-crop-v1", "mock": false, "files": [], "gate": null},
  "volume_3d": {"name": "nnunet3d-cls3d-v1", "mock": false, "files": [], "gate": null,
-               "segmentation": null, "volumes": null, "location_note": null}}
+               "segmentation": null, "volumes": null, "location_note": null, "outline_area_percent": null}}
 ```
 The analyzer new uploads of each kind are analysed with, and whether it is a test model whose results mean nothing
 medically. The dashboard shows a notice while either `mock` is true (D85). `files` and `gate` are filled only on a result.
@@ -369,8 +370,13 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
   "burned_in_text_warning": "text to show, or null",
   "orientation_warning": "text to show, or null",
   "error": "text to show when failed or rejected, or null",
+  "refusal": "not_brain_mri | skull_stripped, or null",
   "facts": "the facts card below, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
+  "uncertain_reason": "why, when it is not a low confidence (D187), or null",
+  "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
+                      "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
+  "test_banner": "Test version — report checking is simulated, or null once the real checker runs",
   "analyzer": {"name": "mock-1", "mock": true},
   "report": "queued | processing | done | failed, or null when no report was asked for",
   "progress": "Checking the files | Segmenting: outlining the tumor | Classifying the tumor type | Measuring side, regions and volume, or null (only while processing)",
@@ -379,19 +385,23 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
 }
 ```
 Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
-they are not null. `orientation_warning` is set when the file does not record its orientation; then
+they are not null. `test_banner` goes on every result and report page. `refusal` is set when a 2D image was refused but can
+still be looked at (`GET /scans/{id}/image`): no brain MRI confirmed (D156), or skull-stripped (D188; then `facts` and
+`analyzer` are null). `orientation_warning` is set when the file does not record its orientation; then
 show it as the reason, and never mark left, right or any other direction on the image (D104).
 Polling is not written to the audit log.
 
 `analyzer` is the model that made this result (null until there is one), not the one new uploads go
 to; say that the result has no medical meaning while its `mock` is true (D95). For the real 2D models (D153, D157):
 ```json
-{"name": "gate2-cls4-v1", "mock": false,
+{"name": "gate2-cls4-seg2d-crop-v1", "mock": false,
  "files": [{"model": "gate2-resnet18", "version": "v1", "file": "gate2_resnet18.zip", "sha256": "<64 hex>"}],
- "gate": {"probability": 0.9991, "threshold": 0.9976}}
+ "gate": {"probability": 0.9991, "threshold": 0.9976}, "outline_area_percent": 2.5}
 ```
 `files` lists every model file with its SHA-256; `gate` is the gatekeeper's score and threshold, also on a scan it
-refused. Both are empty or null for the mock and older results.
+refused. Both are empty or null for the mock and older results. `outline_area_percent` is the outlined share of the image (all
+pieces; null without an outline, D186). Never show the scores or the names on a page: they belong in the audit log and the
+export. cls4 only says "tumor" or "no tumor" since D185; its own guess of the type is not in this answer.
 
 For the real 3D models (D178) `gate` is null (no image gate for 3D, D183) and three more fields are set:
 ```json
@@ -406,7 +416,7 @@ Real models of both kinds also give every class with its probability, most likel
 {"classes": [{"label": "glioma", "probability": 0.62}, {"label": "meningioma", "probability": 0.30}], "calibrated": true}
 ```
 `calibrated` is true for both classifiers (temperature scaling, D153, D180); false only for a 3D result from before D180. They are `[]` and
-null when no classifier ran. Do not show `name`, `files`, `segmentation` or `calibrated` on the result page (D179); they are
+null when no classifier ran, for 2D also when no tumor was found or outlined. Do not show `name`, `files`, `segmentation` or `calibrated` on the result page (D179); they are
 for the audit log and the export.
 
 The facts card's `volume_ml` is the tumor core volume. A 3D study fails with `model_unavailable` when the 3D model
@@ -432,15 +442,17 @@ brain MRI. Every key is always present (D69):
 ```
 | Case | Values |
 |---|---|
-| Labels | `glioma`, `meningioma`, `pituitary`, `no_tumor` |
+| Labels | `glioma`, `meningioma`, `pituitary`, `no_tumor`; for a 2D image also `cannot_determine` |
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
-| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor`; always true for a 3D study with an empty or missing T2 (D184) |
-| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is null too, as there is no 2D outline yet (D155) |
+| `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor`; always true for a 3D study with an empty or missing T2 (D184), and for a 2D image whose two checks disagree (D187) |
+| 2D image (PNG or JPEG) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is the outline, null in results from before D185 |
+| 2D image, tumor suspected but not outlined (D186) | `tumor_present` true, label `cannot_determine`, `confidence` null, `uncertain` true, `mask_file` null |
 | 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
 | 3D study with an empty or missing T2 | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays; `uncertain` is true (D184) |
 | No tumor | `tumor_present` false, label `no_tumor`; `hemisphere`, `volume_ml`, `mask_file` null; `regions` `[]` |
 | Not a brain MRI | status `rejected`, `error` says so; every key after `is_brain_mri` is null |
+| Skull-stripped 2D image (D188) | status `rejected`, `error` says so; `facts` is null |
 
 `mask_file` names the segmentation mask; it is not a URL or a path. Fetch the mask with
 `GET /scans/{id}/mask`. The mask is a NIfTI-1 file (uint8; 0 and 1, from the real 3D models 1 tumor core and 2 edema) on exactly the grid of the stored image:
@@ -451,13 +463,13 @@ shows the format, not a diagnosis (D71).
 
 ### `GET /scans/{id}/image`, `GET /scans/{id}/image/t2` and `GET /scans/{id}/mask`
 The cleaned image and the tumor mask of one of your own finished scans (D95). The image is also served for a 2D scan
-the gatekeeper refused (`rejected`, "We could not confirm this is a brain MRI"), so the user sees what was refused
-(D156); it never has a mask. 200 with the file itself:
+that was refused (`rejected`) as no brain MRI or as skull-stripped (`refusal`), so the user sees what was refused
+(D156, D188); it never has a mask. 200 with the file itself:
 
 | File | `Content-Type` | Format |
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
-| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it is shown as axial and marked as not oriented, D100, D122) |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (also results of single DICOM slices from before D192) |
 | T2 of a 3D study | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, on the grid of `/image` (the T1C) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, uint8, on the image's grid: 0 and 1; real 3D models 1 tumor core, 2 edema |
 
@@ -537,6 +549,9 @@ answers with the present status, and starts over only after `failed`.
 | 429 | More than 20 requests an hour per account (`Retry-After`) |
 
 ### `GET /scans/{id}/report`
+Optional `?tz=Asia/Karachi`: the time zone (IANA name, at most 64 characters) for the dates written in words. Missing or unknown:
+UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00).` (D190). The same for the PDF.
+
 200:
 ```json
 {
@@ -560,11 +575,15 @@ answers with the present status, and starts over only after `failed`.
   "test_fault": "text to show, or null",
   "fallback": "text to show, or null",
   "analyzer": {"name": "mock-1", "mock": true},
-  "test_model": "which parts a test model made, or null when none",
+  "test_model": "which parts of the content a test model made (no names), or null when none",
+  "test_banner": "Test version — report checking is simulated, or null once the real checker runs",
   "clinical_information": ["No clinical information was provided.", "Scan type: 3D scan.", "Analysed on ..."],
   "t2_warning": "T2 is empty or missing; the outline may be less accurate., or null",
   "location_warning": "why no side or region is named, or null",
   "uncertain": "Uncertain — specialist review recommended, or null",
+  "uncertain_reason": "why, when it is not a low confidence (D187), or null",
+  "checks_disagree": {"headline": "Checks disagree: possible abnormal area. Specialist review required.",
+                      "resembles": "Outline resembles: pituitary"}  (null unless the two checks of a 2D image disagree; shown instead of the type and its confidence, D191),
   "verified_note": "Location verified means ... It does not mean the finding is correct. A dash marks ...",
   "background_title": "Background from the reference library",
   "background_note": "General knowledge about this tumor type, not a finding about this scan. ...",
@@ -615,7 +634,8 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
-request, never stored. The disclaimer and `test_model` are on every page; `uncertain`, a count of contradicted sentences,
+request, never stored. Takes `?tz=` like the report. The disclaimer, `test_banner` and `test_model` are on every page; `uncertain` with
+its reason, a count of contradicted sentences,
 `test_fault`, `fallback`, `t2_warning` and `location_warning` at the top. Every sentence is kept, with its status, evidence and claims. No patient name, no
 account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
 

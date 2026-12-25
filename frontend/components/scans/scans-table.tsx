@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import type { ScanListItem } from "@/lib/api/scans";
-import { percent, scanKind, shortReference, STATUS_NAMES, TUMOR_NAMES, whenText } from "@/lib/results/texts";
+import { CHECKS_DISAGREE, percent, scanKind, shortReference, STATUS_NAMES, TUMOR_NAMES, whenText } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
 const HEAD = "sticky top-0 z-10 bg-surface px-4 py-2 text-left font-medium text-muted xl:top-12";
@@ -16,7 +16,7 @@ function Result({ scan }: { scan: ScanListItem }) {
   }
   return (
     <>
-      {TUMOR_NAMES[scan.result.label]}
+      {scan.result.checks_disagree ? CHECKS_DISAGREE : TUMOR_NAMES[scan.result.label]}
       {scan.result.uncertain ? <span className="ml-2 font-medium text-uncertain">Uncertain</span> : null}
     </>
   );
@@ -88,7 +88,7 @@ export function ScansTable({
                 <Result scan={scan} />
               </td>
               <td className={cn(CELL, "text-right")}>
-                {scan.status === "done" && scan.result ? `${percent(scan.result.confidence)}%` : ""}
+                {scan.status === "done" && typeof scan.result?.confidence === "number" ? `${percent(scan.result.confidence)}%` : ""}
               </td>
               <td className={CELL}>{scanKind(scan)}</td>
               <td className={CELL}>{scan.status === "done" ? <Report scan={scan} /> : null}</td>
@@ -119,6 +119,7 @@ export function ScansTable({
 
 /** Says so when any of these results came from a stand-in model (D85, D95). */
 export function testModelText(scans: ScanListItem[]): string | null {
-  const mock = scans.find((scan) => scan.analyzer?.mock);
-  return mock ? `Results in this list were made by a test model (${mock.analyzer!.name}). They have no medical meaning.` : null;
+  return scans.some((scan) => scan.analyzer?.mock)
+    ? "Results in this list were made by a test model. They have no medical meaning."
+    : null;
 }

@@ -1,6 +1,6 @@
-"""The report as a PDF. It leaves the app, so it carries every notice itself: the disclaimer and the
-test-model notice on every page, and at the top "uncertain" and a warning about contradicted
-sentences, which stay in the report, marked (D112).
+"""The report as a PDF. It leaves the app, so it carries every notice itself: the disclaimer, the
+"checking is simulated" banner and the test-model notice on every page, and at the top "uncertain"
+and a warning about contradicted sentences, which stay in the report, marked (D112).
 
 ReportLab reads its paragraphs as markup, in which an <img> tag would open a file or an address.
 So text gets into a paragraph only through `_text`, which escapes it. Nothing is written to disk.
@@ -10,7 +10,7 @@ import html
 import threading
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, tzinfo
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.core.local_time import moment_text
 from app.reports.contract import (
     Certainty,
     ClaimCheck,
@@ -167,23 +168,25 @@ def _sentences(sentences: list[str], checks: list[SentenceCheck]) -> Table:
     return table
 
 
-def _day(moment: datetime) -> str:
-    day = moment.astimezone(UTC)
-    return f"{day.day} {day:%B %Y} (UTC)"
-
-
-def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
+def _story(out: ReportOut, scan_id: uuid.UUID, zone: tzinfo) -> Iterator[Flowable]:
     report, checks = out.report, out.checks
     if report is None or checks is None:
         raise ValueError("only a finished report can be made into a PDF")
-    written = f"Written on {_day(out.finished_at)}. " if out.finished_at else ""
+    written = f"Written on {moment_text(out.finished_at, zone)}. " if out.finished_at else ""
     yield _text("Brain MRI analysis report", _style(16, _INK, BOLD))
     yield Spacer(1, 4)
     yield _text(f"{written}Scan reference: {scan_id}", _SMALL)
     yield Spacer(1, 10)
 
-    if out.uncertain:
-        yield from _box([out.uncertain], _AMBER)
+    # When the checks disagree, that is the headline (D191).
+    disagree = out.checks_disagree
+    notice = [
+        *((disagree.headline, disagree.resembles) if disagree else ()),
+        out.uncertain,
+        out.uncertain_reason,
+    ]
+    if lines := [line for line in notice if line]:
+        yield from _box(lines, _AMBER)
     if out.t2_warning:
         yield from _box([out.t2_warning], _AMBER)
     if out.contradicted:
@@ -224,15 +227,18 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
 _RENDER_LOCK = threading.Lock()
 
 
-def render_pdf(out: ReportOut, *, scan_id: uuid.UUID) -> bytes:
+def render_pdf(out: ReportOut, *, scan_id: uuid.UUID, zone: tzinfo = UTC) -> bytes:
     """Laid out twice: "Page 1 of 3" needs the number of pages, so a lost page is noticed."""
     with _RENDER_LOCK:
-        _, page_count = _render(out, scan_id, page_count=0)
-        return _render(out, scan_id, page_count=page_count)[0]
+        _, page_count = _render(out, scan_id, zone, page_count=0)
+        return _render(out, scan_id, zone, page_count=page_count)[0]
 
 
-def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[bytes, int]:
-    top = [_text(out.test_model, _style(9, _AMBER[0], BOLD))] if out.test_model else []
+def _render(
+    out: ReportOut, scan_id: uuid.UUID, zone: tzinfo, *, page_count: int
+) -> tuple[bytes, int]:
+    notices = [line for line in (out.test_banner, out.test_model) if line]
+    top = [_text(" ".join(notices), _style(9, _AMBER[0], BOLD))] if notices else []
     bottom = _text(out.disclaimer, _style(9, _INK, BOLD))
     # Their heights depend on the text, and the space for them is kept free on every page.
     top_height = sum(p.wrap(_WIDTH, _PAGE_HEIGHT)[1] for p in top)
@@ -266,5 +272,5 @@ def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[byt
     body_height = _PAGE_HEIGHT - 52 - top_height - 14 - body_bottom
     frame = Frame(_MARGIN, body_bottom, _WIDTH, body_height, 0, 0, 0, 0)
     document.addPageTemplates([PageTemplate(frames=[frame], onPage=every_page)])
-    document.build(list(_story(out, scan_id)))
+    document.build(list(_story(out, scan_id, zone)))
     return buffer.getvalue(), document.page

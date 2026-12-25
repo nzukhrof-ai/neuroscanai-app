@@ -33,3 +33,6 @@ export function zipInBackground(files: readonly File[], { onProgress, signal }: 
     worker.postMessage(files);
   });
 }
+
+/** Tests replace the background thread, which jsdom does not have. */
+export type Zipper = typeof zipInBackground;

@@ -17,7 +17,7 @@ from starlette.requests import ClientDisconnect, Request
 from app.api.cookies import CSRF_HEADER
 from app.core.rate_limit import Limit, RateLimiter, RedisContext
 from app.core.time import utcnow
-from app.inference.contract import FactsCard, Finding, Hemisphere
+from app.inference.contract import FactsCard, Finding, Hemisphere, TumorLabel
 from app.models import (
     Analysis,
     FileKind,
@@ -135,7 +135,7 @@ def test_streamed_upload_without_content_length(
     client: TestClient, db: Session, storage: Path
 ) -> None:
     sign_in(client, db)
-    data = DICOM + os.urandom(3 * 1024 * 1024)
+    data = PNG + os.urandom(3 * 1024 * 1024)
     response = upload(client, chunked(data, 7000))
     assert response.status_code == 202
     stored = db.scalars(select(StoredFile)).one()
@@ -157,6 +157,31 @@ def test_unsupported_types_are_refused_and_nothing_is_kept(
     assert response.status_code == 415
     assert "not supported" in response.json()["detail"]
     assert nothing_kept(db, storage, redis)
+
+
+@pytest.mark.parametrize(
+    ("body", "name"),
+    [
+        (synthetic.dicom_slice(), "DICOM"),
+        (synthetic.series_zip([synthetic.dicom_slice()]), "DICOM"),  # one slice in a zip, too
+        (synthetic.series_zip(synthetic.dicom_series(3)), "DICOM"),
+        (synthetic.nifti(), "NIfTI"),
+        (synthetic.gz(synthetic.nifti()), "NIfTI"),
+    ],
+)
+def test_a_2d_analysis_takes_png_and_jpeg_only(
+    client: TestClient, db: Session, storage: Path, redis: RedisContext, body: bytes, name: str
+) -> None:
+    """D192. Refused from the first bytes; nothing is stored or queued."""
+    sign_in(client, db)
+    response = client.post("/scans", content=body, headers=OCTET)
+    assert response.status_code == 415
+    assert response.json()["detail"] == (
+        f"For 2D, upload a PNG or JPEG. {name} scans go under 3D study."
+    )
+    assert nothing_kept(db, storage, redis)
+    for picture in (synthetic.png(), synthetic.jpeg()):
+        assert client.post("/scans", content=picture, headers=OCTET).status_code == 202
 
 
 def test_a_scan_disguised_by_its_name_is_still_judged_by_its_bytes(
@@ -222,7 +247,8 @@ def test_3d_file_over_its_limit_is_refused(
 ) -> None:
     monkeypatch.setattr(uploads, "MAX_3D_BYTES", 2 * 1024 * 1024)
     sign_in(client, db)
-    response = upload(client, chunked(DICOM + bytes(2 * 1024 * 1024)))
+    series = b"PK\x03\x04" + bytes(2 * 1024 * 1024)  # 3D files go into a study
+    response = client.post("/scans/studies", content=chunked(series), headers=OCTET)
     assert response.status_code == 413
     assert "larger than 2 MB" in response.json()["detail"]
     assert nothing_kept(db, storage, redis)
@@ -413,7 +439,13 @@ def test_analyzer_info_says_2d_and_3d_are_real(client: TestClient, db: Session) 
     assert client.get("/scans/analyzer").status_code == 401
     sign_in(client, db)
     assert client.get("/scans/analyzer").json() == {
-        "image_2d": {"name": "gate2-cls4-v1", "mock": False, "files": [], "gate": None, **NO_3D},
+        "image_2d": {
+            "name": "gate2-cls4-seg2d-crop-v1",
+            "mock": False,
+            "files": [],
+            "gate": None,
+            **NO_3D,
+        },
         "volume_3d": {
             "name": "nnunet3d-cls3d-v1",
             "mock": False,
@@ -503,13 +535,21 @@ def test_status_returns_the_whole_facts_card_from_the_worker(
     card = FactsCard.model_validate_json(json.dumps(body["facts"]))
     assert list(body["facts"]) == list(FactsCard.model_fields)
     assert card.hemisphere in (None, Hemisphere.CANNOT_VERIFY)  # 2D: never a side
-    assert card.mask_file is None  # 2D: no outline yet (D155)
+    assert card.mask_file is not None  # the outline (D185)
     assert body["uncertain"] == (UNCERTAIN_NOTICE if is_uncertain(card) else None)
     assert body["disclaimer"] == DISCLAIMER
     analyzer = body["analyzer"]
-    assert (analyzer["name"], analyzer["mock"]) == ("gate2-cls4-v1", False)
+    assert (analyzer["name"], analyzer["mock"]) == ("gate2-cls4-seg2d-crop-v1", False)
     assert [f["model"] for f in analyzer["files"]] == ["gate2-resnet18", "cls4-convnext-tiny"]
     assert analyzer["gate"] == {"probability": 0.9991, "threshold": 0.9975519776344299}
+
+    # The outline's share of the image, and only the crop model's types: cls4's own guess of the
+    # type (meningioma 0.97 here) must not reach the page in any form (D187).
+    assert analyzer["outline_area_percent"] == 2.5
+    assert [c["label"] for c in analyzer["classes"]] == ["glioma", "meningioma", "pituitary"]
+    assert "0.973" not in json.dumps(body) and "presence" not in json.dumps(body)
+    assert (body["refusal"], body["uncertain_reason"]) == (None, None)
+    assert body["test_banner"] == "Test version — report checking is simulated"
 
     blank = client.post("/scans", content=synthetic.png(blank=True), headers=OCTET).json()
     refusing = FakeTwoD(finding=Finding(is_brain_mri=False), gate_probability=0.08)
@@ -519,12 +559,90 @@ def test_status_returns_the_whole_facts_card_from_the_worker(
     assert body["error"] == ERROR_MESSAGES["not_brain_mri"]
     assert body["facts"]["is_brain_mri"] is False
     assert body["uncertain"] is None
-    assert body["analyzer"]["gate"]["probability"] == 0.08  # shown for review (D156)
+    assert body["refusal"] == "not_brain_mri"
+    assert body["analyzer"]["gate"]["probability"] == 0.08
     # The kept image can be opened; there is no mask.
     image = client.get(f"/scans/{blank['scan_id']}/image")
     assert image.status_code == 200
     assert image.content.startswith(b"\x89PNG")
     assert client.get(f"/scans/{blank['scan_id']}/mask").status_code == 404
+
+
+def test_a_skull_stripped_image_is_refused_in_words_and_can_be_looked_at(
+    client: TestClient, db: Session, storage: Path
+) -> None:
+    sign_in(client, db)
+    scan_id = client.post("/scans", content=synthetic.png(), headers=OCTET).json()["scan_id"]
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id), two_d=FakeTwoD(finding=None))
+    body = client.get(f"/scans/{scan_id}").json()
+    assert (body["status"], body["refusal"]) == ("rejected", "skull_stripped")
+    assert body["error"] == (
+        "This image appears skull-stripped. The 2D models were trained on images that include the "
+        "skull. Please upload the 3D scan, or have a specialist review it."
+    )
+    assert (body["facts"], body["analyzer"], body["uncertain"]) == (None, None, None)
+    assert client.get(f"/scans/{scan_id}/image").status_code == 200
+    assert client.get(f"/scans/{scan_id}/mask").status_code == 404
+    assert client.post(f"/scans/{scan_id}/report").status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("finding", "presence", "reason"),
+    [
+        (
+            Finding(is_brain_mri=True, label=TumorLabel.CANNOT_DETERMINE, always_uncertain=True),
+            "not_outlined",
+            "A tumor is suspected but could not be outlined, so its type cannot be determined.",
+        ),
+        (
+            Finding(
+                is_brain_mri=True,
+                label=TumorLabel.PITUITARY,
+                confidence=0.98,
+                always_uncertain=True,
+            ),
+            "checks_disagree",
+            "The two checks disagree: the check of the whole image found no tumor, but an area "
+            "was outlined as one.",
+        ),
+    ],
+)
+def test_the_reason_for_uncertain_is_given(
+    client: TestClient,
+    db: Session,
+    storage: Path,
+    finding: Finding,
+    presence: str,
+    reason: str,
+) -> None:
+    sign_in(client, db)
+    scan_id = client.post("/scans", content=synthetic.png(), headers=OCTET).json()["scan_id"]
+    two_d = FakeTwoD(finding=finding, presence=presence)
+    process_scan(db, FileStore(storage, MASTER), uuid.UUID(scan_id), two_d=two_d)
+    body = client.get(f"/scans/{scan_id}").json()
+    assert (body["uncertain"], body["uncertain_reason"]) == (UNCERTAIN_NOTICE, reason)
+    assert body["facts"]["tumor_type"]["label"] == finding.label
+    assert body["facts"]["tumor_type"]["confidence"] == finding.confidence
+    disagree = presence == "checks_disagree"
+    assert body["checks_disagree"] == (
+        {
+            "headline": "Checks disagree: possible abnormal area. Specialist review required.",
+            "resembles": "Outline resembles: pituitary",
+        }
+        if disagree
+        else None
+    )
+    # In the user's list too, without a confidence: there is none, or the checks disagree (D191).
+    [listed] = client.get("/scans").json()["scans"]
+    assert listed["result"] == {
+        "label": finding.label,
+        "confidence": None,
+        "uncertain": True,
+        "checks_disagree": disagree,
+    }
+    # The confidence is in the audit log.
+    [finished] = [e for e in audit_events(db) if e.event_type == "scan.finished"]
+    assert finished.details.get("type") == ("glioma 0.91000" if disagree else None)
 
 
 def test_audit_details_hold_no_file_content_or_names(client: TestClient, db: Session) -> None:
@@ -555,12 +673,12 @@ def test_a_cancelled_upload_leaves_nothing_behind(
     files_while_reading: list[int] = []
 
     async def cut_off(_: Request) -> AsyncIterator[bytes]:
-        yield DICOM
+        yield PNG
         yield bytes(2 * uploads.MB)
         files_while_reading.append(len(files_on_disk(storage)))
         raise ClientDisconnect
 
     monkeypatch.setattr(Request, "stream", cut_off)
-    assert upload(client, DICOM).status_code == 400
+    assert upload(client, PNG).status_code == 400
     assert files_while_reading == [1]  # it really was half written
     assert nothing_kept(db, storage, redis)

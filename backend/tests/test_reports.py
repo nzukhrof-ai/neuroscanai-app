@@ -62,6 +62,34 @@ def card(
     )
 
 
+def suspected_card() -> FactsCard:
+    """A 2D tumor that could not be outlined (D186)."""
+    return FactsCard(
+        input_type=InputType.IMAGE_2D,
+        is_brain_mri=True,
+        tumor_present=True,
+        tumor_type=TumorType(label=TumorLabel.CANNOT_DETERMINE, confidence=None, uncertain=True),
+        hemisphere=Hemisphere.CANNOT_VERIFY,
+        regions=[],
+        volume_ml=None,
+        mask_file=None,
+    )
+
+
+def disagree_card() -> FactsCard:
+    """The whole image showed no tumor, but an area was outlined (D187, D191)."""
+    return FactsCard(
+        input_type=InputType.IMAGE_2D,
+        is_brain_mri=True,
+        tumor_present=True,
+        tumor_type=TumorType(label=TumorLabel.PITUITARY, confidence=0.98, uncertain=True),
+        hemisphere=Hemisphere.CANNOT_VERIFY,
+        regions=[],
+        volume_ml=None,
+        mask_file=MASK,
+    )
+
+
 def cards_with_sides() -> list[FactsCard]:
     return [
         card(hemisphere=side, confidence=0.55 + step / 100)
@@ -280,7 +308,7 @@ def test_about_one_in_four_reports_with_a_side_has_the_mistake() -> None:
 
 
 def all_kinds_of_card() -> list[FactsCard]:
-    return [
+    return [suspected_card()] + [
         card(
             label=label,
             hemisphere=side,
@@ -290,6 +318,7 @@ def all_kinds_of_card() -> list[FactsCard]:
             regions=regions,
         )
         for label in TumorLabel
+        if label is not TumorLabel.CANNOT_DETERMINE
         for side in Hemisphere
         for kind in InputType
         for confidence in (0.55, 0.699, 0.98)
@@ -456,3 +485,26 @@ def test_a_fallback_report_is_never_also_a_deliberate_test_mistake() -> None:
         read(fallback="model_unavailable", test_fault=True)
     with pytest.raises(ValidationError):
         read(fallback="some_other_reason")
+
+
+def test_when_the_checks_disagree_no_writer_is_asked() -> None:
+    """So no language model can state a type or a confidence for such a result (D191)."""
+
+    class NeverAsked(MockReportWriter):
+        def write(self, facts: FactsCard) -> WrittenReport:
+            raise AssertionError("the writer was asked")
+
+    stored = build_report(
+        NeverAsked(), MockReportChecker(), disagree_card(), unused_mask(), checks_disagree=True
+    )
+    assert stored.report.impression == [
+        "Checks disagree: possible abnormal area.",
+        "Specialist review required.",
+    ]
+    assert "Outline resembles: pituitary." in stored.report.findings
+    text = " ".join(stored.report.sentences())
+    assert "%" not in text and "pituitary tumor" not in text and "suggests" not in text
+    assert not stored.test_fault and stored.fallback is None
+    assert {c.status for c in (*stored.checks.findings, *stored.checks.impression)} == {
+        SentenceStatus.NO_LOCATION_CLAIM
+    }

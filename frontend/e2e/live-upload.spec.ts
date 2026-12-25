@@ -1,14 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { newSignedInAccount, signedInSharedAccount } from "./support/live";
-import { dicomSlice, writeSeriesFolder } from "./support/synthetic-dicom";
-import { greyPng, headPixels, headVolume, niftiGz } from "./support/synthetic-images";
+import { analyseStudy, chooseCase, newSignedInAccount, signedInSharedAccount, STUDY_TIMEOUT } from "./support/live";
+import { writeCaseFolder } from "./support/synthetic-dicom";
+import { greyPng, headPixels, headStudy, headVolume, niftiGz } from "./support/synthetic-images";
 
-// Uploading for real: browser, Caddy, API, encryption, worker. A synthetic series of about 80 MB in
-// a folder, over a connection slowed down enough to see the progress bar move and to cancel.
+// Uploading for real: browser, Caddy, API, encryption, worker with the real models. A synthetic case
+// folder with two series of about 80 MB, over a connection slowed down enough to see the progress bar
+// move and to cancel. The scans are drawn, so what the models say about them means nothing: these
+// tests check the way through the app, not a tumor type. Where the outline lies is checked in e2e/app.
 // Creates two synthetic accounts and scans in the development database, so only when asked:
 //   $env:E2E_LIVE="1"; npx playwright test e2e/live-upload.spec.ts
-// (with the API, the worker, Caddy, Next.js and Mailpit running).
+// (with the API, the worker, Caddy, Next.js and Mailpit running). Two studies go through the real 3D
+// models, so on a CPU it takes several minutes.
 
 test.skip(!process.env.E2E_LIVE, "live check: set E2E_LIVE=1 to run against the real API");
 
@@ -25,32 +28,35 @@ async function limitUpload(page: Page, bytesPerSecond: number) {
   });
 }
 
-test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async ({ page }, info) => {
-  test.setTimeout(240_000);
+test("a case folder is uploaded, cancelled, uploaded again and read by the worker", async ({ page }, info) => {
+  test.setTimeout(300_000);
   const errors: string[] = [];
-  const folder = writeSeriesFolder(info.outputPath("cd"), 40, 1024);
+  // The T2 has one slice less, so the worker refuses the pair: it must read all of both files to know,
+  // and the models are not kept busy with a scan of this size.
+  const folder = writeCaseFolder(info.outputPath("case"), 40, 1024, 39);
   await signedInSharedAccount(page);
   page.on("console", (message) => /Content Security Policy/i.test(message.text()) && errors.push(message.text()));
 
-  await page.goto("/analyses/new");
-  await page.getByLabel("Scan folder").setInputFiles(folder);
+  await chooseCase(page, folder);
+  await expect(page.getByRole("region", { name: "T1C (T1 with contrast)" }).getByText("Folder: T1C")).toBeVisible();
   await expect(page.getByText(/^40 files, 80\.0 MB$/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "T2", exact: true }).getByText("Folder: T2")).toBeVisible();
   await limitUpload(page, 10 * MB);
 
-  const bar = page.getByRole("progressbar", { name: "Uploading" });
+  const bar = page.getByRole("progressbar", { name: "Uploading the T1C" });
   const percent = async () => Number(await bar.getAttribute("aria-valuenow"));
 
   // Cancel part of the way.
-  await page.getByRole("button", { name: "Upload scan" }).click();
-  await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(20);
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await expect.poll(async () => ((await bar.isVisible()) ? percent() : 0), { timeout: 60_000 }).toBeGreaterThan(20);
   await page.getByRole("button", { name: "Cancel upload" }).click();
   await expect(page.getByText("Upload cancelled.")).toBeVisible();
 
   // Send it again, all the way, and watch the bar.
-  const accepted = page.waitForResponse((r) => r.url().endsWith("/scans") && r.status() === 202, {
+  const accepted = page.waitForResponse((r) => r.url().endsWith("/scans/studies") && r.status() === 202, {
     timeout: 120_000,
   });
-  await page.getByRole("button", { name: "Upload scan" }).click();
+  await page.getByRole("button", { name: "Upload study" }).click();
   const seen = new Set<number>();
   await expect
     .poll(
@@ -63,81 +69,73 @@ test("a DICOM folder is uploaded, cancelled, uploaded again and analysed", async
     .toBe(true);
   expect(seen.size, "the bar moved in steps").toBeGreaterThan(5);
 
-  // The worker reads the browser's zip and analyses it.
+  await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText(/The T1C and T2 are not on the same voxel grid/).first()).toBeVisible();
   const address = (await accepted).headers()["location"]!; // "/scans/<id>"
-  const scan = () =>
-    page.evaluate(async (url) => (await (await fetch(url)).json()) as Record<string, unknown>, address);
-  await expect.poll(async () => (await scan()).status, { timeout: 120_000 }).toBe("done");
-  expect(await scan()).toMatchObject({ upload_format: "dicom_zip", input_type: "3d_volume", error: null });
-
-  // The whole volume (160 MB unpacked) opens in the slice viewer.
-  await expect(page.getByTestId("slice")).toHaveText(/^\d+ of 40$/, { timeout: 60_000 });
+  const scan = await page.evaluate(async (url) => (await fetch(url)).json(), address);
+  expect(scan).toMatchObject({ status: "rejected", upload_format: "dicom_zip" });
   expect(errors, "nothing refused by the CSP (the CI suite checks every console error)").toEqual([]);
 });
 
-test("a small DICOM series from upload to the slice viewer: the right way round", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  // A size whose series the mock model gives a tumor on one side.
+test("a small DICOM study from upload to the slice viewer: the right way round", async ({ page }, info) => {
+  test.setTimeout(STUDY_TIMEOUT + 120_000);
   const side = 32;
   const slices = 14;
   await signedInSharedAccount(page);
-  await page.goto("/analyses/new");
-  await page.getByLabel("Scan folder").setInputFiles(writeSeriesFolder(info.outputPath("cd"), slices, side));
-  await page.getByRole("button", { name: "Upload scan" }).click();
-  await expect(page.getByTestId("slice")).toHaveText(new RegExp(`^\\d+ of ${slices}$`), { timeout: 60_000 });
-
-  const id = new URL(page.url()).pathname.split("/").pop()!;
-  const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
-  expect(["left", "right"], "no tumor on one side any more: choose another size").toContain(facts.hemisphere);
-
-  // The outline is on the side the result names: the patient's left is on the screen's right.
-  const across = await page.getByTestId("mask-layer").evaluate((element) => {
-    const canvas = element as HTMLCanvasElement;
-    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-    let [sum, count] = [0, 0];
-    for (let i = 0; i < canvas.width * canvas.height; i += 1) {
-      if (data[i * 4 + 3] === 0) continue;
-      sum += ((i % canvas.width) + 0.5) / canvas.width;
-      count += 1;
-    }
-    return sum / count;
-  });
-  expect(across > 0.5 ? "left" : "right").toBe(facts.hemisphere);
+  await chooseCase(page, writeCaseFolder(info.outputPath("case"), slices, side));
+  const id = await analyseStudy(page);
+  await expect(page.getByTestId("slice")).toHaveText(/^\d+ of 14$/, { timeout: 60_000 });
+  const scan = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
+  expect(scan).toMatchObject({ status: "done", upload_format: "dicom_zip", input_type: "3d_volume", error: null });
+  // Both files record the same patient and examination, and the drawn head is not on the atlas grid.
+  expect(scan.study).toMatchObject({ sequences: ["t1c", "t2"], match_warning: null, t2_warning: null });
+  expect(scan.facts).toMatchObject({ hemisphere: "cannot_verify", regions: [] });
 
   // The files are axial, with rows towards the patient's left and columns towards the back, so the
   // viewer must show them exactly as they are: the first slice rises along its rows from the top left.
   await page.getByTestId("viewport").focus();
   await page.keyboard.press("Home");
-  await expect(page.getByTestId("slice")).toHaveText(`1 of ${slices}`);
-  const greys = await page.getByTestId("image-layer").evaluate((element) => {
-    const canvas = element as HTMLCanvasElement;
-    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-    return Array.from({ length: canvas.width * canvas.height }, (_, i) => data[i * 4]!);
-  });
-  const rising = greys.slice(0, side * 10);
+  await expect(page.getByTestId("slice")).toHaveText("1 of 14");
+  const greys = () =>
+    page.getByTestId("image-layer").evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      return Array.from({ length: canvas.width * canvas.height }, (_, i) => data[i * 4]!);
+    });
+  const rising = (await greys()).slice(0, side * 10);
   expect(rising).toEqual([...rising].sort((x, y) => x - y));
   expect(rising.at(-1)!).toBeGreaterThan(rising[0]!);
+
+  // The T2 went into its own box: in it the same rows fall.
+  await page.getByRole("button", { name: "T2", exact: true }).click();
+  await expect(page.getByRole("img", { name: /^T2, / })).toBeVisible();
+  await expect.poll(async () => {
+    const falling = (await greys()).slice(0, side * 10);
+    return falling[0]! > falling.at(-1)!;
+  }).toBe(true);
 });
 
-test("a NIfTI file without a recorded orientation claims no side", async ({ page }) => {
-  test.setTimeout(120_000);
-  // niftiGz writes both orientation codes as 0. A size the mock model gives a tumor.
+test("NIfTI files without a recorded orientation claim no side", async ({ page }) => {
+  test.setTimeout(STUDY_TIMEOUT + 120_000);
+  // niftiGz writes both orientation codes as 0.
   const dims = [40, 48, 20] as const;
   const spacing = [1, 1, 2.5] as const;
   await signedInSharedAccount(page);
   await page.goto("/analyses/new");
-  const buffer = niftiGz(headVolume({ dims, spacing }).image, dims, spacing);
-  await page.getByLabel("Scan files").setInputFiles({ name: "head.nii.gz", mimeType: "", buffer });
-  await page.getByRole("button", { name: "Upload scan" }).click();
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  const { image } = headVolume({ dims, spacing });
+  const { t2 } = headStudy({ dims, spacing });
+  for (const [box, volume] of [["T1C", image], ["T2", t2]] as const) {
+    const file = { name: `head_${box}.nii.gz`, mimeType: "", buffer: niftiGz(volume, dims, spacing) };
+    await page.getByLabel(`${box} files`).setInputFiles(file);
+  }
+  const id = await analyseStudy(page);
   await expect(page.getByTestId("slice")).toHaveText(/^\d+ of 20$/, { timeout: 60_000 });
 
-  const id = new URL(page.url()).pathname.split("/").pop()!;
-  const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
-  expect(facts.mask_file, "no tumor any more: choose another size").not.toBeNull();
-  expect(facts).toMatchObject({ hemisphere: "cannot_verify", regions: [] });
-  expect(facts.volume_ml).toBeGreaterThan(0);
+  const scan = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
+  expect(scan.facts).toMatchObject({ hemisphere: "cannot_verify", regions: [] });
   await expect(page.getByText("This file does not record its orientation, so location cannot be verified.")).toBeVisible();
-  await expect(page.getByTestId("mask-layer")).toBeVisible();
+  await expect(page.getByText(scan.study.match_warning)).toBeVisible(); // NIfTI records no patient
   await expect(page.getByTestId(/^letter-/)).toHaveCount(0);
 });
 
@@ -146,7 +144,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await signedInSharedAccount(page);
   await page.goto("/analyses/new");
   const buffer = greyPng(new Uint8Array(64 * 64), 64, 64);
-  await page.getByLabel("Scan files").setInputFiles({ name: "blank.png", mimeType: "", buffer });
+  await page.getByLabel("Scan file").setInputFiles({ name: "blank.png", mimeType: "", buffer });
   await page.getByRole("button", { name: "Upload scan" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("We could not confirm this is a brain MRI.", { exact: false })).toBeVisible();
@@ -166,7 +164,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await context.close();
 });
 
-test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {
+test("a 2D image from upload to viewer: a PNG", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   await signedInSharedAccount(page);
@@ -177,57 +175,21 @@ test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ 
     if (message.type() === "error" && !notice) errors.push(message.text());
   });
 
-  // Sizes whose synthetic picture the mock model calls a tumor, so the outline is checked too.
   const size = 288;
-  const slice = 32;
-  const uploads = [
-    { name: "head.png", buffer: greyPng(headPixels(size), size, size) },
-    { name: "slice.dcm", buffer: dicomSlice(0, slice) },
-  ];
-  for (const { name, buffer } of uploads) {
-    await page.goto("/analyses/new");
-    await page.getByLabel("Scan files").setInputFiles({ name, mimeType: "", buffer });
-    await page.getByRole("button", { name: "Upload scan" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByRole("region", { name: "Result" })).toContainText("Not a diagnosis");
-    await expect(page.getByTestId("image-layer")).toBeVisible();
+  await page.goto("/analyses/new");
+  const buffer = greyPng(headPixels(size), size, size);
+  await page.getByLabel("Scan file").setInputFiles({ name: "head.png", mimeType: "", buffer });
+  await page.getByRole("button", { name: "Upload scan" }).click();
+  // The real gatekeeper may or may not take a drawn head for a brain MRI. The page shows it either way (D156).
+  const ended = page.getByRole("heading", { level: 1, name: /^(Analysis result|Scan not accepted)$/ });
+  await expect(ended).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByTestId("image-layer")).toBeVisible();
 
-    const id = new URL(page.url()).pathname.split("/").pop()!;
-    const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
-    expect(facts.mask_file, `${name} no longer gives a tumor: choose another size`).not.toBeNull();
-
-    // The mock puts its tumor at 30, 50 or 70 % of the first axis (rows of a PNG, left-right of a
-    // DICOM slice) and in the middle of the other. Swapped axes would show here.
-    const centre = await page.getByTestId("mask-layer").evaluate((canvas) => {
-      const { width, height } = canvas as HTMLCanvasElement;
-      const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
-      let [x, y, count] = [0, 0, 0];
-      for (let i = 0; i < width * height; i += 1) {
-        if (data[i * 4 + 3] === 0) continue;
-        x += (i % width) / (width - 1);
-        y += Math.floor(i / width) / (height - 1);
-        count += 1;
-      }
-      return { x: x / count, y: y / count };
-    });
-    const [first, other] = name === "head.png" ? [centre.y, centre.x] : [centre.x, centre.y];
-    expect(other).toBeCloseTo(0.5, 1);
-    expect(Math.abs(first - 0.5), "left or right of the middle: these two are no pituitary tumors").toBeCloseTo(0.2, 1);
-
-    const greys = await page.getByTestId("image-layer").evaluate((canvas) => {
-      const { width, height } = canvas as HTMLCanvasElement;
-      const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
-      return Array.from({ length: width * height }, (_, i) => data[i * 4]!);
-    });
-    if (name === "head.png") {
-      expect(greys).toEqual([...headPixels(size)]); // every pixel, unchanged
-    } else {
-      // Its values rise row by row and wrap once; the dark corner is the top left, as in the file.
-      const firstRow = greys.slice(0, slice);
-      expect(firstRow).toEqual([...firstRow].sort((a, b) => a - b));
-      expect(greys[0]).toBe(0);
-      expect(greys[slice * 4]!).toBeGreaterThan(firstRow.at(-1)!);
-    }
-  }
+  const greys = await page.getByTestId("image-layer").evaluate((canvas) => {
+    const { width, height } = canvas as HTMLCanvasElement;
+    const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
+    return Array.from({ length: width * height }, (_, i) => data[i * 4]!);
+  });
+  expect(greys).toEqual([...headPixels(size)]); // every pixel, unchanged
   expect(errors).toEqual([]);
 });

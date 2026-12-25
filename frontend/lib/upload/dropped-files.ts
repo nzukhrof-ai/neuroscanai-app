@@ -1,3 +1,4 @@
+import { rememberPath } from "./case-files";
 import { MAX_CHOSEN_FILES, SelectionError, TOO_MANY_CHOSEN } from "./selection";
 
 function fileOf(entry: FileSystemFileEntry): Promise<File> {
@@ -11,7 +12,9 @@ function nextEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry
 async function collect(entry: FileSystemEntry, files: File[]): Promise<void> {
   if (entry.isFile) {
     if (files.length >= MAX_CHOSEN_FILES) throw new SelectionError(TOO_MANY_CHOSEN);
-    files.push(await fileOf(entry as FileSystemFileEntry));
+    const file = await fileOf(entry as FileSystemFileEntry);
+    rememberPath(file, entry.fullPath);
+    files.push(file);
     return;
   }
   const reader = (entry as FileSystemDirectoryEntry).createReader();
@@ -20,6 +23,18 @@ async function collect(entry: FileSystemEntry, files: File[]): Promise<void> {
     for (const child of part) await collect(child, files);
   }
 }
+
+/** What is dropped on the 2D zone: files only, a folder is refused (D192). */
+export async function droppedImage(data: DataTransfer): Promise<File[]> {
+  const folder = hasFolder(data);
+  const files = Array.from(data.files); // before anything is awaited: the drop's data is emptied
+  if (folder) throw new SelectionError("Drop one PNG or JPEG image, not a folder.");
+  return files;
+}
+
+/** Whether a drop holds a folder. Like droppedFiles: only during the drop event. */
+export const hasFolder = (data: DataTransfer) =>
+  Array.from(data.items).some((item) => item.kind === "file" && item.webkitGetAsEntry()?.isDirectory);
 
 /**
  * Every file in a drop, folders included. Call it directly in the drop event: the browser

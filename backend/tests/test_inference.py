@@ -324,7 +324,7 @@ def test_mock_outputs_always_make_valid_cards_and_cover_every_case() -> None:
             sides.add(card.hemisphere)
             if card.tumor_type.label is TumorLabel.PITUITARY:
                 assert card.regions == [Region.SELLAR_REGION]
-    assert labels == set(TumorLabel)
+    assert labels == set(TumorLabel) - {TumorLabel.CANNOT_DETERMINE}  # real 2D models only (D186)
     assert sides == {Hemisphere.LEFT, Hemisphere.RIGHT, Hemisphere.MIDLINE}
     assert uncertain == {True, False}
 

@@ -65,6 +65,12 @@ class Settings(BaseSettings):
     # "model not available"; there is no fallback to the mock.
     gate2_model_dir: Path | None = None
     cls4_model_dir: Path | None = None
+    # The 2D outline and tumor-type models (D185), also outside the repository. SEG2D_MODEL_PATH is
+    # the file model_seg2d.pt; CLS2D_CROP_MODEL_DIR holds fold0/model.pt ... fold4/model.pt and
+    # calibration_cls2d_crop.json. 2D analysis needs all four settings: if one is empty, 2D scans
+    # fail with "model not available".
+    seg2d_model_path: Path | None = None
+    cls2d_crop_model_dir: Path | None = None
     # Folders of the real 3D models, outside the repository (D171). SEG3D_MODEL_DIR is nnU-Net's
     # trained-model folder (plans.json, dataset.json, dataset_fingerprint.json, fold_0/ and fold_1/
     # checkpoint_final.pth); CLS3D_MODEL_DIR holds model_cls3d.pt and results_cls3d.json. Every file
@@ -144,7 +150,13 @@ class Settings(BaseSettings):
         return path if path.is_absolute() else REPO_ROOT / path
 
     @field_validator(
-        "gate2_model_dir", "cls4_model_dir", "seg3d_model_dir", "cls3d_model_dir", mode="before"
+        "gate2_model_dir",
+        "cls4_model_dir",
+        "seg2d_model_path",
+        "cls2d_crop_model_dir",
+        "seg3d_model_dir",
+        "cls3d_model_dir",
+        mode="before",
     )
     @classmethod
     def _empty_model_dir(cls, value: object) -> object:

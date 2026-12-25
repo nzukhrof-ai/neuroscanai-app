@@ -6,21 +6,19 @@ import type { ApiClient } from "@/lib/api/client";
 import { ApiError, UNEXPECTED_ERROR, waitText } from "@/lib/api/errors";
 import { scansApi } from "@/lib/api/scans";
 
-import { checkForImage, inspectFiles, SelectionError, type Selection } from "./selection";
-import { zipInBackground } from "./zip-in-background";
+import { inspectImage, SelectionError, type ImageSelection } from "./selection";
 
-// One 2D upload from choice to answer (a 3D study: use-study-upload.ts): choose -> check -> (zip a series) -> refresh the session ->
+// One 2D upload from choice to answer (a 3D study: use-study-upload.ts): choose -> check -> refresh the session ->
 // send. Everything after a choice runs under one AbortController, so cancelling, choosing again
 // and leaving the page all stop the same thing.
 
 export type UploadState =
   | { step: "empty"; problem: string | null }
   | { step: "checking" }
-  | { step: "ready"; selection: Selection; problem: string | null; cancelled: boolean }
-  | { step: "preparing"; selection: Selection; done: number; total: number }
-  | { step: "sending"; selection: Selection; done: number; total: number }
+  | { step: "ready"; selection: ImageSelection; problem: string | null; cancelled: boolean }
+  | { step: "sending"; selection: ImageSelection; done: number; total: number }
   /** Every byte is sent; waiting for the server's answer. Too late to cancel. */
-  | { step: "finishing"; selection: Selection }
+  | { step: "finishing"; selection: ImageSelection }
   | { step: "done"; scanId: string };
 
 export function problemText(error: unknown): string {
@@ -30,10 +28,7 @@ export function problemText(error: unknown): string {
   return `${error.message} ${waitText(error.retryAfter)}`;
 }
 
-/** Tests replace the background thread, which jsdom does not have. */
-export type Zipper = typeof zipInBackground;
-
-export function useUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
+export function useUpload(client: ApiClient) {
   const scans = useMemo(() => scansApi(client), [client]);
   const [state, setState] = useState<UploadState>({ step: "empty", problem: null });
   const running = useRef<AbortController | null>(null);
@@ -53,7 +48,7 @@ export function useUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
       const signal = restart();
       setState({ step: "checking" });
       try {
-        const selection = checkForImage(await inspectFiles(await files, signal));
+        const selection = await inspectImage(await files, signal);
         if (!signal.aborted) setState({ step: "ready", selection, problem: null, cancelled: false });
       } catch (error) {
         if (!signal.aborted) setState({ step: "empty", problem: problemText(error) });
@@ -63,26 +58,14 @@ export function useUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
   );
 
   const send = useCallback(
-    async (selection: Selection) => {
+    async (selection: ImageSelection) => {
       const signal = restart();
       const show = (next: UploadState) => {
         if (!signal.aborted) setState(next);
       };
       try {
-        let body: Blob;
-        if (selection.kind === "series") {
-          const total = selection.bytes;
-          show({ step: "preparing", selection, done: 0, total });
-          body = await zipper(selection.files, {
-            signal,
-            onProgress: (done) => show({ step: "preparing", selection, done, total }),
-          });
-        } else {
-          body = selection.file;
-        }
-        signal.throwIfAborted();
-        show({ step: "sending", selection, done: 0, total: body.size });
-        const { scan_id } = await scans.upload(body, {
+        show({ step: "sending", selection, done: 0, total: selection.bytes });
+        const { scan_id } = await scans.upload(selection.file, {
           signal,
           onProgress: (done, total) => show({ step: "sending", selection, done, total }),
           onSent: () => show({ step: "finishing", selection }),
@@ -92,12 +75,12 @@ export function useUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
         show({ step: "ready", selection, problem: problemText(error), cancelled: false });
       }
     },
-    [restart, scans, zipper],
+    [restart, scans],
   );
 
   /** Stops the upload and keeps the choice, so it can be sent again. */
   const cancel = useCallback(
-    (selection: Selection) => {
+    (selection: ImageSelection) => {
       restart();
       setState({ step: "ready", selection, problem: null, cancelled: true });
     },

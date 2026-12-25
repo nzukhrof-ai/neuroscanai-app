@@ -53,6 +53,7 @@ from app.schemas.scans import (
     ScanOut,
     ScanSummaryOut,
     ScanUploadedOut,
+    checks_disagree,
     scan_out,
     stored_card,
 )
@@ -85,8 +86,17 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
     if reason is Refusal.UNSUPPORTED_TYPE:
         return (
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            "This file type is not supported. "
-            "Upload DICOM (.dcm or a .zip series), NIfTI (.nii or .nii.gz), PNG or JPEG.",
+            "This file type is not supported. For 2D, upload a PNG or JPEG.",
+        )
+    if reason is Refusal.DICOM_AS_2D:  # the owner's words
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.",
+        )
+    if reason is Refusal.NIFTI_AS_2D:
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study.",
         )
     if reason is Refusal.EMPTY:
         return status.HTTP_400_BAD_REQUEST, "The file is empty. Choose a scan file and upload it."
@@ -106,7 +116,7 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
         return (
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "A 3D study takes NIfTI files (.nii or .nii.gz) or DICOM series. "
-            "Upload single images as a 2D analysis.",
+            "Upload a PNG or JPEG image as a 2D analysis.",
         )
     if reason is Refusal.NOT_WAITING:
         return (
@@ -219,8 +229,8 @@ async def upload_scan(
     store: FileStoreDep,
     ip: ClientIpDep,
 ) -> ScanUploadedOut | JSONResponse:
-    """One file: a 2D image (PNG, JPEG or a single DICOM slice). A 3D volume sent here is refused
-    by the worker: 3D analysis needs a 3D study (T1C + T2, D171)."""
+    """One 2D image: PNG or JPEG (D192). DICOM and NIfTI are refused from their first bytes: they
+    go into a 3D study (T1C + T2, D171)."""
 
     def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
         return uploads.receive(
@@ -352,12 +362,18 @@ def _list_item(row: ScanRow) -> ScanListItem:
     card = stored_card(row.analysis.facts if row.analysis else None)
     kind = card.tumor_type if card else None
     name = row.analysis.model_name if row.analysis else None
+    disagree = checks_disagree(row.analysis) is not None
     return ScanListItem(
         id=row.scan.id,
         status=row.scan.status,
         upload_format=row.scan.upload_format,
         input_type=row.scan.input_type,
-        result=ResultOut(label=kind.label, confidence=kind.confidence, uncertain=kind.uncertain)
+        result=ResultOut(
+            label=kind.label,
+            confidence=None if disagree else kind.confidence,
+            uncertain=kind.uncertain,
+            checks_disagree=disagree,
+        )
         if kind
         else None,
         analyzer=AnalyzerOut(name=name, mock=is_mock(name)) if name else None,

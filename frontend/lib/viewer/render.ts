@@ -80,6 +80,15 @@ export interface View {
   y: number;
 }
 
+/**
+ * "1x", "1.25x", with a multiplication sign. Not a percentage: every percentage on a result page
+ * is about the result, and "100%" beside it could be read as a confidence (D191). Written without
+ * the computer's language, so it is the same everywhere.
+ */
+export function zoomText(zoom: number): string {
+  return `${Number(zoom.toFixed(2))}\u00d7`;
+}
+
 export const FIT: View = { zoom: 1, x: 0, y: 0 };
 
 export interface Size {

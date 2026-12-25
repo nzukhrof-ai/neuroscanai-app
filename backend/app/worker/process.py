@@ -16,6 +16,7 @@
 4. Store the clean image encrypted (kind "image"; a study: the T1C and the T2, each labelled) and
    the facts card, with the models' details.
    Not a brain MRI: the scan is rejected, the image is kept so the user can look at it (D156).
+   A skull-stripped 2D image: rejected too, with its image but without any card (D188).
    Otherwise the mask too (kind "mask"), when there is one.
 5. Delete the quarantine files and their keys, and record the result, in the same transaction.
 
@@ -40,6 +41,7 @@ from app.inference.contract import (
     TumorLabel,
     build_facts_card,
 )
+from app.inference.real2d.slices import mask_on_image
 from app.inference.registry import DEFAULT_ANALYZER, REAL_3D_ANALYZER
 from app.models import (
     Analysis,
@@ -154,7 +156,42 @@ def _technical(model_name: str, details: dict[str, JsonValue] | None) -> dict[st
             value = segmentation.get(name)
             if isinstance(value, str):
                 out[name] = value
-    return out
+    return {**out, **_scores_2d(details or {})}
+
+
+def _scores_2d(details: dict[str, JsonValue]) -> dict[str, DetailValue]:
+    """The 2D models' scores, for the audit log only (owner's rule: never on the page). As text,
+    because the log's hashes allow no floating-point numbers."""
+
+    def number(part: str, name: str) -> str | None:
+        section = details.get(part)
+        value = section.get(name) if isinstance(section, dict) else None
+        return f"{value:.5f}" if isinstance(value, float) else None
+
+    def top_type(part: str) -> str | None:
+        section = details.get(part)
+        found = section.get("probabilities") if isinstance(section, dict) else None
+        if not isinstance(found, dict):
+            return None
+        types = {k: v for k, v in found.items() if k != "no_tumor" and isinstance(v, float)}
+        if not types:
+            return None
+        best = max(types, key=types.__getitem__)
+        return f"{best} {types[best]:.5f}"
+
+    if "skull_check" not in details:
+        return {}
+    scores = {
+        "gate_score": number("gate", "probability"),
+        "black_background": number("skull_check", "black_background"),
+        "edge_ratio": number("skull_check", "edge_ratio"),
+        "dark_ring": number("skull_check", "dark_ring"),
+        "cls4_tumor_probability": number("presence", "tumor_probability"),
+        "cls4_type_guess": top_type("presence"),
+        "outline_percent": number("outline", "area_percent"),
+        "type": top_type("classifier"),
+    }
+    return {name: value for name, value in scores.items() if value is not None}
 
 
 def claim(db: Session, scan_id: uuid.UUID) -> bool:
@@ -259,7 +296,13 @@ def process_scan(
             decoded = decode(result.stdout)
         except ProtocolError:
             decoded = None
-        if decoded is not None and decoded[0].ok and decoded[0].picture_shape is not None:
+        # A picture without its image's shape is malformed: refused below, before any model runs.
+        if (
+            decoded is not None
+            and decoded[0].ok
+            and decoded[0].picture_shape
+            and decoded[0].image_shape
+        ):
             two_d_result, two_d_error = _analyze_2d(decoded[0], decoded[1], two_d)
         elif decoded is not None and decoded[0].ok and real_3d and scan.study_3d:
             three_d_result, three_d_error = _analyze_3d(
@@ -292,6 +335,7 @@ def process_scan(
         or report.image_format is not image_format_for(scan.upload_format)
         # A 2D image always comes back as a picture for the real models, never analysed.
         or (report.input_type is InputType.IMAGE_2D) != (report.picture_shape is not None)
+        or (report.picture_shape is None) != (report.image_shape is None)
         # A study comes back as a 3D volume, with its T2 and the match check unless it was started
         # without a T2 (D181); nothing else does,
         # and a single upload is never analysed as 3D (the child refuses it: needs_t2).
@@ -325,11 +369,22 @@ def process_scan(
         if two_d_error is not None or two_d_result is None:
             _fail(db, store, scan, two_d_error or ErrorCode.ANALYSIS_FAILED)
             return
+        if two_d_result.refusal is not None:
+            _refuse_2d(db, store, scan, report, image, two_d_result)
+            return
+        if two_d_result.finding is None:
+            _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
+            return
         finding, model_name, details = (
             two_d_result.finding,
             two_d_result.model_name,
             two_d_result.details,
         )
+        fits, mask = _mask_2d(report, two_d_result)
+        if not fits:
+            logger.warning("scan %s: the 2D outline does not fit the image or finding", scan_id)
+            _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
+            return
     else:
         if report.finding is None or report.model_name != analyzer:
             _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
@@ -397,6 +452,27 @@ def process_scan(
         ) as writer:
             writer.write(mask)
     finish(db, store, scan, ScanStatus.DONE, technical=technical)
+
+
+def _refuse_2d(
+    db: Session,
+    store: FileStore,
+    scan: Scan,
+    report: ChildReport,
+    image: bytes,
+    result: TwoDResult,
+) -> None:
+    """A 2D image the models must not judge (skull-stripped, D188): no card and no result, but the
+    image is kept so the user can look at it; the scores go to the audit log."""
+    scan.input_type = report.input_type
+    scan.burned_in_text_warning = report.burned_in_text
+    scan.orientation_missing = report.orientation_missing
+    with store.create(
+        db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE, sequence=None
+    ) as writer:
+        writer.write(image)
+    technical = _technical(result.model_name, result.details)
+    _fail(db, store, scan, result.refusal or ErrorCode.ANALYSIS_FAILED, technical)
 
 
 def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str], bytes] | ErrorCode:
@@ -502,6 +578,30 @@ def _analyze_3d(
         return three_d.analyze_study(volumes, on_step), None
     except InferenceError as exc:
         return None, exc.code
+
+
+def _mask_2d(report: ChildReport, result: TwoDResult) -> tuple[bool, bytes | None]:
+    """(fits, mask): the outline as the stored mask, NIfTI on the stored image's own axes (None
+    without one). fits is False when a typed tumor has no outline, or an outline has no tumor."""
+    finding = result.finding
+    typed = (
+        finding is not None
+        and finding.is_brain_mri
+        and finding.label not in (None, TumorLabel.NO_TUMOR, TumorLabel.CANNOT_DETERMINE)
+    )
+    if result.mask is None:
+        return not typed, None
+    if not typed or not result.mask.any() or report.image_shape is None or report.affine is None:
+        return False, None
+    from_volume = report.image_format is ImageFormat.NIFTI_GZ
+    try:
+        placed = mask_on_image(result.mask, report.image_shape, from_volume=from_volume)
+    except ValueError:
+        return False, None
+    affine = np.array(report.affine, dtype=np.float64).reshape(4, 4)
+    # A PNG or JPEG never records an orientation.
+    known = from_volume and not report.orientation_missing
+    return True, nifti_gz(placed, affine, orientation_known=known)
 
 
 def _mask_3d(report: ChildReport, result: ThreeDResult) -> tuple[bool, bytes | None]:

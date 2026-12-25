@@ -11,7 +11,8 @@ import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useSession } from "@/lib/session/session-provider";
 import { formatBytes } from "@/lib/upload/formats";
-import { useUpload, type Zipper } from "@/lib/upload/use-upload";
+import { useUpload } from "@/lib/upload/use-upload";
+import type { Zipper } from "@/lib/upload/zip-in-background";
 
 import { Chosen, DropZone } from "./drop-zone";
 import { StudyUpload } from "./study-upload";
@@ -19,7 +20,7 @@ import { StudyUpload } from "./study-upload";
 type Mode = "image" | "study";
 
 const MODES: { value: Mode; label: string; hint: string }[] = [
-  { value: "image", label: "2D image", hint: "One image: PNG, JPEG or a single DICOM slice." },
+  { value: "image", label: "2D image", hint: "One image: PNG or JPEG." },
   {
     value: "study",
     label: "3D study (T1C + T2)",
@@ -71,7 +72,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
       </RadioGroup>
 
       {mode === "image" ? (
-        <ImageUpload zipper={zipper} onBusy={setBusy} />
+        <ImageUpload onBusy={setBusy} />
       ) : (
         <StudyUpload zipper={zipper} onBusy={setBusy} />
       )}
@@ -79,13 +80,13 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
   );
 }
 
-/** One 2D image (D152). A volume is refused here and pointed to the 3D study (D171). */
-function ImageUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boolean) => void }) {
+/** One 2D image, PNG or JPEG (D192). DICOM and NIfTI are pointed to the 3D study (D171). */
+function ImageUpload({ onBusy }: { onBusy: (busy: boolean) => void }) {
   const { client } = useSession();
-  const { state, choose, send, cancel, clear } = useUpload(client, zipper);
+  const { state, choose, send, cancel, clear } = useUpload(client);
   const router = useRouter();
 
-  const busy = state.step === "preparing" || state.step === "sending" || state.step === "finishing";
+  const busy = state.step === "sending" || state.step === "finishing";
   const choosing = state.step === "empty" || state.step === "checking";
   useEffect(() => onBusy(busy), [busy, onBusy]);
 
@@ -110,6 +111,7 @@ function ImageUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boole
         <DropZone
           name="Scan"
           testId="drop-zone"
+          oneImage
           checking={state.step === "checking"}
           onFiles={(files) => void choose(files)}
         />
@@ -117,9 +119,8 @@ function ImageUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boole
 
       {choosing ? (
         <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
-          <li>A DICOM series or a NIfTI volume is 3D: choose 3D study and add its T2.</li>
-          <li>Size limit: 20 MB for PNG and JPEG, 500 MB for a DICOM file.</li>
-          <li>The scan is encrypted as it arrives, and patient details in it are removed before it is analysed.</li>
+          <li>One PNG or JPEG image, up to 20 MB.</li>
+          <li>Files are encrypted on arrival.</li>
         </ul>
       ) : null}
 
@@ -138,32 +139,25 @@ function ImageUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boole
 
           {/* Only the step is announced; the numbers would be read out many times a second. */}
           <p role="status" className="text-13 text-text empty:sr-only">
-            {state.step === "preparing"
-              ? "Step 1 of 2: preparing the files on this computer"
-              : state.step === "sending"
-                ? state.selection.kind === "series"
-                  ? "Step 2 of 2: uploading"
-                  : "Uploading"
-                : state.step === "finishing"
-                  ? "Upload sent. Waiting for the server to confirm it."
-                  : state.step === "ready" && state.cancelled
-                    ? "Upload cancelled."
-                    : ""}
+            {state.step === "sending"
+              ? "Uploading"
+              : state.step === "finishing"
+                ? "Upload sent. Waiting for the server to confirm it."
+                : state.step === "ready" && state.cancelled
+                  ? "Upload cancelled."
+                  : ""}
           </p>
 
-          {state.step === "preparing" || state.step === "sending" ? (
+          {state.step === "sending" ? (
             <div className="grid gap-2">
-              <Progress
-                value={state.total > 0 ? state.done / state.total : 0}
-                label={state.step === "preparing" ? "Preparing the files" : "Uploading"}
-              />
+              <Progress value={state.total > 0 ? state.done / state.total : 0} label="Uploading" />
               <p className="text-13 text-muted">
                 {formatBytes(state.done)} of {formatBytes(state.total)}
               </p>
             </div>
           ) : null}
 
-          {state.step === "preparing" || state.step === "sending" ? (
+          {state.step === "sending" ? (
             <div>
               <Button variant="secondary" onClick={() => cancel(state.selection)}>
                 Cancel upload

@@ -79,3 +79,21 @@ export async function signedInSharedAccount(page: Page): Promise<void> {
   if (shared) await signIn(page, shared, PASSWORD);
   else shared = await newSignedInAccount(page);
 }
+
+/** The real 3D models need several minutes for a study on a CPU, and load with the first one. */
+export const STUDY_TIMEOUT = 20 * 60_000;
+
+/** Opens the upload page in its 3D mode and fills both boxes from one case folder. */
+export async function chooseCase(page: Page, folder: string) {
+  await page.goto("/analyses/new");
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page.getByLabel("Case folder").setInputFiles(folder);
+  await expect(page.getByRole("button", { name: "Upload study" })).toBeEnabled();
+}
+
+/** Sends the chosen study and waits for its result. Returns the scan's id. */
+export async function analyseStudy(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: STUDY_TIMEOUT });
+  return new URL(page.url()).pathname.split("/").pop()!;
+}

@@ -1,6 +1,7 @@
 """The worker: claiming, the sandboxed child, storing the clean image, deleting the quarantine,
 and the sweep. Real database, Redis and child processes; synthetic data only."""
 
+import dataclasses
 import gzip
 import io
 import json
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import nibabel as nib
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 from sqlalchemy import select, update
@@ -39,13 +41,13 @@ from app.services import job_queue, uploads
 from app.services.storage import FileStore
 from app.worker import process, sweep
 from app.worker.errors import ErrorCode
-from app.worker.inference_client import InferenceError, StudyVolumes, ThreeDResult
+from app.worker.inference_client import InferenceError, StudyVolumes, ThreeDResult, TwoDResult
 from app.worker.parsing.clean import ImageFormat
 from app.worker.protocol import ChildReport, encode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult
 from tests import synthetic
 from tests.fake_two_d import GLIOMA, FakeTwoD
-from tests.helpers import add_user, audit_events
+from tests.helpers import add_user, audit_events, store_queued_scan
 from tests.synthetic import IDENTIFYING
 
 MASTER = bytes(range(32))
@@ -142,26 +144,32 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     assert clean.startswith(b"\x89PNG")
     assert b"SYNTHETIC" not in clean
 
-    # The 2D models got the clean pixels; a 2D tumor has no outline (D155).
+    # The 2D models got the clean pixels.
     [picture] = two_d.pictures
     with Image.open(io.BytesIO(clean)) as decoded:
         assert np.array_equal(picture, np.asarray(decoded.convert("L")))
     [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
-    assert analysis.model_name == "gate2-cls4-v1"
+    assert analysis.model_name == "gate2-cls4-seg2d-crop-v1"
     assert analysis.model_details is not None
     assert analysis.model_details["gate"]["probability"] == 0.9991
     card = FactsCard.model_validate_json(json.dumps(analysis.facts))
     assert card.input_type is InputType.IMAGE_2D
     assert card.tumor_type is not None
     assert (card.tumor_type.label, card.tumor_type.confidence) == (TumorLabel.GLIOMA, 0.91)
+    # The outline (D185): on the image's own rows and columns, orientation not recorded.
+    [mask] = _files(db, scan, FileKind.MASK)
     assert (card.hemisphere, card.regions, card.volume_ml, card.mask_file) == (
         Hemisphere.CANNOT_VERIFY,
         [],
         None,
-        None,
+        f"masks/{mask.id}.nii.gz",
     )
-    assert _files(db, scan, FileKind.MASK) == []
-    expected = [f"{image.id.hex}.enc"]
+    outline = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(mask, max_bytes=10**6)))
+    drawn = np.asarray(outline.dataobj)
+    assert drawn.shape == (*picture.shape, 1)
+    assert np.argwhere(drawn).tolist() == [[0, picture.shape[1] - 1, 0]]
+    assert (int(outline.header["qform_code"]), int(outline.header["sform_code"])) == (0, 0)
+    expected = sorted(f"{stored.id.hex}.enc" for stored in (image, mask))
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
@@ -170,8 +178,17 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
         "status": "done",
         "error_code": None,
         # Which models made it: in the audit log, not on the page (D179).
-        "analyzer": "gate2-cls4-v1",
+        "analyzer": "gate2-cls4-seg2d-crop-v1",
         "models": "gate2-resnet18 v1, cls4-convnext-tiny v1",
+        # The 2D models' scores: here, never on the page (owner's rule).
+        "gate_score": "0.99910",
+        "black_background": "0.99000",
+        "edge_ratio": "1.12000",
+        "dark_ring": "0.05000",
+        "cls4_tumor_probability": "0.99310",
+        "cls4_type_guess": "meningioma 0.97310",
+        "outline_percent": "2.50000",
+        "type": "glioma 0.91000",
     }
 
 
@@ -289,7 +306,7 @@ def test_a_single_3d_upload_is_refused_and_never_analysed(
     db: Session, store: FileStore, redis: RedisContext, user: User, upload: bytes
 ) -> None:
     """3D analysis needs the T1C and the T2 (D171); one volume alone is never analysed."""
-    scan = _upload(db, store, redis, user, upload)
+    scan = store_queued_scan(db, store, user, upload)
     two_d = FakeTwoD()
     process.process_scan(db, store, scan.id, two_d=two_d)
     db.refresh(scan)
@@ -302,7 +319,7 @@ def test_a_single_3d_upload_is_refused_and_never_analysed(
 def test_a_3d_answer_for_a_single_upload_is_not_trusted(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
-    scan = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+    scan = store_queued_scan(db, store, user, synthetic.gz(synthetic.nifti()))
     process.process_scan(db, store, scan.id, sandbox=_answer(TUMOR, mask=True, study=False))
     db.refresh(scan)
     assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
@@ -312,7 +329,7 @@ def test_a_3d_answer_for_a_single_upload_is_not_trusted(
 def test_a_ct_scan_is_rejected_and_nothing_is_kept(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
-    scan = _upload(db, store, redis, user, synthetic.dicom_slice(modality="CT"))
+    scan = store_queued_scan(db, store, user, synthetic.dicom_slice(modality="CT"))
     process.process_scan(db, store, scan.id)
     db.refresh(scan)
     assert scan.status is ScanStatus.REJECTED
@@ -514,12 +531,12 @@ def test_a_single_dicom_slice_claims_no_location_whatever_the_model_says(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
     # A single DICOM slice has an orientation, but is still 2D: no side, no regions (D70).
-    scan = _upload(db, store, redis, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
+    scan = store_queued_scan(db, store, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
     two_d = FakeTwoD(finding=TUMOR)  # a side and a region the card must not repeat
     process.process_scan(db, store, scan.id, two_d=two_d)
     card = _card(db, scan)
     assert (card["hemisphere"], card["regions"], card["volume_ml"]) == ("cannot_verify", [], None)
-    assert (card["tumor_present"], card["mask_file"]) == (True, None)
+    assert card["tumor_present"] is True
 
     # The models saw the slice as the training images were made (D154): the RAS+ slice turned
     # by np.rot90 and clipped to the 0.5 and 99.5 percentiles.
@@ -532,6 +549,72 @@ def test_a_single_dicom_slice_claims_no_location_whatever_the_model_says(
     expected = (np.clip((plane - low) / max(high - low, 1e-6), 0, 1) * 255).astype(np.uint8)
     [picture] = two_d.pictures
     assert np.array_equal(picture, expected)
+
+    # The outline goes back onto the slice's own voxels: the picture's top right corner (D185).
+    [mask] = _files(db, scan, FileKind.MASK)
+    outline = nib.Nifti1Image.from_bytes(gzip.decompress(store.read_all(mask, max_bytes=10**7)))
+    assert outline.shape == stored.shape
+    assert np.allclose(outline.affine, stored.affine)
+    turned = np.rot90(np.take(np.asarray(outline.dataobj), 0, axis=thin[0]))
+    assert np.argwhere(turned).tolist() == [[0, picture.shape[1] - 1]]
+
+
+def test_a_skull_stripped_image_is_refused_with_its_image_and_no_card(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=FakeTwoD(finding=None))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.SKULL_STRIPPED)
+    assert scan.input_type is InputType.IMAGE_2D
+    assert [f.kind for f in db.scalars(select(StoredFile))] == [FileKind.IMAGE]
+    assert db.scalars(select(Analysis)).all() == []
+    details = audit_events(db)[-1].details
+    assert (details["status"], details["error_code"]) == ("rejected", "skull_stripped")
+    assert (details["gate_score"], details["edge_ratio"]) == ("0.99910", "1.12000")
+    assert "type" not in details and "cls4_type_guess" not in details
+
+
+def test_a_suspected_tumor_without_an_outline_is_stored_without_a_type(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    finding = Finding(is_brain_mri=True, label=TumorLabel.CANNOT_DETERMINE, always_uncertain=True)
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=FakeTwoD(finding=finding))
+    db.refresh(scan)
+    assert scan.status is ScanStatus.DONE
+    card = _card(db, scan)
+    assert (card["tumor_present"], card["mask_file"]) == (True, None)
+    assert card["tumor_type"] == {
+        "label": "cannot_determine",
+        "confidence": None,
+        "uncertain": True,
+    }
+    assert _files(db, scan, FileKind.MASK) == []
+
+
+@pytest.mark.parametrize("change", ["no mask", "empty mask", "wrong size", "mask without tumor"])
+def test_an_outline_that_does_not_fit_fails_the_scan(
+    db: Session, store: FileStore, redis: RedisContext, user: User, change: str
+) -> None:
+    class Wrong(FakeTwoD):
+        def analyze(self, picture: npt.NDArray[np.uint8]) -> TwoDResult:
+            good = super().analyze(picture)
+            if change == "mask without tumor":
+                none = Finding(is_brain_mri=True, label=TumorLabel.NO_TUMOR, confidence=0.9)
+                return dataclasses.replace(good, finding=none)
+            masks = {
+                "no mask": None,
+                "empty mask": np.zeros(picture.shape, np.uint8),
+                "wrong size": np.ones((3, 3), np.uint8),
+            }
+            return dataclasses.replace(good, mask=masks[change])
+
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=Wrong())
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.ANALYSIS_FAILED)
+    assert _on_disk(store) == []
 
 
 @pytest.mark.parametrize(
@@ -604,6 +687,14 @@ def test_a_3d_study_still_uses_the_mock_and_not_the_2d_models(
             input_type=InputType.IMAGE_2D,
             image_format=ImageFormat.PNG,
             picture_shape=(3, 3),
+            image_shape=(3, 3, 1),
+        ),
+        # a picture without the shape of the image its outline is stored on
+        ChildReport(
+            ok=True,
+            input_type=InputType.IMAGE_2D,
+            image_format=ImageFormat.PNG,
+            picture_shape=(1, 5),
         ),
     ],
 )

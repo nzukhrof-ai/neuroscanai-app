@@ -2,6 +2,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -9,10 +10,13 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
+from app.core.local_time import zone_of
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import InputType, T2State
 from app.reports import pdf
+from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
+from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
 from app.schemas.scans import (
@@ -20,6 +24,7 @@ from app.schemas.scans import (
     NO_T2_LOCATION_NOTICE,
     ORIENTATION_NOTICE,
     T2_NOTICE,
+    TEST_BANNER,
     UNCERTAIN_NOTICE,
 )
 from tests.make_report_samples import (
@@ -30,7 +35,7 @@ from tests.make_report_samples import (
     opened,
     uncertain_fault_card,
 )
-from tests.test_reports import card, fault_card, sound_card
+from tests.test_reports import card, disagree_card, fault_card, sound_card, unused_mask
 
 
 def read(out: ReportOut) -> PdfReader:
@@ -60,14 +65,16 @@ def test_every_page_has_the_disclaimer_and_the_test_model_notice() -> None:
     facts = uncertain_fault_card()
     out = opened(facts, long_report(facts))
     assert out.test_model == (
-        "Made with a test model: result (mock-1), report text (mock-report-1), sentence check "
-        "(mock-check-1). It has no medical meaning."
+        "Made with a test model: result, report text. It has no medical meaning."
     )
+    assert out.test_banner == TEST_BANNER
     found = pages(out)
     assert len(found) >= 3
     for number, page in enumerate(found, start=1):
         assert DISCLAIMER in page
         assert out.test_model in page
+        assert TEST_BANNER in page
+        assert "mock-" not in page  # no model names (owner's rule)
         assert f"Page {number} of {len(found)}" in page
 
 
@@ -75,12 +82,57 @@ def test_no_test_model_notice_once_every_part_is_real() -> None:
     parts: list[tuple[str, ModelOut | None]] = [("result", ModelOut(name="real", mock=False))]
     assert schemas._test_model_notice(parts) is None
     notice = schemas._test_model_notice([*parts, ("report text", ModelOut(name="m-1", mock=True))])
-    assert notice == "Made with a test model: report text (m-1). It has no medical meaning."
+    assert notice == "Made with a test model: report text. It has no medical meaning."
 
     out = opened(sound_card(), mock_report(sound_card()))
     out.test_model = None
     assert "test model" not in text_of(out)
     assert DISCLAIMER in text_of(out)
+
+
+def test_the_dates_are_in_the_readers_time_zone_and_say_which() -> None:
+    analysed = datetime(2026, 12, 25, 21, 5, tzinfo=UTC)
+    facts = sound_card()
+    for zone, words in (
+        (zone_of("Asia/Karachi"), "26 December 2026, 02:05 (UTC+05:00)"),
+        (zone_of("America/St_Johns"), "25 December 2026, 17:35 (UTC-03:30)"),
+        (UTC, "25 December 2026, 21:05 (UTC)"),
+    ):
+        out = opened(facts, mock_report(facts), at=analysed, zone=zone)
+        assert f"Analysed on {words}." in out.clinical_information
+        text = flat(
+            " ".join(
+                page.extract_text()
+                for page in PdfReader(
+                    BytesIO(pdf.render_pdf(out, scan_id=SCAN_ID, zone=zone))
+                ).pages
+            )
+        )
+        assert f"Analysed on {words}." in text and f"Written on {words}." in text
+
+
+def test_the_reason_for_uncertain_is_at_the_top() -> None:
+    facts = card(confidence=0.6)
+    out = opened(facts, mock_report(facts))
+    out.uncertain_reason = "The two checks disagree."
+    first = pages(out)[0]
+    assert first.index(UNCERTAIN_NOTICE) < first.index("The two checks disagree.")
+    assert first.index("The two checks disagree.") < first.index("Clinical information")
+
+
+def test_checks_that_disagree_are_the_headline_without_a_percentage() -> None:
+    facts = disagree_card()
+    stored = build_report(
+        MockReportWriter(), MockReportChecker(), facts, unused_mask(), checks_disagree=True
+    )
+    out = opened(facts, stored, presence="checks_disagree")
+    first = pages(out)[0]
+    headline = "Checks disagree: possible abnormal area. Specialist review required."
+    order = [headline, "Outline resembles: pituitary", UNCERTAIN_NOTICE, "Clinical information"]
+    places = [first.index(text) for text in order]
+    assert places == sorted(places)
+    text = text_of(out)
+    assert "%" not in text and "pituitary tumor" not in text.lower()
 
 
 def test_uncertain_is_at_the_top() -> None:

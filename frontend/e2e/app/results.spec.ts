@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { dicomSlice } from "../support/synthetic-dicom";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
 import { expect, test } from "./fixtures";
 
@@ -29,7 +28,7 @@ test.beforeEach(({ api }) => {
 test("an upload opens its own page, which waits and then shows the result", async ({ page, api }) => {
   api.scan.status = "queued";
   await page.goto("/analyses/new");
-  await page.getByLabel("Scan files").setInputFiles({ name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) });
+  await page.getByLabel("Scan file").setInputFiles({ name: "scan.png", mimeType: "image/png", buffer: api.scanImage! });
   await page.getByRole("button", { name: "Upload scan" }).click();
 
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
@@ -44,6 +43,7 @@ test("an upload opens its own page, which waits and then shows the result", asyn
   await expect(result.getByText("Glioma")).toBeVisible();
   await expect(result.getByText("Decision support only. Not a diagnosis.", { exact: false })).toBeVisible();
   await expect(page.getByTestId("mask-layer")).toBeVisible();
+  await expect(page.getByTestId("test-banner")).toHaveText("Test version \u2014 report checking is simulated");
 });
 
 test("the image and the outline are drawn in the right place", async ({ page }) => {
@@ -82,7 +82,7 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
 
   const scrolled = await page.evaluate(() => window.scrollY);
   await page.mouse.wheel(0, -500);
-  await expect(zoom).not.toHaveText("100%");
+  await expect(zoom).not.toHaveText("1\u00d7");
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
   const image = page.getByTestId("image-layer");
@@ -94,14 +94,14 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
   expect(to.y - from.y).toBeCloseTo(30, 0);
 
   await page.getByRole("button", { name: "Reset view" }).click();
-  await expect(zoom).toHaveText("100%");
+  await expect(zoom).toHaveText("1\u00d7");
   expect(await pixel(page, "image-layer", 30, 70)).toEqual(before);
 
   await viewport.focus();
   await page.keyboard.press("+");
-  await expect(zoom).toHaveText("125%");
+  await expect(zoom).toHaveText("1.25\u00d7");
   await page.keyboard.press("0");
-  await expect(zoom).toHaveText("100%");
+  await expect(zoom).toHaveText("1\u00d7");
 
   await page.getByRole("slider", { name: "Outline opacity" }).fill("30");
   await expect(page.getByTestId("mask-layer")).toHaveCSS("opacity", "0.3");

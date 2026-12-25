@@ -7,7 +7,8 @@ Two models:
   that do not depend on the model: the "uncertain" threshold, 2D images (hemisphere cannot be
   verified, no regions, no volume), files without a recorded orientation (no side, no regions;
   the volume stays), 3D studies without a usable T2 (the same, and always uncertain, D184),
-  "no tumor" and "not a brain MRI". The card checks the same
+  "no tumor", "cannot determine" (a 2D tumor that could not be outlined has no type, D186) and
+  "not a brain MRI". The card checks the same
   rules itself, so an inconsistent card cannot be made by any route.
 
 Everything the report-writing LLM will later see (SECURITY.md section 13) comes from here, so no
@@ -42,6 +43,9 @@ class TumorLabel(StrEnum):
     MENINGIOMA = "meningioma"
     PITUITARY = "pituitary"
     NO_TUMOR = "no_tumor"
+    # 2D only (D186): a tumor is suspected but could not be outlined, so its type is not given.
+    # Never a model's class; its confidence is null and it is always uncertain.
+    CANNOT_DETERMINE = "cannot_determine"
 
 
 class Hemisphere(StrEnum):
@@ -156,14 +160,25 @@ class Finding(BaseModel):
     hemisphere: Hemisphere | None = None
     regions: tuple[Region, ...] = Field(default=(), max_length=MAX_REGIONS)
     volume_ml: VolumeMl | None = None
+    # The analyzer's own checks disagree (D187): uncertain, whatever the confidence.
+    always_uncertain: bool = False
 
 
 class TumorType(BaseModel):
     model_config = _STRICT
 
     label: TumorLabel
-    confidence: Confidence
+    confidence: Confidence | None  # null exactly when the type cannot be determined (D186)
     uncertain: bool
+
+    @model_validator(mode="after")
+    def _confidence_and_label(self) -> Self:
+        undetermined = self.label is TumorLabel.CANNOT_DETERMINE
+        if undetermined != (self.confidence is None):
+            raise ValueError("confidence is null exactly for cannot_determine")
+        if undetermined and not self.uncertain:
+            raise ValueError("cannot_determine is always uncertain")
+        return self
 
 
 class FactsCard(BaseModel):
@@ -208,8 +223,13 @@ class FactsCard(BaseModel):
             return self
         if self.hemisphere is None:
             raise ValueError("a tumor needs a hemisphere")
+        if self.tumor_type.label is TumorLabel.CANNOT_DETERMINE and (
+            self.input_type is not InputType.IMAGE_2D or self.mask_file is not None
+        ):
+            raise ValueError("cannot_determine: only for a 2D image without an outline")
         if self.mask_file is None and self.input_type is not InputType.IMAGE_2D:
-            # A 2D image may have no outline: 2D segmentation is not trained yet (D155).
+            # A 2D image may have none: a tumor that could not be outlined (D186), and results
+            # from before 2D outlines existed (D155).
             raise ValueError("a tumor in a 3D volume needs a mask")
         if self.input_type is InputType.IMAGE_2D:
             if self.hemisphere is not Hemisphere.CANNOT_VERIFY or self.volume_ml is not None:
@@ -239,7 +259,7 @@ def build_facts_card(
     t2_unusable: bool = False,
 ) -> FactsCard:
     """Apply the contract's rules to a finding. `mask_id` is given only when a tumor was found,
-    and must be for a tumor in a 3D volume (a 2D image may have none, D155).
+    and must be for a tumor in a 3D volume (a 2D image may have none, D155, D186).
     `orientation_missing` says that the file does not record its orientation; `t2_unusable` that
     a 3D study had no T2 or an empty one, so its outline may be in the wrong place (D184). Raises
     InvalidFindingError if the finding cannot make a valid card."""
@@ -256,13 +276,17 @@ def build_facts_card(
             volume_ml=None,
             mask_file=None,
         )
-    if finding.label is None or finding.confidence is None:
-        raise InvalidFindingError("a brain MRI finding needs a label and a confidence")
+    undetermined = finding.label is TumorLabel.CANNOT_DETERMINE
+    if finding.label is None or undetermined != (finding.confidence is None):
+        raise InvalidFindingError("a brain MRI finding needs a label and its confidence")
 
     tumor_type = TumorType(
         label=finding.label,
         confidence=finding.confidence,
-        uncertain=t2_unusable or finding.confidence < uncertain_threshold,
+        uncertain=t2_unusable
+        or finding.always_uncertain
+        or finding.confidence is None
+        or finding.confidence < uncertain_threshold,
     )
     regions: list[Region]
     if finding.label is TumorLabel.NO_TUMOR:
@@ -272,7 +296,7 @@ def build_facts_card(
     else:
         if mask_id is None and input_type is not InputType.IMAGE_2D:
             raise InvalidFindingError("a tumor without a mask")
-        # A 2D tumor may come without an outline (D155): mask_file is then null.
+        # A 2D tumor may come without an outline (D155, D186): mask_file is then null.
         mask_file = mask_file_name(mask_id) if mask_id is not None else None
         if input_type is InputType.IMAGE_2D:
             # Any 2D image, a single DICOM slice included (D70): a side or a lobe cannot be

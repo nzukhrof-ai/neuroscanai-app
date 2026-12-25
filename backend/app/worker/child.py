@@ -67,6 +67,7 @@ def run(upload_format: UploadFormat, data: bytes) -> bytes:
         except Exception:
             return _failed(ErrorCode.ANALYSIS_FAILED)
         rows, columns = picture.shape
+        x, y, z = cleaned.analysis_input.pixels.shape
         report = ChildReport(
             ok=True,
             input_type=cleaned.input_type,
@@ -74,6 +75,8 @@ def run(upload_format: UploadFormat, data: bytes) -> bytes:
             orientation_missing=cleaned.orientation_missing,
             image_format=cleaned.image_format,
             picture_shape=(rows, columns),
+            image_shape=(x, y, z),
+            affine=tuple(float(v) for v in np.asarray(cleaned.affine, dtype=np.float64).ravel()),
         )
         return encode(report, {"image": cleaned.image, "picture": picture.tobytes()})
 

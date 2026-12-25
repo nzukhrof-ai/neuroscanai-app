@@ -42,8 +42,41 @@ _TYPES = {
 }
 SPECIALIST = "Review by a qualified specialist is required."
 OUTLINED = "A tumor is outlined in the scan."
+# Results from before 2D outlines existed (D155, D185).
 NO_OUTLINE_2D = "A tumor is detected; no outline is available for a single 2D image."
 UNCERTAIN = "The result is uncertain."
+# A tumor that is suspected but could not be outlined (D186). Every writer uses exactly these, so no
+# language model can name a type for it.
+SUSPECTED_FINDINGS = (
+    "A tumor is suspected, but it could not be outlined in this image.",
+    "The side and region of the tumor cannot be verified for this scan.",
+    "The volume cannot be measured on a 2D image.",
+)
+SUSPECTED_IMPRESSION = "A tumor is suspected; its type cannot be determined from this image."
+
+# The two checks of a 2D image disagree (D187, D191). Fixed for every writer: neither a type as the
+# finding nor a confidence may be written about it. The impression is the page's headline.
+DISAGREE_FINDING = "An area is outlined, but the check of the whole image found no tumor."
+DISAGREE_IMPRESSION = (
+    "Checks disagree: possible abnormal area.",
+    "Specialist review required.",
+)
+
+
+def disagree_report(facts: FactsCard, model: str) -> Report:
+    if facts.tumor_type is None:
+        raise ValueError("no result to write about")
+    return Report(
+        findings=[
+            DISAGREE_FINDING,
+            f"Outline resembles: {facts.tumor_type.label.value}.",
+            "The side and region of the outlined area cannot be verified for this scan.",
+            "The volume cannot be measured on a 2D image.",
+        ],
+        impression=[*DISAGREE_IMPRESSION],
+        sources=[],
+        model=model,
+    )
 
 
 def _has_fault(facts: FactsCard) -> bool:
@@ -79,6 +112,10 @@ class MockReportWriter(ReportWriter):
         kind = facts.tumor_type
         if kind is None:
             raise ValueError("no result to write about")
+        if kind.confidence is None:  # exactly for "cannot determine" (D186)
+            return self._report(
+                [*SUSPECTED_FINDINGS], [SUSPECTED_IMPRESSION, UNCERTAIN, SPECIALIST]
+            )
         confidence = f"model confidence {_percent(kind.confidence)}%"
         closing = [UNCERTAIN, SPECIALIST] if kind.uncertain else [SPECIALIST]
         if not facts.tumor_present:
@@ -91,8 +128,7 @@ class MockReportWriter(ReportWriter):
         side = facts.hemisphere
         if side is None or side is Hemisphere.CANNOT_VERIFY:
             findings += [
-                # A single 2D image has no outline yet (D155, D165).
-                NO_OUTLINE_2D if facts.input_type is InputType.IMAGE_2D else OUTLINED,
+                OUTLINED if facts.mask_file is not None else NO_OUTLINE_2D,
                 "The side and region of the tumor cannot be verified for this scan.",
             ]
         else:

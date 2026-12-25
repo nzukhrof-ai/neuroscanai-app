@@ -1,0 +1,384 @@
+[
+  {
+    "file": "glioma_1.jpg",
+    "true_class": "glioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9997281432151794,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.8026049554734355,
+      "edge_ratio": 1.893939393939394,
+      "dark_ring": 0.06671018276762403
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9996604342886712,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.9958011507987976,
+        "meningioma": 0.002241990063339472,
+        "pituitary": 0.001617409405298531,
+        "no_tumor": 0.0003395657113287598
+      }
+    },
+    "outline": {
+      "pieces": 1,
+      "area_percent": 0.830078125,
+      "largest_piece_percent": 0.830078125,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.9885010719299316,
+        "meningioma": 0.005393064580857754,
+        "pituitary": 0.006105819251388311
+      }
+    }
+  },
+  {
+    "file": "glioma_2.jpg",
+    "true_class": "glioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9996316432952881,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.35632084637806327,
+      "edge_ratio": 1.681159420289855,
+      "dark_ring": 0.0557156067719448
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9997064740455244,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.9956725835800171,
+        "meningioma": 0.002227792050689459,
+        "pituitary": 0.0018061799928545952,
+        "no_tumor": 0.00029352595447562635
+      }
+    },
+    "outline": {
+      "pieces": 3,
+      "area_percent": 2.069091796875,
+      "largest_piece_percent": 0.98114013671875,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.9869769811630249,
+        "meningioma": 0.006399290170520544,
+        "pituitary": 0.006623638328164816
+      }
+    }
+  },
+  {
+    "file": "meningioma_1.jpg",
+    "true_class": "meningioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9998738765716553,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.0015119697606047879,
+      "edge_ratio": 1.8285714285714285,
+      "dark_ring": 0.09512305601691076
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9997882635943824,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.000612678995821625,
+        "meningioma": 0.9985937476158142,
+        "pituitary": 0.0005817209021188319,
+        "no_tumor": 0.00021173640561755747
+      }
+    },
+    "outline": {
+      "pieces": 1,
+      "area_percent": 4.49066162109375,
+      "largest_piece_percent": 4.49066162109375,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.006433932576328516,
+        "meningioma": 0.9874575734138489,
+        "pituitary": 0.006108543835580349
+      }
+    }
+  },
+  {
+    "file": "meningioma_2.jpg",
+    "true_class": "meningioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9996036887168884,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.7686520136727328,
+      "edge_ratio": 2.106060606060606,
+      "dark_ring": 0.21970974346621702
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9998568248120137,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.00021460166317410767,
+        "meningioma": 0.9990399479866028,
+        "pituitary": 0.0006022697780281305,
+        "no_tumor": 0.0001431751879863441
+      }
+    },
+    "outline": {
+      "pieces": 1,
+      "area_percent": 1.83563232421875,
+      "largest_piece_percent": 1.83563232421875,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.005626392550766468,
+        "meningioma": 0.9872896075248718,
+        "pituitary": 0.007083994802087545
+      }
+    }
+  },
+  {
+    "file": "no_tumor_1.jpg",
+    "true_class": "no_tumor",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9999039173126221,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.8382494952155211,
+      "edge_ratio": 0.7456140350877193,
+      "dark_ring": 0.3070514727759595
+    },
+    "presence": {
+      "result": "checks_disagree",
+      "tumor_probability": 0.011431455612182617,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.001963257323950529,
+        "meningioma": 0.0056784194894135,
+        "pituitary": 0.0037898034788668156,
+        "no_tumor": 0.9885685443878174
+      }
+    },
+    "outline": {
+      "pieces": 1,
+      "area_percent": 1.25579833984375,
+      "largest_piece_percent": 1.25579833984375,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.00692868372425437,
+        "meningioma": 0.006706079002469778,
+        "pituitary": 0.9863651990890503
+      }
+    }
+  },
+  {
+    "file": "no_tumor_2.jpg",
+    "true_class": "no_tumor",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9998462200164795,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.9669386391166929,
+      "edge_ratio": 0.38181818181818183,
+      "dark_ring": 0.5443984476067271
+    },
+    "presence": {
+      "result": "both_no_tumor",
+      "tumor_probability": 0.01152116060256958,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.0018750421004369855,
+        "meningioma": 0.005419555585831404,
+        "pituitary": 0.0042265341617167,
+        "no_tumor": 0.9884788393974304
+      }
+    },
+    "outline": {
+      "pieces": 0,
+      "area_percent": 0.0,
+      "largest_piece_percent": 0.0,
+      "min_percent": 0.1
+    },
+    "classifier": null
+  },
+  {
+    "file": "pituitary_1.jpg",
+    "true_class": "pituitary",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9997262358665466,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.4648243872121754,
+      "edge_ratio": 1.5862068965517242,
+      "dark_ring": 0.08795069015500738
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9997460814192891,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.0014834870817139745,
+        "meningioma": 0.001065608812496066,
+        "pituitary": 0.9971970319747925,
+        "no_tumor": 0.0002539185807108879
+      }
+    },
+    "outline": {
+      "pieces": 2,
+      "area_percent": 0.8392333984375,
+      "largest_piece_percent": 0.83770751953125,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.005583540536463261,
+        "meningioma": 0.005096458829939365,
+        "pituitary": 0.9893199801445007
+      }
+    }
+  },
+  {
+    "file": "pituitary_2.jpg",
+    "true_class": "pituitary",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9996039271354675,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": false,
+      "black_background": 0.6159408571098532,
+      "edge_ratio": 1.7272727272727273,
+      "dark_ring": 0.14183480308416824
+    },
+    "presence": {
+      "result": "both_tumor",
+      "tumor_probability": 0.9998626525193686,
+      "tumor_from": 0.5,
+      "temperature": 0.6108237321609229,
+      "probabilities": {
+        "glioma": 0.0002720434858929366,
+        "meningioma": 0.0010179216042160988,
+        "pituitary": 0.9985727071762085,
+        "no_tumor": 0.00013734748063143343
+      }
+    },
+    "outline": {
+      "pieces": 1,
+      "area_percent": 0.26702880859375,
+      "largest_piece_percent": 0.26702880859375,
+      "min_percent": 0.1
+    },
+    "classifier": {
+      "temperature": 0.8287,
+      "calibrated": true,
+      "probabilities": {
+        "glioma": 0.005056832917034626,
+        "meningioma": 0.006876237690448761,
+        "pituitary": 0.9880668520927429
+      }
+    }
+  },
+  {
+    "file": "GLI_00000_000, axial slice",
+    "true_class": "glioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9983372688293457,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": true,
+      "black_background": 1.0,
+      "edge_ratio": 0.9196428571428571,
+      "dark_ring": 0.020089285714285716
+    },
+    "presence": null,
+    "outline": null,
+    "classifier": null
+  },
+  {
+    "file": "GLI_01666_000, axial slice",
+    "true_class": "glioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9969670176506042,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": true,
+      "black_background": 1.0,
+      "edge_ratio": 0.8557692307692307,
+      "dark_ring": 0.0019561815336463224
+    },
+    "presence": null,
+    "outline": null,
+    "classifier": null
+  },
+  {
+    "file": "MEN_00010_000, axial slice",
+    "true_class": "meningioma",
+    "analyzer": "gate2-cls4-seg2d-crop-v1",
+    "gate": {
+      "probability": 0.9989031553268433,
+      "threshold": 0.9975519776344299
+    },
+    "skull_check": {
+      "skull_stripped": true,
+      "black_background": 0.9999752217652015,
+      "edge_ratio": 1.0426829268292683,
+      "dark_ring": 0.053193350831146104
+    },
+    "presence": null,
+    "outline": null,
+    "classifier": null
+  }
+]

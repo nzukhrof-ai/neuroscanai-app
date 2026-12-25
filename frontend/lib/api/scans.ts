@@ -17,7 +17,7 @@ export interface AnalyzerInfo {
   mock: boolean;
   /** The real models only; empty for the mock and in lists. */
   files?: ModelFile[];
-  /** The gatekeeper's answer: a brain MRI if probability >= threshold. Null for the mock and 3D. */
+  /** The gatekeeper's answer. Never shown on a page: scores belong in the audit log and the export. */
   gate?: { probability: number; threshold: number } | null;
   /** The real 3D models (D178): how the segmentation ran; `note` set after a GPU memory failure. */
   segmentation?: {
@@ -34,6 +34,8 @@ export interface AnalyzerInfo {
   calibrated?: boolean | null;
   /** Why a 3D tumor has no side or regions, other than a missing orientation. */
   location_note?: string | null;
+  /** The real 2D models: how much of the image is outlined, in percent (D186); null without an outline. */
+  outline_area_percent?: number | null;
 }
 
 /** GET /scans/analyzer: what new uploads are analysed with, by kind of upload. */
@@ -62,7 +64,9 @@ export interface StudyInfo {
   t2_warning: string | null;
 }
 
-export type TumorLabel = "glioma" | "meningioma" | "pituitary" | "no_tumor";
+/** "cannot_determine": a tumor is suspected in a 2D image but could not be outlined (D186). */
+export type TumorLabel =
+  "glioma" | "meningioma" | "pituitary" | "no_tumor" | "cannot_determine";
 export type Hemisphere =
   "left" | "right" | "bilateral" | "midline" | "cannot_verify";
 export type InputType = "3d_volume" | "2d_image";
@@ -74,13 +78,21 @@ export interface FactsCard {
   tumor_present: boolean | null;
   tumor_type: {
     label: TumorLabel;
-    confidence: number;
+    /** Null exactly for "cannot_determine". */
+    confidence: number | null;
     uncertain: boolean;
   } | null;
   hemisphere: Hemisphere | null;
   regions: string[] | null;
   volume_ml: number | null;
   mask_file: string | null;
+}
+
+/** The two checks of a 2D image disagree: ready-made texts, the same as in the PDF (D191). */
+export interface ChecksDisagree {
+  headline: string;
+  /** "Outline resembles: pituitary" */
+  resembles: string;
 }
 
 export interface Scan {
@@ -96,7 +108,15 @@ export interface Scan {
   /** Set when the file does not record its orientation: then no side may be shown (D104). */
   orientation_warning: string | null;
   error: string | null;
+  /** Set when the scan was refused but its image can still be looked at (D156, D188). */
+  refusal?: "not_brain_mri" | "skull_stripped" | null;
   uncertain: string | null;
+  /** Why it is uncertain, when that is not a low confidence (D187). */
+  uncertain_reason?: string | null;
+  /** When set, shown instead of the type and its confidence (D191). */
+  checks_disagree?: ChecksDisagree | null;
+  /** While a stand-in checks the reports: the banner's words. */
+  test_banner?: string | null;
   disclaimer: string;
   facts: FactsCard | null;
   /** The model that made this result (not the one new uploads go to, D95). */
@@ -180,11 +200,17 @@ export interface ScanReport {
   /** Set when the language model could not write the report and fixed sentences were used. */
   fallback: string | null;
   test_model: string | null;
+  /** While a stand-in checks the reports: the banner's words. */
+  test_banner: string | null;
   clinical_information: string[];
   /** Set when the study was analysed with an empty T2, or without one (D184). */
   t2_warning: string | null;
   location_warning: string | null;
   uncertain: string | null;
+  /** Why it is uncertain, when that is not a low confidence (D187). */
+  uncertain_reason: string | null;
+  /** When set, the headline of the report (D191). */
+  checks_disagree?: ChecksDisagree | null;
   verified_note: string;
   background_title: string;
   background_note: string;
@@ -200,7 +226,13 @@ export interface ScanListItem {
   upload_format: Scan["upload_format"];
   input_type: InputType | null;
   /** Null while running, and for a scan that was not accepted. */
-  result: { label: TumorLabel; confidence: number; uncertain: boolean } | null;
+  result: {
+    label: TumorLabel;
+    /** Null also when the checks disagree. */
+    confidence: number | null;
+    uncertain: boolean;
+    checks_disagree?: boolean;
+  } | null;
   analyzer: AnalyzerInfo | null;
   report: ReportStatus | null;
   created_at: string;
@@ -248,6 +280,12 @@ function scanPath(id: string): string {
   return `/scans/${id}`;
 }
 
+/** The time zone of this computer, for the dates the server writes into a report (D190). */
+function timeZoneQuery(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return zone ? `?${new URLSearchParams({ tz: zone })}` : "";
+}
+
 export function scansApi(client: ApiClient = apiClient()) {
   return {
     analyzer: async () =>
@@ -292,14 +330,6 @@ export function scansApi(client: ApiClient = apiClient()) {
           { ...options, method: "PUT" },
         )
       ).data,
-    /** The user has no T2 for a waiting 3D study: it is analysed with the T1C alone (D181). */
-    startWithoutT2: async (id: string) =>
-      (
-        await client.request<UploadedScan>(
-          "POST",
-          `${scanPath(id)}/sequences/t2/missing`,
-        )
-      ).data,
     get: async (id: string, signal?: AbortSignal) =>
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
@@ -318,12 +348,14 @@ export function scansApi(client: ApiClient = apiClient()) {
       ).data,
     report: async (id: string, signal?: AbortSignal) =>
       (
-        await client.request<ScanReport>("GET", `${scanPath(id)}/report`, {
-          signal,
-        })
+        await client.request<ScanReport>(
+          "GET",
+          `${scanPath(id)}/report${timeZoneQuery()}`,
+          { signal },
+        )
       ).data,
     reportPdf: async (id: string) =>
-      client.download(`${scanPath(id)}/report/pdf`),
+      client.download(`${scanPath(id)}/report/pdf${timeZoneQuery()}`),
     /** NIfTI (.nii.gz) on the image's grid. Real 3D results: 1 tumor core, 2 edema; others: 1 tumor. */
     mask: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/mask`, signal),

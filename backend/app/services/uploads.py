@@ -19,7 +19,8 @@ A 3D study (D177) is two uploads: `start_study` takes the T1C and creates the sc
 files (counted as active, so it holds one of the user's slots); `add_sequence` takes the T2 and
 queues the scan. `start_without_t2` queues it with the T1C alone, when the user says there is no T2
 (D181): never by itself, so a T2 that got lost on the way is not mistaken for one. Only formats
-that can hold a 3D volume are taken (a DICOM series as a zip, NIfTI).
+that can hold a 3D volume are taken (a DICOM series as a zip, NIfTI). A 2D analysis (`receive`)
+takes PNG and JPEG only (D192).
 Each file is checked like any upload; that they belong together is checked in the worker.
 """
 
@@ -63,6 +64,9 @@ UPLOADS_PER_IP = Limit("upload-ip", 60, 60 * 60)
 
 ACTIVE = (ScanStatus.AWAITING_FILES, ScanStatus.QUEUED, ScanStatus.PROCESSING)
 
+# A 2D analysis. No DICOM or NIfTI, not even one slice: not tested with the 2D models (D192).
+IMAGE_FORMATS = frozenset({UploadFormat.PNG, UploadFormat.JPEG})
+_NIFTI_FORMATS = frozenset({UploadFormat.NIFTI, UploadFormat.NIFTI_GZ})
 # A 3D study: the T1C starts it, the T2 completes it (D177). A single DICOM file is one slice.
 STUDY_FORMATS = frozenset({UploadFormat.DICOM_ZIP, UploadFormat.NIFTI, UploadFormat.NIFTI_GZ})
 FIRST_SEQUENCE = MriSequence.T1C
@@ -76,6 +80,8 @@ class Refusal(StrEnum):
     TOO_LARGE_3D = "too_large_3d"
     TOO_MANY_ACTIVE = "too_many_active"
     ACCOUNT_GONE = "account_gone"  # deleted while the file was arriving
+    DICOM_AS_2D = "dicom_as_2d"  # one file or a zip, sent as a 2D image (D192)
+    NIFTI_AS_2D = "nifti_as_2d"
     NOT_A_STUDY_FORMAT = "not_a_study_format"  # a 3D study file that cannot hold a volume
     NOT_WAITING = "not_waiting"  # the study is not waiting for files (queued, finished, ...)
     SEQUENCE_PRESENT = "sequence_present"  # this sequence of the study has arrived already
@@ -186,7 +192,7 @@ def receive(
             declared_bytes=declared_bytes,
             scan_id=uuid.uuid4(),
             sequence=None,
-            allowed=None,
+            allowed=IMAGE_FORMATS,
             register=register,
         ),
     )
@@ -358,6 +364,14 @@ def _check_active(db: Session, user: User) -> None:
         raise UploadRefusedError(Refusal.TOO_MANY_ACTIVE)
 
 
+def _wrong_format(upload_format: UploadFormat | None, *, for_study: bool) -> Refusal:
+    if for_study:
+        return Refusal.NOT_A_STUDY_FORMAT
+    if upload_format is None:
+        return Refusal.UNSUPPORTED_TYPE
+    return Refusal.NIFTI_AS_2D if upload_format in _NIFTI_FORMATS else Refusal.DICOM_AS_2D
+
+
 def _receive(
     db: Session,
     store: FileStore,
@@ -367,17 +381,15 @@ def _receive(
     declared_bytes: int | None,
     scan_id: uuid.UUID,
     sequence: MriSequence | None,
-    allowed: frozenset[UploadFormat] | None,
+    allowed: frozenset[UploadFormat],
     register: Callable[[uuid.UUID, UploadFormat, int], None],
 ) -> Accepted:
     head = _Head(chunks)
     if not head.data:
         raise UploadRefusedError(Refusal.EMPTY)
     upload_format = detect_format(head.data[:SNIFF_BYTES])
-    if upload_format is None:
-        raise UploadRefusedError(Refusal.UNSUPPORTED_TYPE)
-    if allowed is not None and upload_format not in allowed:
-        raise UploadRefusedError(Refusal.NOT_A_STUDY_FORMAT)
+    if upload_format is None or upload_format not in allowed:
+        raise UploadRefusedError(_wrong_format(upload_format, for_study=sequence is not None))
     max_bytes, too_large = limit_for(upload_format)
     if declared_bytes is not None and declared_bytes > max_bytes:
         raise UploadRefusedError(too_large)

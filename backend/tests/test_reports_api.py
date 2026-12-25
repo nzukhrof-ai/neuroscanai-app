@@ -54,7 +54,7 @@ from app.worker import sweep
 from app.worker.report_job import ReportError, process_report
 from tests.conftest import ApiFactory
 from tests.helpers import PASSWORD, add_user, audit_events
-from tests.test_reports import card, fault_card, sound_card
+from tests.test_reports import card, disagree_card, fault_card, sound_card
 
 MASTER = bytes(range(32))
 MASK = b"synthetic mask bytes"
@@ -187,6 +187,26 @@ def test_from_request_to_report(
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
 
 
+def test_the_dates_follow_the_browsers_time_zone(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user)
+    ask_and_write(client, db, store, scan)
+
+    def analysed(query: str) -> str:
+        response = client.get(f"/scans/{scan.id}/report{query}")
+        assert response.status_code == 200
+        return str(response.json()["clinical_information"][-1])
+
+    assert analysed("?tz=Asia/Karachi").endswith("(UTC+05:00).")
+    for query in ("", "?tz=", "?tz=Mars/Base", "?tz=../../etc/passwd", "?tz=C:%5CWindows"):
+        assert analysed(query).endswith("(UTC).")  # labelled, never refused
+    assert client.get(f"/scans/{scan.id}/report?tz={'A' * 65}").status_code == 422
+    for query in ("", "?tz=Asia/Karachi"):
+        pdf = client.get(f"/scans/{scan.id}/report/pdf{query}")
+        assert (pdf.status_code, pdf.content[:4]) == (200, b"%PDF")
+
+
 def test_a_deliberate_mistake_is_marked_in_the_stored_data(
     client: TestClient, db: Session, store: FileStore, user: User
 ) -> None:
@@ -270,6 +290,28 @@ def test_an_uncertain_result_says_so(
     scan = finished_scan(db, store, user, card(confidence=0.6))
     ask_and_write(client, db, store, scan)
     assert client.get(f"/scans/{scan.id}/report").json()["uncertain"] == UNCERTAIN_NOTICE
+
+
+def test_checks_that_disagree_give_the_headline_and_no_confidence(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = finished_scan(db, store, user, disagree_card())
+    analysis = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id)).one()
+    analysis.model_details = {"files": [], "presence": {"result": "checks_disagree"}}
+    db.commit()
+    ask_and_write(client, db, store, scan)
+    body = client.get(f"/scans/{scan.id}/report").json()
+    assert body["status"] == "done"
+    assert body["checks_disagree"] == {
+        "headline": "Checks disagree: possible abnormal area. Specialist review required.",
+        "resembles": "Outline resembles: pituitary",
+    }
+    assert body["report"]["impression"][0] == "Checks disagree: possible abnormal area."
+    assert "98" not in json.dumps(body["report"]) and "%" not in json.dumps(body["report"])
+    # The page and the export get the same answer; the confidence is in its facts card only.
+    result = client.get(f"/scans/{scan.id}").json()
+    assert result["facts"]["tumor_type"]["confidence"] == 0.98
+    assert result["checks_disagree"] == body["checks_disagree"]
 
 
 # ---------------------------------------------------------------- asking

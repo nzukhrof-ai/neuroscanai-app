@@ -36,7 +36,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import JsonValue
 
-from app.inference.contract import Finding
+from app.inference.contract import Finding, TumorLabel
 from app.inference.real2d.manifest import ANALYZER_NAME
 from app.inference.real3d.manifest import ANALYZER_NAME as ANALYZER_3D_NAME
 from app.worker.errors import ErrorCode
@@ -77,9 +77,14 @@ class InferenceError(Exception):
 
 @dataclass(frozen=True)
 class TwoDResult:
+    """Either a finding or a refusal, never both (D188)."""
+
     model_name: str
-    finding: Finding
+    finding: Finding | None
     details: dict[str, JsonValue]
+    # 0/1 on the picture's grid; exactly for a tumor whose type is given (D186).
+    mask: npt.NDArray[np.uint8] | None = None
+    refusal: ErrorCode | None = None
 
 
 class TwoDAnalysis(Protocol):
@@ -100,13 +105,13 @@ class _ModelProcess:
 
     def __init__(
         self,
-        model_dirs: tuple[Path | None, Path | None],
+        model_paths: tuple[Path | None, ...],
         *,
         module: str,
         startup_timeout: float,
         retry_after: float,
     ) -> None:
-        self._args = [str(model_dirs[0] or ""), str(model_dirs[1] or "")]
+        self._args = [str(path or "") for path in model_paths]
         self._module = module
         self._startup_timeout = startup_timeout
         self._retry_after = retry_after
@@ -234,12 +239,14 @@ class _ModelProcess:
 
 
 class InferenceService(_ModelProcess):
-    """The 2D models (D152)."""
+    """The 2D models: gatekeeper, tumor or not, outline, type (D152, D185)."""
 
     def __init__(
         self,
         gate_dir: Path | None,
         classifier_dir: Path | None,
+        segmenter_file: Path | None,
+        crop_dir: Path | None,
         *,
         module: str = SERVER_MODULE,
         startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
@@ -247,7 +254,7 @@ class InferenceService(_ModelProcess):
         retry_after: float = RETRY_AFTER_SECONDS,
     ) -> None:
         super().__init__(
-            (gate_dir, classifier_dir),
+            (gate_dir, classifier_dir, segmenter_file, crop_dir),
             module=module,
             startup_timeout=startup_timeout,
             retry_after=retry_after,
@@ -269,7 +276,7 @@ class InferenceService(_ModelProcess):
             return read_reply(self._stdout())
 
         try:
-            reply = self._timed(exchange, self._request_timeout)
+            reply, mask_bytes = self._timed(exchange, self._request_timeout)
         except _TimeoutError:
             logger.warning("2D models: a picture took longer than %s s", self._request_timeout)
             raise InferenceError(ErrorCode.TIMEOUT) from None
@@ -277,9 +284,32 @@ class InferenceService(_ModelProcess):
             logger.warning("2D models: the inference process stopped or answered nonsense")
             self._kill()
             raise InferenceError(ErrorCode.ANALYSIS_FAILED) from None
-        if not reply.ok or reply.finding is None or reply.details is None:
+        if not reply.ok or reply.details is None:
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
-        return TwoDResult(ANALYZER_NAME, reply.finding, reply.details)
+        if reply.refusal is not None:
+            return TwoDResult(ANALYZER_NAME, None, reply.details, refusal=ErrorCode(reply.refusal))
+        mask = _mask_2d(reply.finding, mask_bytes, rows, columns)
+        return TwoDResult(ANALYZER_NAME, reply.finding, reply.details, mask=mask)
+
+
+def _mask_2d(
+    finding: Finding | None, mask_bytes: bytes, rows: int, columns: int
+) -> npt.NDArray[np.uint8] | None:
+    """The outline, checked against the finding and the picture (the reply is untrusted): there is
+    one exactly when a tumor type is given."""
+    typed = (
+        finding is not None
+        and finding.is_brain_mri
+        and finding.label not in (None, TumorLabel.NO_TUMOR, TumorLabel.CANNOT_DETERMINE)
+    )
+    if not mask_bytes and not typed:
+        return None
+    if not typed or len(mask_bytes) != rows * columns:
+        raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+    mask = np.frombuffer(mask_bytes, dtype=np.uint8).reshape(rows, columns)
+    if mask.max() != 1:  # uint8: 0/1 only, and at least one pixel
+        raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+    return mask
 
 
 # ---------------------------------------------------------------------- 3D studies (D178)

@@ -2439,3 +2439,145 @@ D177, which refused a missing T2).
 - The "Uncertain" banner on the page then says "Without a usable T2, this result cannot stand on its own.", not that the model is not
   confident enough: its confidence may be high.
 - Results from before this decision keep their old card.
+
+**D185. The real 2D pipeline: detect, then locate, then name** (M-2D, 2026-12-25; owner's design, replaces the 2D part of D152, D155).
+- In simple words: first "is there a tumor?", then "where?", then "which type?", and the type is read from the tumor alone.
+  gate2 and the skull check (D188) -> cls4, tumor or no tumor only -> seg2d draws the outline -> the crop classifier names the
+  type -> cls4 and the outline are compared (D187).
+- Why: with the tumor blacked out, cls4 still named pituitary 100% and glioma 93% of the time: it reads the picture around the
+  tumor. The crop classifier sees only the outlined tumor and a thin rim; everything else is black.
+- cls4 says "tumor" when 1 - p(no tumor) >= 0.5. Its guess of the type goes to the audit log and the export only.
+- Outline: U-Net with a ResNet34 encoder, 256 x 256, mean of the image and its mirror image, tumor above 0.5. The page shows **every
+  outlined piece**; the crop is cut with **the largest piece only**, as in training.
+- Crop: `crop()` of `ml/training/cls2d_crop.py` without its random changes; a test compares them pixel for pixel.
+- Type: 5 folds, image and mirror image; probabilities = mean over the models of softmax(mean logits / T), **T = 0.8287**. Below
+  0.70 the result is "Uncertain". The runner-up is named as for 3D.
+- Calibration (`ml/training/cls2d_calibrate.py`): one T, fitted on out-of-fold validation predictions. Expected calibration error 0.021
+  -> 0.005 on validation and 0.030 -> 0.014 on the Cheng test images. The accuracy does not change. Measured on crops cut with the
+  **expert's** outline; in the app the crop is cut with seg2d's outline, so the confidence there is not measured. A check on BRISC exists
+  too and is not listed here (owner's decision); improvement is claimed only for the two sets above.
+- Files: outside the repository (`SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR`), SHA-256 in `real2d/manifest.py`, loaded as in D153. 2D
+  analysis needs all four models; there is no fallback. New package: `segmentation-models-pytorch==0.6.0` (owner's approval).
+- The analyzer is `gate2-cls4-seg2d-crop-v1`. Results of `gate2-cls4-v1` keep their card; the page says they are from before outlines.
+- The outline is stored encrypted like a 3D mask, on the stored image's own axes.
+- Time on this laptop's CPU: the models load in about 40 s; an image takes about 5 s, 3 s when nothing is outlined, 11 s at the
+  largest size allowed (8192 x 8192).
+
+**D186. A tumor that is suspected but could not be outlined: "cannot_determine"** (owner's decision, 2026-12-25).
+- cls4 says tumor and there is no outline: `tumor_present` true, label `cannot_determine`, confidence null, always uncertain, no mask.
+  There is no crop to read the type from, and cls4's guess is not trusted (D185). 2D only; the contract refuses it elsewhere.
+- Its report is fixed sentences, the same from every writer. The language model is not asked, so it cannot invent a type.
+- The outlined area (percent of the image, all pieces) is stored beside the facts card, like the 3D volumes, and shown on the
+  page. The report writer never sees it.
+
+**D187. The cross-check and the smallest outline that counts** (owner's decision, 2026-12-25).
+
+  | cls4 | Outline | Result |
+  |---|---|---|
+  | tumor | yes | the type |
+  | tumor | no | `cannot_determine`, uncertain (D186) |
+  | no tumor | yes | the type, always uncertain: "The two checks disagree" |
+  | no tumor | no | no tumor, with cls4's confidence |
+
+- An outline counts when its largest piece covers at least **0.1% of the image**. Chosen on 8 images: the smallest outline of a real tumor
+  was 0.267%. It removes specks; it is not a measured limit.
+- **Correction to the trial.** The trial gave 0.066% for the false outline on `no_tumor_1.jpg`, and the limit was meant to remove it. The
+  trial read the file without its EXIF note, which says the picture must be turned by 180 degrees. The app turns it (the head is then upright),
+  and the false outline is **1.256%**, larger than the smallest real tumor, so no minimum area can remove it. The limit stays at
+  0.1%, and the cross-check is what catches this case.
+- What remains: that healthy image still gets an outline and the type "pituitary" (0.986). Since D191 the headline says that the checks
+  disagree, not "Pituitary tumor", 98%. High
+  confidence here only means "if this area is a tumor, it looks like a pituitary one".
+
+**D188. Skull-stripped 2D images are refused** (owner's decision, 2026-12-25).
+- The 2D models learned from images with the skull. A slice without it gets no result, the reason in words and the image to look at.
+- `real2d/skull_check.py`; all three must hold: at least 95% of the background is black; the edge of the head is less than 1.4 times as
+  bright as the brain (no bright scalp); less than 25% of the band under the edge is dark (no skull ring).
+- Tried on: 28 of 28 skull-stripped slices caught (4 of them JPEG copies), 0 of 22 pictures with a skull. **The limits were chosen on these same
+  pictures**, so this shows that the check works, not how often. The margins are small: 1.351 on the stripped side and 1.503 on the
+  other, with the limit at 1.4. Known misses: tightly cropped images and grey backgrounds.
+- With the gatekeeper: a score of at least 0.5 and a skull-stripped look gives this message, also below the gatekeeper's strict threshold;
+  "we could not confirm a brain MRI" would send the user looking for the wrong problem. Either way there is no result.
+- Error code `skull_stripped`, status `rejected`, no facts card. The scores are in the audit log.
+
+**D189. The real 2D models in the app: a functional check** (2026-12-25). `ml/evaluation/seg2d/run_cases.py`, `results/cases.csv`.
+
+  | File | True class | cls4: tumor | Outline, % of image | Type, confidence | Uncertain? | Skull check |
+  |---|---|---|---|---|---|---|
+  | glioma_1.jpg | glioma | 0.9997 | 0.830 | glioma 0.989 | no | passed |
+  | glioma_2.jpg | glioma | 0.9997 | 2.069 (largest piece 0.981) | glioma 0.987 | no | passed |
+  | meningioma_1.jpg | meningioma | 0.9998 | 4.491 | meningioma 0.988 | no | passed |
+  | meningioma_2.jpg | meningioma | 0.9999 | 1.836 | meningioma 0.987 | no | passed |
+  | pituitary_1.jpg | pituitary | 0.9997 | 0.839 | pituitary 0.989 | no | passed |
+  | pituitary_2.jpg | pituitary | 0.9999 | 0.267 | pituitary 0.988 | no | passed |
+  | no_tumor_1.jpg | no tumor | 0.0114 | **1.256, false** | **pituitary 0.986, wrong** | **yes: the checks disagree** | passed |
+  | no_tumor_2.jpg | no tumor | 0.0115 | 0 | no tumor 0.989 | no | passed |
+  | GLI_00000_000, slice | glioma | not run | not run | refused | | skull-stripped |
+  | GLI_01666_000, slice | glioma | not run | not run | refused | | skull-stripped |
+  | MEN_00010_000, slice | meningioma | not run | not run | refused | | skull-stripped |
+
+- **What this is:** a check that the app runs the models as intended, on 11 pictures. It says nothing about how often they are right. Do
+  not quote it as a result.
+- The images are from BRISC's test split. The slices are from the 3D check's BraTS cases; the PIT ones still show skin and skull (D182).
+- Three of them also went through the whole worker (upload, parsing child, inference process, encrypted outline), with the same answers.
+
+**D190. No model names or scores on clinical pages, a banner, and local time** (owner's decision, 2026-12-25; extends D179, changes D156).
+- The page of a refused scan no longer shows the gatekeeper's score and threshold; the dashboard, the history and the "test model" notes no longer
+  name a model. Names and scores are in the audit log and the export. A refused skull-stripped image has scores in the audit log only.
+- "Test version — report checking is simulated" is on every result page, report page and PDF page while the mock checker runs. It goes away by itself
+  when a real checker is the default (`checker_is_mock`); a report keeps the banner of the checker that checked it.
+- The pages already used the computer's time zone. The report and the PDF now do too: the browser sends its zone (`?tz=`). A missing or unknown
+  zone gives UTC. The text always names the offset, because a PDF is read elsewhere. The data export keeps UTC.
+
+**D191. When the two checks disagree, that is the headline** (owner's decision, 2026-12-25; changes how D187 is shown).
+- cls4 says no tumor but an area is outlined: the headline is "Checks disagree: possible abnormal area. Specialist review required.", with
+  "Outline resembles: pituitary" small below it. No type as the headline, no confidence, no runner-up. The outline stays visible.
+- The same words are on the result page, the report and the PDF. The history and the dashboard say "Checks disagree: possible abnormal area"
+  with an empty confidence. The label "Uncertain — specialist review recommended" and the reason stay.
+- The facts card does not change, so the confidence is in the data export (`result.json`) and in the audit log (`type`). It is also in the
+  answer of `GET /scans/{id}`, which the export shares; the page does not show it.
+- The report is fixed sentences, and the report writer is not asked: a language model can then not state a type or a percentage. The facts
+  card cannot say that the checks disagree, so the worker reads it from the stored details (`presence`).
+- The history filter still finds such a scan under the type its outline resembles.
+- A report written before this change keeps its old sentences; it only gets the new headline.
+- The viewer writes its zoom as "1×", "1.25×" instead of "100%", "125%". The CI failure on 31ffaf3 was this text: a test that
+  allows no "0%" on the page ran after the image had appeared. It depended on speed, not on the language or time zone.
+
+**D192. A 2D image is one PNG or JPEG; DICOM is for 3D studies only** (owner's decision, 2026-12-25; ends the single DICOM slice of D70, D154).
+- Reason: a single DICOM slice was never tested with the real 2D models. None was in the training or test data (D154).
+- `POST /scans` takes PNG and JPEG only, judged by the first bytes. DICOM: "For 2D, upload a PNG or JPEG. DICOM scans go under 3D
+  study." NIfTI gets the same sentence with its own name. Before, a zip or NIfTI file was stored first and refused by the worker, and
+  one that held a single slice was analysed as 2D; that way in is closed too.
+- The page: 2D has "Drag one image here" and "Choose file" (one file, no folder, no folder drop). A 3D study keeps files, folders and
+  folder drop. Each mode names only its own size limit: 20 MB, or 500 MB for each file.
+- A single DICOM file has no place now: a 3D study needs a whole series, and says so.
+- Kept: the worker can still read a single slice (`real2d/slices.py`), but no upload reaches it. Results made before stay readable.
+
+**D193. The upload page states requirements, not limitations; the T2 is required there** (owner's decision, 2026-12-25; changes how D181 and
+D183 are shown, and the texts of D171, D177 and D192).
+- The checkbox "This examination has no T2" is gone. "Upload study" stays disabled until a T1C and a T2 are chosen.
+- The API is unchanged: `POST /scans/{id}/sequences/t2/missing` still works, and a study with an empty or missing T2 still gets the warning, no
+  side, no regions and "Uncertain" (D181, D184). Someone who really has no T2 can no longer start a study from the page.
+- Limitations the page no longer states. They still hold, and belong in the thesis:
+  - The app cannot check that a 3D file shows a brain. There is no image gate for 3D (D183).
+  - The patient and examination are compared only when both files record them. NIfTI files do not, so two NIfTI files of different patients on the
+    same grid are not noticed. The result says when it was not checked.
+  - Both files must be on one voxel grid. Files on different grids are refused, never resampled (D177).
+  - Names or dates drawn into a 2D picture stay in it. Only the details stored beside the picture are removed.
+  - A 2D image must be PNG or JPEG because single DICOM slices were never tested (D192).
+
+**D194. The files of a case folder are found by name** (owner's decision, 2026-12-25; the number rule and the limits below were added while building).
+- Names only choose the box a file goes in, in the browser. The page shows the choice before anything is sent. What a file is, is still judged by
+  its content, in the browser and on the server. File names are not sent.
+- T1C: `t1c`, `t1ce`, `t1gd`, `t1_contrast`. T2: `t2`, `t2w`. The name must stand on its own, in any case. Never: `t2f`, `flair`, `t2star`, or a name
+  with `seg`, `mask` or `label`. A name that says both is neither.
+- **Numbers.** The files in `D:\testdata\3d\` have no sequence in their names: they are `<case>_0000` and `<case>_0001`, and `<case>` is the outline.
+  Those are the T1C and the T2 of our training set (`channel_names` in `ml/training/nnunet3d_kaggle.py`). This counts only when no name in the
+  folder says T1C or T2, and only for a pair without `_0002`: other nnU-Net sets number four sequences in another order.
+- **A plain `T1` is not guessed.** The original pituitary files are `101_T1` and `101_T2`. A T1 may be without contrast, so the T2 is filled and the
+  page asks for the T1C.
+- "Choose case folder", or a folder dropped beside the boxes, replaces both boxes, so no file of an earlier case stays. A missing file is named:
+  "This folder has no T2 file. Choose the T2 file yourself." A folder that holds several cases is refused: its files could be of several patients.
+- A folder in one box: the DICOM files of one series, or the NIfTI file whose name fits. When none or several fit, a list of the folder's scans to
+  pick from. Hidden files, tables, notes and pictures are ignored.
+- DICOM files have no telling names. When their folders do (`T1C/`, `T2/`), those are used.

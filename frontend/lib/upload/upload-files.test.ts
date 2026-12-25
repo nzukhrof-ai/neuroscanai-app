@@ -1,9 +1,20 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 
-import { droppedFiles } from "./dropped-files";
+import { rememberPath, sequenceOf } from "./case-files";
+import { droppedFiles, droppedImage } from "./dropped-files";
 import { detectFormat, formatBytes, MAX_2D_BYTES, MAX_3D_BYTES, MB } from "./formats";
-import { inspectFiles, MAX_CHOSEN_FILES, SelectionError } from "./selection";
+import {
+  DICOM_AS_2D,
+  inspectCase,
+  inspectFiles as inspectBox,
+  inspectImage,
+  MAX_CHOSEN_FILES,
+  namesInFolder,
+  NIFTI_AS_2D,
+  ONE_IMAGE,
+  SelectionError,
+} from "./selection";
 import { zipSeries, zipSize } from "./zip-series";
 
 // Synthetic bytes only: just enough of each format for its first-bytes check.
@@ -49,42 +60,122 @@ describe("detectFormat", () => {
   });
 });
 
-describe("inspectFiles", () => {
+describe("inspectImage: a 2D analysis takes one PNG or JPEG (D192)", () => {
+  const NIFTI = head(400, { 0: [0x5c, 1, 0, 0], 344: [0x6e, 0x2b, 0x31, 0] });
+
+  it("takes a PNG or JPEG by its content, whatever its name says", async () => {
+    expect(await inspectImage([file(PNG, "scan.dcm")])).toMatchObject({ kind: "file", format: "png" });
+    expect(await inspectImage([file(JPEG, "a")])).toMatchObject({ kind: "file", format: "jpeg" });
+  });
+
+  it.each([
+    ["a DICOM file, also one named .png", dicom("scan.png"), DICOM_AS_2D],
+    ["a zip of a series", file(head(400, { 0: [0x50, 0x4b, 3, 4] }), "a.zip"), DICOM_AS_2D],
+    ["a NIfTI file", file(NIFTI, "a.nii"), NIFTI_AS_2D],
+    ["a packed NIfTI file", file(head(400, { 0: [0x1f, 0x8b, 8] }), "a.nii.gz"), NIFTI_AS_2D],
+  ])("points %s to the 3D study", async (_, scan, message) => {
+    await expect(inspectImage([scan])).rejects.toThrow(message);
+  });
+
+  it("says the owner's words for DICOM", () => {
+    expect(DICOM_AS_2D).toBe("For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.");
+  });
+
+  it("refuses several files, none, an empty one and anything else", async () => {
+    await expect(inspectImage([file(PNG, "a"), file(PNG, "b")])).rejects.toThrow(ONE_IMAGE);
+    await expect(inspectImage([])).rejects.toThrow(/No file was found/);
+    await expect(inspectImage([file(new Uint8Array(), "a.png")])).rejects.toThrow(/empty/);
+    await expect(inspectImage([file(new TextEncoder().encode("hello"), "a.png")])).rejects.toThrow(/not supported/);
+  });
+
+  it("checks the size limit: 20 MB", async () => {
+    await expect(inspectImage([sized(file(PNG, "a"), MAX_2D_BYTES)])).resolves.toBeDefined();
+    await expect(inspectImage([sized(file(PNG, "a"), MAX_2D_BYTES + 1)])).rejects.toThrow(/larger than 20 MB/);
+  });
+});
+
+const NIFTI_GZ = head(400, { 0: [0x1f, 0x8b, 8] });
+const ZIP = head(400, { 0: [0x50, 0x4b, 3, 4] });
+const text = new TextEncoder().encode("a note") as Uint8Array<ArrayBuffer>;
+
+/** A file at a place in a chosen or dropped folder. NIfTI unless `bytes` says otherwise. */
+function at(path: string, bytes: Uint8Array<ArrayBuffer> = NIFTI_GZ): File {
+  const made = file(bytes, path.slice(path.lastIndexOf("/") + 1));
+  rememberPath(made, `/${path}`);
+  return made;
+}
+const inspectFiles = async (files: readonly File[]) => {
+  const { selection } = await inspectBox("t1c", files);
+  if (!selection) throw new Error("nothing was selected");
+  return selection;
+};
+
+describe("inspectFiles: the T1C or the T2 box", () => {
   it("takes one file by its content, whatever its name says", async () => {
-    expect(await inspectFiles([file(PNG, "scan.dcm")])).toMatchObject({ kind: "file", format: "png" });
-    await expect(inspectFiles([file(new TextEncoder().encode("hello"), "scan.dcm")])).rejects.toThrow(
-      /not supported/,
-    );
+    expect(await inspectFiles([file(NIFTI_GZ, "scan.txt")])).toMatchObject({ kind: "file", format: "nifti_gz" });
+    expect(await inspectFiles([file(NIFTI_GZ, "t2.nii.gz")])).toMatchObject({ kind: "file" });
+    await expect(inspectFiles([file(text, "scan.dcm")])).rejects.toThrow(/not supported/);
   });
 
   it("makes a series of several DICOM files and leaves the rest out", async () => {
-    const selection = await inspectFiles([
-      dicom("a"),
-      dicom("b"),
-      dicom("DICOMDIR"),
-      file(new TextEncoder().encode("read me"), "README.TXT"),
-    ]);
+    const selection = await inspectFiles([dicom("a"), dicom("b"), dicom("DICOMDIR"), file(text, "README.TXT")]);
     expect(selection).toMatchObject({ kind: "series", bytes: 800, skipped: 2 });
     expect(selection.kind === "series" && selection.files.map((f) => f.name)).toEqual(["a", "b"]);
   });
 
-  it("sends a folder's only DICOM file, or its only other scan, as it is", async () => {
-    const note = file(new TextEncoder().encode("note"), "note.txt");
-    expect(await inspectFiles([note, dicom("a")])).toMatchObject({ kind: "file", format: "dicom", skipped: 1 });
-    expect(await inspectFiles([note, file(PNG, "a")])).toMatchObject({ kind: "file", format: "png", skipped: 1 });
-  });
-
-  it("refuses several scans that are not one series, and nothing useful", async () => {
-    await expect(inspectFiles([file(PNG, "a"), file(JPEG, "b")])).rejects.toThrow(/Choose one file/);
+  it("refuses what holds no volume, and nothing at all", async () => {
+    for (const files of [[file(PNG, "a")], [dicom("a")], [file(text, "note.txt"), dicom("a")]]) {
+      await expect(inspectFiles(files)).rejects.toThrow(/A 3D study takes a DICOM series/);
+    }
+    await expect(inspectFiles([file(PNG, "a"), file(JPEG, "b")])).rejects.toThrow(/None of these files/);
     await expect(inspectFiles([])).rejects.toThrow(/No files were found/);
     await expect(inspectFiles([file(new Uint8Array(), "a.dcm")])).rejects.toThrow(/empty/);
   });
 
-  it("checks the size limits: 20 MB for images, 500 MB for the rest", async () => {
-    await expect(inspectFiles([sized(file(PNG, "a"), MAX_2D_BYTES)])).resolves.toBeDefined();
-    await expect(inspectFiles([sized(file(PNG, "a"), MAX_2D_BYTES + 1)])).rejects.toThrow(/larger than 20 MB/);
-    await expect(inspectFiles([sized(dicom("a"), MAX_3D_BYTES)])).resolves.toBeDefined();
-    await expect(inspectFiles([sized(dicom("a"), MAX_3D_BYTES + 1)])).rejects.toThrow(/larger than 500 MB/);
+  const brats = ["t1c", "t1n", "t2f", "t2w", "seg"].map((name) => at(`c/BraTS-GLI-00000-000-${name}.nii.gz`));
+
+  it("finds the NIfTI file of its own sequence in a folder, and ignores what is no scan", async () => {
+    const others = [
+      at("c/cases.csv", text),
+      at("c/table.xlsx", ZIP),
+      at("c/values.csv.gz"),
+      at("c/.t1c.nii.gz"),
+      at("c/__MACOSX/t1c.nii.gz"),
+      at("c/preview.png", PNG),
+    ];
+    const t1c = await inspectBox("t1c", [...others, ...brats]);
+    expect(t1c.selection).toMatchObject({ file: brats[0], skipped: 10 });
+    expect((await inspectBox("t2", [...others, ...brats])).selection).toMatchObject({ file: brats[3] });
+  });
+
+  it("gives a list to pick from when no name fits, or several do", async () => {
+    const unnamed = [at("c/one.nii.gz"), at("c/sub/two.nii.gz"), at("c/notes.txt", text)];
+    const none = await inspectBox("t2", unnamed);
+    expect(none).toEqual({
+      selection: null,
+      problem: null,
+      choice: { message: "No file name here says T2. Pick the T2 file.", files: unnamed.slice(0, 2) },
+    });
+    expect(namesInFolder(none.choice!.files)).toEqual(["one.nii.gz", "sub/two.nii.gz"]);
+
+    const twice = await inspectBox("t2", [at("c/t2.nii.gz"), at("c/new_t2w.nii.gz"), at("c/t1c.nii.gz")]);
+    expect(twice.choice).toMatchObject({ message: "Several files here are named T2. Pick the one to use." });
+    expect(twice.choice!.files).toHaveLength(3);
+  });
+
+  it("asks when a folder's only file does not say what it is; one chosen file needs no name", async () => {
+    expect((await inspectBox("t1c", [at("c/t2.nii.gz")])).choice?.files).toHaveLength(1);
+    expect((await inspectBox("t1c", [file(NIFTI_GZ, "scan.nii.gz"), file(text, "a.txt")])).selection).not.toBeNull();
+  });
+
+  it("takes only its own series from the DICOM folder of a whole examination", async () => {
+    const files = ["T1C/1", "T1C/2", "T2/SE1/1", "T2/SE1/2", "T2/SE1/3"].map((name) => at(`c/${name}`, dicomBytes()));
+    expect((await inspectBox("t2", files)).selection).toMatchObject({ kind: "series", bytes: 1200, skipped: 2 });
+  });
+
+  it("checks the size limit: 500 MB", async () => {
+    await expect(inspectFiles([sized(file(NIFTI_GZ, "a"), MAX_3D_BYTES)])).resolves.toBeDefined();
+    await expect(inspectFiles([sized(file(NIFTI_GZ, "a"), MAX_3D_BYTES + 1)])).rejects.toThrow(/larger than 500 MB/);
   });
 
   it("counts the zip's own bytes toward a series' limit", async () => {
@@ -110,6 +201,75 @@ describe("inspectFiles", () => {
       arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")),
     } as unknown as Blob);
     await expect(inspectFiles([gone])).rejects.toBeInstanceOf(SelectionError);
+  });
+});
+
+describe("sequenceOf", () => {
+  it.each(["case-t1c", "x_T1CE", "t1gd", "a_t1_contrast_b", "T1-contrast", "sub 1 t1c"])("%s is a T1C", (name) =>
+    expect(sequenceOf(name)).toBe("t1c"),
+  );
+  it.each(["case-t2w", "101_T2", "T2"])("%s is a T2", (name) => expect(sequenceOf(name)).toBe("t2"));
+  // A plain T1 may be without contrast, so it is not guessed.
+  it.each(["t2f", "t2_flair", "FLAIR", "t1n", "101_T1", "t1c_seg", "t2-mask", "t1c_to_t2", "att1cus", "t2star"])(
+    "%s is neither",
+    (name) => expect(sequenceOf(name)).toBeNull(),
+  );
+});
+
+describe("inspectCase: both files of a case folder", () => {
+  const picked = async (files: File[]) => {
+    const { t1c, t2 } = await inspectCase(files);
+    return [t1c, t2].map(({ selection, problem, choice }) =>
+      selection?.kind === "file" ? selection.file.name : (problem ?? choice?.message ?? selection?.folder),
+    );
+  };
+  const missing = (name: string) => `This folder has no ${name} file. Choose the ${name} file yourself.`;
+
+  it.each([
+    ["BraTS GLI", ["seg", "t1c", "t1n", "t2f", "t2w"].map((n) => `BraTS-GLI-00000-000-${n}.nii.gz`), [1, 4]],
+    ["BraTS MEN", ["seg", "t1c", "t1n", "t2f", "t2w"].map((n) => `BraTS-MEN-00010-000-${n}.nii.gz`), [1, 4]],
+    ["older BraTS", ["seg", "flair", "t1", "t1ce", "t2"].map((n) => `BraTS20_001_${n}.nii.gz`), [3, 4]],
+    ["nnU-Net", ["PIT_101", "PIT_101_0000", "PIT_101_0001"].map((n) => `${n}.nii.gz`), [1, 2]],
+  ])("finds them by %s names", async (_, names, [t1c, t2]) => {
+    expect(await picked(names.map((name) => at(`case/${name}`)))).toEqual([names[t1c!], names[t2!]]);
+  });
+
+  it("fills what it can and says which one is missing", async () => {
+    expect(await picked([at("c/x_t1c.nii.gz"), at("c/x_t2f.nii.gz")])).toEqual(["x_t1c.nii.gz", missing("T2")]);
+    // The original pituitary names: a plain T1 may be without contrast.
+    const pituitary = [at("c/101_T1.nii.gz"), at("c/101_T2.nii.gz"), at("c/101_tumour.nii.gz")];
+    expect(await picked(pituitary)).toEqual([missing("T1C"), "101_T2.nii.gz"]);
+    expect(await picked([at("c/notes.txt", text)])).toEqual([missing("T1C"), missing("T2")]);
+  });
+
+  it("does not trust numbers in sets with more sequences, or without a pair", async () => {
+    const four = ["0000", "0001", "0002", "0003"].map((n) => at(`c/x_${n}.nii.gz`));
+    expect(await picked(four)).toEqual([missing("T1C"), missing("T2")]);
+    expect(await picked([at("c/x_0000.nii.gz")])).toEqual([missing("T1C"), missing("T2")]);
+  });
+
+  it("offers versions of one examination, but never files of several cases", async () => {
+    const versions = [at("c/t1c.nii.gz"), at("c/t2.nii.gz"), at("c/t2_new.nii.gz")];
+    expect(await picked(versions)).toEqual(["t1c.nii.gz", "Several files here are named T2. Pick the one to use."]);
+    const cases = ["a", "b"].flatMap((n) => [at(`all/${n}/${n}_0000.nii.gz`), at(`all/${n}/${n}_0001.nii.gz`)]);
+    expect(await picked(cases)).toEqual([
+      "This folder has more than one T1C. Choose the folder of one case.",
+      "This folder has more than one T2. Choose the folder of one case.",
+    ]);
+  });
+
+  it("finds DICOM series by the names of their folders, but not a FLAIR inside the T2", async () => {
+    const files = ["T1C/1", "T1C/2", "T2/a/1", "T2/a/2", "T2/FLAIR/1", "T2/FLAIR/2"].map((name) =>
+      at(`patient t2/${name}`, dicomBytes()),
+    );
+    const { t1c, t2 } = await inspectCase(files);
+    expect(t1c.selection).toMatchObject({ kind: "series", folder: "T1C", bytes: 800 });
+    expect(t2.selection).toMatchObject({ kind: "series", folder: "T2", bytes: 800 });
+  });
+
+  it("says so when the file it found is too large", async () => {
+    const files = [sized(at("c/t1c.nii.gz"), MAX_3D_BYTES + 1), at("c/t2.nii.gz")];
+    expect(await picked(files)).toEqual(["File is larger than 500 MB. Upload a smaller series.", "t2.nii.gz"]);
   });
 });
 
@@ -141,6 +301,14 @@ describe("zipSeries", () => {
     vi.spyOn(gone, "arrayBuffer").mockRejectedValue(new DOMException("gone", "NotReadableError"));
     await expect(zipSeries([dicom("b"), gone])).rejects.toThrow("gone");
   });
+});
+
+it("droppedImage gives the files, and refuses a folder", async () => {
+  const drop = (isDirectory: boolean, files: File[]) =>
+    ({ items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory }) }], files }) as unknown as DataTransfer;
+  const picture = file(PNG, "a.png");
+  expect(await droppedImage(drop(false, [picture]))).toEqual([picture]);
+  await expect(droppedImage(drop(true, []))).rejects.toThrow("Drop one PNG or JPEG image, not a folder.");
 });
 
 describe("droppedFiles", () => {

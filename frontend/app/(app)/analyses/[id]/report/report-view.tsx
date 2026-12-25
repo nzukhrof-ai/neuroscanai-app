@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { PageMessage } from "@/components/page-message";
+import { TestBanner } from "@/components/test-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/lib/api/client";
@@ -107,6 +108,7 @@ function Finished({ client, id, data }: { client: ApiClient; id: string; data: S
     : null;
   return (
     <div className="grid max-w-220 gap-4">
+      <TestBanner text={data.test_banner} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-text">Brain MRI analysis report</h1>

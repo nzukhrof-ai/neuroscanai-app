@@ -1,0 +1,12 @@
+file,true_class,gate_score,cls4_tumor_probability,outline_area_percent,largest_piece_percent,type,confidence,uncertain,presence,guard,refused,seconds
+glioma_1.jpg,glioma,0.99973,0.9997,0.83,0.83,glioma,0.9885,False,both_tumor,False,,6.2
+glioma_2.jpg,glioma,0.99963,0.9997,2.069,0.981,glioma,0.987,False,both_tumor,False,,5.8
+meningioma_1.jpg,meningioma,0.99987,0.9998,4.491,4.491,meningioma,0.9875,False,both_tumor,False,,5.6
+meningioma_2.jpg,meningioma,0.9996,0.9999,1.836,1.836,meningioma,0.9873,False,both_tumor,False,,6.1
+no_tumor_1.jpg,no_tumor,0.9999,0.0114,1.256,1.256,pituitary,0.9864,True,checks_disagree,False,,4.9
+no_tumor_2.jpg,no_tumor,0.99985,0.0115,0.0,0.0,no_tumor,0.9885,False,both_no_tumor,False,,3.2
+pituitary_1.jpg,pituitary,0.99973,0.9997,0.839,0.838,pituitary,0.9893,False,both_tumor,False,,5.1
+pituitary_2.jpg,pituitary,0.9996,0.9999,0.267,0.267,pituitary,0.9881,False,both_tumor,False,,5.2
+"GLI_00000_000, axial slice",glioma,0.99834,,,,,,,,True,skull_stripped,0.1
+"GLI_01666_000, axial slice",glioma,0.99697,,,,,,,,True,skull_stripped,0.1
+"MEN_00010_000, axial slice",meningioma,0.9989,,,,,,,,True,skull_stripped,0.1

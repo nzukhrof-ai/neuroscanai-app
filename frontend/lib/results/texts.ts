@@ -13,7 +13,11 @@ export const TUMOR_NAMES: Record<TumorLabel, string> = {
   meningioma: "Meningioma",
   pituitary: "Pituitary tumor",
   no_tumor: "No tumor found",
+  cannot_determine: "Tumor suspected, type not determined",
 };
+
+/** In a list, instead of the type; the scan's own page has the whole headline (D191). */
+export const CHECKS_DISAGREE = "Checks disagree: possible abnormal area";
 
 const HEMISPHERES: Record<Hemisphere, string> = {
   left: "Left",
@@ -75,6 +79,7 @@ const IN_A_SENTENCE: Record<TumorLabel, string> = {
   meningioma: "meningioma",
   pituitary: "pituitary tumor",
   no_tumor: "no tumor",
+  cannot_determine: "a tumor whose type cannot be determined",
 };
 
 /**
@@ -94,6 +99,21 @@ export function classificationLine(
       : "every other type is below 1%.";
   const line = `Most likely ${IN_A_SENTENCE[first.label]} (${percent(first.probability)}%); ${other}`;
   return uncertain ? `${line} ${uncertain}.` : line;
+}
+
+/** "2.5% of the image"; a small outline is never written as nothing. */
+export function areaText(percentOfImage: number): string {
+  return percentOfImage < 0.1
+    ? "Under 0.1% of the image"
+    : `${percentOfImage.toFixed(1)}% of the image`;
+}
+
+/** Why a tumor in a 2D image has no outline; null when it has one, or when there is no tumor. */
+export function noOutlineText(facts: FactsCard | null): string | null {
+  if (!facts?.tumor_present || facts.mask_file !== null) return null;
+  return facts.tumor_type?.label === "cannot_determine"
+    ? "No outline: the suspected tumor could not be outlined in this image."
+    : "No outline: this result was made before 2D images were outlined. A new upload of the image is outlined.";
 }
 
 /** "0:07", "12:30", "1:02:03". Never negative, if this computer's clock is behind the server's. */
@@ -120,17 +140,22 @@ export function scanSummary(scan: Scan): string {
 
 /**
  * Side, regions and volume; empty without a tumor. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
- * with the real 3D models the whole tumor (core + edema) is shown beside it.
+ * with the real 3D models the whole tumor (core + edema) is shown beside it. A 2D outline has an
+ * area, in percent of the image (D186).
  */
 export function locationFacts(
   facts: FactsCard,
   volumes?: { tumor_core_ml: number; whole_tumor_ml: number } | null,
+  outlineArea?: number | null,
 ): { term: string; value: string }[] {
   if (!facts.tumor_present) return [];
   const flat = facts.input_type === "2d_image";
   const unverified = facts.hemisphere === "cannot_verify";
   const regions = (facts.regions ?? []).join(", ");
   return [
+    ...(flat && typeof outlineArea === "number"
+      ? [{ term: "Outlined area", value: areaText(outlineArea) }]
+      : []),
     {
       term: "Hemisphere",
       value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported",

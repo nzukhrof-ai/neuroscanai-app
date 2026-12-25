@@ -15,16 +15,21 @@ import pytest
 from app.inference.contract import Finding, TumorLabel
 from app.worker.errors import ErrorCode
 from app.worker.inference_client import InferenceError, InferenceService
-from tests.test_real2d import TEST_EXPECTED, _write_models
+from tests.test_real2d import TEST_EXPECTED, TEST_FILES, _write_models
 
 BRIGHT = np.full((6, 9), 200, dtype=np.uint8)
 DARK = np.zeros((6, 9), dtype=np.uint8)
 
 
 def _fake(mode: str, **options: float) -> InferenceService:
+    unused = Path("unused")
     return InferenceService(
-        Path(mode), Path("unused"), module="tests.fake_inference_server", **options
+        Path(mode), unused, unused, unused, module="tests.fake_inference_server", **options
     )
+
+
+def first_finding() -> Finding:
+    return Finding(is_brain_mri=True, label=TumorLabel.PITUITARY, confidence=0.8)
 
 
 def test_one_process_answers_many_pictures() -> None:
@@ -37,9 +42,12 @@ def test_one_process_answers_many_pictures() -> None:
         assert service._process is not None and service._process.pid == pid  # the same process
     finally:
         service.close()
-    assert first.model_name == "gate2-cls4-v1"
-    assert first.finding == Finding(is_brain_mri=True, label=TumorLabel.PITUITARY, confidence=0.8)
+    assert first.model_name == "gate2-cls4-seg2d-crop-v1"
+    assert first.finding == first_finding()
     assert first.details == {"rows": 6, "columns": 9}
+    assert first.mask is not None and first.mask.shape == (6, 9)
+    assert first.mask.sum() == 1 and first.mask[0, 1] == 1  # row by row
+    assert second.mask is None
     assert second.finding == Finding(is_brain_mri=False)
     assert not service.running
 
@@ -47,7 +55,7 @@ def test_one_process_answers_many_pictures() -> None:
 def test_it_starts_on_the_first_picture_if_needed() -> None:
     service = _fake("ready")
     try:
-        assert service.analyze(BRIGHT).finding.is_brain_mri is True
+        assert service.analyze(BRIGHT).finding == first_finding()
     finally:
         service.close()
 
@@ -91,7 +99,18 @@ def test_a_picture_that_takes_too_long_kills_the_process_and_the_next_starts_ane
     service.close()
 
 
-@pytest.mark.parametrize("mode", ["crash", "garbage", "not_ok"])
+def test_a_skull_stripped_picture_comes_back_as_a_refusal() -> None:
+    service = _fake("refused")
+    try:
+        result = service.analyze(BRIGHT)
+    finally:
+        service.close()
+    assert result.refusal is ErrorCode.SKULL_STRIPPED
+    assert result.finding is None and result.mask is None
+    assert result.details == {"rows": 6, "columns": 9}  # the scores, for the audit log
+
+
+@pytest.mark.parametrize("mode", ["crash", "garbage", "not_ok", "no_mask", "bad_mask", "cut_mask"])
 def test_a_broken_answer_fails_the_scan(mode: str) -> None:
     service = _fake(mode)
     try:
@@ -117,24 +136,26 @@ def test_a_picture_that_is_not_2d_uint8_is_refused_before_sending() -> None:
 def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
     """app.worker.inference_server.serve in its own process: real loader, checksums, preprocessing,
     ensemble and the protocol, with random weights (CI has no model files)."""
-    gate_dir, cls_dir, gate_spec, cls_spec = _write_models(tmp_path)
+    paths, specs = _write_models(tmp_path)
+    folders = (paths.gate_dir, paths.classifier_dir, paths.segmenter_file, paths.crop_dir)
+    assert paths.gate_dir and paths.classifier_dir
 
     def plain(spec: object) -> dict[str, object]:
         raw: dict[str, Any] = dataclasses.asdict(spec)  # type: ignore[call-overload]
         raw["weights"] = [[w["relative"], w["sha256"]] for w in raw["weights"]]
-        raw["results"] = [raw["results"]["relative"], raw["results"]["sha256"]]
+        if raw["results"]:
+            raw["results"] = [raw["results"]["relative"], raw["results"]["sha256"]]
         return raw
 
-    (gate_dir / "test_specs.json").write_text(
+    (paths.gate_dir / "test_specs.json").write_text(
         json.dumps(
             {
-                "gate": plain(gate_spec),
-                "classifier": plain(cls_spec),
+                **{f.name: plain(getattr(specs, f.name)) for f in dataclasses.fields(specs)},
                 "expected": dataclasses.asdict(TEST_EXPECTED),
             }
         )
     )
-    service = InferenceService(gate_dir, cls_dir, module="tests.random_inference_server")
+    service = InferenceService(*folders, module="tests.random_inference_server")
     picture = np.random.default_rng(5).integers(0, 256, (120, 90), dtype=np.uint8)
     try:
         assert service.start() is True
@@ -145,21 +166,16 @@ def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
     assert first == second  # deterministic in one process
     files = first.details["files"]
     assert isinstance(files, list)
-    assert [f["file"] for f in files] == [  # type: ignore[call-overload,index]
-        "gate2_resnet18.zip",
-        "gate_results.json",
-        "fold0/model.pt",
-        "fold1/model.pt",
-        "results.json",
-    ]
+    assert [f["file"] for f in files] == TEST_FILES  # type: ignore[call-overload,index]
     gate = first.details["gate"]
     assert isinstance(gate, dict)
     assert gate["threshold"] == 0.9
+    assert first.finding is not None
     assert first.finding.is_brain_mri == (gate["probability"] >= 0.9)  # type: ignore[operator]
 
     # The same server refuses a changed file: the worker gets "model not available".
-    (cls_dir / "fold1" / "model.pt").write_bytes(b"changed")
-    broken = InferenceService(gate_dir, cls_dir, module="tests.random_inference_server")
+    (paths.classifier_dir / "fold1" / "model.pt").write_bytes(b"changed")
+    broken = InferenceService(*folders, module="tests.random_inference_server")
     try:
         assert broken.start() is False
         with pytest.raises(InferenceError) as caught:

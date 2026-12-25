@@ -31,7 +31,14 @@ from app.reports.llm_writer import (
 )
 from app.reports.mock import SPECIALIST, MockReportChecker, MockReportWriter
 from app.schemas.scans import UNCERTAIN_NOTICE
-from tests.test_reports import MASK, all_kinds_of_card, card, cards_with_sides, unused_mask
+from tests.test_reports import (
+    MASK,
+    all_kinds_of_card,
+    card,
+    cards_with_sides,
+    suspected_card,
+    unused_mask,
+)
 
 PASSAGE_TEXT = (
     "Gliomas typically show heterogeneous enhancement and surrounding signal change on MRI. "
@@ -361,8 +368,29 @@ def test_a_fallback_report_passes_the_checks_and_is_recorded() -> None:
     assert not stored.test_fault
 
 
-def test_the_mock_writer_says_no_outline_for_a_2d_image() -> None:
-    facts = card(input_type=InputType.IMAGE_2D)
+def test_a_suspected_tumor_gets_fixed_sentences_and_the_model_is_never_asked() -> None:
+    """No type can be named for a tumor that could not be outlined (D186)."""
+    facts = suspected_card()
+    model = FakeModel(reply(["A glioma is present."], ["Glioma."]))
+    written = writer(model).write(facts)
+    assert model.calls == []
+    assert written.fallback is None and written.report.model == LlmReportWriter.name
+    assert written.report.impression[0] == UNCERTAIN_NOTICE
+    for report in (written.report, MockReportWriter().write(facts).report):
+        assert report.findings[0] == (
+            "A tumor is suspected, but it could not be outlined in this image."
+        )
+        assert "A tumor is suspected; its type cannot be determined from this image." in (
+            report.impression
+        )
+        assert not any(claims.names_tumor_type(s) for s in report.sentences())
+        assert not any(word in " ".join(report.sentences()) for word in ("%", "None", "confidence"))
+
+
+def test_the_mock_writer_says_no_outline_for_a_2d_result_from_before_outlines() -> None:
+    outlined = MockReportWriter().write(card(input_type=InputType.IMAGE_2D)).report.findings
+    assert outlined[0] == "A tumor is outlined in the scan."
+    facts = card(input_type=InputType.IMAGE_2D).model_copy(update={"mask_file": None})
     findings = MockReportWriter().write(facts).report.findings
     assert findings[0] == "A tumor is detected; no outline is available for a single 2D image."
     assert "A tumor is outlined in the scan." not in findings
@@ -729,7 +757,7 @@ def test_an_uncertain_result_never_states_the_tumor_type_as_fact(
 ) -> None:
     facts = synthetic(card_id)
     kind = facts.tumor_type
-    assert kind is not None and kind.uncertain
+    assert kind is not None and kind.uncertain and kind.confidence is not None
     model = FakeModel(
         reply([*TYPE_AS_FACT, "A tumor is present."], ["Glioma identified.", "Tumor."])
     )

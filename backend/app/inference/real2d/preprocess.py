@@ -6,6 +6,7 @@ Gatekeeper (gate_kaggle.py norm_img + tf_ev):
 Classifier (cls4_colab.py t_eval):
     PIL .convert("RGB") -> Resize((256, 256)) (torchvision default: bilinear, antialias)
     -> ToTensor -> Normalize(ImageNet mean, std)
+The outline model's input is in segment.py, the type classifier's crop in crop.py (D185).
 """
 
 import numpy as np
@@ -35,14 +36,14 @@ _CLASSIFIER = T.Compose(
 )
 
 
-def _check(picture: U8Image) -> None:
+def check_picture(picture: U8Image) -> None:
     if picture.ndim != 2 or picture.dtype != np.uint8 or min(picture.shape) < 1:
         raise ValueError("expected a 2D uint8 picture")
 
 
 def gate_input(picture: U8Image) -> torch.Tensor:
     """(1, 3, 128, 128) float32."""
-    _check(picture)
+    check_picture(picture)
     small = Image.fromarray(picture).resize((GATE_SIZE, GATE_SIZE), Image.Resampling.BILINEAR)
     tensor: torch.Tensor = _GATE_TAIL(np.asarray(small, dtype=np.uint8))
     return tensor.unsqueeze(0)
@@ -50,6 +51,6 @@ def gate_input(picture: U8Image) -> torch.Tensor:
 
 def classifier_input(picture: U8Image) -> torch.Tensor:
     """(1, 3, 256, 256) float32."""
-    _check(picture)
+    check_picture(picture)
     tensor: torch.Tensor = _CLASSIFIER(Image.fromarray(picture).convert("RGB"))
     return tensor.unsqueeze(0)

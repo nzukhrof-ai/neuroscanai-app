@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## M0 — repository setup (done, on main)
 
@@ -795,8 +795,8 @@ Agreed answers (owner, 2026-12-23):
 | 2D result without outline (D155); refused scan keeps image and score (D156); `model_details` (D157) | Done (this branch) |
 | Tests with random weights, local test with the real weights (D158) | Done (this branch) |
 | Benchmarks page with the real offline results (D159) | Done (this branch) |
-| A real DICOM slice through the app, compared with a JPG of the same image | Waiting: needs a de-identified or public DICOM slice |
-| 2D segmentation (an outline for 2D) | Not started; needs a model |
+| A real DICOM slice through the app, compared with a JPG of the same image | Dropped: 2D takes PNG and JPEG only (D192) |
+| 2D segmentation (an outline for 2D) | Done in M-2D (D185) |
 
 What step 3 delivered:
 - `backend/app/inference/real2d/`: manifest, loading, preprocessing, prediction. `backend/app/worker/inference_server.py`,
@@ -1003,8 +1003,9 @@ Step 4 notes (D179):
 Step 5 notes (D180 to D183):
 - The 3D classifier is calibrated (T = 0.7584). `CLS3D_MODEL_DIR` must now also hold `calibration_cls3d.json`; without it the
   3D models are unavailable. After pulling: `uv run alembic upgrade head` (migration 0010) and `npm run build`.
-- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page.
-- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page says the app cannot check for a brain.
+- A 3D study with an empty or missing T2 is analysed with a warning; "This examination has no T2" on the upload page
+  (the checkbox was removed later, D193; the API keeps it).
+- No image gate for 3D: the 2D gatekeeper refused a real glioma. The upload page said the app cannot check for a brain (until D193).
 - A `.nii.gz` that unpacks to at most 128 MB may pass the zip-bomb ratio (an all-zero T2 needs it).
 - Six real cases (table in D182), a functional check and not an evaluation: type right in 5 of 6. MEN_01431_000 is called glioma at 0.793, not marked uncertain;
   PIT_101 has an outline of the right size mostly in the wrong place (Dice 0.335).
@@ -1022,6 +1023,32 @@ After the step 5 review (D184):
   figures that may be quoted; it also measures the calibration with nnU-Net's outlines (D180).
 - Tests: backend 1727 passed, 9 skipped (as before); frontend 326 unit and 71 browser tests passed.
 - Screenshots: `docs/screenshots/analysis-result-3d-study-no-t2-light.png` and `-dark.png` (synthetic head).
+
+## M-2D — real 2D pipeline: outline, crop classifier, cross-check (started 2026-12-25)
+
+Branch `phase3-2d`. Plan approved by the owner on 2026-12-25; decisions from D185. In simple words: detect, then locate, then name.
+gate2 (brain MRI?) and a skull check -> cls4 (tumor or not, nothing else) -> seg2d (the outline) -> cls2d_crop (the type, from the
+tumor only) -> a cross-check of cls4 against the outline.
+
+Steps, each committed and pushed:
+1. [x] Models: manifest, loading, settings (`SEG2D_MODEL_PATH`, `CLS2D_CROP_MODEL_DIR`), `segmentation-models-pytorch==0.6.0`.
+2. [x] Pipeline (`real2d/`): `segment.py`, `crop.py`, `skull_check.py`, `presence.py`, `predict.py`; label `cannot_determine` in the contract.
+3. [x] Worker: mask back from the inference process, stored encrypted; rejection `skull_stripped`; audit log.
+4. [x] API, report writers, PDF: outline area, reasons, no cls4 guess in the API, local time.
+5. [x] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
+6. [x] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
+7. [x] When the two checks disagree, that is the headline, without a type or a percentage (D191); the viewer writes its zoom as "1×".
+8. [x] 2D takes one PNG or JPEG only; DICOM and NIfTI go under 3D study (D192).
+9. [x] Upload page: requirements only, T2 required (D193); a case folder fills both boxes by file name (D194). Tried in the browser with
+   the six cases of `D:\testdata\3d\`: the right two files each time, never the outline.
+
+Result: the pipeline runs in the app. In the real-model check (D189) all six tumor images got the right type, one of the two images
+without a tumor was marked uncertain with a wrong tumor type, and the three skull-stripped slices were refused.
+
+Open:
+- The real report checker (CGVM) still has to replace the mock; until then every result and report carries the "simulated" banner.
+- The 2D models have been tried in the app on 8 images only. A run over the locked test images through the app is still to do.
+- Single DICOM slices are no longer taken as 2D (D192). To bring them back, first test the 2D models on real ones.
 
 ## Requirements for later milestones
 

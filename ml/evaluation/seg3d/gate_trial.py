@@ -20,7 +20,7 @@ from run_case import read  # also puts backend/ on the path
 # isort: split
 from app.core.config import get_settings
 from app.inference.analyzer import AnalysisInput
-from app.inference.real2d.loading import load_models
+from app.inference.real2d.loading import ModelPaths, load_models
 from app.inference.real2d.predict import gate_probability
 from app.inference.real2d.preprocess import gate_input
 from app.inference.real2d.slices import model_slice
@@ -43,7 +43,14 @@ def main() -> None:
     ap.add_argument("--cases", type=Path, required=True)
     args = ap.parse_args()
     settings = get_settings()
-    models = load_models(settings.gate2_model_dir, settings.cls4_model_dir)
+    models = load_models(
+        ModelPaths(
+            settings.gate2_model_dir,
+            settings.cls4_model_dir,
+            settings.seg2d_model_path,
+            settings.cls2d_crop_model_dir,
+        )
+    )
     rows = []
     for case in CASES:
         t1c, _ = read(args.cases / case / f"{case}_0000.nii.gz")

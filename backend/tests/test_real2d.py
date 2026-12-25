@@ -3,18 +3,23 @@
 - The maths (mirror averaging, mean over models, temperature, the threshold, label order) with
   small fake networks whose logits are known.
 - Preprocessing against the training scripts' own steps, written out here as they are there.
-- Loading with the real timm architectures and random weights saved to a temporary folder: the
-  checksum check, `weights_only` loading, strict keys, the results files, and every refusal.
+- Outline, crop, cross-check and skull check: tests/test_real2d_parts.py.
+- Loading with the real architectures (timm, and the U-Net) and random weights saved to a temporary
+  folder: the checksum check, `weights_only` loading, strict keys, the results files, and every
+  refusal.
 The same files with the real weights are checked by tests/test_real2d_local.py (skipped in CI).
 """
 
+import dataclasses
 import hashlib
 import json
 import math
+import uuid
 from pathlib import Path
 
 import numpy as np
 import pytest
+import segmentation_models_pytorch as smp
 import timm
 import torch
 import torchvision.transforms as T  # noqa: N812
@@ -32,6 +37,8 @@ from app.inference.real2d import manifest
 from app.inference.real2d.loading import (
     Expected,
     LoadedModels,
+    ModelPaths,
+    ModelSpecs,
     ModelUnavailableError,
     UnavailableReason,
     load_models,
@@ -46,7 +53,7 @@ from app.models import InputType
 
 
 def test_the_manifest_names_the_trained_models() -> None:
-    assert manifest.ANALYZER_NAME == "gate2-cls4-v1"
+    assert manifest.ANALYZER_NAME == "gate2-cls4-seg2d-crop-v1"
     assert manifest.GATE.architecture == "resnet18.a1_in1k"
     assert manifest.GATE.num_classes == 1
     assert manifest.CLASSIFIER.architecture == "convnext_tiny.fb_in22k_ft_in1k"
@@ -60,12 +67,22 @@ def test_the_manifest_names_the_trained_models() -> None:
         TumorLabel.PITUITARY,
         TumorLabel.NO_TUMOR,
     )
+    assert manifest.SEGMENTER.architecture == "resnet34"
+    assert (manifest.SEGMENTER.num_classes, manifest.SEGMENTER.results) == (1, None)
+    assert manifest.CROP_CLASSIFIER.architecture == "convnext_tiny.fb_in22k_ft_in1k"
+    assert CLASS_ORDER[:3] == manifest.CROP_CLASS_ORDER
+    assert manifest.EXPECTED_CROP_TEMPERATURE == 0.8287
     checksums = [
         f.sha256
-        for spec in (manifest.GATE, manifest.CLASSIFIER)
-        for f in (*spec.weights, spec.results)
+        for spec in (
+            manifest.GATE,
+            manifest.CLASSIFIER,
+            manifest.SEGMENTER,
+            manifest.CROP_CLASSIFIER,
+        )
+        for f in (*spec.weights, *([spec.results] if spec.results else []))
     ]
-    assert len(checksums) == len(set(checksums)) == 8
+    assert len(checksums) == len(set(checksums)) == 15
     assert all(len(c) == 64 and int(c, 16) >= 0 for c in checksums)
 
 
@@ -243,15 +260,42 @@ def _logit(p: float) -> float:
 
 class _Refuses(torch.nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        raise AssertionError("the classifier must not run on a scan the gatekeeper refused")
+        raise AssertionError("this model must not run on this picture")
 
 
-def _models(gate_p: float, logits: list[float], threshold: float = 0.9975) -> LoadedModels:
+class _Square(torch.nn.Module):
+    """A segmenter that outlines the middle: `side` x `side` of the 256 x 256 pixels."""
+
+    def __init__(self, side: int) -> None:
+        super().__init__()
+        self.side = side
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = torch.full((1, 1, 256, 256), -9.0)
+        low = 128 - self.side // 2
+        out[..., low : low + self.side, low : low + self.side] = 9.0
+        return out
+
+
+TUMOR, NO_TUMOR = [3.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 4.0]
+
+
+def _models(
+    gate_p: float = 0.9999,
+    logits: list[float] = TUMOR,
+    threshold: float = 0.9975,
+    *,
+    outlined: int = 64,
+    crop: torch.nn.Module | None = None,
+) -> LoadedModels:
     return LoadedModels(
         gate=_Fixed([_logit(gate_p)]),
         gate_threshold=threshold,
         classifiers=(_Fixed(logits),),
         temperature=0.611,
+        segmenter=_Square(outlined),
+        crop_classifiers=(crop or _Fixed([0.0, 3.0, 0.0]),),
+        crop_temperature=0.8287,
         files=(),
     )
 
@@ -259,33 +303,85 @@ def _models(gate_p: float, logits: list[float], threshold: float = 0.9975) -> Lo
 def test_the_gatekeeper_accepts_at_the_threshold_and_refuses_below() -> None:
     # float32 sigmoid of the logit gives back p to about 1e-7; compare with what the gate gives
     p = gate_probability(_Fixed([_logit(0.9975)]), torch.zeros(1, 3, 8, 8))
-    at = analyze_picture(_models(0.9975, [3.0, 0, 0, 0], threshold=p), _picture())
-    assert at.finding.is_brain_mri is True
+    at = analyze_picture(_models(0.9975, threshold=p), _picture())
+    assert at.finding is not None and at.finding.is_brain_mri is True
+    refuses = _Refuses()
     below = LoadedModels(
         gate=_Fixed([_logit(0.9975)]),
         gate_threshold=math.nextafter(p, 1.0),
-        classifiers=(_Refuses(),),
+        classifiers=(refuses,),
         temperature=0.611,
+        segmenter=refuses,
+        crop_classifiers=(refuses,),
+        crop_temperature=0.8287,
         files=(),
     )
     refused = analyze_picture(below, _picture())
     assert refused.finding == Finding(is_brain_mri=False)
-    assert refused.details["classifier"] is None
+    assert refused.mask is None and refused.refusal is None
+    assert refused.details["classifier"] is None and refused.details["presence"] is None
     assert refused.details["gate"] == {"probability": p, "threshold": math.nextafter(p, 1.0)}
 
 
-@pytest.mark.parametrize("index", range(4))
-def test_the_label_is_the_most_probable_class_in_training_order(index: int) -> None:
-    logits = [0.0] * 4
+@pytest.mark.parametrize("index", range(3))
+def test_the_type_comes_from_the_crop_model_not_from_cls4(index: int) -> None:
+    logits = [0.0] * 3
     logits[index] = 2.0
-    result = analyze_picture(_models(0.9999, logits), _picture())
-    expected_p = _softmax(np.array(logits) / 0.611)
+    other = [5.0 if i == (index + 1) % 3 else 0.0 for i in range(4)]  # cls4 says another type
+    result = analyze_picture(_models(logits=other, crop=_Fixed(logits)), _picture())
+    expected = _softmax(np.array(logits) / 0.8287)
+    assert result.finding is not None
     assert result.finding.label is CLASS_ORDER[index]
-    assert result.finding.confidence == pytest.approx(expected_p[index], abs=1e-6)
+    assert result.finding.confidence == pytest.approx(expected[index], abs=1e-6)
+    assert result.finding.always_uncertain is False
     assert result.finding.hemisphere is None and result.finding.regions == ()
     probabilities = result.details["classifier"]["probabilities"]
-    assert list(probabilities) == ["glioma", "meningioma", "pituitary", "no_tumor"]
+    assert list(probabilities) == ["glioma", "meningioma", "pituitary"]
     assert probabilities[CLASS_ORDER[index].value] == result.finding.confidence
+    # The outline: on the picture's own grid; its area in percent of the image.
+    assert result.mask is not None and result.mask.shape == (97, 131)
+    assert set(np.unique(result.mask)) == {0, 1}
+    assert result.details["outline"]["area_percent"] == pytest.approx(100 * 64**2 / 256**2)
+    assert result.details["presence"]["result"] == "both_tumor"
+
+
+def test_a_suspected_tumor_without_an_outline_has_no_type() -> None:
+    result = analyze_picture(_models(outlined=0, crop=_Refuses()), _picture())
+    assert result.finding == Finding(
+        is_brain_mri=True, label=TumorLabel.CANNOT_DETERMINE, always_uncertain=True
+    )
+    assert result.finding.confidence is None and result.mask is None
+    assert result.details["presence"]["result"] == "not_outlined"
+    assert result.details["classifier"] is None
+
+
+def test_an_outline_against_cls4s_no_tumor_is_a_type_but_always_uncertain() -> None:
+    result = analyze_picture(_models(logits=NO_TUMOR, crop=_Fixed([0.0, 0.0, 9.0])), _picture())
+    assert result.finding is not None and result.finding.label is TumorLabel.PITUITARY
+    assert result.finding.confidence is not None and result.finding.confidence > 0.99
+    assert result.finding.always_uncertain is True
+    assert result.mask is not None
+    assert result.details["presence"]["result"] == "checks_disagree"
+    card = build_facts_card(
+        InputType.IMAGE_2D,
+        result.finding,
+        mask_id=uuid.uuid4(),
+        uncertain_threshold=0.70,
+        orientation_missing=False,
+    )
+    assert card.tumor_type is not None and card.tumor_type.uncertain is True
+
+
+@pytest.mark.parametrize("outlined", [0, 8])  # 8 x 8 pixels: 0.098%, below the minimum
+def test_no_tumor_needs_both_checks_and_keeps_cls4s_confidence(outlined: int) -> None:
+    models = _models(logits=NO_TUMOR, outlined=outlined, crop=_Refuses())
+    result = analyze_picture(models, _picture())
+    assert result.finding is not None and result.finding.label is TumorLabel.NO_TUMOR
+    assert result.finding.confidence == pytest.approx(
+        _softmax(np.array(NO_TUMOR) / 0.611)[3], abs=1e-6
+    )
+    assert result.mask is None
+    assert result.details["presence"]["result"] == "both_no_tumor"
 
 
 # ---------------------------------------------------------------- the facts card for 2D
@@ -311,7 +407,7 @@ def test_a_real_2d_tumor_card(confidence: float, uncertain: bool) -> None:
         "hemisphere": "cannot_verify",
         "regions": [],
         "volume_ml": None,
-        "mask_file": None,  # no outline: 2D segmentation is not trained yet (D155)
+        "mask_file": None,  # results from before 2D outlines (D155)
     }
 
 
@@ -340,171 +436,164 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-TEST_EXPECTED = Expected(gate_threshold=0.9, temperature=0.8, tolerance=0.01)
+TEST_EXPECTED = Expected(gate_threshold=0.9, temperature=0.8, crop_temperature=0.7, tolerance=0.01)
+TEST_FILES = [
+    "gate2_resnet18.zip",
+    "gate_results.json",
+    "fold0/model.pt",
+    "fold1/model.pt",
+    "results.json",
+    "model_seg2d.pt",
+    "fold0/model.pt",
+    "calibration.json",
+]
+Models = tuple[ModelPaths, ModelSpecs]
 
 
-def _write_models(root: Path) -> tuple[Path, Path, ModelSpec, ModelSpec]:
-    """resnet18 (1 logit) and two convnext_tiny folds (4 classes), random weights, saved as the
-    training scripts save them (torch.save(state_dict))."""
+def _write_models(root: Path) -> Models:
+    """resnet18 (1 logit), two convnext_tiny folds (4 classes), the U-Net and one convnext_tiny
+    fold (3 types), random weights, saved as the training scripts save them."""
     torch.manual_seed(0)
-    gate_dir, cls_dir = root / "gate2", root / "cls4"
+    gate_dir, cls_dir, crop_dir = root / "gate2", root / "cls4", root / "crop"
+    segmenter_file = root / "model_seg2d.pt"
     gate_dir.mkdir()
     gate = timm.create_model(manifest.GATE.architecture, pretrained=False, num_classes=1)
     torch.save(gate.state_dict(), gate_dir / "gate2_resnet18.zip")
     (gate_dir / "gate_results.json").write_text(json.dumps({"threshold": 0.9}))
-    folds = []
-    for k in range(2):
-        (cls_dir / f"fold{k}").mkdir(parents=True)
-        model = timm.create_model(manifest.CLASSIFIER.architecture, pretrained=False, num_classes=4)
-        torch.save(model.state_dict(), cls_dir / f"fold{k}" / "model.pt")
-        folds.append(f"fold{k}/model.pt")
+    for folder, folds, spec in (
+        (cls_dir, 2, manifest.CLASSIFIER),
+        (crop_dir, 1, manifest.CROP_CLASSIFIER),
+    ):
+        for k in range(folds):
+            (folder / f"fold{k}").mkdir(parents=True)
+            model = timm.create_model(
+                spec.architecture, pretrained=False, num_classes=spec.num_classes
+            )
+            torch.save(model.state_dict(), folder / f"fold{k}" / "model.pt")
     (cls_dir / "results.json").write_text(json.dumps({"T": 0.8}))
+    (crop_dir / "calibration.json").write_text(json.dumps({"temperature": 0.7}))
+    unet = smp.Unet(manifest.SEGMENTER.architecture, encoder_weights=None, classes=1)
+    torch.save(unet.state_dict(), segmenter_file)
 
-    def spec(base: ModelSpec, folder: Path, weights: list[str], results: str) -> ModelSpec:
-        return ModelSpec(
-            name=base.name,
+    def files(base: ModelSpec, folder: Path, weights: list[str], results: str | None) -> ModelSpec:
+        return dataclasses.replace(
+            base,
             version="test",
-            architecture=base.architecture,
-            num_classes=base.num_classes,
             weights=tuple(ModelFile(w, _sha(folder / w)) for w in weights),
-            results=ModelFile(results, _sha(folder / results)),
-            evaluated_on="2026-01-01",
-            evaluated_in="test",
+            results=ModelFile(results, _sha(folder / results)) if results else None,
         )
 
+    folds2 = ["fold0/model.pt", "fold1/model.pt"]
     return (
-        gate_dir,
-        cls_dir,
-        spec(manifest.GATE, gate_dir, ["gate2_resnet18.zip"], "gate_results.json"),
-        spec(manifest.CLASSIFIER, cls_dir, folds, "results.json"),
+        ModelPaths(gate_dir, cls_dir, segmenter_file, crop_dir),
+        ModelSpecs(
+            gate=files(manifest.GATE, gate_dir, ["gate2_resnet18.zip"], "gate_results.json"),
+            classifier=files(manifest.CLASSIFIER, cls_dir, folds2, "results.json"),
+            segmenter=files(manifest.SEGMENTER, root, ["model_seg2d.pt"], None),
+            crop=files(manifest.CROP_CLASSIFIER, crop_dir, folds2[:1], "calibration.json"),
+        ),
     )
 
 
 @pytest.fixture(scope="module")
-def random_models(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> tuple[Path, Path, ModelSpec, ModelSpec]:
+def random_models(tmp_path_factory: pytest.TempPathFactory) -> Models:
     return _write_models(tmp_path_factory.mktemp("models"))
 
 
-def _load(models: tuple[Path, Path, ModelSpec, ModelSpec]) -> LoadedModels:
-    gate_dir, cls_dir, gate_spec, cls_spec = models
-    return load_models(
-        gate_dir, cls_dir, gate_spec=gate_spec, classifier_spec=cls_spec, expected=TEST_EXPECTED
-    )
-
-
-def test_random_weight_models_load_and_run_the_whole_path(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec],
-) -> None:
-    loaded = _load(random_models)
-    assert (loaded.gate_threshold, loaded.temperature) == (0.9, 0.8)
-    assert len(loaded.classifiers) == 2
-    assert not loaded.gate.training and not any(m.training for m in loaded.classifiers)
-    assert [r.file for r in loaded.files] == [
-        "gate2_resnet18.zip",
-        "gate_results.json",
-        "fold0/model.pt",
-        "fold1/model.pt",
-        "results.json",
-    ]
-    # Accept everything, so the classifier runs too.
-    accepting = LoadedModels(loaded.gate, 0.0, loaded.classifiers, loaded.temperature, loaded.files)
+def test_random_weight_models_load_and_run_the_whole_path(random_models: Models) -> None:
+    paths, specs = random_models
+    loaded = load_models(paths, specs=specs, expected=TEST_EXPECTED)
+    assert (loaded.gate_threshold, loaded.temperature, loaded.crop_temperature) == (0.9, 0.8, 0.7)
+    assert (len(loaded.classifiers), len(loaded.crop_classifiers)) == (2, 1)
+    networks = (loaded.gate, loaded.segmenter, *loaded.classifiers, *loaded.crop_classifiers)
+    assert not any(m.training for m in networks)
+    assert [r.file for r in loaded.files] == TEST_FILES
+    # Accept everything, so the other models run too.
+    accepting = dataclasses.replace(loaded, gate_threshold=0.0)
     picture = _picture(200, 160)
     first = analyze_picture(accepting, picture)
     second = analyze_picture(accepting, picture)
-    assert first == second  # deterministic
-    assert first.finding.is_brain_mri is True
-    probabilities = first.details["classifier"]["probabilities"]
+    assert (first.finding, first.details) == (second.finding, second.details)  # deterministic
+    assert first.finding is not None and first.finding.is_brain_mri is True
+    probabilities = first.details["presence"]["probabilities"]
     assert math.isclose(sum(probabilities.values()), 1.0, abs_tol=1e-5)
-    assert first.finding.confidence == max(probabilities.values())
     assert json.loads(json.dumps(first.details)) == first.details  # stored as JSON
 
 
 def _refusal(
-    models: tuple[Path, Path, ModelSpec, ModelSpec], **changes: object
+    models: Models,
+    paths: dict[str, Path | None] | None = None,
+    specs: dict[str, ModelSpec] | None = None,
 ) -> UnavailableReason:
-    gate_dir, cls_dir, gate_spec, cls_spec = models
-    arguments: dict[str, object] = {
-        "gate_dir": gate_dir,
-        "classifier_dir": cls_dir,
-        "gate_spec": gate_spec,
-        "classifier_spec": cls_spec,
-        "expected": TEST_EXPECTED,
-    }
-    arguments.update(changes)
     with pytest.raises(ModelUnavailableError) as caught:
-        load_models(**arguments)  # type: ignore[arg-type]
+        load_models(
+            dataclasses.replace(models[0], **(paths or {})),
+            specs=dataclasses.replace(models[1], **(specs or {})),
+            expected=TEST_EXPECTED,
+        )
     return caught.value.reason
 
 
-def test_an_empty_setting_is_not_configured(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec],
-) -> None:
-    assert _refusal(random_models, gate_dir=None) is UnavailableReason.NOT_CONFIGURED
-    assert _refusal(random_models, classifier_dir=None) is UnavailableReason.NOT_CONFIGURED
+PATHS = ["gate_dir", "classifier_dir", "segmenter_file", "crop_dir"]
 
 
+@pytest.mark.parametrize("name", PATHS)
+def test_an_empty_setting_is_not_configured(random_models: Models, name: str) -> None:
+    assert _refusal(random_models, {name: None}) is UnavailableReason.NOT_CONFIGURED
+
+
+@pytest.mark.parametrize("name", PATHS)
 def test_a_missing_folder_or_file_is_refused(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec], tmp_path: Path
+    random_models: Models, tmp_path: Path, name: str
 ) -> None:
-    assert _refusal(random_models, gate_dir=tmp_path / "nowhere") is UnavailableReason.FILE_MISSING
-    cls_spec = random_models[3]
-    extra = ModelSpec(
-        **{
-            **cls_spec.__dict__,
-            "weights": (*cls_spec.weights, ModelFile("fold9/model.pt", "0" * 64)),
-        }
-    )
-    assert _refusal(random_models, classifier_spec=extra) is UnavailableReason.FILE_MISSING
+    assert _refusal(random_models, {name: tmp_path / "no"}) is UnavailableReason.FILE_MISSING
 
 
-def test_a_changed_file_is_refused_by_its_checksum(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec],
-) -> None:
-    _, _, gate_spec, _ = random_models
-    (weights,) = gate_spec.weights
-    wrong = ModelSpec(**{**gate_spec.__dict__, "weights": (ModelFile(weights.relative, "f" * 64),)})
-    assert _refusal(random_models, gate_spec=wrong) is UnavailableReason.CHECKSUM_MISMATCH
+@pytest.mark.parametrize("name", ["gate", "segmenter", "crop"])
+def test_a_changed_or_missing_weights_file_is_refused(random_models: Models, name: str) -> None:
+    spec: ModelSpec = getattr(random_models[1], name)
+    wrong = dataclasses.replace(spec, weights=(ModelFile(spec.weights[0].relative, "f" * 64),))
+    assert _refusal(random_models, specs={name: wrong}) is UnavailableReason.CHECKSUM_MISMATCH
 
 
-def _copy_with(
-    models: tuple[Path, Path, ModelSpec, ModelSpec], root: Path, name: str, content: bytes
-) -> tuple[Path, ModelSpec]:
+def test_one_missing_fold_is_refused(random_models: Models) -> None:
+    spec = random_models[1].crop
+    extra = (*spec.weights, ModelFile("fold9/model.pt", "0" * 64))
+    wrong = dataclasses.replace(spec, weights=extra)
+    assert _refusal(random_models, specs={"crop": wrong}) is UnavailableReason.FILE_MISSING
+
+
+def _copy_with(models: Models, root: Path, name: str, content: bytes) -> tuple[Path, ModelSpec]:
     """The gate folder with one file replaced, and a spec whose checksums fit it."""
-    gate_dir, _, gate_spec, _ = models
+    gate_dir, gate_spec = models[0].gate_dir, models[1].gate
+    assert gate_dir is not None and gate_spec.results is not None
     folder = root / "gate_copy"
     folder.mkdir()
     for path in gate_dir.iterdir():
         (folder / path.name).write_bytes(path.read_bytes())
     (folder / name).write_bytes(content)
-    spec = ModelSpec(
-        **{
-            **gate_spec.__dict__,
-            "weights": tuple(
-                ModelFile(f.relative, _sha(folder / f.relative)) for f in gate_spec.weights
-            ),
-            "results": ModelFile(
-                gate_spec.results.relative, _sha(folder / gate_spec.results.relative)
-            ),
-        }
+    return folder, dataclasses.replace(
+        gate_spec,
+        weights=tuple(ModelFile(f.relative, _sha(folder / f.relative)) for f in gate_spec.weights),
+        results=ModelFile(gate_spec.results.relative, _sha(folder / gate_spec.results.relative)),
     )
-    return folder, spec
 
 
 def test_a_file_that_is_not_the_architectures_weights_is_refused(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec], tmp_path: Path
+    random_models: Models, tmp_path: Path
 ) -> None:
-    _, cls_dir, _, _ = random_models
+    cls_dir = random_models[0].classifier_dir
+    assert cls_dir is not None
     # The checksum fits, but the content is a convnext state_dict, not resnet18's.
     convnext = (cls_dir / "fold0" / "model.pt").read_bytes()
     folder, spec = _copy_with(random_models, tmp_path, "gate2_resnet18.zip", convnext)
-    assert _refusal(random_models, gate_dir=folder, gate_spec=spec) is UnavailableReason.LOAD_FAILED
+    assert (
+        _refusal(random_models, {"gate_dir": folder}, {"gate": spec})
+        is UnavailableReason.LOAD_FAILED
+    )
 
 
-def test_a_file_with_code_in_it_is_refused_not_run(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec], tmp_path: Path
-) -> None:
+def test_a_file_with_code_in_it_is_refused_not_run(random_models: Models, tmp_path: Path) -> None:
     import io
     import pickle
 
@@ -515,7 +604,10 @@ def test_a_file_with_code_in_it_is_refused_not_run(
     buffer = io.BytesIO()
     torch.save({"conv1.weight": Payload()}, buffer, pickle_module=pickle)
     folder, spec = _copy_with(random_models, tmp_path, "gate2_resnet18.zip", buffer.getvalue())
-    assert _refusal(random_models, gate_dir=folder, gate_spec=spec) is UnavailableReason.LOAD_FAILED
+    assert (
+        _refusal(random_models, {"gate_dir": folder}, {"gate": spec})
+        is UnavailableReason.LOAD_FAILED
+    )
 
 
 @pytest.mark.parametrize(
@@ -523,8 +615,8 @@ def test_a_file_with_code_in_it_is_refused_not_run(
     [b"not json", b"{}", b'{"threshold": "0.9"}', b'{"threshold": 0.5}', b'{"threshold": NaN}'],
 )
 def test_a_results_file_that_says_something_else_is_refused(
-    random_models: tuple[Path, Path, ModelSpec, ModelSpec], tmp_path: Path, content: bytes
+    random_models: Models, tmp_path: Path, content: bytes
 ) -> None:
     folder, spec = _copy_with(random_models, tmp_path, "gate_results.json", content)
-    reason = _refusal(random_models, gate_dir=folder, gate_spec=spec)
+    reason = _refusal(random_models, {"gate_dir": folder}, {"gate": spec})
     assert reason is UnavailableReason.BAD_RESULTS_FILE

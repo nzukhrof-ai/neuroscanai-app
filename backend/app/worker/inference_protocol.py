@@ -1,9 +1,12 @@
 """Messages between the worker and its inference process (app/worker/inference_server.py, D152).
 
-Every message is: 4 bytes length (big-endian) | JSON header | payload bytes (requests only).
+Every message is: 4 bytes length (big-endian) | JSON header | payload bytes.
     startup:  {"ready": true} or {"ready": false, "reason": "<UnavailableReason>"}
     request:  {"rows": R, "columns": C}  followed by R * C bytes (the uint8 picture, row by row)
-    reply:    {"ok": true, "finding": {...}, "details": {...}} or {"ok": false}
+    reply:    {"ok": true, "finding": {...}, "details": {...}, "mask_bytes": N} then N bytes: the
+              uint8 outline (0/1) on the picture's grid, row by row; N is 0 without one.
+              Or {"ok": true, "refusal": "skull_stripped", "details": {...}}: no result (D188).
+              Or {"ok": false}
 
 The worker treats the replies as untrusted like the parsing child's output: strict models, size
 caps, JSON only, nothing is unpickled.
@@ -11,7 +14,7 @@ caps, JSON only, nothing is unpickled.
 
 import json
 import struct
-from typing import IO, Any
+from typing import IO, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
@@ -44,7 +47,9 @@ class Reply(BaseModel):
 
     ok: bool
     finding: Finding | None = None
+    refusal: Literal["skull_stripped"] | None = None
     details: dict[str, JsonValue] | None = None
+    mask_bytes: int = Field(default=0, ge=0, le=MAX_PICTURE_SIDE * MAX_PICTURE_SIDE)
 
 
 def _read_exactly(stream: IO[bytes], size: int) -> bytes:
@@ -85,12 +90,17 @@ def read_request(stream: IO[bytes]) -> tuple[Request, bytes]:
     return request, _read_exactly(stream, request.rows * request.columns)
 
 
-def read_reply(stream: IO[bytes]) -> Reply:
+def read_reply(stream: IO[bytes]) -> tuple[Reply, bytes]:
+    """The reply and its mask (empty without one). Whether the mask fits the picture is checked
+    by the caller, which knows the picture."""
     try:
         # Validated from JSON text: strict mode accepts enum values as strings only in JSON mode.
         reply = Reply.model_validate_json(read_header(stream))
     except (ValidationError, UnicodeDecodeError) as exc:
         raise InferenceProtocolError("bad reply") from exc
-    if reply.ok != (reply.finding is not None and reply.details is not None):
+    answered = (reply.finding is None) != (reply.refusal is None) and reply.details is not None
+    if reply.ok != answered:
         raise InferenceProtocolError("reply does not match its status")
-    return reply
+    if reply.finding is None and reply.mask_bytes:
+        raise InferenceProtocolError("only a finding has a mask")
+    return reply, _read_exactly(stream, reply.mask_bytes) if reply.mask_bytes else b""

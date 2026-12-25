@@ -38,7 +38,7 @@ test("two tabs with an expired access token send exactly one refresh (D32)", asy
   await Promise.all([page.reload(), second.reload()]);
   for (const tab of [page, second]) {
     await expect(tab.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(tab.getByText(/test model \(mock-1\)/)).toBeVisible();
+    await expect(tab.getByText(/test model\./)).toBeVisible();
   }
 
   expect(api.count("POST /auth/refresh")).toBe(1);
