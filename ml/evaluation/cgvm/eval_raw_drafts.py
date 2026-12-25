@@ -327,11 +327,15 @@ def from_models(case: Case, device: str, threshold: float) -> Prepared:
 # ------------------------------------------------------------------------- which cases
 
 
-def core_ml(path: Path) -> float:
+def measured_ml(path: Path) -> float:
+    """The volume D149 measured: the tumor core, or the whole tumor if the core is under 1 mL."""
     image = nib.load(path)
     labels = np.rint(np.asarray(image.dataobj, dtype=np.float32))
     voxel_ml = abs(float(np.linalg.det(image.affine[:3, :3]))) / 1000
-    return float(np.isin(labels, (1, 3)).sum()) * voxel_ml
+    core = round(float(np.isin(labels, (1, 3)).sum()) * voxel_ml, 9)
+    if core < eval_cgvm.DEFAULTS.core_min_ml:
+        return float((labels > 0).sum()) * voxel_ml
+    return core
 
 
 def reference_volumes(path: Path = REFERENCE) -> dict[int, float]:
@@ -344,9 +348,9 @@ def reference_volumes(path: Path = REFERENCE) -> dict[int, float]:
 def check_numbers(
     cases: Sequence[eval_cgvm.Case],
     reference: dict[int, float],
-    measure: Callable[[Path], float] = core_ml,
+    measure: Callable[[Path], float] = measured_ml,
 ) -> None:
-    """The same number must be the same patient as in D149: compared by tumor core volume."""
+    """The same number must be the same patient as in D149: compared by measured volume."""
     wrong = [
         c.number for c in cases
         if c.number not in reference or abs(measure(c.seg) - reference[c.number]) > CORE_TOLERANCE_ML
