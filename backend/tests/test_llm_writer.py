@@ -16,7 +16,7 @@ from app.inference.contract import FactsCard, Hemisphere, Region, TumorLabel
 from app.models import InputType
 from app.rag import checks as rag_checks
 from app.rag import search
-from app.rag.llm import LlmUnavailableError
+from app.rag.llm import LlmUnavailableError, LoadedModel
 from app.rag.prompt import MAX_PROMPT_TOKENS, UNCERTAIN_LINE
 from app.rag.search import IndexMismatchError
 from app.rag.tokens import UnsupportedTokenizerError
@@ -1220,3 +1220,24 @@ def test_a_report_from_before_the_draft_still_opens() -> None:
     old = json.loads(stored.model_dump_json())
     del old["raw_draft"]
     assert StoredReport.model_validate_json(json.dumps(old)).raw_draft is None
+
+
+def test_the_models_used_are_recorded_and_never_cost_the_report() -> None:  # D221
+    model = FakeModel()
+    subject = writer(model)
+    assert subject.runtime() == {}  # a client that cannot say
+
+    def loaded(names: Sequence[str]) -> list[LoadedModel]:
+        return [LoadedModel(names[0], "ab" * 32, "cuda and cpu")]
+
+    model.loaded = loaded  # type: ignore[attr-defined]
+    assert subject.runtime() == {
+        "device": "cuda and cpu",
+        "files": [{"model": "llama3.1:8b", "sha256": "ab" * 32}],
+    }
+
+    def gone(names: Sequence[str]) -> list[LoadedModel]:
+        raise LlmUnavailableError("stopped")
+
+    model.loaded = gone  # type: ignore[attr-defined]
+    assert subject.runtime() == {}

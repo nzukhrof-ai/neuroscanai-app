@@ -1,0 +1,106 @@
+{
+  "model": "ConvNeXt-T, 3 tumor types, input = crop around the tumor with everything outside tumor + thin rim set to black; 5 folds; flip TTA",
+  "note": "expert_mask = crop from the expert outline; seg_mask = crop from the 2D segmentation model (app path); tumor_hidden = tumor blacked out inside the crop, only the rim left: should fall toward chance (0.333) if the model reads the tumor.",
+  "folds_best_validation": {
+    "0": "best validation balanced accuracy 0.9765",
+    "1": "best validation balanced accuracy 0.9687",
+    "2": "best validation balanced accuracy 0.9666",
+    "3": "best validation balanced accuracy 0.9487",
+    "4": "best validation balanced accuracy 0.9699"
+  },
+  "cheng": {
+    "expert_mask": {
+      "n": 645,
+      "no_outline": 0,
+      "balanced_accuracy": 0.9618,
+      "recall": {
+        "glioma": 0.993,
+        "meningioma": 0.897,
+        "pituitary": 0.995
+      }
+    },
+    "seg_mask": {
+      "n": 645,
+      "no_outline": 12,
+      "balanced_accuracy": 0.978,
+      "recall": {
+        "glioma": 0.986,
+        "meningioma": 0.948,
+        "pituitary": 1.0
+      }
+    },
+    "tumor_hidden": {
+      "n": 645,
+      "no_outline": 0,
+      "balanced_accuracy": 0.4542,
+      "recall": {
+        "glioma": 1.0,
+        "meningioma": 0.0,
+        "pituitary": 0.363
+      }
+    }
+  },
+  "brisc": {
+    "expert_mask": {
+      "n": 315,
+      "no_outline": 0,
+      "balanced_accuracy": 0.9285,
+      "recall": {
+        "glioma": 0.915,
+        "meningioma": 0.882,
+        "pituitary": 0.988
+      }
+    },
+    "seg_mask": {
+      "n": 315,
+      "no_outline": 1,
+      "balanced_accuracy": 0.9526,
+      "recall": {
+        "glioma": 0.957,
+        "meningioma": 0.901,
+        "pituitary": 1.0
+      }
+    },
+    "tumor_hidden": {
+      "n": 315,
+      "no_outline": 0,
+      "balanced_accuracy": 0.4418,
+      "recall": {
+        "glioma": 1.0,
+        "meningioma": 0.0,
+        "pituitary": 0.325
+      }
+    }
+  },
+  "brisc_by_plane_expert_mask": {
+    "axial": {
+      "n": 241,
+      "no_outline": 0,
+      "balanced_accuracy": 0.9272,
+      "recall": {
+        "glioma": 0.887,
+        "meningioma": 0.907,
+        "pituitary": 0.988
+      }
+    },
+    "coronal": {
+      "n": 38,
+      "no_outline": 0,
+      "balanced_accuracy": 0.8966,
+      "recall": {
+        "glioma": 1.0,
+        "meningioma": 0.793
+      }
+    },
+    "sagittal": {
+      "n": 36,
+      "no_outline": 0,
+      "balanced_accuracy": 0.9583,
+      "recall": {
+        "glioma": 1.0,
+        "meningioma": 0.875,
+        "pituitary": 1.0
+      }
+    }
+  }
+}

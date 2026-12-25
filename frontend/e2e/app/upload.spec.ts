@@ -214,16 +214,16 @@ test("Leave goes where the user was going, by link and by Back", async ({ page, 
   api.signIn();
   api.scan.status = "queued";
   api.holdUploads = new Promise(() => {});
-  await page.goto("/benchmarks");
+  await page.goto("/settings");
   for (const way of ["link", "back"]) {
     await page.getByRole("link", { name: "New analysis" }).click();
     await page.getByLabel("Scan file").setInputFiles(scan);
     await uploadButton(page).click();
     await expect(page.getByText("Uploading").or(page.getByText(/Waiting for the server/))).toBeVisible();
-    if (way === "link") await page.getByRole("link", { name: "Benchmarks" }).click();
+    if (way === "link") await page.getByRole("link", { name: "Settings", exact: true }).click();
     else await page.evaluate(() => history.back());
     await page.getByRole("button", { name: "Leave", exact: true }).click();
-    await expect(page).toHaveURL(/\/benchmarks$/);
+    await expect(page).toHaveURL(/\/settings$/);
   }
 });
 

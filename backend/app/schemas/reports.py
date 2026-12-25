@@ -110,6 +110,8 @@ class ReportOut(BaseModel):
     `writer` and `checker` are null until the status is done."""
 
     status: ReportStatus
+    # While it is processing: "writing" or "checking" (D218); null otherwise.
+    step: str | None = None
     error: str | None
     report: Report | None
     checks: Checks | None
@@ -210,6 +212,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
     code = record.error_code
     out = ReportOut(
         status=record.status,
+        step=record.progress_step if record.status is ReportStatus.PROCESSING else None,
         error=None if code is None else ERROR_MESSAGES.get(code, GENERIC_ERROR),
         report=None,
         checks=None,

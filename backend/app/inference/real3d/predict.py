@@ -29,6 +29,7 @@ from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 
 from app.cgvm.atlas import Atlas
 from app.cgvm.mask_facts import EmptyMaskError, GridError, Involvement, Scheme, mask_facts
+from app.core.processing import Stopwatch
 from app.inference.contract import MAX_REGIONS, Finding, Hemisphere, Region, TumorLabel
 from app.inference.real3d.classifier_input import classifier_cube
 from app.inference.real3d.loading import Classifier, Segmentation
@@ -238,6 +239,8 @@ def analyze_study(
     seconds = time.perf_counter() - started
 
     cleaned = remove_specks(raw, voxel_ml(zooms3))  # part of "segmenting" on the page
+    watch = Stopwatch()
+    watch.add("outline", time.perf_counter() - started)
     details: dict[str, Any] = {
         "analyzer": ANALYZER_NAME,
         "files": [r.as_json() for r in (*models.segmentation.files, *models.classifier.files)],
@@ -265,6 +268,8 @@ def analyze_study(
         "classifier": None,
         "gate": None,
         "image_check": IMAGE_CHECK,
+        # The same list the stopwatch goes on filling (D221).
+        "processing": {"device": device.type, "steps": watch.steps},
     }
     if not cleaned.tumor_found:
         confidence = min(1.0, max(0.0, 1.0 - top_probability))
@@ -273,6 +278,7 @@ def analyze_study(
         return Real3dResult(finding, np.zeros_like(cleaned.labels), details)
 
     progress(CLASSIFYING)
+    started = time.perf_counter()
     cube = classifier_cube(t1c, cleaned.labels > 0, zooms3)
     try:
         probabilities = classify(models.classifier, cube, device)
@@ -282,8 +288,10 @@ def analyze_study(
         torch.cuda.empty_cache()
         probabilities = classify(models.classifier, cube, torch.device("cpu"))
         details["segmentation"]["note"] = note or "gpu_out_of_memory_classifier"
+    watch.add("tumor_type", time.perf_counter() - started)
     progress(MEASURING)
-    hemisphere, regions, location = _location(cleaned.labels, affine, orientation_known, atlas)
+    with watch.step("location"):
+        hemisphere, regions, location = _location(cleaned.labels, affine, orientation_known, atlas)
     details["location"] = location
 
     best = max(range(len(probabilities)), key=probabilities.__getitem__)

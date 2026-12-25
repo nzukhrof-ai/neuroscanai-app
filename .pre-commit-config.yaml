@@ -20,6 +20,8 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
+        # Result files as the training runs wrote them: a changed byte changes their SHA-256 (D220).
+        exclude: ^ml/evaluation/(cls2d_crop|cls3d|seg2d|seg3d)/results/.*\.json$
       - id: trailing-whitespace
         args: ["--markdown-linebreak-ext=md"]
       - id: mixed-line-ending

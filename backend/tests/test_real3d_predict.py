@@ -229,6 +229,9 @@ def test_a_tumor_gets_type_side_regions_and_the_core_volume(
     assert result.details["classifier"]["temperature"] == 0.7584
     assert set(np.unique(result.labels)) == {0, 1, 2}
     assert result.details["_steps"] == ["segmenting", "classifying", "measuring"]
+    processing = result.details["processing"]  # D221
+    assert processing["device"] == "cpu"
+    assert [s["step"] for s in processing["steps"]] == ["outline", "tumor_type", "location"]
     assert fakes.segment_calls == [("B", "cpu")] and fakes.classify_calls == 1
 
 

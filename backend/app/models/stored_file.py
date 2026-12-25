@@ -44,7 +44,7 @@ class MriSequence(StrEnum):
     FLAIR = "flair"
 
 
-# Until Phase 3 an upload is one image and nobody says which sequence it is: this label is an
+# For a single upload nobody says which sequence it is (a 3D study does): this label is an
 # assumption that fills the slot, not something read from the scan. Do not show it as a fact.
 DEFAULT_SEQUENCE = MriSequence.T1C
 

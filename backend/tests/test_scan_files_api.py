@@ -490,4 +490,8 @@ def test_build_meshes_goes_on_after_a_damaged_scan(
     good = scan_3d(db, store, user)
     code, printed = build_meshes(db, store)
     assert (code, printed[-1]) == (1, "3D models built: 1. Not built: 1.")
+    made = [e for e in audit_events(db) if e.event_type.startswith("scan.model_3d")]
+    assert [e.event_type for e in made] == ["scan.model_3d_failed", "scan.model_3d_built"]
+    assert all(e.actor_user_id is None and e.details["via"] == "command_line" for e in made)
+    assert made[0].details["reason"] == "file_unreadable"
     assert client.get(f"/scans/{good.id}/mesh").status_code == 200

@@ -67,6 +67,9 @@ class AuditEvent(StrEnum):
     STUDY_WITHOUT_T2 = "scan.study_without_t2"  # D181: the user started a 3D study without a T2
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
     SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
+    # The 3D view's model (D217): built with the result or by `build-meshes`; why not, as a code.
+    SCAN_MODEL_BUILT = "scan.model_3d_built"
+    SCAN_MODEL_FAILED = "scan.model_3d_failed"
     SCAN_DELETED = "scan.deleted"  # M7: one scan with everything made from it
     # M6: reports.
     REPORT_REQUESTED = "report.requested"

@@ -35,6 +35,7 @@ NOT_FOR_ALL = {
     Action.DELETE_ACCOUNT,
     Action.MANAGE_USERS,
     Action.VIEW_AUDIT_LOG,
+    Action.VIEW_EVALUATIONS,
     *CLINICIAN_ONLY,
 }
 ROLE_USE = re.compile(r"\bUserRole\b|\.role\b")
@@ -63,6 +64,13 @@ def test_only_admins_see_accounts_and_the_audit_log(action: Action) -> None:
     assert is_allowed(_user(UserRole.ADMIN), action)
     assert not is_allowed(_user(UserRole.CLINICIAN), action)
     assert not is_allowed(_user(UserRole.RESEARCHER), action)
+
+
+def test_the_research_page_is_for_researchers_and_admins() -> None:  # D219
+    assert is_allowed(_user(UserRole.RESEARCHER), Action.VIEW_EVALUATIONS)
+    assert is_allowed(_user(UserRole.ADMIN), Action.VIEW_EVALUATIONS)
+    assert not is_allowed(_user(UserRole.CLINICIAN), Action.VIEW_EVALUATIONS)
+    assert not is_allowed(_user(UserRole.RESEARCHER, verified=False), Action.VIEW_EVALUATIONS)
 
 
 @pytest.mark.parametrize("action", sorted(CLINICIAN_ONLY))

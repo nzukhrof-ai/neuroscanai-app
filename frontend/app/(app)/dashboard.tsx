@@ -4,16 +4,16 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ScansTable } from "@/components/scans/scans-table";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { ApiClient } from "@/lib/api/client";
-import { scansApi, type AnalyzersInfo, type ScanSummary } from "@/lib/api/scans";
+import { scansApi, type ScanSummary } from "@/lib/api/scans";
 import { useScanList } from "@/lib/results/use-scan-list";
-import { roleLabel } from "@/lib/session/access";
+import { RESEARCH } from "@/lib/navigation/nav";
+import { canOpenResearch, roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 
-// Only facts the app really has. The test-model notice follows the API, not the build (D85).
+// Only facts the app really has.
 
 const RECENT = 5;
 const NO_FILTERS = {};
@@ -25,24 +25,6 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
       <dd className="min-w-0 truncate text-right text-13 text-text">{children}</dd>
     </div>
   );
-}
-
-/** Which analyzers the API runs; null until known, or when it cannot be asked. */
-function useAnalyzer(client: ApiClient): AnalyzersInfo | null {
-  const [info, setInfo] = useState<AnalyzersInfo | null>(null);
-  useEffect(() => {
-    let current = true;
-    scansApi(client)
-      .analyzer()
-      .then(
-        (answer) => current && setInfo(answer),
-        () => undefined, // no notice rather than a guess; the results pages show their own
-      );
-    return () => {
-      current = false;
-    };
-  }, [client]);
-  return info;
 }
 
 /** Counts since the start of this month, here where the user is; null until known. */
@@ -106,36 +88,14 @@ function RecentAnalyses({ client }: { client: ApiClient }) {
   );
 }
 
-/** Names the kinds of upload a stand-in model still analyses (D85); nothing when none does. */
-export function TestModelNotice({ analyzers }: { analyzers: AnalyzersInfo }) {
-  const { image_2d: images, volume_3d: volumes } = analyzers;
-  let text: string | null = null;
-  if (images.mock && volumes.mock) {
-    text = `Analyses currently use a test model. Its results have no medical meaning.`;
-  } else if (volumes.mock) {
-    text = `3D scans currently use a test model. Its results have no medical meaning. 2D images use the trained models.`;
-  } else if (images.mock) {
-    text = `2D images currently use a test model. Its results have no medical meaning.`;
-  }
-  if (!text) return null;
-  return (
-    <Alert tone="info">
-      <AlertDescription className="text-text">{text}</AlertDescription>
-    </Alert>
-  );
-}
-
 export function Dashboard() {
   const { user, client } = useSession();
-  const analyzer = useAnalyzer(client);
   const summary = useSummary(client);
   if (!user) return null;
 
   return (
     <div className="grid grid-cols-1 gap-6">
       <h1 className="text-xl font-semibold text-text">Dashboard</h1>
-
-      {analyzer ? <TestModelNotice analyzers={analyzer} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Count label="Analyses this month" value={summary?.analysed_since} href="/history?status=done" />
@@ -178,6 +138,14 @@ export function Dashboard() {
           </dl>
         </Panel>
       </div>
+
+      {canOpenResearch(user) ? (
+        <p className="text-center text-13">
+          <Link href={RESEARCH} className="text-accent-text hover:underline">
+            For researchers: model evaluations and benchmarks <span aria-hidden="true">&rarr;</span>
+          </Link>
+        </p>
+      ) : null}
     </div>
   );
 }

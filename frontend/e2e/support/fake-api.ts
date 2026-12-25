@@ -58,6 +58,7 @@ function finishedScan() {
     input_type: "2d_image",
     study: null as StudyInfo | null,
     progress: null as string | null,
+    step: null as "checking_files" | "segmenting" | "classifying" | "measuring" | null,
     burned_in_text_warning: null as string | null,
     orientation_warning: null as string | null,
     error: null as string | null,
@@ -139,7 +140,36 @@ export function madeUpLog(accounts: AdminUser[]): AuditEntry[] {
       details: { from: "clinician", to: "researcher", via: "admin_page", ip: ip(4) },
     },
     { event: "report.downloaded", actor: person(1), user: null, details: { scan_id: scan } },
-    { event: "report.finished", actor: person(1), user: null, details: { scan_id: scan, status: "done" } },
+    { event: "report.approval_removed", actor: person(1), user: null, details: { scan_id: scan, because: "edit" } },
+    { event: "report.edited", actor: person(1), user: null, details: { scan_id: scan, edits: 1, warnings: 0 } },
+    { event: "report.approved", actor: person(1), user: null, details: { scan_id: scan, edits: 0 } },
+    { event: "patient.details_added", actor: person(1), user: null, details: { scan_id: scan, fields: "patient_id, age" } },
+    {
+      event: "report.finished",
+      actor: person(1),
+      user: null,
+      details: {
+        scan_id: scan,
+        status: "done",
+        device: "cuda and cpu",
+        models_sha256: "5c1e0f7a92b34d68",
+        times: "writing report 31.4 s, checking claims 0.6 s",
+      },
+    },
+    { event: "scan.file_viewed", actor: person(1), user: null, details: { scan_id: scan, file: "mesh" } },
+    {
+      event: "scan.finished",
+      actor: person(1),
+      user: null,
+      details: {
+        scan_id: scan,
+        status: "done",
+        device: "cuda",
+        models_sha256: "a17be04c55d2f093",
+        times: "reading files 2.1 s, outline 48.7 s, tumor type 1.9 s, side and regions 0.4 s, facts 0.8 s, 3D model 1.6 s",
+      },
+    },
+    { event: "scan.model_3d_built", actor: person(1), user: null, details: { scan_id: scan, bytes: 612345 } },
     { event: "scan.uploaded", actor: person(1), user: null, details: { scan_id: scan, format: "nifti_gz", bytes: 8412331 } },
     { event: "auth.login_succeeded", actor: person(1), user: null, details: { method: "authenticator", ip: ip(21) } },
     { event: "auth.login_failed", actor: person(1), user: null, details: { reason: "wrong_code", ip: ip(21) } },
@@ -216,7 +246,7 @@ export class FakeApi {
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
   dataZip = Buffer.from("PK synthetic");
-  /** GET /evaluations: none yet by default, as in the app until Phase 3 (D130). */
+  /** GET /evaluations, for researchers and admins (D219); no results file by default. */
   evaluations: Evaluations = NO_EVALUATIONS;
   /** The admin page. */
   accounts: AdminUser[] = [];
@@ -592,19 +622,16 @@ export class FakeApi {
       }
 
       case "GET /evaluations":
+        if (this.user.role === "clinician") {
+          return this.session() ?? json(403, { detail: "You do not have permission to do this." });
+        }
         return this.session() ?? json(200, this.evaluations);
-
-      case "GET /scans/analyzer":
-        return (
-          this.session() ??
-          json(200, { image_2d: { name: "gate2-cls4-seg2d-crop-v1", mock: false }, volume_3d: { name: "mock-1", mock: true } })
-        );
 
       case `GET /scans/${SCAN_ID}`: {
         const running = this.scan.status === "queued" || this.scan.status === "processing";
         const nothingYet: object = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
         const scan = { ...this.scan, report: this.report?.status ?? null };
-        return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : { ...scan, progress: null });
+        return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : { ...scan, progress: null, step: null });
       }
 
       case `GET /scans/${SCAN_ID}/image`:
@@ -631,7 +658,7 @@ export class FakeApi {
         if (!this.report) return json(404, { detail: "There is no report for this scan." });
         const answer = json(200, withPatient(this.report, this.patient));
         // The worker gets one step further between two questions.
-        if (this.report.status === "queued") this.report = { ...this.report, status: "processing" };
+        if (this.report.status === "queued") this.report = { ...this.report, status: "processing", step: "writing" };
         else if (this.report.status === "processing") this.report = this.reportToCome;
         return answer;
       }

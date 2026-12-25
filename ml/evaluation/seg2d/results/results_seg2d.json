@@ -1,0 +1,65 @@
+{
+  "model": "U-Net, ResNet34 encoder (ImageNet), 256 px, Dice+BCE, flip TTA, threshold 0.5",
+  "seed": 42,
+  "best_validation_dice": 0.8744230257085711,
+  "epochs_run": 100,
+  "test_all": {
+    "n_images": 860,
+    "n_tumor_images": 860,
+    "dice_mean": 0.8763411863816122,
+    "iou_mean": 0.810523183539378,
+    "hd95_px_median": 2.2953038922244264,
+    "per_class": {
+      "glioma": {
+        "n": 254,
+        "dice": 0.7778945349618211,
+        "iou": 0.6932644429866479,
+        "hd95_px_median": 5.356550277780325
+      },
+      "meningioma": {
+        "n": 306,
+        "dice": 0.9467650933114307,
+        "iou": 0.9042882565815361,
+        "hd95_px_median": 2.0
+      },
+      "pituitary": {
+        "n": 300,
+        "dice": 0.8878602995152869,
+        "iou": 0.8141618760376887,
+        "hd95_px_median": 2.23606797749979
+      }
+    },
+    "no_tumor_images": 0,
+    "no_tumor_false_alarms": 0
+  },
+  "test_without_copies_of_train": {
+    "n_images": 543,
+    "n_tumor_images": 543,
+    "dice_mean": 0.8693236897293755,
+    "iou_mean": 0.8000836311167577,
+    "hd95_px_median": 2.354539806949063,
+    "per_class": {
+      "glioma": {
+        "n": 184,
+        "dice": 0.7861257542812597,
+        "iou": 0.7007231674190156,
+        "hd95_px_median": 5.356550277780325
+      },
+      "meningioma": {
+        "n": 150,
+        "dice": 0.9417228675960682,
+        "iou": 0.895641008525587,
+        "hd95_px_median": 2.0
+      },
+      "pituitary": {
+        "n": 209,
+        "dice": 0.8906085865832002,
+        "iou": 0.8189770220691985,
+        "hd95_px_median": 2.0
+      }
+    },
+    "no_tumor_images": 0,
+    "no_tumor_false_alarms": 0
+  },
+  "note": "Dice and IoU are over images that have a tumor; false alarms are no-tumor images with any predicted pixel."
+}

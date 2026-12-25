@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { detailsText, eventName, GROUP_NAMES } from "@/lib/admin/texts";
 import type { AdminUser, AuditEntry } from "@/lib/api/admin";
 import { SessionProvider, useSession } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
@@ -162,6 +166,38 @@ describe("audit log", () => {
     expect(await cells("Account deleted")).toEqual(["Deleted account 3f9c21a0", "scans: 2", ""]);
     expect(await cells("Sign-in failed")).toEqual(["Unknown address", "reason: unknown email", "10.0.0.9"]);
     expect(await cells("some.future_event")).toEqual(["admin@example.com", "", ""]);
+  });
+
+  it("has a name and a group for every event the backend can record", () => {
+    const source = readFileSync(path.resolve(process.cwd(), "../backend/app/services/audit.py"), "utf-8");
+    const events = [...source.matchAll(/^ {4}[A-Z_0-9]+ = "([a-z0-9_]+\.[a-z0-9_]+)"/gm)].map((match) => match[1]!);
+    expect(events.length).toBeGreaterThan(40);
+    expect(events.filter((event) => eventName({ event, details: {} }) === event)).toEqual([]);
+    expect(events.filter((event) => !Object.hasOwn(GROUP_NAMES, event.split(".")[0]!))).toEqual([]);
+  });
+
+  it("writes the events of the reports, the patient details and the 3D view as plain lines", () => {
+    const scan = "3f9c21a0-0000-4000-8000-000000000001";
+    const line = (event: string, details: AuditEntry["details"]) => {
+      const shown = entry(1, { event, details: { scan_id: scan, ...details } });
+      return `${eventName(shown)} | ${detailsText(shown)}`;
+    };
+    expect(line("scan.file_viewed", { file: "mesh" })).toBe("3D model viewed | scan: 3f9c21a0");
+    expect(line("scan.file_viewed", { file: "image_t2" })).toBe("Scan file opened | scan: 3f9c21a0, file: T2 image");
+    expect(line("scan.model_3d_built", { bytes: 612345 })).toBe("3D model built | scan: 3f9c21a0, size: 613 kB");
+    expect(line("scan.model_3d_failed", { reason: "no_surface", via: "command_line" })).toBe(
+      "3D model could not be built | scan: 3f9c21a0, reason: no surface could be made from the outline",
+    );
+    expect(line("report.edited", { edits: 2, warnings: 1 })).toBe("Report edited | scan: 3f9c21a0, edits: 2, warnings: 1");
+    expect(line("report.approval_removed", { because: "patient_details" })).toBe(
+      "Report approval removed | scan: 3f9c21a0, reason: the patient details were changed",
+    );
+    expect(line("patient.details_changed", { fields: "age, sex" })).toBe(
+      "Patient details changed | scan: 3f9c21a0, fields: age, sex",
+    );
+    expect(line("scan.finished", { device: "cuda", models_sha256: "ab12", times: "outline 41.2 s, facts 0.3 s" })).toBe(
+      "Analysis finished | scan: 3f9c21a0, device: GPU, models checksum: ab12, time per step: outline 41.2 s, facts 0.3 s",
+    );
   });
 
   it("takes its filters from the address, and leaves out what is not valid", async () => {

@@ -15,8 +15,8 @@ export function SidebarNav({ pathname, onNavigate }: { pathname: string; onNavig
   const { user } = useSession();
   const items = navItemsFor(user);
   const current = activeItem(pathname);
-  const main = items.filter((item) => !item.adminOnly);
-  const admin = items.filter((item) => item.adminOnly);
+  const main = items.filter((item) => !item.apart);
+  const apart = items.filter((item) => item.apart);
 
   const renderItem = (item: (typeof items)[number]) => {
     const Icon = item.icon;
@@ -44,8 +44,8 @@ export function SidebarNav({ pathname, onNavigate }: { pathname: string; onNavig
       </div>
       <nav aria-label="Main" className="flex-1 overflow-y-auto p-2">
         <ul className="grid gap-0.5">{main.map(renderItem)}</ul>
-        {admin.length > 0 ? (
-          <ul className="mt-2 grid gap-0.5 border-t border-border pt-2">{admin.map(renderItem)}</ul>
+        {apart.length > 0 ? (
+          <ul className="mt-2 grid gap-0.5 border-t border-border pt-2">{apart.map(renderItem)}</ul>
         ) : null}
       </nav>
     </div>

@@ -23,11 +23,13 @@ Prompts, replies and report text are never logged.
 """
 
 import ipaddress
+import re
 import socket
 import sys
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -122,6 +124,27 @@ def local_only() -> Iterator[None]:
 
 
 # ------------------------------------------------------------------ client
+PS_TIMEOUT_S = 5.0
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class LoadedModel:
+    name: str
+    sha256: str  # Ollama's digest of the model
+    device: str | None  # "cpu", "cuda" or "cuda and cpu"; None when Ollama does not say
+
+
+def _device(entry: Mapping[str, Any]) -> str | None:
+    """From how much of the model is in the GPU's memory."""
+    size, on_gpu = entry.get("size"), entry.get("size_vram", 0)
+    if not isinstance(size, int) or not isinstance(on_gpu, int) or size <= 0:
+        return None
+    if on_gpu <= 0:
+        return "cpu"
+    return "cuda" if on_gpu >= size else "cuda and cpu"
+
+
 class LocalOllama:
     """Chat and embedding calls to the local Ollama. One instance can be shared by a worker."""
 
@@ -140,15 +163,24 @@ class LocalOllama:
         self._tokenizers: dict[str, Any] = {}  # model name -> app.rag.tokens.Llama3Tokenizer
 
     def _post(self, path: str, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._request("POST", path, self._timeout, dict(body))
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        timeout: httpx2.Timeout,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         with local_only():
             try:
                 with httpx2.Client(
-                    timeout=self._timeout,
+                    timeout=timeout,
                     follow_redirects=False,
                     trust_env=False,
                     transport=self._transport,
                 ) as http:
-                    response = http.post(f"{self.host}{path}", json=dict(body))
+                    response = http.request(method, f"{self.host}{path}", json=body)
                     response.raise_for_status()
                     data = response.json()
             except NotLocalError:
@@ -229,3 +261,20 @@ class LocalOllama:
         """Take the model out of memory now (D196): keep_alive 0, without a prompt."""
         check_local_model(model)
         self._post("/api/generate", {"model": model, "keep_alive": 0, "stream": False})
+
+    def loaded(self, models: Sequence[str]) -> list[LoadedModel]:
+        """Those of `models` that Ollama holds in memory now, with their checksum and where they run
+        (`/api/ps`). Only read: it loads nothing and changes nothing."""
+        data = self._request("GET", "/api/ps", httpx2.Timeout(PS_TIMEOUT_S))
+        listed = data.get("models")
+        found = []
+        for entry in listed if isinstance(listed, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            tag = str(entry.get("name", ""))
+            name = next((m for m in models if tag in (m, f"{m}:latest")), None)
+            digest = str(entry.get("digest", "")).removeprefix("sha256:")
+            if name is None or not _SHA256.fullmatch(digest):
+                continue
+            found.append(LoadedModel(name, digest, _device(entry)))
+        return found
