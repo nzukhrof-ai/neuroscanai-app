@@ -24,7 +24,7 @@ from app.models import Analysis, FileKind, ReportRecord, ReportStatus, Scan
 from app.reports.build import InvalidReportError, build_report
 from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
 from app.reports.registry import CHECKERS, DEFAULT_CHECKER
-from app.schemas.scans import checks_disagree, stored_card
+from app.schemas.scans import checks_disagree, stored_card, t2_warning
 from app.services.audit import AuditEvent, record_event
 from app.services.scans import mask_of
 from app.services.storage import FileStore
@@ -91,6 +91,7 @@ def _mask_file(db: Session, store: FileStore, scan: Scan, analysis: Analysis) ->
         read=lambda: store.read_all(stored, max_bytes=MAX_3D_BYTES),
         # The real 3D models store tumor core (1) and edema (2); older masks are 0 and 1 (D178).
         labels="dataset501" if analysis.model_name == REAL_3D_ANALYZER else "binary",
+        t2_unusable=t2_warning(scan) is not None,
     )
 
 

@@ -1052,7 +1052,7 @@ Open:
 
 ## Phase 3 - the real report checker switched on (Block A, plan of 2026-12-25)
 
-Branch `phase3-cgvm-on`, from `main` at `d459abd` (PR #27 merged). Decisions from D197. **State: plan written, waiting for the owner's "go".**
+Branch `phase3-cgvm-on`, from `main` at `d459abd` (PR #27 merged). Decisions from D197. **State: "go" on 2026-12-25, all four suggested answers accepted.**
 
 In simple words: until now a stand-in compared each report sentence with the facts card. From now on `cgvm-1` measures the stored tumor
 outline itself and compares each sentence with that. Sentences that do not match, or cannot be checked, are highlighted with a short reason.
@@ -1091,12 +1091,12 @@ value decides its side, its regions or its volume.
 
 ### Steps (each: tests, commit, push)
 
-0. [ ] Commit what the last session left uncommitted: D195 (user name for the model processes), D196 (the report model leaves memory before a
+0. [x] Commit what the last session left uncommitted: D195 (user name for the model processes), D196 (the report model leaves memory before a
    3D study), their tests, and 49 redrawn screenshots.
-1. [ ] **Checker rules.** `cgvm/thresholds.py` (the two values), `cgvm/mask_facts.py` (volume and diameters without the atlas; core volume kept
+1. [x] **Checker rules.** (D197 to D199) `cgvm/thresholds.py` (the two values), `cgvm/mask_facts.py` (volume and diameters without the atlas; core volume kept
    beside the measured part), `cgvm/checker.py` (points 1 to 3; short reasons), `reports/interfaces.py` (why a place cannot be checked).
    `ml/evaluation/cgvm/eval_cgvm.py` keeps the old values as its "defaults", so its results stay reproducible.
-2. [ ] **Switch.** `reports/registry.py`: `DEFAULT_CHECKER = "cgvm-1"`. `worker/report_job.py`: mask decrypted in memory only, passed with the
+2. [x] **Switch.** `reports/registry.py`: `DEFAULT_CHECKER = "cgvm-1"`. `worker/report_job.py`: mask decrypted in memory only, passed with the
    reason. 2D: side and region "Cannot verify", "A single 2D image has no known orientation"; no volume on 2D; the 2D mask is never opened.
    No claims, no tumor, unreadable mask: a finished report, never a crash.
 3. [ ] **Raw draft.** `reports/contract.py`, `llm_writer.py`, `build.py`: inside the encrypted report file, optional so older reports still open:

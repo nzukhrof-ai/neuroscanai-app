@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import importlib.util
 import io
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -18,7 +19,7 @@ import pytest
 
 from app.cgvm.checker import CgvmReportChecker
 from app.cgvm.mask_facts import Scheme, mask_facts, restatus
-from app.cgvm.thresholds import THRESHOLDS
+from app.cgvm.thresholds import THRESHOLDS, Thresholds
 from app.inference.contract import Hemisphere
 from app.models import InputType
 from app.reports.claims import extract
@@ -183,7 +184,16 @@ def test_the_bundle_holds_the_modules_and_a_matching_stub() -> None:
 
 def test_thresholds_replace_only_grid_values() -> None:
     t = ev.thresholds_for({"side_min_fraction": 0.8})
-    assert dataclasses.replace(THRESHOLDS, side_min_fraction=0.8) == t
+    assert dataclasses.replace(Thresholds(), side_min_fraction=0.8) == t
+
+
+def test_the_app_runs_the_setting_that_was_evaluated() -> None:  # D197
+    chosen = json.loads(
+        (Path(str(ev.__file__)).parent / "results" / "chosen_setting.json").read_text(
+            encoding="utf-8"
+        )
+    )["setting"]
+    assert ev.thresholds_for(chosen) == THRESHOLDS
 
 
 @pytest.mark.parametrize("kind", ["wrong_size_up", "wrong_size_down"])

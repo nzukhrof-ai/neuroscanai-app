@@ -45,6 +45,9 @@ class MaskFile:
     path: Path
     read: Callable[[], bytes]
     labels: str = "binary"
+    # The 3D study had no usable T2: the outline may be in the wrong place, so no side or region is
+    # checked against it (D184).
+    t2_unusable: bool = False
 
 
 class ReportChecker(ABC):
@@ -53,4 +56,4 @@ class ReportChecker(ABC):
 
     @abstractmethod
     def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
-        """One check per sentence, in order. `mask` is None exactly when no tumor was found."""
+        """One check per sentence, in order. `mask` is None when no outline is stored."""

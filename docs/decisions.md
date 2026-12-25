@@ -2595,3 +2595,28 @@ D183 are shown, and the texts of D171, D177 and D192).
 - Before each 3D study the worker asks Ollama to unload the report model (`keep_alive` 0). The next report loads it again, which takes about
   half a minute. If Ollama does not answer, the study goes on.
 - The worker does one job at a time, so a report and a study never need the memory together.
+
+## Phase 3: the real report checker switched on (2026-12-25)
+
+**D197. `cgvm-1` checks every new report, with the setting that was evaluated** (owner's go, 2026-12-25; ends the mock of D143).
+- `DEFAULT_CHECKER` is `cgvm-1`. The worker gives it the stored outline, decrypted in memory only, with its labels (D178).
+- `THRESHOLDS` is now the chosen setting of D148: volume within 10% or 1.0 mL (was 2.0), a region not involved from 3 mm (was 5). The published
+  result (863 of 893 mistakes caught, 2 of 639 correct sentences flagged, D149) belongs to this setting. A test compares it with
+  `chosen_setting.json`. The class `Thresholds` keeps the starting values, and the evaluation script uses those as its "defaults", so its
+  tables can be made again.
+- The facts card is not affected: neither value decides its side, its regions or its volume.
+- Reports checked by the mock before this keep their result and are not checked again (D203).
+
+**D198. A volume is compared with the tumor core, however small** (owner's decision; changes D140 for volume claims only).
+- The facts card and the report state the core volume (D178). With a core under 1 mL the checker measured the whole tumor instead, so a correct
+  "0.8 ml" was contradicted by 12.5 mL. Now a volume claim is held to the core; side, region, size and midline keep the 1 mL fallback. A
+  mask without any core voxel is held to the whole tumor.
+- This differs from "exactly as evaluated", for a case the evaluation did not contain: its smallest core was 1.39 mL.
+
+**D199. What is still checked when the place cannot be** (changes D144 rule 6).
+- Outline not on the SRI24 grid: volume and size are measured on its own grid; side, region and midline crossing cannot be verified. Tilted axes: no
+  axial diameter either, so a size can only be contradicted (as D144 rule 5).
+- No usable T2 (D184): side, region and midline crossing cannot be verified, even if an older facts card names a side; volume and size are checked.
+  They match the outline, which may itself be wrong.
+- A 2D image: "A single 2D image has no known orientation."; a volume or size: "cannot be measured on a single 2D image". The 2D outline is never opened.
+- An unreadable, empty or missing outline: every claim cannot be verified, and the report is still finished.

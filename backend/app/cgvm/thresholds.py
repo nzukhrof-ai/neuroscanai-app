@@ -1,4 +1,7 @@
-"""Every number the mask facts rules use, in one place (D140). Starting values, owner's decision.
+"""Every number the mask facts rules use, in one place (D140).
+
+The class holds the starting values. THRESHOLDS, at the end, is what the app uses: the setting
+chosen by the tuning run and evaluated on 100 unseen cases (D148, D149; switched on in D197).
 
 "At least" compares with >=, "under" with <. Fractions are shares of the tumor part that is measured
 (the tumor core, or the whole tumor when the core is under core_min_ml or the mask has no core).
@@ -55,4 +58,4 @@ class Thresholds:
             raise ValueError("distance_search_mm must be above the distance thresholds")
 
 
-THRESHOLDS = Thresholds()
+THRESHOLDS = Thresholds(volume_claim_tolerance_ml=1.0, not_involved_min_distance_mm=3.0)

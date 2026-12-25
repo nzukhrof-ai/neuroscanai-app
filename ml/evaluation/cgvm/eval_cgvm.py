@@ -46,13 +46,16 @@ from app.cgvm.atlas import REGION_CODES, Atlas, Side, label_value, load_atlas
 from app.cgvm.checker import CgvmReportChecker
 from app.cgvm.mask_facts import MaskFacts, Scheme, mask_facts, restatus
 from app.cgvm.orientation import has_orientation, to_ras
-from app.cgvm.thresholds import THRESHOLDS, Thresholds
+from app.cgvm.thresholds import Thresholds
 from app.inference.contract import FactsCard, Hemisphere, Region, TumorLabel, TumorType
 from app.models import InputType
 from app.reports.contract import Report, SentenceCheck, SentenceStatus
 from app.reports.interfaces import MaskFile
 
 SEED = 20261220
+# The starting values. The app moved to the chosen setting (D197); "defaults" stays the old one
+# here, so a run gives the same tables as D148 and D149.
+DEFAULTS = Thresholds()
 TUNE_CASES = 20
 TEST_CASES = 100
 MAX_FALSE_FLAG_RATE = 0.05  # D147
@@ -399,11 +402,11 @@ def build_items(
 
 
 def thresholds_for(setting: dict[str, float]) -> Thresholds:
-    return dataclasses.replace(THRESHOLDS, **setting)
+    return dataclasses.replace(DEFAULTS, **setting)
 
 
 def default_setting() -> dict[str, float]:
-    return {name: float(getattr(THRESHOLDS, name)) for name in GRID}
+    return {name: float(getattr(DEFAULTS, name)) for name in GRID}
 
 
 def grid_settings() -> list[dict[str, float]]:

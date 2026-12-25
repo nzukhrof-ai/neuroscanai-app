@@ -5,13 +5,13 @@ extractor finds (app/reports/claims.py) against those facts. No LLM, no randomne
 and mask always give the same statuses. Each claim keeps the numbers it was judged on
 (`ClaimEvidence`), so a Verification page can show them later.
 
-Same interface as the mock checker; the app still uses the mock (registry.DEFAULT_CHECKER).
+Same interface as the mock checker. Every new report is checked by this one (D197).
 """
 
 from __future__ import annotations
 
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import nibabel as nib
@@ -29,7 +29,9 @@ from app.cgvm.mask_facts import (
     RegionFacts,
     Scheme,
     SideFacts,
+    TumorPart,
     mask_facts,
+    outline_facts,
 )
 from app.cgvm.orientation import Affine, has_orientation
 from app.cgvm.thresholds import THRESHOLDS, Thresholds
@@ -62,11 +64,16 @@ _WORST_FIRST = (CONTRADICTED, CANNOT, VERIFIED)
 MAX_MASK_BYTES = 256 * 1024 * 1024
 
 NO_MASK = "No tumor outline is stored, so there is nothing to compare this sentence with."
-IMAGE_2D = "A side, region, size or volume cannot be verified on one 2D image."
+IMAGE_2D = "A single 2D image has no known orientation."
+IMAGE_2D_MEASURE = "A volume or size cannot be measured on a single 2D image."
 UNREADABLE = "The tumor outline could not be read, so this sentence cannot be checked."
 NOT_ON_ATLAS = (
     "The tumor outline is not in the atlas space (SRI24), so it cannot be measured against "
     "brain regions."
+)
+NO_T2 = (
+    "The scan has no usable T2, so the tumor outline may be in the wrong place and no side or "
+    "region is checked against it."
 )
 NO_ORIENTATION = (
     "The scan does not record its orientation, so side, region and midline crossing cannot be "
@@ -318,17 +325,20 @@ def _judge_side(claim: Claim, side: Hemisphere, facts: MaskFacts, t: Thresholds)
 
 
 def _judge_volume(claim: Claim, facts: MaskFacts, t: Thresholds) -> Judged:
+    """Against the volume the report states: the core, however small (D198)."""
+    measured = facts.stated_volume_ml
+    if facts.core_volume_ml is not None and facts.part is TumorPart.WHOLE_TUMOR:
+        # The evidence must name the part that this number belongs to.
+        facts = replace(facts, part=TumorPart.TUMOR_CORE, part_note=None)
     if claim.polarity is Polarity.NEGATED or claim.value_ml is None:
-        return Judged(CANNOT, _evidence(facts, NEGATED_MEASURE, measured_ml=facts.volume_ml))
-    allowed = max(t.volume_claim_tolerance_fraction * facts.volume_ml, t.volume_claim_tolerance_ml)
-    low, high = max(0.0, facts.volume_ml - allowed), facts.volume_ml + allowed
+        return Judged(CANNOT, _evidence(facts, NEGATED_MEASURE, measured_ml=measured))
+    allowed = max(t.volume_claim_tolerance_fraction * measured, t.volume_claim_tolerance_ml)
+    low, high = max(0.0, measured - allowed), measured + allowed
     close = low - 1e-9 <= claim.value_ml <= high + 1e-9
-    note = f"The tumor outline measures {_ml(facts.volume_ml)}; accepted {_ml(low)} to {_ml(high)}."
+    note = f"The tumor outline measures {_ml(measured)}; accepted {_ml(low)} to {_ml(high)}."
     return Judged(
         VERIFIED if close else CONTRADICTED,
-        _evidence(
-            facts, note, measured_ml=facts.volume_ml, accepted_min_ml=low, accepted_max_ml=high
-        ),
+        _evidence(facts, note, measured_ml=measured, accepted_min_ml=low, accepted_max_ml=high),
     )
 
 
@@ -346,8 +356,8 @@ def _judge_size(claim: Claim, facts: MaskFacts, t: Thresholds) -> Judged:
         # Rule 5 (D144): no slice is longer than the 3D diameter; no lower bound without axial.
         above = claim.max_diameter_mm > high + 1e-9
         note = (
-            f"Largest 3D diameter: {_mm(three_d)}; no axial diameter, because the scan does not "
-            f"record its orientation; at most {_mm(high)} can be right."
+            f"Largest 3D diameter: {_mm(three_d)}; no axial diameter, because the slice direction "
+            f"is not known; at most {_mm(high)} can be right."
         )
         return Judged(
             CONTRADICTED if above else CANNOT,
@@ -388,14 +398,20 @@ def _judge_crossing(claim: Claim, facts: MaskFacts) -> Judged:
     )
 
 
-def judge(claim: Claim, facts: MaskFacts, t: Thresholds = THRESHOLDS) -> Judged:
+def judge(
+    claim: Claim, facts: MaskFacts, t: Thresholds = THRESHOLDS, *, t2_unusable: bool = False
+) -> Judged:
     """One claim against the mask facts. Hedged claims are judged like definite ones (D133)."""
     if claim.type is ClaimType.VOLUME:
         return _judge_volume(claim, facts, t)
     if claim.type is ClaimType.SIZE:
         return _judge_size(claim, facts, t)
+    if t2_unusable:
+        return Judged(CANNOT, _evidence(facts, NO_T2))
     if not facts.orientation_known:
         return Judged(CANNOT, _evidence(facts, NO_ORIENTATION))
+    if not facts.on_atlas:
+        return Judged(CANNOT, _evidence(facts, NOT_ON_ATLAS))
     if claim.type is ClaimType.MIDLINE_CROSSING:
         return _judge_crossing(claim, facts)
     if claim.region is not None:
@@ -403,6 +419,13 @@ def judge(claim: Claim, facts: MaskFacts, t: Thresholds = THRESHOLDS) -> Judged:
     if claim.side is not None:
         return _judge_side(claim, claim.side, facts, t)
     raise ValueError("a location claim names a side or a region")
+
+
+def _unmeasured(claim: Claim, reason: str) -> str:
+    """On a 2D image a volume or size fails for another reason than a side."""
+    if reason == IMAGE_2D and claim.type in (ClaimType.VOLUME, ClaimType.SIZE):
+        return IMAGE_2D_MEASURE
+    return reason
 
 
 def _fit(texts: list[str]) -> str:
@@ -431,21 +454,24 @@ class CgvmReportChecker(ReportChecker):
         self._scheme = scheme
 
     def measure(self, mask: MaskFile) -> MaskFacts:
-        """Rule 6 (D144): raises ValueError (MaskReadError, GridError, EmptyMaskError or a label
-        outside the scheme) when the mask cannot be measured."""
+        """Raises ValueError (MaskReadError, EmptyMaskError or a label outside the scheme) when the
+        mask cannot be measured. Off the atlas grid: volume and diameters only (D199)."""
         voxels, affine, known = read_mask(mask.read())
         # Masks of 0 and 1 (D72): the whole tumor is measured (D145), or the scheme the checker
         # was made with (the evaluation's ground truth). The real 3D models' masks hold tumor core
         # and edema: the core is measured, as for the facts card (D178).
         scheme = self._scheme if mask.labels == "binary" else Scheme(mask.labels)
-        return mask_facts(
-            voxels,
-            affine,
-            scheme,
-            orientation_known=known,
-            atlas=self._atlas if self._atlas is not None or not known else load_atlas(),
-            thresholds=self._t,
-        )
+        try:
+            return mask_facts(
+                voxels,
+                affine,
+                scheme,
+                orientation_known=known,
+                atlas=self._atlas if self._atlas is not None or not known else load_atlas(),
+                thresholds=self._t,
+            )
+        except GridError:
+            return outline_facts(voxels, affine, scheme, thresholds=self._t)
 
     def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
         reason: str | None = None
@@ -461,35 +487,47 @@ class CgvmReportChecker(ReportChecker):
                 measured = self.measure(mask)
             except MaskReadError:
                 reason = UNREADABLE
-            except GridError:
-                reason = NOT_ON_ATLAS
             except EmptyMaskError:
                 reason = NO_MASK
             except ValueError:
                 reason = UNREADABLE
-        return self._checks(report, measured, reason)
+        t2_unusable = mask is not None and mask.t2_unusable
+        return self._checks(report, measured, reason, t2_unusable)
 
     def check_measured(self, report: Report, measured: MaskFacts) -> Checks:
         """Check a report against facts already measured (the evaluation measures each case once
         and judges it under several threshold settings, D146)."""
         return self._checks(report, measured, None)
 
-    def _checks(self, report: Report, measured: MaskFacts | None, reason: str | None) -> Checks:
-        return Checks(
-            findings=[self._check(s, measured, reason) for s in report.findings],
-            impression=[self._check(s, measured, reason) for s in report.impression],
-        )
+    def _checks(
+        self,
+        report: Report,
+        measured: MaskFacts | None,
+        reason: str | None,
+        t2_unusable: bool = False,
+    ) -> Checks:
+        def checked(sentences: list[str]) -> list[SentenceCheck]:
+            return [self._check(s, measured, reason, t2_unusable) for s in sentences]
+
+        return Checks(findings=checked(report.findings), impression=checked(report.impression))
 
     def _check(
-        self, sentence: str, measured: MaskFacts | None, reason: str | None
+        self,
+        sentence: str,
+        measured: MaskFacts | None,
+        reason: str | None,
+        t2_unusable: bool,
     ) -> SentenceCheck:
         found = claims.extract(sentence)
         if not found:
             return SentenceCheck(status=SentenceStatus.NO_LOCATION_CLAIM, evidence=NO_CLAIM)
         if measured is None:
-            judged = [Judged(CANNOT, ClaimEvidence(note=reason or NO_MASK)) for _ in found]
+            judged = [
+                Judged(CANNOT, ClaimEvidence(note=_unmeasured(claim, reason or NO_MASK)))
+                for claim in found
+            ]
         else:
-            judged = [judge(claim, measured, self._t) for claim in found]
+            judged = [judge(claim, measured, self._t, t2_unusable=t2_unusable) for claim in found]
         status = next(s for s in _WORST_FIRST if any(j.status is s for j in judged))
         if status is CONTRADICTED:
             texts = [j.text for j in judged if j.status is status]

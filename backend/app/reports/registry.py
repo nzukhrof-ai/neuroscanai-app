@@ -21,8 +21,8 @@ CHECKERS: dict[str, type[ReportChecker]] = {
     CgvmReportChecker.name: CgvmReportChecker,
 }
 # The writer comes from the REPORT_WRITER setting (default: the local-model writer, D163 B5).
-# Still the mock: the real checker (D143) is switched on in a later step.
-DEFAULT_CHECKER = MockReportChecker.name
+# The real checker (D143), since D197. Reports checked by the mock before that keep their result.
+DEFAULT_CHECKER = CgvmReportChecker.name
 
 
 class LocalModel(Protocol):

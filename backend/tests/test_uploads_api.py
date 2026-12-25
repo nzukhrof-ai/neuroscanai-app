@@ -549,7 +549,7 @@ def test_status_returns_the_whole_facts_card_from_the_worker(
     assert [c["label"] for c in analyzer["classes"]] == ["glioma", "meningioma", "pituitary"]
     assert "0.973" not in json.dumps(body) and "presence" not in json.dumps(body)
     assert (body["refusal"], body["uncertain_reason"]) == (None, None)
-    assert body["test_banner"] == "Test version — report checking is simulated"
+    assert body["test_banner"] is None  # a new report is checked by the real checker (D197)
 
     blank = client.post("/scans", content=synthetic.png(blank=True), headers=OCTET).json()
     refusing = FakeTwoD(finding=Finding(is_brain_mri=False), gate_probability=0.08)

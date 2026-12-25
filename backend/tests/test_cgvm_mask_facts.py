@@ -197,9 +197,9 @@ def test_not_involved_at_exactly_five_mm() -> None:
     assert parietal.overall.status is Involvement.NOT_INVOLVED
 
 
-def test_four_mm_away_is_uncertain() -> None:
-    parietal = region(facts(box(empty(), (5, 14), (33, 42), (10, 19))), Region.PARIETAL_LOBE).left
-    assert parietal.distance_mm == 4.0 and parietal.status is Involvement.UNCERTAIN
+def test_two_mm_away_is_uncertain() -> None:
+    parietal = region(facts(box(empty(), (5, 14), (31, 40), (10, 19))), Region.PARIETAL_LOBE).left
+    assert parietal.distance_mm == 2.0 and parietal.status is Involvement.UNCERTAIN
 
 
 def test_a_small_island_does_not_pull_the_tumor_into_a_region() -> None:
