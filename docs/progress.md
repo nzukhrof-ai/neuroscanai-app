@@ -1252,6 +1252,21 @@ Before using it: `uv run alembic upgrade head` (0011 and 0012), then restart the
 
 Numbers for the thesis: `uv run python -m app.cli review-stats`.
 
+## Phase 3 - 3D tumor model (Block D, 2026-12-25)
+
+Built on branch `phase3-3d-model`, no pull request yet. Decision D217.
+
+1. [x] **Surfaces in the worker**: `app/services/mesh.py`, migration 0013, encrypted, `GET /scans/{id}/mesh`, `build-meshes` for older scans.
+2. [x] **3D view** beside the slices for 3D results with a tumor: turn, zoom, reset, keyboard, letters, legend, head or brain outline (off at first).
+3. [ ] **On Ayesha's laptop** (needs real scans; the demo bundle has 6 real 3D cases):
+   - `uv run alembic upgrade head`, then `uv run python -m app.cli build-meshes`; note the size and time of each case.
+   - The tumor is on the same side in the 3D view and in the axial slices, for each case.
+   - "Show brain outline" looks like a brain, without holes or loose pieces; the core shows through the edema.
+   - Turning is smooth; a small tumor and one with several pieces look right.
+   - One case analysed from the start gets its 3D view without `build-meshes`.
+
+Before using it: `uv sync`, `uv run alembic upgrade head` (0013), `npm ci`, then restart the API, the worker and the frontend.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -1331,7 +1346,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   - Model card on the Benchmarks page: what each model was trained on, what it is for, what it cannot do, its figures.
   - Benchmark results back on the Benchmarks page (D130): the Phase 1 results, kept outside the repo until then, as
     `docs/benchmarks/phase1_offline_results.json` with the models the app now runs; the file check (D128) is ready.
-  - Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
+  - (The 3D tumor model: done in Block D, D217.) Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
     multi-label 3D model (BraTS) and add fields to the facts card, so the facts card contract changes with them.
   - Related work, to be cited (not copied): github.com/atleekumaar/neuroscan-ai (MIT licence), a public project with
     similar features. Any code taken from it keeps its MIT notice.

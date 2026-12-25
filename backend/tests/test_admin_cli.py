@@ -1,6 +1,7 @@
 """Owner's command-line tools: set-role and reset-2fa."""
 
 from contextlib import nullcontext
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.core.crypto import FieldCipher
 from app.core.time import utcnow
 from app.models import RecoveryCode, RefreshToken, User, UserRole
 from app.services import sessions
+from app.services.storage import FileStore
 from app.services.two_factor import secret_context
 from tests.conftest import Outbox
 from tests.helpers import add_user, audit_events
@@ -38,6 +40,7 @@ def cli(db: Session, outbox: Outbox, *argv: str) -> tuple[int, list[str]]:
         session_factory=lambda: nullcontext(db),
         mailer=outbox,
         origin=ORIGIN,
+        store=FileStore(Path("unused"), bytes(32)),  # these commands touch no files
         out=printed.append,
     )
     return status, printed

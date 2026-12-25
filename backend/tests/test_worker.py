@@ -444,6 +444,8 @@ def test_a_tumor_stores_image_mask_and_facts_card(
     assert scan.study_match_checked is False
     assert store.read_all(mask, max_bytes=1000) == MASK_BYTES  # encrypted at rest, own key
     assert store.path_for(mask.id).read_bytes().find(MASK_BYTES) == -1
+    # These bytes are no NIfTI, so there is no 3D model; the scan is done all the same (D217).
+    assert _files(db, scan, FileKind.MESH) == []
     assert _card(db, scan) == {
         "input_type": "3d_volume",
         "is_brain_mri": True,
@@ -1124,6 +1126,8 @@ def test_a_real_3d_study_is_analysed_by_the_3d_models(
         1: 4,
         2: 3,
     }
+    [mesh] = _files(db, scan, FileKind.MESH)  # made with the result (D217)
+    assert gzip.decompress(store.read_all(mesh, max_bytes=10**7))[:4] == b"NSM1"
 
 
 def _study_without_t2(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:

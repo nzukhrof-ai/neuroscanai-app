@@ -3,6 +3,7 @@
 import gzip
 import io
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 import nibabel as nib
@@ -14,7 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.scans import FILE_UNREADABLE, NO_IMAGE, NO_MASK, NO_T2, SCAN_NOT_FOUND
+from app.api.scans import FILE_UNREADABLE, NO_IMAGE, NO_MASK, NO_MESH, NO_T2, SCAN_NOT_FOUND
+from app.cli import run as run_cli
 from app.core import permissions
 from app.core.crypto import DecryptionError
 from app.core.file_crypto import CHUNK_BYTES
@@ -38,9 +40,10 @@ from app.models import (
 )
 from app.services import scans as scan_service
 from app.services.storage import FileStore
+from app.worker.parsing.volume import nifti_gz
 from app.worker.process import process_scan
 from tests import synthetic
-from tests.conftest import ApiFactory
+from tests.conftest import ApiFactory, Outbox
 from tests.fake_two_d import FakeTwoD
 from tests.helpers import NO_3D, PASSWORD, add_user, audit_events, upload_study
 
@@ -235,7 +238,7 @@ def test_a_2d_tumor_from_the_real_worker_has_an_image_and_its_outline(
 # ---------------------------------------------------------------- who may fetch
 
 
-@pytest.mark.parametrize("name", ["image", "image/t2", "mask"])
+@pytest.mark.parametrize("name", ["image", "image/t2", "mask", "mesh"])
 def test_another_users_file_looks_exactly_like_a_missing_one(
     client: TestClient, db: Session, store: FileStore, name: str
 ) -> None:
@@ -248,7 +251,7 @@ def test_another_users_file_looks_exactly_like_a_missing_one(
     assert views(db) == []
 
 
-@pytest.mark.parametrize("name", ["image", "image/t2", "mask"])
+@pytest.mark.parametrize("name", ["image", "image/t2", "mask", "mesh"])
 def test_files_need_a_signed_in_user(
     client: TestClient, db: Session, store: FileStore, name: str
 ) -> None:
@@ -290,7 +293,7 @@ def test_an_unfinished_scan_serves_nothing_and_never_the_raw_upload(
         assert response.status_code == 404
         assert response.json() == {"detail": text}
     limiter = RateLimiter(redis)
-    with pytest.raises(ValueError, match="only the cleaned image and the mask"):
+    with pytest.raises(ValueError, match="only the cleaned image, the mask and the 3D model"):
         scan_service.open_own_file(
             db, store, limiter, user=user, scan_id=scan_id, kind=FileKind.QUARANTINE
         )
@@ -409,3 +412,82 @@ def test_the_database_enforces_the_sequence_rules(
     )
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+# ---------------------------------------------------------------- the 3D view's model (D217)
+
+
+def scan_3d(db: Session, store: FileStore, user: User) -> Scan:
+    """A finished 3D scan with a tumor, stored as the worker stores it, but without a model."""
+    labels = np.zeros((20, 20, 20), dtype=np.uint8)
+    labels[5:14, 5:14, 5:14] = 2
+    labels[7:12, 7:12, 7:12] = 1
+    head = np.zeros((20, 20, 20), dtype=np.float32)
+    head[2:18, 2:18, 2:18] = 300
+    scan = Scan(
+        owner_id=user.id,
+        upload_format=UploadFormat.NIFTI_GZ,
+        upload_bytes=1,
+        status=ScanStatus.DONE,
+        input_type=InputType.VOLUME_3D,
+        finished_at=utcnow(),
+    )
+    db.add(scan)
+    db.flush()
+    image, mask = (nifti_gz(data, np.eye(4), orientation_known=True) for data in (head, labels))
+    add_file(db, store, scan, FileKind.IMAGE, image)
+    add_result(db, scan, add_file(db, store, scan, FileKind.MASK, mask))
+    return scan
+
+
+def build_meshes(db: Session, store: FileStore) -> tuple[int, list[str]]:
+    printed: list[str] = []
+    code = run_cli(
+        ["build-meshes"],
+        session_factory=lambda: nullcontext(db),
+        mailer=Outbox(),
+        origin="http://localhost:3000",
+        store=store,
+        out=printed.append,
+    )
+    return code, printed
+
+
+def test_the_model_is_built_once_encrypted_served_and_deleted_with_its_scan(
+    client: TestClient, db: Session, store: FileStore
+) -> None:
+    scan = scan_3d(db, store, sign_in(client, db))
+    missing = client.get(f"/scans/{scan.id}/mesh")
+    assert (missing.status_code, missing.json()) == (404, {"detail": NO_MESH})
+
+    code, printed = build_meshes(db, store)
+    assert (code, printed[-1]) == (0, "3D models built: 1. Not built: 0.")
+    assert build_meshes(db, store) == (0, ["3D models built: 0. Not built: 0."])
+
+    response = client.get(f"/scans/{scan.id}/mesh")
+    assert response.status_code == 200
+    assert gzip.decompress(response.content)[:4] == b"NSM1"
+    assert views(db) == [{"scan_id": str(scan.id), "file": "mesh"}]
+
+    [stored] = db.scalars(select(StoredFile).where(StoredFile.kind == FileKind.MESH))
+    path = store.path_for(stored.id)
+    on_disk = path.read_bytes()
+    assert response.content not in on_disk
+    assert b"NSM1" not in on_disk
+    assert gzip.compress(b"")[:3] not in on_disk[:64]  # not even recognisable as gzip
+
+    assert client.delete(f"/scans/{scan.id}").status_code == 204
+    assert not path.exists()
+    assert db.scalars(select(StoredFile)).all() == []
+
+
+def test_build_meshes_goes_on_after_a_damaged_scan(
+    client: TestClient, db: Session, store: FileStore
+) -> None:
+    user = sign_in(client, db)
+    scan_3d(db, store, user)
+    damage_image(db, store)
+    good = scan_3d(db, store, user)
+    code, printed = build_meshes(db, store)
+    assert (code, printed[-1]) == (1, "3D models built: 1. Not built: 1.")
+    assert client.get(f"/scans/{good.id}/mesh").status_code == 200

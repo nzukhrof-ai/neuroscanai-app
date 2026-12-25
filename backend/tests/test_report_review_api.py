@@ -458,6 +458,7 @@ def test_edits_and_approvals_are_exported_counted_and_deleted(
         session_factory=lambda: nullcontext(db),
         mailer=outbox,
         origin="http://localhost:3000",
+        store=store,
         out=printed.append,
     )
     assert status == 0

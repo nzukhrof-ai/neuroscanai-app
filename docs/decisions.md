@@ -2755,3 +2755,21 @@ D183 are shown, and the texts of D171, D177 and D192).
 
 **D216. The flaky upload test** (2026-12-25). The fake scan was "done" at once, so the results page asked for files the fake did not have; the console-error guard caught
 this only when it was fast enough. The fake scan now stays queued. The guard is unchanged and nothing is retried.
+
+## Phase 3 - 3D tumor model (Block D, 2026-12-25)
+
+**D217. The 3D view: surfaces made in the worker, turned in the browser** (owner's decision, 2026-12-25).
+- `app/services/mesh.py`: marching cubes (scikit-image, already installed through nnunetv2, now listed by us) on the stored mask, in millimetres from the
+  middle of the volume. Stored as the file kind "mesh" (migration 0013), encrypted with its own key like the mask, at most one per scan.
+- It is a picture, not a measurement. The legend shows the measured volumes; nothing is computed from the surfaces.
+- Smoothing alone shrank a 0.1 ml ball by 23 to 42%, so the surface is laid where it encloses the volume of the mask's voxels (tested within 5% on balls).
+- At most 2 MB before gzip. No separate decimation package: the grid is made coarser until the surfaces fit.
+- "Edema" is the surface of the whole tumor, see-through, with the core drawn over it in its full colour. The bare edema would have a second surface exactly on the core's.
+- Opens **from the feet** with the front at the top, like the axial slices: the patient's left on the right of the screen. The request said "from above", but from
+  above left and right would be swapped compared with the slices. Without a recorded orientation there are no letters (D104).
+- **Outline**: no brain mask is stored, so it is the outer surface of what is bright in the T1C. "Show brain outline" only for a scan on the brain atlas grid
+  (240 x 240 x 155 at 1 mm, orientation recorded); otherwise "Show head outline", because it can be the scalp. Off at first, so that the tumor is seen first.
+  Known limit: the grid is checked, not the skull. A scan on that grid that still has its skull would be named "brain".
+- A scan whose surfaces cannot be made is still done; only the 3D view is missing. Scans from before this: `python -m app.cli build-meshes`.
+- **Export**: the surfaces are not in it. The README in the zip says they can be made again from `outline.nii.gz` and `image.nii.gz`, which are.
+- Browser: three.js 0.187.0 from npm (0.188.0 was 4 days old, D10), bundled and loaded only when the view is opened. The CSP is unchanged.
