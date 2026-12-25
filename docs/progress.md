@@ -1148,7 +1148,7 @@ Tests in CI use small made-up masks: tumor on one side, both sides, midline, wro
 
 ## Phase 3 - realistic report layout, patient details kept apart from the AI (Block B, plan of 2026-12-25)
 
-Branch `phase3-report-b`, from `main` at `4706f9e` (PR #28 merged). Decisions from D205. **State: "go" on 2026-12-25, all four suggested answers accepted.**
+Branch `phase3-report-b`, from `main` at `4706f9e` (PR #28 merged). Decisions from D205. **State: "go" on 2026-12-25, all four suggested answers accepted. All 7 steps done; not merged.**
 
 In simple words: the report gets the sections of a real radiology report. The clinician can add who the patient is. Those details are kept
 in their own encrypted table, no AI step ever gets them, and they are put into the report only when it is shown or downloaded.
@@ -1222,7 +1222,7 @@ The note about the green mark stays under Impression. Background and sources are
    model inputs, the language model's request, the raw draft, the stored report or the logs, and the worker never queries `patient_details`.
 6. [x] **Form and pre-fill.** New `patient-fields.tsx`, `lib/upload/dicom-tags.ts` (reads only the tags needed), `upload-form.tsx`, `study-upload.tsx`,
    the edit dialog on the report page, the History column, the privacy notice. Tests with made-up DICOM files ("Test Patient 001").
-7. [ ] **Documents and full check.** SECURITY.md, `docs/decisions.md`, `CLAUDE.md` (one line), two light screenshots (report page, first PDF page), all suites, push.
+7. [x] **Documents and full check.** SECURITY.md, `docs/decisions.md`, `CLAUDE.md` (one line), two light screenshots (report page, first PDF page), all suites, push.
    No pull request, no merge. No real model or language model runs on this laptop.
 
 ### Questions for the owner (the plan uses the suggested answer unless told otherwise)

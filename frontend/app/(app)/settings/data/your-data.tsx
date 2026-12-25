@@ -14,12 +14,13 @@ const INSIDE = [
   "Your account details and sessions.",
   "Your own entries of the security log: sign-ins, password and two-factor changes. Failed sign-ins are listed without their network address, which may be somebody else's.",
   "Each scan as it is stored: the image without patient details, the tumor outline and the result.",
-  "Each report, as a PDF and as data.",
+  "The patient details you entered, in a file of their own. They identify a person, so keep the download safe.",
+  "Each report, as a PDF and as data, with those patient details at its top.",
 ];
 
 const DELETED = [
   "Your account, with your sign-in, sessions and a linked Google account.",
-  "Every scan, result and report, with the keys that make the stored files readable.",
+  "Every scan, result and report, and the patient details you entered, with the keys that make the stored files readable.",
 ];
 
 function Points({ items }: { items: string[] }) {

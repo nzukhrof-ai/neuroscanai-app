@@ -74,7 +74,7 @@ export function HistoryList() {
   const router = useRouter();
   const filters = filtersFrom(useSearchParams());
   const filtered = filterQuery(filters) !== "";
-  const list = useScanList(client, filters, PAGE_SIZE);
+  const list = useScanList(client, filters, PAGE_SIZE, true);
   const [toDelete, setToDelete] = useState<ScanListItem | null>(null);
   const [deleted, setDeleted] = useState(false);
 

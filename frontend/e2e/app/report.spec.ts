@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
-import { olderReport, report2d, reportOf } from "../support/synthetic-report";
+import { olderReport, report2d, reportOf, TEST_DETAILS } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The report page. These tests run three times: Chromium, Firefox, and a phone with a touch screen
@@ -142,4 +142,22 @@ test("the report fits the window, and the PDF button can be reached with the key
   await page.keyboard.press("Enter");
   await saving;
   expect(api.count(PDF_CALL)).toBe(1);
+});
+
+test("the patient details are in the header and can be changed there (D207)", async ({ page, api }) => {
+  api.report = reportOf();
+  api.patient = TEST_DETAILS;
+  await page.goto(PAGE);
+  await expect(article(page)).toContainText("Test Patient 001");
+  await expect(article(page)).toContainText("Made-up headache for three weeks.");
+  await page.getByRole("button", { name: "Edit patient details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit patient details" });
+  await expect(dialog.getByLabel("Patient name")).toHaveValue("Test Patient 001");
+  await dialog.getByLabel("Patient name").fill("Test Patient 002");
+  await dialog.getByLabel("Referring doctor").fill("");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(article(page)).toContainText("Test Patient 002");
+  expect(api.patient).toEqual({ ...TEST_DETAILS, name: "Test Patient 002", referring_doctor: null });
+  expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(0); // the report is not written again
 });

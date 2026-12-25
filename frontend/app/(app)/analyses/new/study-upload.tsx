@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, type ChangeEvent } from "react";
 
 import { LeaveWarning } from "@/components/leave-warning";
@@ -15,6 +14,7 @@ import { useStudyUpload, type Sequence, type Slot, type StudyRun } from "@/lib/u
 import type { Zipper } from "@/lib/upload/zip-in-background";
 
 import { Chosen, DropZone } from "./drop-zone";
+import type { UploadParts } from "./upload-form";
 
 const NAMES: Record<Sequence, { short: string; title: string }> = {
   t1c: { short: "T1C", title: "T1C (T1 with contrast)" },
@@ -126,14 +126,23 @@ function CaseFolder({ busy, onFiles }: { busy: boolean; onFiles: (files: readonl
 }
 
 /** A 3D study: the T1C and the T2 of one examination, sent one after the other (D177). */
-export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy: boolean) => void }) {
+export function StudyUpload({
+  zipper,
+  details,
+  canSend,
+  onBusy,
+  onFile,
+  onUploaded,
+}: UploadParts & { zipper?: Zipper }) {
   const { client } = useSession();
   const { slots, run, waitingId, choose, pick, chooseCase, send, cancel, clear } = useStudyUpload(client, zipper);
-  const router = useRouter();
 
   const busy = run.step === "preparing" || run.step === "sending" || run.step === "finishing";
   const ready = slots.t1c.selection !== null && slots.t2.selection !== null;
   useEffect(() => onBusy(busy), [busy, onBusy]);
+  // The T1C says who the patient is; the server checks that the T2 belongs to the same one.
+  const t1c = slots.t1c.selection;
+  useEffect(() => onFile(t1c), [t1c, onFile]);
 
   // A folder dropped beside the boxes is a case folder. A drop on a box is for
   // that box alone. Single files beside the boxes are ignored, because nothing says which box they are for.
@@ -155,8 +164,8 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
   useEffect(() => {
     if (!scanId || opened.current === scanId) return; // once, also if the page renders again
     opened.current = scanId;
-    router.push(`/analyses/${scanId}`);
-  }, [scanId, router]);
+    onUploaded(scanId);
+  }, [scanId, onUploaded]);
 
   const idle = run.step === "idle" ? run : null;
   const status = stepText(run, idle?.cancelled ?? false);
@@ -169,7 +178,7 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
         <SlotPanel
           which="t1c"
           slot={slots.t1c}
-          busy={busy}
+          busy={blocked}
           onFiles={(files) => void choose("t1c", files)}
           onPick={(file) => void pick("t1c", file)}
           onClear={() => clear("t1c")}
@@ -177,7 +186,7 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
         <SlotPanel
           which="t2"
           slot={slots.t2}
-          busy={busy}
+          busy={blocked}
           onFiles={(files) => void choose("t2", files)}
           onPick={(file) => void pick("t2", file)}
           onClear={() => clear("t2")}
@@ -188,8 +197,10 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
         <li>Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).</li>
         <li>You can drop one case folder: the T1C and T2 files are found by name.</li>
         <li>DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).</li>
-        <li>Files are encrypted on arrival, and patient details are removed before analysis.</li>
+        <li>Files are encrypted on arrival, and patient details are removed from them before analysis.</li>
       </ul>
+
+      {details}
 
       {idle?.problem ? (
         <Alert tone="error">
@@ -206,7 +217,7 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
 
       {!busy && run.step !== "done" ? (
         <div>
-          <Button onClick={() => void send()} disabled={!ready}>
+          <Button onClick={() => (canSend() ? void send() : undefined)} disabled={!ready}>
             {waitingId ? "Upload T2 again" : "Upload study"}
           </Button>
         </div>
@@ -231,12 +242,6 @@ export function StudyUpload({ zipper, onBusy }: { zipper?: Zipper; onBusy: (busy
             </Button>
           </div>
         </div>
-      ) : null}
-
-      {run.step === "done" ? (
-        <p role="status" className="text-13 text-text">
-          Study uploaded. Opening its page.
-        </p>
       ) : null}
 
       {busy ? (

@@ -1,10 +1,11 @@
 "use client";
 
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { PageMessage } from "@/components/page-message";
+import { EditPatientDialog } from "@/components/patient/edit-patient-dialog";
 import { TestBanner } from "@/components/test-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,16 @@ function Waiting({ id, data, problem }: { id: string; data: ScanReport; problem:
   );
 }
 
-function Finished({ client, id, data }: { client: ApiClient; id: string; data: ScanReport }) {
+interface FinishedProps {
+  client: ApiClient;
+  id: string;
+  data: ScanReport;
+  /** The patient details were changed: the report has to be asked for again. */
+  onChanged: () => void;
+}
+
+function Finished({ client, id, data, onChanged }: FinishedProps) {
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -116,6 +126,10 @@ function Finished({ client, id, data }: { client: ApiClient; id: string; data: S
         </div>
         <div className="flex flex-wrap gap-2">
           <BackToResult id={id} />
+          <Button variant="secondary" onClick={() => setEditing(true)}>
+            <Pencil aria-hidden="true" />
+            Edit patient details
+          </Button>
           <Button onClick={() => void download()} loading={busy}>
             {busy ? null : <Download aria-hidden="true" />}
             Download PDF
@@ -129,6 +143,16 @@ function Finished({ client, id, data }: { client: ApiClient; id: string; data: S
         </Alert>
       ) : null}
       <ReportDocument id={id} data={data} />
+      <EditPatientDialog
+        open={editing}
+        client={client}
+        scanId={id}
+        onClose={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false);
+          onChanged();
+        }}
+      />
     </div>
   );
 }
@@ -170,7 +194,7 @@ export function ReportView({ id }: { id: string }) {
   } else if (isRunning(state.value)) {
     content = <Waiting id={id} data={state.value} problem={state.problem} />;
   } else if (state.value.status === "done") {
-    content = <Finished client={client} id={id} data={state.value} />;
+    content = <Finished client={client} id={id} data={state.value} onChanged={retry} />;
   } else {
     const failure = state.value.error ?? "The report could not be written. Try again.";
     content = <Write client={client} id={id} failure={failure} onAccepted={retry} />;

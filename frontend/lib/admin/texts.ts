@@ -7,6 +7,7 @@ export const GROUP_NAMES: Record<EventGroup, string> = {
   account: "Own data",
   scan: "Scans",
   report: "Reports",
+  patient: "Patient details",
   admin: "Administration",
 };
 
@@ -44,6 +45,10 @@ const EVENT_NAMES: Record<string, string> = {
   "report.finished": "Report finished",
   "report.viewed": "Report viewed",
   "report.downloaded": "Report downloaded",
+  "patient.details_added": "Patient details added",
+  "patient.details_viewed": "Patient details viewed",
+  "patient.details_changed": "Patient details changed",
+  "patient.details_deleted": "Patient details deleted",
   "admin.role_changed": "Role changed",
   "admin.2fa_reset": "Two-factor reset",
   "admin.users_viewed": "Accounts viewed",

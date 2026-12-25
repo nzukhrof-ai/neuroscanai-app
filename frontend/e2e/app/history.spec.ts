@@ -62,3 +62,15 @@ test("phone width: the table scrolls inside its box, the page does not", async (
   await expect(page.getByRole("table")).toBeVisible();
   expect(await page.evaluate(tooWide)).toBe(0);
 });
+
+test("the patient ID is in the history and not on the dashboard (D208)", async ({ page, api }) => {
+  await page.goto("/history");
+  await expect(page.getByRole("columnheader", { name: "Patient ID" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "TEST-0030" })).toBeVisible();
+  expect(api.queries[api.calls.indexOf("GET /scans")]).toContain("patient_ids=true");
+  const before = api.calls.length;
+  await page.goto("/");
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByText("Patient ID")).toHaveCount(0);
+  expect(api.queries.slice(before).join()).not.toContain("patient_ids");
+});

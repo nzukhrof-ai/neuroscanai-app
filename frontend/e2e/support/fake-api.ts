@@ -2,10 +2,10 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 
 import type { AdminUser, AuditEntry } from "../../lib/api/admin";
 import type { Evaluations } from "../../lib/api/evaluations";
-import type { AnalyzerInfo, ScanListItem, ScanReport, StudyInfo } from "../../lib/api/scans";
+import type { AnalyzerInfo, PatientDetails, ScanListItem, ScanReport, StudyInfo } from "../../lib/api/scans";
 import { headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
-import { reportOf } from "./synthetic-report";
+import { reportOf, withPatient } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
@@ -28,6 +28,7 @@ export const SECRET = "SYNTHETIC".padEnd(32, "A");
 export const CSRF = "csrf-e2e";
 
 const SIGN_IN_REQUIRED = "Sign in to continue.";
+const PATIENT_FIELDS = ["name", "patient_id", "age", "sex", "referring_doctor", "indication", "exam_date"];
 const CSRF_FAILED = "Missing or invalid security token. Reload the page and try again.";
 const START_AGAIN = "This step has expired. Start again with Sign in with Google.";
 const WRONG_CODE = "The code is incorrect. Check the time on your phone and try again.";
@@ -92,6 +93,7 @@ export function madeUpHistory(count: number): ScanListItem[] {
       result: done ? results[i % results.length]! : null,
       analyzer: done ? { name: "mock-1", mock: true } : null,
       report: done && i % 2 === 0 ? "done" : null,
+      patient_id: i % 4 === 3 ? null : `TEST-${String(count - i).padStart(4, "0")}`,
       created_at: created,
       finished_at: status === "processing" ? null : created,
     };
@@ -192,6 +194,10 @@ export class FakeApi {
   history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
+  /** The patient details of the scan; null: none. */
+  patient: PatientDetails | null = null;
+  /** Set to refuse saving them, as the API does. */
+  refusePatient: { status: number; detail: unknown } | null = null;
   /** What POST /scans/{id}/report leads to: queued, processing, then this. */
   reportToCome: ScanReport = reportOf();
   reportPdf = Buffer.from("%PDF-1.4 synthetic");
@@ -428,8 +434,9 @@ export class FakeApi {
     const after = params.get("after");
     const older = after ? matches.filter((scan) => scan.created_at < after) : matches;
     const scans = older.slice(0, limit);
+    const withIds = params.get("patient_ids") === "true"; // only the History page asks (D208)
     return json(200, {
-      scans,
+      scans: scans.map((scan) => ({ ...scan, patient_id: withIds ? scan.patient_id : null })),
       total: matches.length,
       next: older.length > limit ? scans[scans.length - 1]!.created_at : null,
     });
@@ -535,11 +542,27 @@ export class FakeApi {
         const refused = this.session();
         if (refused) return refused;
         if (!this.report) return json(404, { detail: "There is no report for this scan." });
-        const answer = json(200, this.report);
+        const answer = json(200, withPatient(this.report, this.patient));
         // The worker gets one step further between two questions.
         if (this.report.status === "queued") this.report = { ...this.report, status: "processing" };
         else if (this.report.status === "processing") this.report = this.reportToCome;
         return answer;
+      }
+
+      case `GET /scans/${SCAN_ID}/patient-details`: {
+        const none = Object.fromEntries(PATIENT_FIELDS.map((field) => [field, null]));
+        return this.session() ?? json(200, this.patient ?? none);
+      }
+
+      case `PUT /scans/${SCAN_ID}/patient-details`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, PATIENT_FIELDS);
+        if ("status" in body) return body as Reply;
+        if (this.refusePatient) return json(this.refusePatient.status, { detail: this.refusePatient.detail });
+        const details = body as unknown as PatientDetails;
+        this.patient = Object.values(details).some((value) => value !== null) ? details : null;
+        return json(200, details);
       }
 
       case `POST /scans/${SCAN_ID}/report`: {

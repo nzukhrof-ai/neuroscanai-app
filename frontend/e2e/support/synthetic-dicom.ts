@@ -32,8 +32,35 @@ function uint16(value: number): Buffer {
 /** The T2 belongs to the examination of the T1C: another series and other pixels, the rest the same. */
 type Sequence = "T1C" | "T2";
 
+/** Made-up patient tags for the pre-filled form. Without them: only the fake name and ID. */
+export interface PatientTagValues {
+  name?: string;
+  id?: string;
+  birthDate?: string;
+  sex?: string;
+  age?: string;
+  studyDate?: string;
+  referring?: string;
+  charset?: string;
+}
+export const TEST_PATIENT: PatientTagValues = {
+  name: "001^Test Patient",
+  id: "TEST-0001",
+  birthDate: "19810615",
+  sex: "F",
+  studyDate: "20261220",
+  referring: "Example^^^Dr.",
+};
+
 /** One slice of side x side pixels (2 bytes each), with a gradient so it has contrast. */
-export function dicomSlice(index: number, side = 16, sequence: Sequence = "T1C"): Buffer {
+export function dicomSlice(
+  index: number,
+  side = 16,
+  sequence: Sequence = "T1C",
+  patient: PatientTagValues = {},
+): Buffer {
+  const optional = (group: number, number: number, type: string, value: string | undefined) =>
+    value === undefined ? Buffer.alloc(0) : element(group, number, type, value);
   const t2 = sequence === "T2";
   const instance = `${ROOT_UID}.${t2 ? 8 : 9}${index}`;
   const meta = Buffer.concat([
@@ -57,12 +84,18 @@ export function dicomSlice(index: number, side = 16, sequence: Sequence = "T1C")
     Buffer.from("DICM"),
     element(0x0002, 0x0000, "UL", metaLength),
     meta,
+    optional(0x0008, 0x0005, "CS", patient.charset),
     element(0x0008, 0x0008, "CS", "ORIGINAL\\PRIMARY\\M"),
     element(0x0008, 0x0016, "UI", MR_IMAGE),
     element(0x0008, 0x0018, "UI", instance),
+    optional(0x0008, 0x0020, "DA", patient.studyDate),
     element(0x0008, 0x0060, "CS", "MR"),
-    element(0x0010, 0x0010, "PN", FAKE_NAME),
-    element(0x0010, 0x0020, "LO", "SYNTHETIC-1"),
+    optional(0x0008, 0x0090, "PN", patient.referring),
+    element(0x0010, 0x0010, "PN", patient.name ?? FAKE_NAME),
+    element(0x0010, 0x0020, "LO", patient.id ?? "SYNTHETIC-1"),
+    optional(0x0010, 0x0030, "DA", patient.birthDate),
+    optional(0x0010, 0x0040, "CS", patient.sex),
+    optional(0x0010, 0x1010, "AS", patient.age),
     element(0x0018, 0x0050, "DS", "2"),
     element(0x0020, 0x000d, "UI", `${ROOT_UID}.777`),
     element(0x0020, 0x000e, "UI", `${ROOT_UID}.${t2 ? 556 : 555}`),
@@ -82,17 +115,29 @@ export function dicomSlice(index: number, side = 16, sequence: Sequence = "T1C")
 }
 
 /** A folder like a hospital export: slices in a subfolder, named after the patient, and a note. */
-export function writeSeriesFolder(folder: string, slices: number, side = 16, sequence: Sequence = "T1C"): string {
+export function writeSeriesFolder(
+  folder: string,
+  slices: number,
+  side = 16,
+  sequence: Sequence = "T1C",
+  patient?: PatientTagValues,
+): string {
   const images = path.join(folder, "SYNTHETIC PATIENT", "SE0001");
   mkdirSync(images, { recursive: true });
-  for (let i = 0; i < slices; i += 1) writeFileSync(path.join(images, `SYNTHETIC_IM${i}`), dicomSlice(i, side, sequence));
+  for (let i = 0; i < slices; i += 1) writeFileSync(path.join(images, `SYNTHETIC_IM${i}`), dicomSlice(i, side, sequence, patient));
   writeFileSync(path.join(folder, "README.TXT"), "Viewer instructions");
   return folder;
 }
 
 /** The folder of one examination, for "Choose case folder": a T1C and a T2 series, each in its own folder. */
-export function writeCaseFolder(folder: string, slices: number, side = 16, t2Slices = slices): string {
-  writeSeriesFolder(path.join(folder, "T1C"), slices, side);
-  writeSeriesFolder(path.join(folder, "T2"), t2Slices, side, "T2");
+export function writeCaseFolder(
+  folder: string,
+  slices: number,
+  side = 16,
+  t2Slices = slices,
+  patient?: PatientTagValues,
+): string {
+  writeSeriesFolder(path.join(folder, "T1C"), slices, side, "T1C", patient);
+  writeSeriesFolder(path.join(folder, "T2"), t2Slices, side, "T2", patient);
   return folder;
 }

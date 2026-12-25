@@ -244,6 +244,26 @@ export interface ScanReport {
 }
 
 /** One row of GET /scans. */
+/**
+ * Who the patient is, for the header of the report (D207). Every field is optional. Kept apart from
+ * the scan and encrypted; no AI step gets it.
+ */
+export interface PatientDetails {
+  name: string | null;
+  patient_id: string | null;
+  /** Whole years. */
+  age: number | null;
+  sex: "female" | "male" | "other" | null;
+  referring_doctor: string | null;
+  indication: string | null;
+  /** YYYY-MM-DD */
+  exam_date: string | null;
+}
+
+/** The API's text when they are stored but damaged; saving them again repairs it. */
+export const DETAILS_UNREADABLE =
+  "The stored patient details could not be read. Enter them again.";
+
 export interface ScanListItem {
   id: string;
   status: Scan["status"];
@@ -259,6 +279,8 @@ export interface ScanListItem {
   } | null;
   analyzer: AnalyzerInfo | null;
   report: ReportStatus | null;
+  /** Only when the list was asked for with patient IDs (History, D208). */
+  patient_id?: string | null;
   created_at: string;
   finished_at: string | null;
 }
@@ -316,7 +338,11 @@ export function scansApi(client: ApiClient = apiClient()) {
       (await client.request<AnalyzersInfo>("GET", "/scans/analyzer")).data,
     /** One's own scans, newest first. */
     list: async (
-      options: ScanFilters & { limit: number; after?: string },
+      options: ScanFilters & {
+        limit: number;
+        after?: string;
+        patientIds?: boolean;
+      },
       signal?: AbortSignal,
     ) => {
       const params = new URLSearchParams({ limit: String(options.limit) });
@@ -324,6 +350,7 @@ export function scansApi(client: ApiClient = apiClient()) {
       if (options.result) params.set("result", options.result);
       if (options.uncertain) params.set("uncertain", "true");
       if (options.after) params.set("after", options.after);
+      if (options.patientIds) params.set("patient_ids", "true");
       return (
         await client.request<ScanPage>("GET", `/scans?${params}`, { signal })
       ).data;
@@ -356,6 +383,24 @@ export function scansApi(client: ApiClient = apiClient()) {
       ).data,
     get: async (id: string, signal?: AbortSignal) =>
       (await client.request<Scan>("GET", scanPath(id), { signal })).data,
+    /** For the form that changes them; every field is null when nothing is stored. */
+    patientDetails: async (id: string, signal?: AbortSignal) =>
+      (
+        await client.request<PatientDetails>(
+          "GET",
+          `${scanPath(id)}/patient-details`,
+          { signal },
+        )
+      ).data,
+    /** Replaces all of them; with every field empty nothing is kept. */
+    savePatientDetails: async (id: string, details: PatientDetails) =>
+      (
+        await client.request<PatientDetails>(
+          "PUT",
+          `${scanPath(id)}/patient-details`,
+          { body: details },
+        )
+      ).data,
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
     image: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/image`, signal),

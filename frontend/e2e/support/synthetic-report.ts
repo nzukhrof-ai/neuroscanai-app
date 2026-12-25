@@ -1,4 +1,4 @@
-import type { ClaimCheck, ReportSections, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
+import type { ClaimCheck, PatientDetails, ReportSections, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
@@ -186,4 +186,31 @@ export function report2d(): ScanReport {
   data.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
   data.document!.limitations.unshift("Side and region cannot be determined from a single 2D image.");
   return data;
+}
+
+/** Made-up patient details (CLAUDE.md: never a real person). */
+export const TEST_DETAILS: PatientDetails = {
+  name: "Test Patient 001",
+  patient_id: "TEST-0001",
+  age: 45,
+  sex: "female",
+  referring_doctor: "Dr. Example",
+  indication: "Made-up headache for three weeks.",
+  exam_date: "2026-12-14",
+};
+
+/** The same report with the patient details in its header, as the API puts them there (D207). */
+export function withPatient(report: ScanReport, details: PatientDetails | null): ScanReport {
+  if (!report.document || !details) return report;
+  const day = details.exam_date && new Date(`${details.exam_date}T00:00:00Z`);
+  const values: Record<string, string | null> = {
+    "Patient name": details.name,
+    "Patient ID": details.patient_id,
+    Age: details.age === null ? null : `${details.age} years`,
+    Sex: details.sex && details.sex[0]!.toUpperCase() + details.sex.slice(1),
+    "Referring doctor": details.referring_doctor,
+    "Exam date": day ? day.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" }) : null,
+  };
+  const header = report.document.header.map(({ label, value }) => ({ label, value: values[label] ?? value }));
+  return { ...report, document: { ...report.document, header, indication: details.indication ?? "Not provided" } };
 }

@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { olderReport, reportOf } from "@/e2e/support/synthetic-report";
+import { olderReport, reportOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
 import { ApiError } from "@/lib/api/errors";
-import { NO_REPORT_DETAIL, type ScanReport } from "@/lib/api/scans";
+import { DETAILS_UNREADABLE, NO_REPORT_DETAIL, type PatientDetails, type ScanReport } from "@/lib/api/scans";
 import * as files from "@/lib/download";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
@@ -267,5 +267,69 @@ describe("before there is a report", () => {
     expect(await screen.findByText("The stored report could not be read.")).toBeDefined();
     const back = screen.getByRole("link", { name: "Back to the result" });
     expect(back.getAttribute("href")).toBe(`/analyses/${ID}`);
+  });
+});
+
+describe("edit patient details", () => {
+  const LOAD = `GET /scans/${ID}/patient-details`;
+  const SAVE = `PUT /scans/${ID}/patient-details`;
+  const NOTHING = Object.fromEntries(Object.keys(TEST_DETAILS).map((key) => [key, null]));
+  const openDialog = async () => {
+    await theReport();
+    fireEvent.click(screen.getByRole("button", { name: "Edit patient details" }));
+    return within(await screen.findByRole("dialog", { name: "Edit patient details" }));
+  };
+
+  it("loads them only when asked, saves the change and shows it in the report", async () => {
+    let stored: PatientDetails = TEST_DETAILS;
+    const api = open({
+      [CALL]: () => withPatient(reportOf(), stored),
+      [LOAD]: () => stored,
+      [SAVE]: (body) => (stored = body as PatientDetails),
+    });
+    expect((await theReport()).textContent).toContain("Test Patient 001");
+    expect(api.sent(LOAD)).toHaveLength(0); // each load is a "viewed" entry in the audit log
+    const dialog = await openDialog();
+    const name = await dialog.findByLabelText<HTMLInputElement>("Patient name");
+    expect(name.value).toBe("Test Patient 001");
+    fireEvent.change(name, { target: { value: "Test Patient 002" } });
+    fireEvent.change(dialog.getByLabelText("Age in years"), { target: { value: "" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.sent(SAVE)[0]!.body).toEqual({ ...TEST_DETAILS, name: "Test Patient 002", age: null });
+    expect((await theReport()).textContent).toContain("Test Patient 002");
+    expect(api.sent(WRITE)).toHaveLength(0); // the report is not written again
+  });
+
+  it("a wrong field is not sent, and a refusal keeps what was typed", async () => {
+    const api = open({ [CALL]: () => reportOf(), [LOAD]: () => NOTHING, [SAVE]: refuse(429, "Too many changes.") });
+    const dialog = await openDialog();
+    const age = await dialog.findByLabelText<HTMLInputElement>("Age in years");
+    fireEvent.change(age, { target: { value: "x" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("Enter whole years from 0 to 130.")).toBeDefined();
+    expect(api.sent(SAVE)).toHaveLength(0);
+    fireEvent.change(age, { target: { value: "7" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("The patient details were not saved. Too many changes.");
+    expect(age.value).toBe("7");
+  });
+
+  it("damaged details can be typed again; after another failure no empty form is offered", async () => {
+    let answer = refuse(500, DETAILS_UNREADABLE);
+    open({ [CALL]: () => reportOf(), [LOAD]: () => answer(undefined) });
+    let dialog = await openDialog();
+    expect((await dialog.findByRole("alert")).textContent).toBe(DETAILS_UNREADABLE);
+    expect(dialog.getByLabelText<HTMLInputElement>("Patient name").value).toBe("");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    answer = refuse(0, "Cannot reach the server.");
+    dialog = await openDialog();
+    expect((await dialog.findByRole("alert")).textContent).toBe("Cannot reach the server.");
+    expect(dialog.queryByLabelText("Patient name")).toBeNull(); // saving it would wipe what is stored
+    expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
+    answer = () => TEST_DETAILS;
+    fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+    expect((await dialog.findByLabelText<HTMLInputElement>("Patient name")).value).toBe("Test Patient 001");
   });
 });

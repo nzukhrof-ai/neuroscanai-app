@@ -38,7 +38,7 @@ afterEach(cleanup);
 
 describe("history", () => {
   it("shows each scan's state, result and report, and says when a test model made them", async () => {
-    open({ "GET /scans?limit=25": () => page() });
+    open({ "GET /scans?limit=25&patient_ids=true": () => page() });
     const table = await screen.findByRole("table", { name: "Your analyses" });
     const [, running, uncertain, healthy] = within(table).getAllByRole("row");
     expect(running!.textContent).toContain("Being analysed");
@@ -56,13 +56,22 @@ describe("history", () => {
     expect(screen.getByText("Showing 4 of 4")).toBeDefined();
   });
 
+  it("shows the patient ID of each scan, and never a name (D208)", async () => {
+    open({ "GET /scans?limit=25&patient_ids=true": () => page() });
+    const table = await screen.findByRole("table", { name: "Your analyses" });
+    const column = within(table).getAllByRole("columnheader").findIndex((head) => head.textContent === "Patient ID");
+    const shown = within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[column]!.textContent);
+    expect(shown).toEqual(["TEST-0004", "TEST-0003", "TEST-0002", ""]);
+    expect(screen.queryByText("Patient name")).toBeNull();
+  });
+
   it("adds the next page below, and keeps the list when that fails", async () => {
     let fail = true;
     const next = () => {
       if (fail) throw new ApiError(0, "Cannot reach the server.");
       return page(ROWS.slice(2), 4);
     };
-    open({ "GET /scans?limit=25": () => page(ROWS.slice(0, 2), 4, "c1"), "GET /scans?limit=25&after=c1": next });
+    open({ "GET /scans?limit=25&patient_ids=true": () => page(ROWS.slice(0, 2), 4, "c1"), "GET /scans?limit=25&after=c1&patient_ids=true": next });
     fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Cannot reach the server.");
     expect(screen.getAllByRole("row")).toHaveLength(3);
@@ -74,9 +83,9 @@ describe("history", () => {
 
   it("reads the filters from the address and writes them there", async () => {
     address = "uncertain=true";
-    const api = open({ "GET /scans?limit=25&uncertain=true": () => page([]) });
+    const api = open({ "GET /scans?limit=25&uncertain=true&patient_ids=true": () => page([]) });
     expect(await screen.findByText("No analyses match these filters.")).toBeDefined();
-    expect(api.sent("GET /scans?limit=25&uncertain=true")).toHaveLength(1);
+    expect(api.sent("GET /scans?limit=25&uncertain=true&patient_ids=true")).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("Result"), { target: { value: "glioma" } });
     expect(replace).toHaveBeenLastCalledWith("/history?result=glioma&uncertain=true", { scroll: false });
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -85,7 +94,7 @@ describe("history", () => {
 
   it("says that the checks disagree instead of the type, without a confidence (D191)", async () => {
     const result = { label: "pituitary" as const, confidence: null, uncertain: true, checks_disagree: true };
-    open({ "GET /scans?limit=25": () => page([{ ...ROWS[2]!, status: "done", result }]) });
+    open({ "GET /scans?limit=25&patient_ids=true": () => page([{ ...ROWS[2]!, status: "done", result }]) });
     const row = (await screen.findAllByRole("row"))[1]!;
     expect(within(row).getByText("Checks disagree: possible abnormal area")).toBeDefined();
     expect(within(row).getByText("Uncertain")).toBeDefined();
@@ -99,7 +108,7 @@ describe("history", () => {
 
   it("offers a first analysis when there is none, and another try when the list fails", async () => {
     let answer: Handler = refuse(503, "The service is temporarily unavailable.");
-    open({ "GET /scans?limit=25": () => answer(undefined) });
+    open({ "GET /scans?limit=25&patient_ids=true": () => answer(undefined) });
     expect((await screen.findByRole("alert")).textContent).toContain("The service is temporarily unavailable.");
     answer = () => page([]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -111,7 +120,7 @@ describe("deleting a scan", () => {
   const call = `DELETE /scans/${ROWS[2]!.id}`;
 
   async function ask(handler: Handler) {
-    const api = open({ "GET /scans?limit=25": () => page(), [call]: handler });
+    const api = open({ "GET /scans?limit=25&patient_ids=true": () => page(), [call]: handler });
     const row = (await screen.findAllByRole("row"))[3]!;
     fireEvent.click(within(row).getByRole("button", { name: /^Delete the scan of/ }));
     return { api, dialog: await screen.findByRole("dialog", { name: "Delete this scan?" }) };

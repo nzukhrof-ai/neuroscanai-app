@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import type { Page } from "@playwright/test";
 
-import { dicomSlice, writeSeriesFolder } from "../support/synthetic-dicom";
+import { dicomSlice, TEST_PATIENT, writeCaseFolder, writeSeriesFolder } from "../support/synthetic-dicom";
 import { greyPng, headPixels, niftiGz } from "../support/synthetic-images";
 import { expect, test } from "./fixtures";
 
@@ -225,4 +225,66 @@ test("Leave goes where the user was going, by link and by Back", async ({ page, 
     await page.getByRole("button", { name: "Leave", exact: true }).click();
     await expect(page).toHaveURL(/\/benchmarks$/);
   }
+});
+
+test("patient details: filled in from the DICOM files, checked, and sent apart from the scan (D207)", async ({
+  page,
+  api,
+}, info) => {
+  api.signIn();
+  api.scan.status = "queued";
+  await keepUploads(page);
+  await open(page);
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  await page
+    .getByLabel("Case folder")
+    .setInputFiles(writeCaseFolder(info.outputPath("case"), 3, 16, 3, TEST_PATIENT));
+  await expect(page.getByLabel("Patient name")).toHaveValue("Test Patient 001");
+  await expect(page.getByLabel("Exam date")).toHaveValue("2026-12-20");
+  await expect(page.getByText(/^Filled in from the DICOM file/)).toBeVisible();
+  await page.getByLabel("Age in years").fill("46");
+  await page.getByLabel("Clinical indication").fill("Made-up headache");
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await onResultsPage(page);
+
+  const call = `PUT /scans/${api.scan.id}/patient-details`;
+  expect(api.bodies.filter((entry) => entry.call === call).map((entry) => entry.body)).toEqual([
+    {
+      name: "Test Patient 001",
+      patient_id: "TEST-0001",
+      age: 46,
+      sex: "female",
+      referring_doctor: "Dr. Example",
+      indication: "Made-up headache",
+      exam_date: "2026-12-20",
+    },
+  ]);
+  expect(api.calls.indexOf(call)).toBeGreaterThan(api.calls.indexOf(`PUT /scans/${api.scan.id}/sequences/t2`));
+});
+
+test("patient details inside a .zip are found too; when saving fails, the scan is kept", async ({
+  page,
+  api,
+  consoleErrors,
+}) => {
+  api.signIn();
+  api.refusePatient = { status: 429, detail: "Too many changes." };
+  await open(page);
+  await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
+  for (const [box, sequence] of [["T1C", "T1C"], ["T2", "T2"]] as const) {
+    const zip = zipSync({ "a.dcm": dicomSlice(0, 16, sequence, TEST_PATIENT), "b.dcm": dicomSlice(1, 16, sequence) });
+    await page
+      .getByLabel(`${box} files`)
+      .setInputFiles({ name: `${box}.zip`, mimeType: "application/zip", buffer: Buffer.from(zip) });
+  }
+  await expect(page.getByLabel("Patient ID")).toHaveValue("TEST-0001");
+  await page.getByRole("button", { name: "Upload study" }).click();
+  await expect(page.getByText(/^The scan was uploaded, but the patient details were not saved\./)).toBeVisible();
+  // The browser logs the refused answer; that one is expected here.
+  expect(consoleErrors.splice(0).filter((error) => !/status of 429/.test(error))).toEqual([]);
+  api.refusePatient = null;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await onResultsPage(page);
+  expect(api.patient?.name).toBe("Test Patient 001");
+  expect(api.count("POST /scans/studies")).toBe(1);
 });

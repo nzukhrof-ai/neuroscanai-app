@@ -43,7 +43,7 @@ function Report({ scan }: { scan: ScanListItem }) {
 /**
  * Scans as rows (DESIGN.md: tables). File names are never stored, because they often hold the
  * patient's name, so the date, the type and the reference tell scans apart. `onDelete` adds the
- * reference and a delete button; the dashboard shows neither.
+ * patient ID (never the name, D208), the reference and a delete button; the dashboard shows none of them.
  */
 export function ScansTable({
   scans,
@@ -62,6 +62,7 @@ export function ScansTable({
         <thead>
           <tr className="border-b border-border">
             <th className={HEAD}>Uploaded</th>
+            {onDelete ? <th className={HEAD}>Patient ID</th> : null}
             <th className={HEAD}>Result</th>
             <th className={cn(HEAD, "text-right")}>Confidence</th>
             <th className={HEAD}>Scan</th>
@@ -84,6 +85,11 @@ export function ScansTable({
                   {whenText(scan.created_at)}
                 </Link>
               </td>
+              {onDelete ? (
+                <td className={cn(CELL, "max-w-48 truncate")} title={scan.patient_id ?? undefined}>
+                  {scan.patient_id}
+                </td>
+              ) : null}
               <td className={CELL}>
                 <Result scan={scan} />
               </td>

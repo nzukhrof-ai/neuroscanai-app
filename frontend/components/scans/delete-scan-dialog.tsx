@@ -64,8 +64,8 @@ export function DeleteScanDialog({
           <DialogHeader>
             <DialogTitle>Delete this scan?</DialogTitle>
             <DialogDescription>
-              The scan uploaded on {scan.when}, its result and its report are deleted permanently. This cannot
-              be undone.
+              The scan uploaded on {scan.when}, its result, its report and its patient details are deleted
+              permanently. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           {problem ? (
