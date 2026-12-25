@@ -30,8 +30,13 @@ export interface ScanList {
   remove: (id: string) => void;
 }
 
-/** One's own scans, newest first, page by page. */
-export function useScanList(client: ApiClient, filters: ScanFilters, limit: number): ScanList {
+/** One's own scans, newest first, page by page. With patient IDs only where they are shown: each page is audited (D208). */
+export function useScanList(
+  client: ApiClient,
+  filters: ScanFilters,
+  limit: number,
+  patientIds = false,
+): ScanList {
   const query = filterQuery(filters);
   const api = useMemo(() => scansApi(client), [client]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -41,7 +46,7 @@ export function useScanList(client: ApiClient, filters: ScanFilters, limit: numb
 
   useEffect(() => {
     const leaving = new AbortController();
-    api.list({ ...filtersFrom(new URLSearchParams(query)), limit }, leaving.signal).then(
+    api.list({ ...filtersFrom(new URLSearchParams(query)), limit, patientIds }, leaving.signal).then(
       (page) => {
         if (leaving.signal.aborted) return;
         setLoaded({ query, ...page });
@@ -55,7 +60,7 @@ export function useScanList(client: ApiClient, filters: ScanFilters, limit: numb
       },
     );
     return () => leaving.abort();
-  }, [api, query, limit, attempt]);
+  }, [api, query, limit, patientIds, attempt]);
 
   const current = loaded?.query === query ? loaded : null;
 
@@ -65,7 +70,7 @@ export function useScanList(client: ApiClient, filters: ScanFilters, limit: numb
     setLoadingMore(true);
     setProblem(null);
     api
-      .list({ ...filtersFrom(new URLSearchParams(query)), limit, after })
+      .list({ ...filtersFrom(new URLSearchParams(query)), limit, after, patientIds })
       .then(
         (page) =>
           setLoaded((before) =>
@@ -77,7 +82,7 @@ export function useScanList(client: ApiClient, filters: ScanFilters, limit: numb
         (error: unknown) => setProblem(problemText(error)),
       )
       .finally(() => setLoadingMore(false));
-  }, [api, current, limit, loadingMore, query]);
+  }, [api, current, limit, loadingMore, patientIds, query]);
 
   const reload = useCallback(() => {
     setLoaded(null);

@@ -29,7 +29,7 @@ export interface AuditEntry {
   details: Record<string, string | number | boolean | null>;
 }
 
-export type EventGroup = "auth" | "account" | "scan" | "report" | "admin";
+export type EventGroup = "auth" | "account" | "scan" | "report" | "patient" | "admin";
 
 export interface ChainCheck {
   ok: boolean;

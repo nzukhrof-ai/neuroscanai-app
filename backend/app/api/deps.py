@@ -22,6 +22,7 @@ from app.core.rate_limit import RateLimiter, RedisContext
 from app.core.tokens import read_access_token
 from app.db.session import get_db
 from app.models import User
+from app.services.patient_details import PatientVault
 from app.services.sessions import session_active
 from app.services.storage import FileStore
 
@@ -71,6 +72,18 @@ def get_file_store(settings: SettingsDep) -> FileStore:
 
 
 FileStoreDep = Annotated[FileStore, Depends(get_file_store)]
+
+
+@lru_cache
+def _patient_vault(master_key: bytes) -> PatientVault:
+    return PatientVault(master_key)
+
+
+def get_patient_vault(settings: SettingsDep) -> PatientVault:
+    return _patient_vault(settings.master_key_bytes)
+
+
+PatientVaultDep = Annotated[PatientVault, Depends(get_patient_vault)]
 
 
 def get_google(request: Request) -> GoogleClient | None:

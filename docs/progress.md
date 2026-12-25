@@ -1146,6 +1146,95 @@ Tests in CI use small made-up masks: tumor on one side, both sides, midline, wro
 4. The raw draft in "Export my data": yes, as `report_draft.json` with a note that it is unchecked model output (suggested), because the export
    promises the user everything stored about their scans.
 
+## Phase 3 - realistic report layout, patient details kept apart from the AI (Block B, plan of 2026-12-25)
+
+Branch `phase3-report-b`, from `main` at `4706f9e` (PR #28 merged). Decisions from D205. **State: "go" on 2026-12-25, all four suggested answers accepted. All 7 steps done; not merged.**
+
+In simple words: the report gets the sections of a real radiology report. The clinician can add who the patient is. Those details are kept
+in their own encrypted table, no AI step ever gets them, and they are put into the report only when it is shown or downloaded.
+
+If this was started fresh: read this section, SECURITY.md, D51, D106, D165, D190, D200 to D203, D205 onwards and `git log`, then continue from the next open step.
+
+### What changes in the contracts
+
+| Contract | Change |
+|---|---|
+| Facts card, report writer's format, stored report file, prompt (`52d919ef151c`) | none |
+| Database | migration 0011: new table `patient_details`; no existing table changes. Its downgrade drops the table, so the details in it are lost |
+| `GET /scans/{id}/report` | new `document`: header, examination, technique, indication, limitations and the lines of findings and impression, ready to show. `clinical_information`, `background_title` and `background_note` go. `report` and `checks` stay, background and sources included |
+| New: `GET`, `PUT`, `DELETE /scans/{id}/patient-details` | JSON, own scans only (otherwise 404), CSRF, rate limit |
+| `GET /scans` | see question 3 |
+
+### Found while planning
+
+1. **The exam date is not known today.** The header asks for it, but the list of form fields does not have it, and the app removes dates from DICOM
+   files. The upload date is not the exam date and must not stand in for it. See question 1.
+2. **The fixed last line would say the same thing twice.** Reports already end with "Review by a qualified specialist is required." (or "Specialist
+   review is required." / "Specialist review required."), written by the app. See question 2.
+3. **Pre-filling happens in the browser.** The form is filled in before anything is sent, so the page itself reads the DICOM tags of the first slice (also
+   inside a .zip). No unconfirmed detail reaches the server's database. NIfTI, PNG and JPEG have no such tags: nothing is pre-filled there.
+4. **Another file must not keep the last patient's details.** Choosing another T1C or case folder, or switching between 2D and 3D, clears every
+   pre-filled value. Values the clinician typed or changed stay, with a note to check them.
+5. **What "the AI never sees it" does not cover.** The uploaded DICOM file itself still holds its tags until it is processed (encrypted, then deleted), and
+   the sandboxed file reader compares the patient ID of T1C and T2 in memory (D177). That is as today, and no model gets it. SECURITY.md will say so.
+6. **FastAPI's own error reply repeats what was typed.** A refused form would send the values back in the error text. The new endpoint gets its
+   own reply that names the field only.
+7. **The PDF font has no Urdu or Arabic letters.** A name in Urdu would print as codes such as `[U+0627]`. See question 4.
+8. **The privacy notice says patient details are removed.** That stays true for the scan file, but the notice must now also say that details typed in the form are stored.
+
+### The report, in this order (page and PDF from the same `document`)
+
+| Section | Text |
+|---|---|
+| Header | Patient name, Patient ID, Age, Sex, Referring doctor, Exam date (question 1), Report date in local time. Missing: "Not recorded" |
+| Notices | as now (uncertain, checks disagree, T2 warning, contradicted, fallback, test model), between header and Examination. The grey 2D / orientation notice moves to Limitations |
+| Examination | "MRI brain, single 2D image" / "MRI brain, 3D: post-contrast T1 (T1C) and T2" / "MRI brain, 3D: post-contrast T1 (T1C)" without a T2. Older 3D uploads of one file: "MRI brain, 3D", sequence "Not recorded" |
+| Technique | 2D: one image was analysed; its sequence is not recorded. 3D: both sequences were analysed together, as labelled at upload. T2 missing or empty: says so |
+| Clinical indication | the clinician's text, else "Not provided" |
+| Findings, Impression | sentences, statuses, highlights and reasons exactly as now; then the fixed last line, without a status |
+| Limitations | 2D: "Side and region cannot be determined from a single 2D image." No usable T2: the existing T2 warning. 3D file without orientation: the existing orientation notice. Always: "This is an AI-generated draft for decision support." |
+| Disclaimer | as now; in the PDF also at the foot of every page |
+
+The note about the green mark stays under Impression. Background and sources are no longer shown, but stay in the stored report, the API's `report` and the export.
+
+### Patient details
+
+- **Fields**, all optional: name, patient ID, age (whole years, 0 to 130), sex (Female, Male, Other), referring doctor, clinical indication (up to 500 characters),
+  exam date (question 1). Plain text on one line, no control characters. A date of birth is never stored: only the age taken from it.
+- **Table** `patient_details`: `scan_id` (unique, deleted with the scan), `owner_id`, `wrapped_key`, `sealed`, times. All fields are one AES-256-GCM value with
+  its own random data key, wrapped by the master key and bound to the row, as for scan files (D52). A new key at every change.
+- **Way in**: sent on their own right after the scan is accepted, never with the file. If that fails, the page says so and offers "Try again" or "Continue without".
+- **Change later**: "Edit patient details" on the report page. Nothing is written again: the next view and PDF show the new values.
+- **Shown** only in the report header and Clinical indication, the PDF, and the list of question 3. Not on the result page, in the PDF's file name or in its properties.
+- **Audit**: `patient.details_added`, `_viewed`, `_changed`, `_deleted`, with scan id and field names, never values. Deleting a scan or the account records it too.
+- **Export**: `patient_details.json` in the scan's folder, labelled as identifying a person; the PDF there has the header. README updated.
+
+### Steps (each: tests, commit, push)
+
+1. [x] **Report layout, backend.** (D205, D206) New `reports/layout.py` (all app-written sections, one place for page and PDF), `schemas/reports.py`, `reports/pdf.py`,
+   `docs/api.md`. Tests: order of sections, 2D / 3D / no T2 / older texts, limitations only when they apply, background and sources stored but not shown.
+2. [x] **Report layout, page.** `report-document.tsx`, `lib/api/scans.ts`, fake API and tests. `docs/DESIGN.md` (sections of the report).
+3. [x] **Patient details, storage and API.** `models/patient_details.py`, migration 0011, `services/patient_details.py`, `schemas/patient_details.py`,
+   `api/patient_details.py`, `core/permissions.py`, `services/audit.py`. Tests: encrypted at rest, 404 for others, audit without values, errors without values.
+4. [x] **Into the report, export and deletion.** `services/reports.py`, `reports/layout.py`, `services/data_export.py`, `services/scans.py`,
+   `services/account_deletion.py`, and `services/scan_list.py` for question 3.
+5. [x] **Proof that no AI step gets them.** A scan with made-up details goes through the whole worker with fakes: the values are not in the facts card, the
+   model inputs, the language model's request, the raw draft, the stored report or the logs, and the worker never queries `patient_details`.
+6. [x] **Form and pre-fill.** New `patient-fields.tsx`, `lib/upload/dicom-tags.ts` (reads only the tags needed), `upload-form.tsx`, `study-upload.tsx`,
+   the edit dialog on the report page, the History column, the privacy notice. Tests with made-up DICOM files ("Test Patient 001").
+7. [x] **Documents and full check.** SECURITY.md, `docs/decisions.md`, `CLAUDE.md` (one line), two light screenshots (report page, first PDF page), all suites, push.
+   No pull request, no merge. No real model or language model runs on this laptop.
+
+### Questions for the owner (the plan uses the suggested answer unless told otherwise)
+
+1. **Exam date:** add it as a seventh optional field, pre-filled from the DICOM study date, stored encrypted with the others; else "Not recorded". Suggested: yes.
+2. **Last line of the impression:** show only "Specialist review recommended." and leave out the app's older closing sentence, which stays in the stored report.
+   It is softer than "required", but the disclaimer on every page still says "required". The amber "Checks disagree" headline keeps its words (D191). Suggested: yes.
+3. **Lists:** History gets a Patient ID column (no name); the Dashboard shows neither, because it is the page most often open on a shared screen. Loading
+   History then writes one "viewed" audit entry per page of the list, if it shows any patient ID. Suggested: yes.
+4. **Letters:** the form takes only letters the PDF can print (Latin with accents, Greek, Cyrillic) and says so, instead of printing codes. Urdu needs another font
+   and right-to-left text, as a later improvement. Suggested: yes.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

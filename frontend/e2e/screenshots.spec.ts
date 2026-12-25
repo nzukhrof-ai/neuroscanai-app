@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
 import { writeCaseFolder } from "./support/synthetic-dicom";
-import { olderReport, report2d, reportOf } from "./support/synthetic-report";
+import { olderReport, report2d, reportOf, TEST_DETAILS } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
@@ -355,6 +355,7 @@ for (const theme of ["light", "dark"] as const) {
       await chooseTheme(page, theme);
       const api = new FakeApi().signIn();
       api.report = report;
+      if (name === "report") api.patient = TEST_DETAILS; // the others show "Not recorded"
       api.reportToCome = report; // a waiting report keeps waiting
       await api.install(page.context());
       await page.goto(`/analyses/${SCAN_ID}/report`);

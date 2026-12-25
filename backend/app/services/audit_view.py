@@ -25,6 +25,7 @@ class EventGroup(StrEnum):
     ACCOUNT = "account"
     SCAN = "scan"
     REPORT = "report"
+    PATIENT = "patient"
     ADMIN = "admin"
 
 

@@ -73,6 +73,11 @@ class AuditEvent(StrEnum):
     REPORT_FINISHED = "report.finished"  # done or failed, with a fixed error code
     REPORT_VIEWED = "report.viewed"
     REPORT_DOWNLOADED = "report.downloaded"  # the PDF, which leaves the app
+    # Patient details (D207): the names of the fields at most, never their values.
+    PATIENT_DETAILS_ADDED = "patient.details_added"
+    PATIENT_DETAILS_VIEWED = "patient.details_viewed"
+    PATIENT_DETAILS_CHANGED = "patient.details_changed"
+    PATIENT_DETAILS_DELETED = "patient.details_deleted"
     DATA_EXPORTED = "account.data_exported"  # M7: the zip with everything of one user
     ACCOUNT_DELETED = "account.deleted"  # M7: by its owner; the entries about it stay
 

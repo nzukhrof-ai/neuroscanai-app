@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
-import { olderReport, report2d, reportOf } from "../support/synthetic-report";
+import { olderReport, report2d, reportOf, TEST_DETAILS } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The report page. These tests run three times: Chromium, Firefox, and a phone with a touch screen
@@ -61,10 +61,11 @@ test.describe("reading and downloading", () => {
     const data = reportOf();
     api.report = data;
     await page.goto(PAGE);
-    const plain = await row(page, data.report!.findings[1]!).evaluate((e) => getComputedStyle(e).backgroundColor);
+    const plain = await row(page, data.document!.findings[1]!.text).evaluate((e) => getComputedStyle(e).backgroundColor);
     for (const part of ["findings", "impression"] as const) {
-      for (const [index, sentence] of data.report![part].entries()) {
-        const { status, label, reason } = data.shown![part][index]!;
+      for (const { text: sentence, check } of data.document![part]) {
+        if (!check) continue; // the app's own last line
+        const { status, label, reason } = check;
         const item = row(page, sentence);
         const words = status === "no_location_claim" ? "No location claim" : label;
         await expect(item.getByText(words, { exact: true })).toHaveCount(1);
@@ -93,8 +94,8 @@ test.describe("reading and downloading", () => {
   test("a 2D image: the reason why no location is named, and no status on any sentence", async ({ page, api }) => {
     api.report = report2d();
     await page.goto(PAGE);
-    await expect(article(page).getByText(api.report.location_warning!)).toBeVisible();
-    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(6);
+    await expect(article(page).getByText(api.report.document!.limitations[0]!)).toBeVisible();
+    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(5);
     await expect(article(page).locator("li svg")).toHaveCount(0);
   });
 
@@ -141,4 +142,22 @@ test("the report fits the window, and the PDF button can be reached with the key
   await page.keyboard.press("Enter");
   await saving;
   expect(api.count(PDF_CALL)).toBe(1);
+});
+
+test("the patient details are in the header and can be changed there (D207)", async ({ page, api }) => {
+  api.report = reportOf();
+  api.patient = TEST_DETAILS;
+  await page.goto(PAGE);
+  await expect(article(page)).toContainText("Test Patient 001");
+  await expect(article(page)).toContainText("Made-up headache for three weeks.");
+  await page.getByRole("button", { name: "Edit patient details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit patient details" });
+  await expect(dialog.getByLabel("Patient name")).toHaveValue("Test Patient 001");
+  await dialog.getByLabel("Patient name").fill("Test Patient 002");
+  await dialog.getByLabel("Referring doctor").fill("");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(article(page)).toContainText("Test Patient 002");
+  expect(api.patient).toEqual({ ...TEST_DETAILS, name: "Test Patient 002", referring_doctor: null });
+  expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(0); // the report is not written again
 });

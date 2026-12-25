@@ -25,6 +25,8 @@ class Action(StrEnum):
     CREATE_REPORT = "create_report"  # about one's own finished scan (M6)
     VIEW_REPORT = "view_report"
     DOWNLOAD_REPORT = "download_report"  # the PDF
+    VIEW_PATIENT_DETAILS = "view_patient_details"  # of one's own scan (D207)
+    CHANGE_PATIENT_DETAILS = "change_patient_details"  # add, change, delete
     EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
     MANAGE_USERS = "manage_users"  # the admin page: list, role, two-factor reset (M7)
     VIEW_AUDIT_LOG = "view_audit_log"  # and check its chain
@@ -42,6 +44,8 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.CREATE_REPORT: _ALL_ROLES,
     Action.VIEW_REPORT: _ALL_ROLES,
     Action.DOWNLOAD_REPORT: _ALL_ROLES,
+    Action.VIEW_PATIENT_DETAILS: _ALL_ROLES,
+    Action.CHANGE_PATIENT_DETAILS: _ALL_ROLES,
     Action.EXPORT_DATA: _ALL_ROLES,
     Action.MANAGE_USERS: frozenset({UserRole.ADMIN}),
     Action.VIEW_AUDIT_LOG: frozenset({UserRole.ADMIN}),

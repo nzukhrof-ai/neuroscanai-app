@@ -76,6 +76,7 @@ No tumor: tumor_type.label is "no_tumor"; hemisphere, volume_ml and mask_file ar
 Not a brain MRI: the scan is rejected; every field after is_brain_mri is null.
 Confidence below the UNCERTAIN_THRESHOLD setting (default 0.70) sets "uncertain": true.
 The LLM never sees the segmentation mask, only the facts card and retrieved text.
+Patient details (name, ID, age, ...) are never on the facts card and no AI step gets them: own encrypted table, added when a report is shown (D207).
 
 ## Build order (Phase 2 with mock AI, then Phase 3, then M8)
 - M0 Repo setup: folders, Docker Compose, linting, pre-commit, CI, .env.example, README.

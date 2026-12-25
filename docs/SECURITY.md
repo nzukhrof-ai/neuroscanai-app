@@ -64,6 +64,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
   Each file has its own random data key, which is encrypted by a master key (envelope encryption).
   The master key comes from the environment, never the database or repo. Key rotation script included.
 - Sensitive database fields (e.g. TOTP secrets) encrypted at column level.
+- Patient details (D207): one AES-256-GCM value per scan in the table `patient_details`, with its own random data key, wrapped by a key
+  derived from the master key. Both are bound to the scan, and every save makes a new data key.
 - Deleting a user deletes their data keys too, so any leftover copies cannot be read.
 
 ## 10. Denial of service
@@ -79,8 +81,21 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Export and account deletion ask for the password again, and for a 2FA code if it is on.
 - LLM runs locally (Ollama). No scan data, report or prompt leaves the server. No analytics trackers.
 
+### Patient details entered by the clinician (D207 to D210)
+- What: patient name, patient ID, age, sex, referring doctor, clinical indication, exam date. All optional. Never a date of birth.
+- Where: only in the table `patient_details`, encrypted (section 9). Not in the scan file, facts card, stored report, logs or file names.
+- Who sees them: only the clinician who uploaded the scan. Admins do not; another user's request answers 404.
+- Where they are shown: in the header and Clinical indication of the report and its PDF, added when it is opened; in the form that changes them;
+  the patient ID in History; in the owner's data export, labelled as identifying a person. Never on the Dashboard.
+- Pre-filling: the browser reads the tags of the first DICOM slice and fills in the form for the clinician to check. Nothing is sent by that. The
+  details go to the server on their own, after the scan was accepted. An error reply names the field and never repeats a value.
+- Deleted with the scan, with the account, or on their own by emptying the form.
+- The uploaded DICOM file still holds its own tags until it is processed: it waits encrypted, only the sandboxed reader opens it (it compares
+  the patient ID of T1C and T2 in memory, D177), and it is deleted after that. No AI step gets it.
+
 ## 12. Audit log
-- Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions.
+- Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions, and patient details
+  added, viewed, changed or deleted (scan, field names and where shown; never a value).
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
   Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
   entry after a change with full database rights, is not noticed.
@@ -88,7 +103,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 13. LLM-specific
 - Prompt injection: the LLM only receives the facts card and retrieved reference text. File names, DICOM text fields
-  and user-typed notes never reach the prompt.
+  and user-typed notes never reach the prompt. The worker, which runs every AI step, never reads the patient details
+  (`backend/tests/test_patient_privacy.py`).
 - LLM output is checked (CGVM) and shown with per-sentence status; it is never presented as a verified diagnosis.
 
 ## 14. Supply chain and CI

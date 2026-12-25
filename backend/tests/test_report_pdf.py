@@ -16,6 +16,7 @@ from app.models import InputType, T2State
 from app.reports import pdf
 from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
+from app.reports.layout import CLOSING_SENTENCES, LIMITATION_2D
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
@@ -90,25 +91,16 @@ def test_no_test_model_notice_once_every_part_is_real() -> None:
     assert DISCLAIMER in text_of(out)
 
 
-def test_the_dates_are_in_the_readers_time_zone_and_say_which() -> None:
-    analysed = datetime(2026, 12, 25, 21, 5, tzinfo=UTC)
+def test_the_report_date_is_in_the_readers_time_zone_and_says_which() -> None:
+    finished = datetime(2026, 12, 25, 21, 5, tzinfo=UTC)
     facts = sound_card()
     for zone, words in (
         (zone_of("Asia/Karachi"), "26 December 2026, 02:05 (UTC+05:00)"),
         (zone_of("America/St_Johns"), "25 December 2026, 17:35 (UTC-03:30)"),
         (UTC, "25 December 2026, 21:05 (UTC)"),
     ):
-        out = opened(facts, mock_report(facts), at=analysed, zone=zone)
-        assert f"Analysed on {words}." in out.clinical_information
-        text = flat(
-            " ".join(
-                page.extract_text()
-                for page in PdfReader(
-                    BytesIO(pdf.render_pdf(out, scan_id=SCAN_ID, zone=zone))
-                ).pages
-            )
-        )
-        assert f"Analysed on {words}." in text and f"Written on {words}." in text
+        out = opened(facts, mock_report(facts), at=finished, zone=zone)
+        assert f"Report date {words}" in text_of(out)
 
 
 def test_the_reason_for_uncertain_is_at_the_top() -> None:
@@ -117,7 +109,7 @@ def test_the_reason_for_uncertain_is_at_the_top() -> None:
     out.uncertain_reason = "The two checks disagree."
     first = pages(out)[0]
     assert first.index(UNCERTAIN_NOTICE) < first.index("The two checks disagree.")
-    assert first.index("The two checks disagree.") < first.index("Clinical information")
+    assert first.index("The two checks disagree.") < first.index("Examination")
 
 
 def test_checks_that_disagree_are_the_headline_without_a_percentage() -> None:
@@ -128,7 +120,7 @@ def test_checks_that_disagree_are_the_headline_without_a_percentage() -> None:
     out = opened(facts, stored, presence="checks_disagree")
     first = pages(out)[0]
     headline = "Checks disagree: possible abnormal area. Specialist review required."
-    order = [headline, "Outline resembles: pituitary", UNCERTAIN_NOTICE, "Clinical information"]
+    order = [headline, "Outline resembles: pituitary", UNCERTAIN_NOTICE, "Examination"]
     places = [first.index(text) for text in order]
     assert places == sorted(places)
     text = text_of(out)
@@ -138,7 +130,7 @@ def test_checks_that_disagree_are_the_headline_without_a_percentage() -> None:
 def test_uncertain_is_at_the_top() -> None:
     facts = card(confidence=0.6)
     first = pages(opened(facts, mock_report(facts)))[0]
-    assert first.index(UNCERTAIN_NOTICE) < first.index("Clinical information")
+    assert first.index(UNCERTAIN_NOTICE) < first.index("Examination")
     assert UNCERTAIN_NOTICE not in text_of(opened(sound_card(), mock_report(sound_card())))
 
 
@@ -146,8 +138,10 @@ def test_uncertain_is_at_the_top() -> None:
 def test_the_t2_warning_is_at_the_top(state: T2State) -> None:
     facts = card(hemisphere=Hemisphere.CANNOT_VERIFY)
     first = pages(opened(facts, mock_report(facts), study_t2=state))[0]
-    for notice in (T2_NOTICE, NO_T2_LOCATION_NOTICE):
-        assert first.index(notice) < first.index("Clinical information")
+    assert first.index(T2_NOTICE) < first.index("Examination")
+    text = text_of(opened(facts, mock_report(facts), study_t2=state))
+    limits = text[text.index("Limitations") :]
+    assert limits.index(T2_NOTICE) < limits.index(NO_T2_LOCATION_NOTICE)
 
 
 def test_no_t2_warning_with_a_t2() -> None:
@@ -161,7 +155,7 @@ def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> Non
     text = text_of(opened(facts, content))
     out_hint = schemas.CONTRADICTED_HINT
     warning = text.index("1 sentence in this report is contradicted by the tumor outline")
-    assert warning < text.index(schemas.TEST_FAULT_NOTICE) < text.index("Clinical information")
+    assert warning < text.index(schemas.TEST_FAULT_NOTICE) < text.index("Examination")
     sentence, check = content.report.findings[0], content.checks.findings[0]
     assert check.status == "contradicted"
     after = text[text.index(sentence) :]
@@ -188,6 +182,7 @@ def test_every_sentence_is_there_with_its_label_and_the_doubtful_ones_with_a_rea
     out = opened(facts, content)
     text = text_of(out)
     assert out.shown is not None
+    without_disclaimer = text.replace(DISCLAIMER, "")  # it holds one of the closing sentences
     everything = [*out.shown.findings, *out.shown.impression]
     assert {str(shown.status) for shown in everything} == {
         "verified",
@@ -196,7 +191,7 @@ def test_every_sentence_is_there_with_its_label_and_the_doubtful_ones_with_a_rea
         "no_location_claim",
     }
     for sentence, shown in zip(content.report.sentences(), everything, strict=True):
-        assert sentence in text
+        assert (sentence in without_disclaimer) is (sentence not in CLOSING_SENTENCES)
         doubtful = shown.status in ("contradicted", "cannot_verify")
         assert (shown.reason is not None) is doubtful  # verified ones stay plain (D202)
         if shown.reason:
@@ -204,7 +199,7 @@ def test_every_sentence_is_there_with_its_label_and_the_doubtful_ones_with_a_rea
     verified = sum(shown.status == "verified" for shown in everything)
     assert text.count("\N{CHECK MARK} Location verified") == verified > 0
     assert text.count("\N{CHECK MARK}") == verified
-    assert all(source in text for source in content.report.sources)
+    assert not any(source in text for source in content.report.sources)  # stored, not shown
     assert schemas.VERIFIED_NOTE in text
 
 
@@ -223,7 +218,7 @@ def test_an_older_report_says_which_checker_and_a_new_one_does_not() -> None:  #
 @pytest.mark.parametrize(
     ("facts", "orientation_missing", "notice"),
     [
-        (card(input_type=InputType.IMAGE_2D), False, schemas.IMAGE_2D_NOTICE),
+        (card(input_type=InputType.IMAGE_2D), False, LIMITATION_2D),
         (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
     ],
 )
@@ -266,8 +261,8 @@ def test_markup_is_printed_not_obeyed(sentence: str, tmp_path: Path) -> None:
 def test_markup_in_the_other_texts_is_printed_too() -> None:
     out = report_with("A tumor is outlined on the left.", model="<b>m</b>")
     out.test_model = "Test <b>model</b>"
-    assert out.shown is not None
-    out.shown.findings[0].reason = "<i>why</i>"
+    assert out.document is not None and out.document.findings[0].check is not None
+    out.document.findings[0].check.reason = "<i>why</i>"
     text = text_of(out)
     assert "Test <b>model</b>" in text
     assert "<i>why</i>" in text
@@ -295,7 +290,7 @@ def test_no_images_no_scan_facts_beyond_the_report_and_neutral_metadata() -> Non
 
 def test_an_unfinished_report_is_refused() -> None:
     out = opened(sound_card(), mock_report(sound_card()))
-    out.report = None
+    out.document = None
     with pytest.raises(ValueError, match="only a finished report"):
         pdf.render_pdf(out, scan_id=SCAN_ID)
 
@@ -339,38 +334,15 @@ BACKGROUND: dict[str, Any] = {
 }
 
 
-def test_background_is_under_the_impression_with_its_note_and_sources() -> None:
-    text = text_of(report_with("A tumor is present.", **BACKGROUND))
-    impression = text.index("Impression")
-    background = text.index(schemas.BACKGROUND_TITLE)
-    assert impression < background < text.index(schemas.VERIFIED_NOTE)
-    assert schemas.BACKGROUND_NOTE in text
-    assert "Typically, gliomas show heterogeneous enhancement." in text
-    assert "Source: Glioma imaging review, 2023, page 4." in text
-    assert "In general, <b>bold</b> & signs stay text." in text
-    assert "Source: A <i>title</i> & more, 2019, page 12." in text
-    # Sources with details are shown under their sentence; only the others are listed.
-    sources = text[text.index("Sources") :]
-    assert "other#1" in sources and "chunk_0001" not in sources
-
-
-def test_no_background_part_without_background() -> None:
-    text = text_of(report_with("A tumor is present."))
-    assert schemas.BACKGROUND_TITLE not in text and schemas.BACKGROUND_NOTE not in text
-    assert "Sources" not in text
-
-
-def test_the_longest_background_fits() -> None:
-    title = "T" * 300
-    details = [{"id": f"c{n}", "title": title, "year": 2100, "page": 10_000} for n in range(2)]
-    out = report_with(
-        "A tumor is present.",
-        sources=["c0", "c1"],
-        background=[{"text": "W" * 500, "source": "c0"}, {"text": "W" * 500, "source": "c1"}],
-        source_details=details,
-    )
+def test_background_and_sources_are_stored_but_not_shown() -> None:  # D205
+    out = report_with("A tumor is present.", **BACKGROUND)
     text = text_of(out)
-    assert text.replace(" ", "").count("T" * 300) == 2
+    assert out.report is not None and out.document is not None
+    assert len(out.report.background) == 2 and out.report.sources == BACKGROUND["sources"]
+    for hidden in ("Background", "Sources", "Comparison", "Typically", "Glioma imaging review"):
+        assert hidden not in text
+        assert hidden not in out.document.model_dump_json()
+    assert "chunk_0001" not in text and "other#1" not in text
 
 
 def test_a_fallback_report_says_so_and_is_not_called_a_test_model() -> None:

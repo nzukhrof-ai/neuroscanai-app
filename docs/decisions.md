@@ -2670,3 +2670,47 @@ D183 are shown, and the texts of D171, D177 and D192).
   card works rather than that the checker is needed. The checker's own strength is measured with injected mistakes (D149).
 - Seen in both pituitary drafts: "The location cannot be determined from a single image", although the scans are 3D. The writer replaced it. It names no
   place, so it is not a claim and is counted nowhere except as a removed sentence.
+
+## Phase 3: realistic report layout, patient details kept apart from the AI (2026-12-25)
+
+**D205. The report has the sections of a radiology report** (owner's decision, 2026-12-25; changes D165, D190 and D191 for the display only).
+- Header, notices, Examination, Technique, Clinical indication, Findings, Impression, Limitations, Disclaimer. Built once, in `app/reports/layout.py`, and sent as
+  `document`, so the page and the PDF cannot differ.
+- Everything outside Findings and Impression is written by the app from the upload. It is not checked and has no status.
+- Comparison, background and sources are not shown. Background and sources stay in the stored report, in the API's `report` and in the export; the Report
+  trail page (Block C) will show them. The fallback notice no longer mentions background for the same reason.
+- A sequence is named only for a 3D study, where the user labelled the files. For a 2D image and for older single 3D files it is "not recorded", never guessed.
+- The grey notice about a missing location moved from the top to Limitations. The amber T2 warning is in both places: it changes how the result is read.
+- Nothing about writing a report changed: same prompt (`52d919ef151c`), same facts card, same stored file. Older reports open in the new layout.
+
+**D206. The impression always ends with "Specialist review recommended."** (owner's decision, 2026-12-25).
+- The app's own older closing sentences ("Review by a qualified specialist is required." and two like it) are left out of what is shown, because they say the
+  same. The stored report keeps them. The disclaimer still says that review is required, on every page of the PDF.
+- The line has no status: it is not a claim. The headline "Checks disagree: ... Specialist review required." keeps its words (D191).
+
+**D207. Patient details have their own encrypted table, and no AI step gets them** (owner's decision, 2026-12-25).
+- Seven optional fields: name, patient ID, age, sex, referring doctor, clinical indication, exam date. No defaults. A date of birth is never stored.
+- Table `patient_details` (migration 0011), one row per scan. All fields are one AES-256-GCM value with its own random data key, wrapped by a key derived
+  from the master key; both are bound to the scan id, so a value copied to another row does not open. A new data key at every save.
+- They are sent on their own after the scan was accepted, and are put into the report only when it is shown or downloaded. So the facts card, the
+  prompt (`52d919ef151c`), the raw draft and the stored report file cannot hold them, and a correction needs no new report.
+- The worker, where every AI step runs, has no key object for them and never asks for the table. `tests/test_patient_privacy.py` proves it for a 2D and
+  a 3D scan: image models, language model request, checker, stored files, SQL statements, logs and audit log.
+- Only the owner of the scan sees them, admins included. A refused form names the field and never repeats what was typed.
+- Damaged details do not block the report: those fields say "Could not be read". Saving them again repairs it.
+- The master key rotation script (D53, later) must also wrap the keys of this table again.
+
+**D208. History shows the patient ID, the Dashboard nothing** (owner's decision, 2026-12-25).
+- No name in any list. The Dashboard is the page most often open on a shared screen.
+- One "viewed" audit entry per loaded page of History that shows at least one ID, with the number of scans, not one entry per scan.
+
+**D209. Patient details in the audit log, the export and deletion** (2026-12-25).
+- Added, viewed, changed and deleted are audited with the scan id, the names of the fields and where they were shown; never a value.
+  Saving without a change writes nothing.
+- "Export my data" has them as `patient_details.json` with a note that they identify a person, and in the report's header.
+- Deleting them, the scan or the account removes the row with its key. The first two are audited as `patient.details_deleted`; so is each scan of a deleted account.
+
+**D210. Exam date, and letters the PDF can print** (owner's decision, 2026-12-25).
+- The exam date is a field of its own. Without it the report says "Not recorded"; the upload date never stands in for it.
+- The form takes only letters the PDF font has: Latin with accents, Greek, Cyrillic. Otherwise the PDF would print codes in place of a name.
+  Urdu and Arabic need another font and right-to-left text: a later improvement.

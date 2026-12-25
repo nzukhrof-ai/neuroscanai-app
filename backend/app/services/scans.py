@@ -17,6 +17,7 @@ from app.models import (
     Analysis,
     FileKind,
     MriSequence,
+    PatientDetailsRecord,
     ReportRecord,
     Scan,
     ScanStatus,
@@ -192,8 +193,16 @@ def delete_own_scan(db: Session, store: FileStore, *, user: User, scan_id: uuid.
     if scan is None:  # deleted by another request while this one waited
         raise ScanNotFoundError
     file_ids = db.scalars(select(StoredFile.id).where(StoredFile.scan_id == scan_id)).all()
+    had_patient_details = db.get(PatientDetailsRecord, scan_id) is not None
     db.delete(scan)  # the database deletes the rest (ON DELETE CASCADE)
     db.flush()
+    if had_patient_details:
+        record_event(
+            db,
+            AuditEvent.PATIENT_DETAILS_DELETED,
+            actor_user_id=user.id,
+            details={"scan_id": str(scan_id)},
+        )
     record_event(
         db,
         AuditEvent.SCAN_DELETED,

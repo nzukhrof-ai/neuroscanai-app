@@ -2,10 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import Link from "next/link";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { dicomSlice, TEST_PATIENT } from "@/e2e/support/synthetic-dicom";
 import type { PostFileOptions } from "@/lib/api/post-file";
 import { ApiError } from "@/lib/api/errors";
 import { SessionProvider } from "@/lib/session/session-provider";
-import { fakeApi } from "@/lib/testing/fake-client";
+import { fakeApi, type Handler } from "@/lib/testing/fake-client";
 import type { ZipOptions } from "@/lib/upload/zip-in-background";
 
 import { UploadForm } from "./upload-form";
@@ -43,7 +44,7 @@ async function chooseFor(which: "T1C" | "T2", files: File[]) {
 }
 
 /** An upload the test finishes by hand. */
-function setup() {
+function setup(handlers: Record<string, Handler> = {}) {
   const uploads: {
     path: string;
     file: Blob;
@@ -52,7 +53,7 @@ function setup() {
     reject: (error: unknown) => void;
   }[] = [];
   const zips: { files: readonly File[]; options: ZipOptions; resolve: (zip: Blob) => void }[] = [];
-  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }) });
+  const api = fakeApi({ [`DELETE /scans/${STUDY}`]: () => ({ status: 204, data: undefined }), ...handlers });
   api.client.upload = ((path: string, file: Blob, options: PostFileOptions) =>
     new Promise((resolve, reject) => uploads.push({ path, file, options, resolve, reject }))) as never;
   const zipper = (files: readonly File[], options: ZipOptions) =>
@@ -219,7 +220,7 @@ describe("3D study upload", () => {
       "Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).",
       "You can drop one case folder: the T1C and T2 files are found by name.",
       "DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).",
-      "Files are encrypted on arrival, and patient details are removed before analysis.",
+      "Files are encrypted on arrival, and patient details are removed from them before analysis.",
     ]);
     expect(screen.queryByRole("checkbox")).toBeNull();
     const upload = () => screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled");
@@ -388,6 +389,166 @@ describe("3D study upload", () => {
     click("Choose another T1C");
     await waitFor(() => expect(api.sent(`DELETE /scans/${STUDY}`)).toHaveLength(1));
     expect(screen.queryByText(/The T1C has arrived/)).toBeNull();
+  });
+});
+
+describe("patient details (D207)", () => {
+  const SAVE = `PUT /scans/${STUDY}/patient-details`;
+  const box = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+  const type = (label: string, value: string) => fireEvent.change(box(label), { target: { value } });
+  const ofPatient = (patient = TEST_PATIENT) => [1, 2].map((n) => new File([new Uint8Array(dicomSlice(n, 16, "T1C", patient))], `im${n}`));
+  const finishUpload = async (uploads: ReturnType<typeof setup>["uploads"]) => {
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.resolve(accepted("queued")));
+  };
+
+  it("starts empty, and an empty form sends nothing", async () => {
+    const { uploads, api } = setup();
+    for (const label of ["Patient name", "Patient ID", "Age in years", "Sex", "Referring doctor", "Exam date", "Clinical indication"]) {
+      expect(box(label).value).toBe("");
+      expect(box(label).required).toBe(false);
+    }
+    await choose([png]);
+    click("Upload scan");
+    await finishUpload(uploads);
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
+    expect(api.calls.some(({ call }) => call.includes("patient-details"))).toBe(false);
+  });
+
+  it("are sent on their own after the scan was accepted, then its page opens", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { uploads, api } = setup({ [SAVE]: () => ({}) });
+    const request = api.client.request.bind(api.client);
+    api.client.request = (async (method: never, path: string, options: never) => {
+      const reply = await request(method, path, options);
+      if (path.endsWith("patient-details")) await new Promise((resolve) => (answer = resolve));
+      return reply;
+    }) as never;
+    await choose([png]);
+    type("Patient name", " Test  Patient 001 ");
+    type("Age in years", "45");
+    click("Upload scan");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.file).toBe(png); // nothing beside the file itself
+    expect(api.sent(SAVE)).toHaveLength(0);
+    await finishUpload(uploads);
+    expect(api.sent(SAVE)[0]!.body).toEqual({
+      name: "Test Patient 001",
+      patient_id: null,
+      age: 45,
+      sex: null,
+      referring_doctor: null,
+      indication: null,
+      exam_date: null,
+    });
+    expect(screen.getByText("Scan uploaded. Saving the patient details.")).toBeDefined();
+    expect(push).not.toHaveBeenCalled();
+    expect(closingAsks()).toBe(true);
+    await act(async () => answer(undefined));
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
+  });
+
+  it("a wrong field stops the upload before anything is sent", async () => {
+    const { uploads } = setup();
+    await choose([png]);
+    type("Age in years", "200");
+    click("Upload scan");
+    expect(screen.getByText("Enter whole years from 0 to 130.")).toBeDefined();
+    expect(box("Age in years").getAttribute("aria-invalid")).toBe("true");
+    expect(uploads).toHaveLength(0);
+    type("Age in years", "20");
+    expect(screen.queryByText("Enter whole years from 0 to 130.")).toBeNull();
+    click("Upload scan");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+  });
+
+  it("when they are not saved: correct and try again, or continue without", async () => {
+    let refused = true;
+    const { uploads, api } = setup({
+      [SAVE]: () => {
+        if (refused) throw new ApiError(422, "Use other letters.", { fieldErrors: { name: "Use other letters." } });
+        return {};
+      },
+    });
+    await choose([png]);
+    type("Patient name", "Test \u2603");
+    click("Upload scan");
+    await finishUpload(uploads);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The scan was uploaded, but the patient details were not saved. Use other letters.",
+    );
+    expect(box("Patient name").getAttribute("aria-invalid")).toBe("true");
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Upload scan" })).toBeNull(); // never a second upload
+    refused = false;
+    type("Patient name", "Test");
+    click("Try again");
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`));
+    expect(api.sent(SAVE)).toHaveLength(2);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("continue without opens the scan", async () => {
+    const { uploads } = setup({
+      [SAVE]: () => {
+        throw new ApiError(0, "Cannot reach the server.");
+      },
+    });
+    await choose([png]);
+    type("Patient ID", "TEST-1");
+    click("Upload scan");
+    await finishUpload(uploads);
+    click("Continue without");
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
+  });
+
+  it("a DICOM T1C fills in the empty fields, for the clinician to check; nothing is sent", async () => {
+    const { uploads, api } = setup();
+    studyMode();
+    type("Referring doctor", "Dr. Typed");
+    await chooseFor("T1C", ofPatient());
+    await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 001"));
+    expect(box("Patient ID").value).toBe("TEST-0001");
+    expect(box("Age in years").value).toBe("45");
+    expect(box("Sex").value).toBe("female");
+    expect(box("Exam date").value).toBe("2026-12-20");
+    expect(box("Referring doctor").value).toBe("Dr. Typed");
+    expect(
+      screen.getByText(/^Filled in from the DICOM file: Patient name, Patient ID, Age in years, Sex, Exam date\./),
+    ).toBeDefined();
+    expect(uploads).toHaveLength(0);
+    expect(api.calls.every(({ call }) => call === "GET /auth/me")).toBe(true);
+  });
+
+  it("another T1C takes the old patient's details away; what was typed stays, with a warning", async () => {
+    setup();
+    studyMode();
+    await chooseFor("T1C", ofPatient());
+    await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 001"));
+    type("Patient ID", "TYPED-7");
+    click("Choose another T1C");
+    expect(box("Patient name").value).toBe("");
+    expect(box("Exam date").value).toBe("");
+    expect(box("Patient ID").value).toBe("TYPED-7");
+    expect(screen.getByText(/You changed the scan\. Check that these patient details belong to it\./)).toBeDefined();
+
+    await chooseFor("T1C", ofPatient({ name: "002^Test Patient", id: "TEST-0002" }));
+    await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 002"));
+    expect(box("Patient ID").value).toBe("TYPED-7");
+    expect(box("Exam date").value).toBe("");
+  });
+
+  it("another T2 changes nothing; switching to 2D takes the filled in details away", async () => {
+    setup();
+    studyMode();
+    await chooseFor("T1C", ofPatient());
+    await chooseFor("T2", ofPatient());
+    await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 001"));
+    click("Choose another T2");
+    expect(box("Patient name").value).toBe("Test Patient 001");
+    fireEvent.click(screen.getByRole("radio", { name: "2D image" }));
+    expect(box("Patient name").value).toBe("");
+    expect(screen.queryByText(/You changed the scan/)).toBeNull(); // nothing is left to check
   });
 });
 

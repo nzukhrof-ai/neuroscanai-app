@@ -4,6 +4,7 @@ from app.models.analysis import Analysis
 from app.models.audit import AuditLog
 from app.models.email_token import EmailToken, EmailTokenPurpose
 from app.models.external_identity import ExternalIdentity, IdentityProvider
+from app.models.patient_details import PatientDetailsRecord
 from app.models.recovery_code import RecoveryCode
 from app.models.refresh_token import RefreshToken
 from app.models.report import ReportRecord, ReportStatus
@@ -22,6 +23,7 @@ __all__ = [
     "IdentityProvider",
     "InputType",
     "MriSequence",
+    "PatientDetailsRecord",
     "RecoveryCode",
     "RefreshToken",
     "ReportRecord",

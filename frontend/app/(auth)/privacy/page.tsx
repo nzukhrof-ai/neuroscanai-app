@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 // SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
 // must match what the system does (docs/decisions.md); change this page when that changes.
-const UPDATED = "16 December 2026";
+const UPDATED = "25 December 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -58,7 +58,7 @@ export default function PrivacyPage() {
 
       <Section title="Scans and results">
         <p>
-          Before an uploaded scan is stored, patient details are removed: names, identifiers, dates,
+          Before a scan is analysed, patient details are removed from the file: names, identifiers, dates,
           the institution and other text fields, and the metadata of PNG and JPEG images. File names
           are never stored. Scans, outlines of findings and reports are stored encrypted, and only
           you can open your own.
@@ -70,10 +70,25 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
+      <Section title="Patient details you enter">
+        <p>
+          You can add who the patient is: name, patient ID, age, sex, referring doctor, clinical
+          indication and exam date. All of it is optional. For a DICOM scan your browser can fill in
+          the form from the file, for you to check; a date of birth is only used to work out the age
+          and is never sent or stored.
+        </p>
+        <p>
+          These details are stored encrypted, apart from the scan, and only you can see them. No
+          part of the AI gets them: they are added to the report when you open or download it. The
+          patient ID is also shown in your History. You can change or empty them on the report page,
+          and they are deleted with the scan.
+        </p>
+      </Section>
+
       <Section title="Security log">
         <p>
           Sign-ins, failed sign-ins, password and two-factor changes, uploads, analyses, report views,
-          downloads, deletions and administrator actions are recorded with the time and, for
+          when patient details are added, viewed, changed or deleted (never what they say), downloads, deletions and administrator actions are recorded with the time and, for
           sign-in events, the network (IP) address. The log helps find misuse. It cannot be changed,
           and it is kept after an account is deleted. It then names the account only by a random number that
           leads to nothing. It never holds passwords, codes, scan content
@@ -83,7 +98,7 @@ export default function PrivacyPage() {
           Administrators can read this log and see the list of accounts: email address, role, and
           whether the address is confirmed and two-factor authentication is on. They can change your
           role and reset two-factor authentication; you get an email when they do. They cannot open
-          your scans, results or reports.
+          your scans, results, reports or patient details.
         </p>
       </Section>
 
