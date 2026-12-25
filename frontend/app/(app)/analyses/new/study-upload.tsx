@@ -11,8 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { useSession } from "@/lib/session/session-provider";
 import { formatBytes } from "@/lib/upload/formats";
-import type { Zipper } from "@/lib/upload/use-upload";
 import { useStudyUpload, type Sequence, type Slot, type StudyRun } from "@/lib/upload/use-study-upload";
+import type { Zipper } from "@/lib/upload/zip-in-background";
 
 import { Chosen, DropZone } from "./drop-zone";
 

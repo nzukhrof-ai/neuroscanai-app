@@ -86,8 +86,17 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
     if reason is Refusal.UNSUPPORTED_TYPE:
         return (
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            "This file type is not supported. "
-            "Upload DICOM (.dcm or a .zip series), NIfTI (.nii or .nii.gz), PNG or JPEG.",
+            "This file type is not supported. For 2D, upload a PNG or JPEG.",
+        )
+    if reason is Refusal.DICOM_AS_2D:  # the owner's words
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.",
+        )
+    if reason is Refusal.NIFTI_AS_2D:
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study.",
         )
     if reason is Refusal.EMPTY:
         return status.HTTP_400_BAD_REQUEST, "The file is empty. Choose a scan file and upload it."
@@ -107,7 +116,7 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
         return (
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "A 3D study takes NIfTI files (.nii or .nii.gz) or DICOM series. "
-            "Upload single images as a 2D analysis.",
+            "Upload a PNG or JPEG image as a 2D analysis.",
         )
     if reason is Refusal.NOT_WAITING:
         return (
@@ -220,8 +229,8 @@ async def upload_scan(
     store: FileStoreDep,
     ip: ClientIpDep,
 ) -> ScanUploadedOut | JSONResponse:
-    """One file: a 2D image (PNG, JPEG or a single DICOM slice). A 3D volume sent here is refused
-    by the worker: 3D analysis needs a 3D study (T1C + T2, D171)."""
+    """One 2D image: PNG or JPEG (D192). DICOM and NIfTI are refused from their first bytes: they
+    go into a 3D study (T1C + T2, D171)."""
 
     def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
         return uploads.receive(

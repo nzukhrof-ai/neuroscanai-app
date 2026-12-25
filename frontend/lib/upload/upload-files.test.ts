@@ -1,9 +1,9 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 
-import { droppedFiles } from "./dropped-files";
+import { droppedFiles, droppedImage } from "./dropped-files";
 import { detectFormat, formatBytes, MAX_2D_BYTES, MAX_3D_BYTES, MB } from "./formats";
-import { inspectFiles, MAX_CHOSEN_FILES, SelectionError } from "./selection";
+import { DICOM_AS_2D, inspectFiles, inspectImage, MAX_CHOSEN_FILES, NIFTI_AS_2D, ONE_IMAGE, SelectionError } from "./selection";
 import { zipSeries, zipSize } from "./zip-series";
 
 // Synthetic bytes only: just enough of each format for its first-bytes check.
@@ -49,6 +49,40 @@ describe("detectFormat", () => {
   });
 });
 
+describe("inspectImage: a 2D analysis takes one PNG or JPEG (D192)", () => {
+  const NIFTI = head(400, { 0: [0x5c, 1, 0, 0], 344: [0x6e, 0x2b, 0x31, 0] });
+
+  it("takes a PNG or JPEG by its content, whatever its name says", async () => {
+    expect(await inspectImage([file(PNG, "scan.dcm")])).toMatchObject({ kind: "file", format: "png" });
+    expect(await inspectImage([file(JPEG, "a")])).toMatchObject({ kind: "file", format: "jpeg" });
+  });
+
+  it.each([
+    ["a DICOM file, also one named .png", dicom("scan.png"), DICOM_AS_2D],
+    ["a zip of a series", file(head(400, { 0: [0x50, 0x4b, 3, 4] }), "a.zip"), DICOM_AS_2D],
+    ["a NIfTI file", file(NIFTI, "a.nii"), NIFTI_AS_2D],
+    ["a packed NIfTI file", file(head(400, { 0: [0x1f, 0x8b, 8] }), "a.nii.gz"), NIFTI_AS_2D],
+  ])("points %s to the 3D study", async (_, scan, message) => {
+    await expect(inspectImage([scan])).rejects.toThrow(message);
+  });
+
+  it("says the owner's words for DICOM", () => {
+    expect(DICOM_AS_2D).toBe("For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.");
+  });
+
+  it("refuses several files, none, an empty one and anything else", async () => {
+    await expect(inspectImage([file(PNG, "a"), file(PNG, "b")])).rejects.toThrow(ONE_IMAGE);
+    await expect(inspectImage([])).rejects.toThrow(/No file was found/);
+    await expect(inspectImage([file(new Uint8Array(), "a.png")])).rejects.toThrow(/empty/);
+    await expect(inspectImage([file(new TextEncoder().encode("hello"), "a.png")])).rejects.toThrow(/not supported/);
+  });
+
+  it("checks the size limit: 20 MB", async () => {
+    await expect(inspectImage([sized(file(PNG, "a"), MAX_2D_BYTES)])).resolves.toBeDefined();
+    await expect(inspectImage([sized(file(PNG, "a"), MAX_2D_BYTES + 1)])).rejects.toThrow(/larger than 20 MB/);
+  });
+});
+
 describe("inspectFiles", () => {
   it("takes one file by its content, whatever its name says", async () => {
     expect(await inspectFiles([file(PNG, "scan.dcm")])).toMatchObject({ kind: "file", format: "png" });
@@ -80,9 +114,7 @@ describe("inspectFiles", () => {
     await expect(inspectFiles([file(new Uint8Array(), "a.dcm")])).rejects.toThrow(/empty/);
   });
 
-  it("checks the size limits: 20 MB for images, 500 MB for the rest", async () => {
-    await expect(inspectFiles([sized(file(PNG, "a"), MAX_2D_BYTES)])).resolves.toBeDefined();
-    await expect(inspectFiles([sized(file(PNG, "a"), MAX_2D_BYTES + 1)])).rejects.toThrow(/larger than 20 MB/);
+  it("checks the size limit: 500 MB", async () => {
     await expect(inspectFiles([sized(dicom("a"), MAX_3D_BYTES)])).resolves.toBeDefined();
     await expect(inspectFiles([sized(dicom("a"), MAX_3D_BYTES + 1)])).rejects.toThrow(/larger than 500 MB/);
   });
@@ -141,6 +173,14 @@ describe("zipSeries", () => {
     vi.spyOn(gone, "arrayBuffer").mockRejectedValue(new DOMException("gone", "NotReadableError"));
     await expect(zipSeries([dicom("b"), gone])).rejects.toThrow("gone");
   });
+});
+
+it("droppedImage gives the files, and refuses a folder", async () => {
+  const drop = (isDirectory: boolean, files: File[]) =>
+    ({ items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory }) }], files }) as unknown as DataTransfer;
+  const picture = file(PNG, "a.png");
+  expect(await droppedImage(drop(false, [picture]))).toEqual([picture]);
+  await expect(droppedImage(drop(true, []))).rejects.toThrow("Drop one PNG or JPEG image, not a folder.");
 });
 
 describe("droppedFiles", () => {

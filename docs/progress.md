@@ -795,7 +795,7 @@ Agreed answers (owner, 2026-12-23):
 | 2D result without outline (D155); refused scan keeps image and score (D156); `model_details` (D157) | Done (this branch) |
 | Tests with random weights, local test with the real weights (D158) | Done (this branch) |
 | Benchmarks page with the real offline results (D159) | Done (this branch) |
-| A real DICOM slice through the app, compared with a JPG of the same image | Waiting: needs a de-identified or public DICOM slice |
+| A real DICOM slice through the app, compared with a JPG of the same image | Dropped: 2D takes PNG and JPEG only (D192) |
 | 2D segmentation (an outline for 2D) | Done in M-2D (D185) |
 
 What step 3 delivered:
@@ -1037,6 +1037,7 @@ Steps, each committed and pushed:
 5. [x] Pages: outline on 2D images, reasons, skull-stripped page, no model names or scores, simulated-check banner.
 6. [x] Real-model check `ml/evaluation/seg2d/run_cases.py` (8 images and 3 skull-stripped slices), docs, full test run.
 7. [x] When the two checks disagree, that is the headline, without a type or a percentage (D191); the viewer writes its zoom as "1×".
+8. [x] 2D takes one PNG or JPEG only; DICOM and NIfTI go under 3D study (D192).
 
 Result: the pipeline runs in the app. In the real-model check (D189) all six tumor images got the right type, one of the two images
 without a tumor was marked uncertain with a wrong tumor type, and the three skull-stripped slices were refused.
@@ -1044,7 +1045,7 @@ without a tumor was marked uncertain with a wrong tumor type, and the three skul
 Open:
 - The real report checker (CGVM) still has to replace the mock; until then every result and report carries the "simulated" banner.
 - The 2D models have been tried in the app on 8 images only. A run over the locked test images through the app is still to do.
-- A real DICOM slice through the app is still to do (needs a de-identified or public one).
+- Single DICOM slices are no longer taken as 2D (D192). To bring them back, first test the 2D models on real ones.
 
 ## Requirements for later milestones
 

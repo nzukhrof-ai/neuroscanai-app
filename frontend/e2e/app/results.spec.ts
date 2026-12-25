@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { dicomSlice } from "../support/synthetic-dicom";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
 import { expect, test } from "./fixtures";
 
@@ -29,7 +28,7 @@ test.beforeEach(({ api }) => {
 test("an upload opens its own page, which waits and then shows the result", async ({ page, api }) => {
   api.scan.status = "queued";
   await page.goto("/analyses/new");
-  await page.getByLabel("Scan files").setInputFiles({ name: "scan.dcm", mimeType: "", buffer: dicomSlice(0) });
+  await page.getByLabel("Scan file").setInputFiles({ name: "scan.png", mimeType: "image/png", buffer: api.scanImage! });
   await page.getByRole("button", { name: "Upload scan" }).click();
 
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));

@@ -2542,3 +2542,13 @@ D177, which refused a missing T2).
 - A report written before this change keeps its old sentences; it only gets the new headline.
 - The viewer writes its zoom as "1×", "1.25×" instead of "100%", "125%". The CI failure on 31ffaf3 was this text: a test that
   allows no "0%" on the page ran after the image had appeared. It depended on speed, not on the language or time zone.
+
+**D192. A 2D image is one PNG or JPEG; DICOM is for 3D studies only** (owner's decision, 2026-12-25; ends the single DICOM slice of D70, D154).
+- Reason: a single DICOM slice was never tested with the real 2D models. None was in the training or test data (D154).
+- `POST /scans` takes PNG and JPEG only, judged by the first bytes. DICOM: "For 2D, upload a PNG or JPEG. DICOM scans go under 3D
+  study." NIfTI gets the same sentence with its own name. Before, a zip or NIfTI file was stored first and refused by the worker, and
+  one that held a single slice was analysed as 2D; that way in is closed too.
+- The page: 2D has "Drag one image here" and "Choose file" (one file, no folder, no folder drop). A 3D study keeps files, folders and
+  folder drop. Each mode names only its own size limit: 20 MB, or 500 MB for each file.
+- A single DICOM file has no place now: a 3D study needs a whole series, and says so.
+- Kept: the worker can still read a single slice (`real2d/slices.py`), but no upload reaches it. Results made before stay readable.

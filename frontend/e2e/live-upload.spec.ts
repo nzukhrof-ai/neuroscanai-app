@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { newSignedInAccount, signedInSharedAccount } from "./support/live";
-import { dicomSlice, writeSeriesFolder } from "./support/synthetic-dicom";
+import { writeSeriesFolder } from "./support/synthetic-dicom";
 import { greyPng, headPixels, headVolume, niftiGz } from "./support/synthetic-images";
 
 // Uploading for real: browser, Caddy, API, encryption, worker. A synthetic series of about 80 MB in
@@ -146,7 +146,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await signedInSharedAccount(page);
   await page.goto("/analyses/new");
   const buffer = greyPng(new Uint8Array(64 * 64), 64, 64);
-  await page.getByLabel("Scan files").setInputFiles({ name: "blank.png", mimeType: "", buffer });
+  await page.getByLabel("Scan file").setInputFiles({ name: "blank.png", mimeType: "", buffer });
   await page.getByRole("button", { name: "Upload scan" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("We could not confirm this is a brain MRI.", { exact: false })).toBeVisible();
@@ -166,7 +166,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await context.close();
 });
 
-test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ page }) => {
+test("a 2D image from upload to viewer: a PNG", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   await signedInSharedAccount(page);
@@ -179,14 +179,12 @@ test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ 
 
   // Sizes whose synthetic picture the mock model calls a tumor, so the outline is checked too.
   const size = 288;
-  const slice = 32;
   const uploads = [
     { name: "head.png", buffer: greyPng(headPixels(size), size, size) },
-    { name: "slice.dcm", buffer: dicomSlice(0, slice) },
   ];
   for (const { name, buffer } of uploads) {
     await page.goto("/analyses/new");
-    await page.getByLabel("Scan files").setInputFiles({ name, mimeType: "", buffer });
+    await page.getByLabel("Scan file").setInputFiles({ name, mimeType: "", buffer });
     await page.getByRole("button", { name: "Upload scan" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("region", { name: "Result" })).toContainText("Not a diagnosis");
@@ -196,8 +194,8 @@ test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ 
     const { facts } = await page.evaluate(async (path) => (await fetch(path)).json(), `/scans/${id}`);
     expect(facts.mask_file, `${name} no longer gives a tumor: choose another size`).not.toBeNull();
 
-    // The mock puts its tumor at 30, 50 or 70 % of the first axis (rows of a PNG, left-right of a
-    // DICOM slice) and in the middle of the other. Swapped axes would show here.
+    // The mock puts its tumor at 30, 50 or 70 % of the first axis (rows of a PNG) and in the middle
+    // of the other. Swapped axes would show here.
     const centre = await page.getByTestId("mask-layer").evaluate((canvas) => {
       const { width, height } = canvas as HTMLCanvasElement;
       const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
@@ -210,24 +208,16 @@ test("2D scans from upload to viewer: a PNG and a single DICOM slice", async ({ 
       }
       return { x: x / count, y: y / count };
     });
-    const [first, other] = name === "head.png" ? [centre.y, centre.x] : [centre.x, centre.y];
+    const [first, other] = [centre.y, centre.x];
     expect(other).toBeCloseTo(0.5, 1);
-    expect(Math.abs(first - 0.5), "left or right of the middle: these two are no pituitary tumors").toBeCloseTo(0.2, 1);
+    expect(Math.abs(first - 0.5), "above or below the middle: this one is no pituitary tumor").toBeCloseTo(0.2, 1);
 
     const greys = await page.getByTestId("image-layer").evaluate((canvas) => {
       const { width, height } = canvas as HTMLCanvasElement;
       const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, width, height);
       return Array.from({ length: width * height }, (_, i) => data[i * 4]!);
     });
-    if (name === "head.png") {
-      expect(greys).toEqual([...headPixels(size)]); // every pixel, unchanged
-    } else {
-      // Its values rise row by row and wrap once; the dark corner is the top left, as in the file.
-      const firstRow = greys.slice(0, slice);
-      expect(firstRow).toEqual([...firstRow].sort((a, b) => a - b));
-      expect(greys[0]).toBe(0);
-      expect(greys[slice * 4]!).toBeGreaterThan(firstRow.at(-1)!);
-    }
+    expect(greys).toEqual([...headPixels(size)]); // every pixel, unchanged
   }
   expect(errors).toEqual([]);
 });

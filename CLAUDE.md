@@ -59,7 +59,7 @@ Every analysis produces exactly this JSON. Mock and real models must both return
   "mask_file": "masks/<uuid>.nii.gz"
 }
 ```
-Rules: for every 2D image (JPG/PNG and a single DICOM slice), hemisphere is "cannot_verify" and regions is []:
+Rules: for every 2D image (JPG/PNG only since D192), hemisphere is "cannot_verify" and regions is []:
 a location claim on one 2D image cannot be verified. volume_ml is null for 2D.
 A 2D tumor result has the outline as its mask_file (D185); results from before that have mask_file null (D155), and the page says so.
 A 2D image where a tumor is suspected but could not be outlined (D186): tumor_present is true, tumor_type is

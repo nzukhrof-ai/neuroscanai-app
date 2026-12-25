@@ -49,7 +49,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - CORS allows only the frontend origin.
 
 ## 8. Uploads
-- Allowed: DICOM (single file or zip series), NIfTI (.nii, .nii.gz), PNG, JPEG.
+- Allowed: for a 2D image PNG and JPEG only (D192); for a 3D study a DICOM series (zip) or NIfTI (.nii, .nii.gz).
 - Check real file type by magic bytes, not by extension.
 - Size limits: 2D 20 MB, 3D 500 MB. Zip: max file count, max uncompressed size, compression-ratio check (zip bombs), no `../` paths.
   A `.nii.gz` may pass the ratio only while it unpacks to at most 128 MB (an all-zero T2, D181).

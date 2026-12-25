@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 from app.core import totp
 from app.core.config import Settings
 from app.core.crypto import FieldCipher
+from app.core.file_types import SNIFF_BYTES, detect_format
 from app.core.mailer import OutgoingEmail
 from app.core.passwords import hash_password
 from app.core.time import utcnow
-from app.models import AuditLog, User, UserRole
+from app.models import AuditLog, FileKind, Scan, User, UserRole
+from app.services.storage import FileStore
 from app.services.two_factor import secret_context
 
 PASSWORD = "quiet lantern orbit shelf"
@@ -27,6 +29,26 @@ def upload_study(client: TestClient, t1c: bytes, t2: bytes) -> str:
     added = client.put(f"/scans/{scan_id}/sequences/t2", content=t2, headers=OCTET)
     assert added.status_code == 202, added.text
     return scan_id
+
+
+def store_queued_scan(db: Session, store: FileStore, owner: User, data: bytes) -> Scan:
+    """A single upload of any format, waiting for the worker. The API takes only PNG and JPEG for
+    these since D192; the worker must still refuse, or safely read, what is already waiting."""
+    upload_format = detect_format(data[:SNIFF_BYTES])
+    assert upload_format is not None
+    scan = Scan(owner_id=owner.id, upload_format=upload_format, upload_bytes=len(data))
+    db.add(scan)
+    db.flush()
+    with store.create(
+        db,
+        owner_id=owner.id,
+        scan_id=scan.id,
+        kind=FileKind.QUARANTINE,
+        upload_format=upload_format,
+    ) as writer:
+        writer.write(data)
+    db.commit()
+    return scan
 
 
 def add_user(

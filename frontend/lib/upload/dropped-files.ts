@@ -21,6 +21,16 @@ async function collect(entry: FileSystemEntry, files: File[]): Promise<void> {
   }
 }
 
+/** What is dropped on the 2D zone: files only, a folder is refused (D192). */
+export async function droppedImage(data: DataTransfer): Promise<File[]> {
+  const folder = Array.from(data.items).some(
+    (item) => item.kind === "file" && item.webkitGetAsEntry()?.isDirectory,
+  );
+  const files = Array.from(data.files); // before anything is awaited: the drop's data is emptied
+  if (folder) throw new SelectionError("Drop one PNG or JPEG image, not a folder.");
+  return files;
+}
+
 /**
  * Every file in a drop, folders included. Call it directly in the drop event: the browser
  * empties the drop's data as soon as that event is over, so the entries are taken at once.

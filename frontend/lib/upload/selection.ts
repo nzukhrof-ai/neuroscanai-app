@@ -21,8 +21,16 @@ export class SelectionError extends Error {
   }
 }
 
+export interface ImageSelection {
+  kind: "file";
+  file: File;
+  format: ScanFormat;
+  bytes: number;
+  skipped: number;
+}
+
 export type Selection =
-  | { kind: "file"; file: File; format: ScanFormat; bytes: number; skipped: number }
+  | ImageSelection
   /** Several DICOM files: zipped before sending. `skipped` files are not DICOM and are left out. */
   | { kind: "series"; files: File[]; bytes: number; skipped: number };
 
@@ -33,7 +41,7 @@ const READ_AT_ONCE = 32;
 export const NO_FILES = "No files were found. Choose a scan file, or the folder of a DICOM series.";
 export const TOO_MANY_CHOSEN =
   "The folder holds more than 10,000 files. Choose only the folder of one series.";
-const ACCEPTED = "Upload DICOM (.dcm or a .zip series), NIfTI (.nii or .nii.gz), PNG or JPEG.";
+const ACCEPTED = "Upload a DICOM series (its files, folder or a .zip) or NIfTI (.nii or .nii.gz).";
 const UNREADABLE = "A file could not be read. Check that it is still in place, then choose it again.";
 
 async function formatOf(file: File): Promise<ScanFormat | null> {
@@ -56,15 +64,34 @@ async function formatsOf(files: readonly File[], signal?: AbortSignal): Promise<
 }
 
 function oneFile(file: File, format: ScanFormat, skipped: number): Selection {
-  if (is2dFormat(format) && file.size > MAX_2D_BYTES) {
-    throw new SelectionError(`Image is larger than ${MAX_2D_BYTES / MB} MB. Upload a smaller image.`);
-  }
   if (file.size > MAX_3D_BYTES) {
     throw new SelectionError(`File is larger than ${MAX_3D_BYTES / MB} MB. Upload a smaller series.`);
   }
   return { kind: "file", file, format, bytes: file.size, skipped };
 }
 
+// The same words as the backend (app/api/scans.py), D192.
+export const DICOM_AS_2D = "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study.";
+export const NIFTI_AS_2D = "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study.";
+export const ONE_IMAGE = "Choose one PNG or JPEG image. A series of files goes under 3D study.";
+
+/** For a 2D analysis: exactly one PNG or JPEG (D192). */
+export async function inspectImage(files: readonly File[], signal?: AbortSignal): Promise<ImageSelection> {
+  const [file] = files;
+  if (!file) throw new SelectionError("No file was found. Choose a PNG or JPEG image.");
+  if (files.length > 1) throw new SelectionError(ONE_IMAGE);
+  if (file.size === 0) throw new SelectionError("The file is empty. Choose an image and upload it.");
+  const [format] = await formatsOf([file], signal);
+  if (format === "dicom" || format === "dicom_zip") throw new SelectionError(DICOM_AS_2D);
+  if (format === "nifti" || format === "nifti_gz") throw new SelectionError(NIFTI_AS_2D);
+  if (!format) throw new SelectionError("This file type is not supported. For 2D, upload a PNG or JPEG.");
+  if (file.size > MAX_2D_BYTES) {
+    throw new SelectionError(`Image is larger than ${MAX_2D_BYTES / MB} MB. Upload a smaller image.`);
+  }
+  return { kind: "file", file, format, bytes: file.size, skipped: 0 };
+}
+
+/** For one file of a 3D study: a series, or one file; checkForStudy then refuses images. */
 export async function inspectFiles(files: readonly File[], signal?: AbortSignal): Promise<Selection> {
   if (files.length === 0) throw new SelectionError(NO_FILES);
   if (files.length > MAX_CHOSEN_FILES) throw new SelectionError(TOO_MANY_CHOSEN);
@@ -107,21 +134,8 @@ export async function inspectFiles(files: readonly File[], signal?: AbortSignal)
   return oneFile(known[0]!.file, known[0]!.format, files.length - 1);
 }
 
-export const LOOKS_3D =
-  "This is a 3D scan (a DICOM series or NIfTI). A 3D analysis needs its T1C and T2: choose " +
-  '"3D study" above and add both.';
 export const NOT_A_VOLUME =
   "A 3D study takes a DICOM series (its files, folder or a .zip) or a NIfTI file (.nii or .nii.gz).";
-
-/** For a 2D analysis: one image. A volume is refused here, before a long upload the server would
- * refuse too (3D needs T1C + T2, D171). */
-export function checkForImage(selection: Selection): Selection {
-  if (selection.kind === "series") throw new SelectionError(LOOKS_3D);
-  if (selection.format === "dicom_zip" || selection.format === "nifti" || selection.format === "nifti_gz") {
-    throw new SelectionError(LOOKS_3D);
-  }
-  return selection;
-}
 
 /** For one file of a 3D study: something that can hold a volume. One DICOM file is one slice. */
 export function checkForStudy(selection: Selection): Selection {

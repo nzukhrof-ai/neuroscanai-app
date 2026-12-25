@@ -3,7 +3,7 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { droppedFiles } from "@/lib/upload/dropped-files";
+import { droppedFiles, droppedImage } from "@/lib/upload/dropped-files";
 import { formatBytes, formatLabel } from "@/lib/upload/formats";
 import type { Selection } from "@/lib/upload/selection";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,8 @@ export function Chosen({ selection }: { selection: Selection }) {
 
 /**
  * Where files are dropped or chosen. `name` labels the two hidden inputs ("Scan" gives "Scan files"
- * and "Scan folder"), so each zone on a page can be told apart.
+ * and "Scan folder"), so each zone on a page can be told apart. `oneImage` is the 2D zone: one PNG or
+ * JPEG, no folder (D192), and one input ("Scan file").
  */
 export function DropZone({
   name,
@@ -39,9 +40,11 @@ export function DropZone({
   onFiles,
   className,
   testId = `drop-zone-${name.toLowerCase()}`,
+  oneImage = false,
 }: {
   name: string;
   testId?: string;
+  oneImage?: boolean;
   checking: boolean;
   onFiles: (files: readonly File[] | Promise<readonly File[]>) => void;
   className?: string;
@@ -59,7 +62,7 @@ export function DropZone({
   function onDrop(event: DragEvent) {
     event.preventDefault();
     setOver(false);
-    onFiles(droppedFiles(event.dataTransfer));
+    onFiles(oneImage ? droppedImage(event.dataTransfer) : droppedFiles(event.dataTransfer));
   }
 
   return (
@@ -81,25 +84,41 @@ export function DropZone({
       )}
     >
       <p role="status" className="text-sm text-text">
-        {checking ? "Checking the files" : "Drag files or a folder here"}
+        {checking
+          ? `Checking the ${oneImage ? "file" : "files"}`
+          : oneImage
+            ? "Drag one image here"
+            : "Drag files or a folder here"}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="secondary" onClick={() => fileInput.current?.click()}>
-          Choose files
+          {oneImage ? "Choose file" : "Choose files"}
         </Button>
-        <Button variant="secondary" onClick={() => folderInput.current?.click()}>
-          Choose folder
-        </Button>
+        {oneImage ? null : (
+          <Button variant="secondary" onClick={() => folderInput.current?.click()}>
+            Choose folder
+          </Button>
+        )}
       </div>
-      <input ref={fileInput} type="file" multiple hidden aria-label={`${name} files`} onChange={onPicked} />
       <input
-        ref={folderInput}
+        ref={fileInput}
         type="file"
-        webkitdirectory=""
+        multiple={!oneImage}
+        accept={oneImage ? "image/png,image/jpeg,.png,.jpg,.jpeg" : undefined}
         hidden
-        aria-label={`${name} folder`}
+        aria-label={`${name} ${oneImage ? "file" : "files"}`}
         onChange={onPicked}
       />
+      {oneImage ? null : (
+        <input
+          ref={folderInput}
+          type="file"
+          webkitdirectory=""
+          hidden
+          aria-label={`${name} folder`}
+          onChange={onPicked}
+        />
+      )}
     </div>
   );
 }

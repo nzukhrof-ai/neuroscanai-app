@@ -135,7 +135,7 @@ def test_streamed_upload_without_content_length(
     client: TestClient, db: Session, storage: Path
 ) -> None:
     sign_in(client, db)
-    data = DICOM + os.urandom(3 * 1024 * 1024)
+    data = PNG + os.urandom(3 * 1024 * 1024)
     response = upload(client, chunked(data, 7000))
     assert response.status_code == 202
     stored = db.scalars(select(StoredFile)).one()
@@ -157,6 +157,31 @@ def test_unsupported_types_are_refused_and_nothing_is_kept(
     assert response.status_code == 415
     assert "not supported" in response.json()["detail"]
     assert nothing_kept(db, storage, redis)
+
+
+@pytest.mark.parametrize(
+    ("body", "name"),
+    [
+        (synthetic.dicom_slice(), "DICOM"),
+        (synthetic.series_zip([synthetic.dicom_slice()]), "DICOM"),  # one slice in a zip, too
+        (synthetic.series_zip(synthetic.dicom_series(3)), "DICOM"),
+        (synthetic.nifti(), "NIfTI"),
+        (synthetic.gz(synthetic.nifti()), "NIfTI"),
+    ],
+)
+def test_a_2d_analysis_takes_png_and_jpeg_only(
+    client: TestClient, db: Session, storage: Path, redis: RedisContext, body: bytes, name: str
+) -> None:
+    """D192. Refused from the first bytes; nothing is stored or queued."""
+    sign_in(client, db)
+    response = client.post("/scans", content=body, headers=OCTET)
+    assert response.status_code == 415
+    assert response.json()["detail"] == (
+        f"For 2D, upload a PNG or JPEG. {name} scans go under 3D study."
+    )
+    assert nothing_kept(db, storage, redis)
+    for picture in (synthetic.png(), synthetic.jpeg()):
+        assert client.post("/scans", content=picture, headers=OCTET).status_code == 202
 
 
 def test_a_scan_disguised_by_its_name_is_still_judged_by_its_bytes(
@@ -222,7 +247,8 @@ def test_3d_file_over_its_limit_is_refused(
 ) -> None:
     monkeypatch.setattr(uploads, "MAX_3D_BYTES", 2 * 1024 * 1024)
     sign_in(client, db)
-    response = upload(client, chunked(DICOM + bytes(2 * 1024 * 1024)))
+    series = b"PK\x03\x04" + bytes(2 * 1024 * 1024)  # 3D files go into a study
+    response = client.post("/scans/studies", content=chunked(series), headers=OCTET)
     assert response.status_code == 413
     assert "larger than 2 MB" in response.json()["detail"]
     assert nothing_kept(db, storage, redis)
@@ -647,12 +673,12 @@ def test_a_cancelled_upload_leaves_nothing_behind(
     files_while_reading: list[int] = []
 
     async def cut_off(_: Request) -> AsyncIterator[bytes]:
-        yield DICOM
+        yield PNG
         yield bytes(2 * uploads.MB)
         files_while_reading.append(len(files_on_disk(storage)))
         raise ClientDisconnect
 
     monkeypatch.setattr(Request, "stream", cut_off)
-    assert upload(client, DICOM).status_code == 400
+    assert upload(client, PNG).status_code == 400
     assert files_while_reading == [1]  # it really was half written
     assert nothing_kept(db, storage, redis)

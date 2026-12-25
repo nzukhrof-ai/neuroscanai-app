@@ -68,7 +68,7 @@ function setup(withoutT2: () => unknown = () => accepted("queued")) {
 }
 
 async function choose(files: File[]) {
-  fireEvent.change(screen.getByLabelText("Scan files"), { target: { files } });
+  fireEvent.change(screen.getByLabelText("Scan file"), { target: { files } });
   await screen.findByRole("button", { name: "Upload scan" });
 }
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -89,9 +89,9 @@ afterEach(() => {
 describe("upload page", () => {
   it("sends one file as it is, with progress, then opens its page", async () => {
     const { uploads, zips } = setup();
-    const file = slice("scan.dcm");
+    const file = png;
     await choose([file]);
-    expect(screen.getByText("scan.dcm")).toBeDefined();
+    expect(screen.getByText("picture.png")).toBeDefined();
     expect(closingAsks()).toBe(false);
 
     click("Upload scan");
@@ -111,19 +111,34 @@ describe("upload page", () => {
     expect(closingAsks()).toBe(false);
   });
 
-  it("points a series or a NIfTI volume to the 3D study, before sending anything", async () => {
+  it("takes one PNG or JPEG: no folder, and only what 2D accepts in its texts (D192)", () => {
+    setup();
+    const input = screen.getByLabelText<HTMLInputElement>("Scan file");
+    expect(input.multiple).toBe(false);
+    expect(input.accept).toBe("image/png,image/jpeg,.png,.jpg,.jpeg");
+    expect(screen.getByText("Drag one image here")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Choose file" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Choose folder" })).toBeNull();
+    expect(screen.queryByLabelText("Scan folder")).toBeNull();
+    expect(screen.getByText("Size limit: 20 MB.")).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/500 MB|DICOM slice/);
+  });
+
+  it.each([
+    ["a DICOM file", [slice("a.dcm")], "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study."],
+    ["a NIfTI file", [nifti("t1c.nii")], "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study."],
+    ["several files", [slice("a"), slice("b")], "Choose one PNG or JPEG image. A series of files goes under 3D study."],
+  ])("points %s to the 3D study, before sending anything", async (_, files, message) => {
     const { uploads, zips } = setup();
-    for (const files of [[slice("a"), slice("b")], [nifti("t1c.nii")]]) {
-      fireEvent.change(screen.getByLabelText("Scan files"), { target: { files } });
-      expect((await screen.findByRole("alert")).textContent).toMatch(/choose "3D study" above/);
-    }
+    fireEvent.change(screen.getByLabelText("Scan file"), { target: { files } });
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect(uploads).toHaveLength(0);
     expect(zips).toHaveLength(0);
   });
 
   it("cancel stops the upload, keeps the choice and can send again", async () => {
     const { uploads } = setup();
-    await choose([slice("scan.dcm")]);
+    await choose([png]);
     click("Upload scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     click("Cancel upload");
@@ -138,7 +153,7 @@ describe("upload page", () => {
 
   it("shows the API's refusal and keeps the choice", async () => {
     const { uploads } = setup();
-    await choose([slice("scan.dcm")]);
+    await choose([png]);
     click("Upload scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.reject(new ApiError(429, "Too many uploads.", { retryAfter: 120 })));
@@ -153,14 +168,14 @@ describe("upload page", () => {
 
   it("refuses a wrong file before sending anything", async () => {
     const { uploads } = setup();
-    fireEvent.change(screen.getByLabelText("Scan files"), { target: { files: [new File(["text"], "scan.dcm")] } });
+    fireEvent.change(screen.getByLabelText("Scan file"), { target: { files: [new File(["text"], "scan.dcm")] } });
     expect((await screen.findByRole("alert")).textContent).toMatch(/not supported/);
     expect(uploads).toHaveLength(0);
   });
 
   it("asks before a link leaves a running upload; staying keeps it going", async () => {
     const { uploads } = setup();
-    await choose([slice("scan.dcm")]);
+    await choose([png]);
     click("Upload scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     fireEvent.click(screen.getByRole("link", { name: "History" }));
@@ -176,7 +191,7 @@ describe("upload page", () => {
 
   it("stops the upload when the page goes away", async () => {
     const { uploads, view } = setup();
-    await choose([slice("scan.dcm")]);
+    await choose([png]);
     click("Upload scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     view.unmount();
@@ -185,6 +200,18 @@ describe("upload page", () => {
 });
 
 describe("3D study upload", () => {
+  it("offers files and a folder for each series, and its own size limit", () => {
+    setup();
+    studyMode();
+    expect(screen.getAllByText("Drag files or a folder here")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Choose files" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Choose folder" })).toHaveLength(2);
+    expect(screen.getByLabelText<HTMLInputElement>("T1C files").multiple).toBe(true);
+    expect(screen.getByLabelText("T1C folder")).toBeDefined();
+    expect(document.body.textContent).toContain("500 MB");
+    expect(document.body.textContent).not.toContain("20 MB");
+  });
+
   it("zips the T1C series, starts the study, adds the T2 to it, then opens its page", async () => {
     const { uploads, zips } = setup();
     studyMode();

@@ -47,7 +47,7 @@ from app.worker.protocol import ChildReport, encode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult
 from tests import synthetic
 from tests.fake_two_d import GLIOMA, FakeTwoD
-from tests.helpers import add_user, audit_events
+from tests.helpers import add_user, audit_events, store_queued_scan
 from tests.synthetic import IDENTIFYING
 
 MASTER = bytes(range(32))
@@ -306,7 +306,7 @@ def test_a_single_3d_upload_is_refused_and_never_analysed(
     db: Session, store: FileStore, redis: RedisContext, user: User, upload: bytes
 ) -> None:
     """3D analysis needs the T1C and the T2 (D171); one volume alone is never analysed."""
-    scan = _upload(db, store, redis, user, upload)
+    scan = store_queued_scan(db, store, user, upload)
     two_d = FakeTwoD()
     process.process_scan(db, store, scan.id, two_d=two_d)
     db.refresh(scan)
@@ -319,7 +319,7 @@ def test_a_single_3d_upload_is_refused_and_never_analysed(
 def test_a_3d_answer_for_a_single_upload_is_not_trusted(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
-    scan = _upload(db, store, redis, user, synthetic.gz(synthetic.nifti()))
+    scan = store_queued_scan(db, store, user, synthetic.gz(synthetic.nifti()))
     process.process_scan(db, store, scan.id, sandbox=_answer(TUMOR, mask=True, study=False))
     db.refresh(scan)
     assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
@@ -329,7 +329,7 @@ def test_a_3d_answer_for_a_single_upload_is_not_trusted(
 def test_a_ct_scan_is_rejected_and_nothing_is_kept(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
-    scan = _upload(db, store, redis, user, synthetic.dicom_slice(modality="CT"))
+    scan = store_queued_scan(db, store, user, synthetic.dicom_slice(modality="CT"))
     process.process_scan(db, store, scan.id)
     db.refresh(scan)
     assert scan.status is ScanStatus.REJECTED
@@ -531,7 +531,7 @@ def test_a_single_dicom_slice_claims_no_location_whatever_the_model_says(
     db: Session, store: FileStore, redis: RedisContext, user: User
 ) -> None:
     # A single DICOM slice has an orientation, but is still 2D: no side, no regions (D70).
-    scan = _upload(db, store, redis, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
+    scan = store_queued_scan(db, store, user, synthetic.dicom_slice())  # 2D, stored as NIfTI
     two_d = FakeTwoD(finding=TUMOR)  # a side and a region the card must not repeat
     process.process_scan(db, store, scan.id, two_d=two_d)
     card = _card(db, scan)

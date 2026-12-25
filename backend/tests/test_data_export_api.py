@@ -48,7 +48,15 @@ from app.worker.process import process_scan
 from tests import synthetic
 from tests.conftest import ApiFactory
 from tests.fake_two_d import FakeTwoD
-from tests.helpers import NO_3D, OCTET, PASSWORD, add_user, audit_events, turn_on_2fa, upload_study
+from tests.helpers import (
+    NO_3D,
+    PASSWORD,
+    add_user,
+    audit_events,
+    store_queued_scan,
+    turn_on_2fa,
+    upload_study,
+)
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, damage_image, finished_scan, sign_in
@@ -251,8 +259,7 @@ def test_orientation_is_never_claimed_without_a_record(
     if isinstance(upload, tuple):
         upload_study(client, *upload)
     else:
-        response = client.post("/scans", content=upload, headers=OCTET)
-        assert response.status_code == 202
+        store_queued_scan(db, store, user, upload)  # DICOM: a result from before D192
     scan = db.scalars(select(Scan)).one()
     process_scan(db, store, scan.id, two_d=FakeTwoD())  # 2D images: a stand-in for the models
     db.refresh(scan)

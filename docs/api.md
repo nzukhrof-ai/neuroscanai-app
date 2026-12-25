@@ -268,11 +268,9 @@ scans: another user's scan id answers exactly like an unknown id (404 `Scan not 
 The file itself is the request body: `Content-Type: application/octet-stream` (no form, no file
 name; the name is never sent or stored, D51). Example in the browser:
 `fetch(url, {method: "POST", body: file, credentials: "include", headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": token}})`.
-The type is found from the file's first bytes, not its name: DICOM (`.dcm`), a zip of a DICOM series,
-NIfTI (`.nii`, `.nii.gz`), PNG or JPEG.
-This endpoint is for one 2D image. A file that turns out to be a 3D volume is refused by the worker
-(`rejected`, error "This is a 3D scan. A 3D analysis needs the T1C and the T2 ..."): 3D analysis needs a 3D
-study (below, D171, D177).
+This endpoint is for one 2D image: PNG or JPEG only (D192). The type is found from the file's first bytes, not
+its name. DICOM (one file or a zip) is 415 "For 2D, upload a PNG or JPEG. DICOM scans go under 3D study."; NIfTI
+is 415 "For 2D, upload a PNG or JPEG. NIfTI scans go under 3D study.". Both go into a 3D study (below, D171, D177).
 
 202 `{"scan_id": "<uuid>", "status": "queued"}` with `Location: /scans/<uuid>`. The file is encrypted
 into quarantine (D50) and queued; poll `GET /scans/{id}`.
@@ -281,8 +279,8 @@ into quarantine (D50) and queued; poll `GET /scans/{id}`.
 |---|---|
 | 400 | Empty file, or a malformed `Content-Length` |
 | 403 | CSRF token missing, or the account may not upload |
-| 413 | PNG/JPEG over 20 MB, any other file over 500 MB (checked from `Content-Length` and while streaming) |
-| 415 | Not `application/octet-stream`, or not one of the accepted types |
+| 413 | The image is over 20 MB (checked from `Content-Length` and while streaming); each file of a 3D study: 500 MB |
+| 415 | Not `application/octet-stream`, or not a PNG or JPEG |
 | (none) | Cancelled or cut off in the middle: nothing is kept, and it still counts toward the hourly limit |
 | 429 | Already 2 scans waiting or being analysed; or more than 20 uploads an hour per account / 60 per IP (`Retry-After`) |
 
@@ -445,7 +443,7 @@ brain MRI. Every key is always present (D69):
 | Hemisphere | `left`, `right`, `bilateral`, `midline`, `cannot_verify` |
 | Regions | fixed list: `frontal lobe`, `parietal lobe`, `temporal lobe`, `occipital lobe`, `insula`, `basal ganglia`, `thalamus`, `corpus callosum`, `ventricles`, `brainstem`, `cerebellum`, `sellar region` |
 | `uncertain` | true when `confidence` is below `UNCERTAIN_THRESHOLD` (default 0.70), also for `no_tumor`; always true for a 3D study with an empty or missing T2 (D184), and for a 2D image whose two checks disagree (D187) |
-| 2D image (PNG, JPEG or a single DICOM slice) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is the outline, null in results from before D185 |
+| 2D image (PNG or JPEG) | `hemisphere` is `cannot_verify`, `regions` is `[]` and `volume_ml` is null when there is a tumor; `mask_file` is the outline, null in results from before D185 |
 | 2D image, tumor suspected but not outlined (D186) | `tumor_present` true, label `cannot_determine`, `confidence` null, `uncertain` true, `mask_file` null |
 | 3D file without a recorded orientation (NIfTI, qform and sform codes both 0) | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays (D104) |
 | 3D study with an empty or missing T2 | `hemisphere` is `cannot_verify` and `regions` is `[]` when there is a tumor; `volume_ml` stays; `uncertain` is true (D184) |
@@ -468,7 +466,7 @@ that was refused (`rejected`) as no brain MRI or as skull-stripped (`refusal`), 
 | File | `Content-Type` | Format |
 |---|---|---|
 | Image, PNG or JPEG upload | `image/png` | greyscale PNG |
-| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (a single DICOM slice too; without position data it is shown as axial and marked as not oriented, D100, D122) |
+| Image, any other upload | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, RAS+ (also results of single DICOM slices from before D192) |
 | T2 of a 3D study | `application/octet-stream` | NIfTI-1 `.nii.gz`, float32, on the grid of `/image` (the T1C) |
 | Mask | `application/octet-stream` | NIfTI-1 `.nii.gz`, uint8, on the image's grid: 0 and 1; real 3D models 1 tumor core, 2 edema |
 

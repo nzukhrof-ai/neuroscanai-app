@@ -69,7 +69,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-se
 uv run python -m app.worker
 # Without it, uploads stay "queued"; a queued upload is deleted after 1 hour (expired).
 # Stop with Ctrl+C. Several workers may run at once.
-# 2D images (JPG, PNG, one DICOM slice) are analysed by the real models (D152). Their files are not in
+# 2D images (JPG and PNG) are analysed by the real models (D152). Their files are not in
 # the repository: set GATE2_MODEL_DIR, CLS4_MODEL_DIR and CLS2D_CROP_MODEL_DIR in .env to the folders that
 # hold them, and SEG2D_MODEL_PATH to the outline model's file (examples in .env.example). The worker loads
 # them once at start-up (about 40 s); one image then takes about 5 s on a CPU. Without all four every 2D upload fails with "The analysis model is not available on this server".
@@ -106,7 +106,8 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 
 1. Open https://localhost:8443, create an account, confirm it from the email in Mailpit (http://localhost:8025) and
    sign in.
-2. Choose "New analysis" and upload one of the files:
+2. Choose "New analysis" and upload one of the files: the PNG files as "2D image", the others as "3D study" (tick "This
+   examination has no T2"):
 
 | File | What you should see |
 |---|---|
@@ -130,7 +131,8 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 
 Results come from a test model: they show how the app works and mean nothing medically. The address of a result
 (`/analyses/<id>`) keeps working; a list of your scans comes with M7.
-A single folder of DICOM files works too. Accepted: DICOM, DICOM zip, NIfTI, PNG and JPEG; compressed DICOM is not yet.
+Accepted: PNG and JPEG for a 2D image; for a 3D study a DICOM series (its files, folder or a zip) or NIfTI. Compressed
+DICOM is not yet.
 
 ## Sign in with Google (optional)
 

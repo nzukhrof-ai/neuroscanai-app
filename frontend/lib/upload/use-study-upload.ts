@@ -7,8 +7,8 @@ import { ApiError } from "@/lib/api/errors";
 import { scansApi } from "@/lib/api/scans";
 
 import { checkForStudy, inspectFiles, type Selection } from "./selection";
-import { problemText, type Zipper } from "./use-upload";
-import { zipInBackground } from "./zip-in-background";
+import { problemText } from "./use-upload";
+import { zipInBackground, type Zipper } from "./zip-in-background";
 
 // A 3D study from choice to answer (D177): the T1C and the T2 of one examination, each chosen on
 // its own, then sent one after the other. The T1C starts the study on the server, the T2 completes
