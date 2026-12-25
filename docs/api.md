@@ -130,7 +130,8 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 | `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
 | `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, device, times, raw numbers; null for a test model, D179), `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
-| `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF |
+| `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF. Both have the patient details in the header |
+| `.../patient_details.json` | the patient details of this scan, if any: `{"note", "patient_details"}`. The note says that they identify a person (D209) |
 
 `orientation` is `{"known", "note"}`, `mri_sequence` is `{"label", "known", "note"}`; `known` is always false for the sequence (D94).
 A damaged file is left out and named. The raw upload and the log entries about scans and reports are not inside. 429 after 5 exports an hour per
@@ -251,7 +252,7 @@ Body: `{"password", "code"}` of the admin. Turns the authenticator app off and e
 ### `GET /auth/admin/audit?limit=50&before=<next>&group=<group>&user=<id>`
 200 `{"entries": [...], "next"}`, newest first. An entry is `{"id", "time", "event", "actor", "user", "details"}`. `actor` did it,
 `user` is whom an administrator's action was about; both are `{"id", "email"}` or null, and `email` is null once the account is
-deleted. `group`: `auth`, `account`, `scan`, `report` or `admin`. `user` finds entries by and about an account.
+deleted. `group`: `auth`, `account`, `scan`, `report`, `patient` or `admin`. `user` finds entries by and about an account.
 
 ### `POST /auth/admin/audit/verify`
 Recomputes the whole chain. 200 `{"ok", "entries_checked", "first_broken_id", "checked_at"}`. 10 an hour per admin. What it cannot
@@ -339,12 +340,15 @@ Your own scans, newest first. Not audited, like status checks. Query, all option
 `result` is null while the scan is running and when it was not accepted. `total` counts every scan that matches
 the filters. A made-up `after` gives 400.
 
+With `?patient_ids=true` (the History page only) each scan also has `"patient_id"`: the ID the clinician entered, or null. Never the name.
+A page that shows at least one writes one audit entry (`patient.details_viewed`, D208). Without it `patient_id` is null and nothing is audited.
+
 ### `GET /scans/summary?since=<time with zone>`
 `{"analysed_since": 7, "active": 1, "uncertain": 2}`: your scans analysed since that time, running now, and
 uncertain (of all time). The page sends the start of the month where the user is.
 
 ### `DELETE /scans/{id}`
-Deletes one of your own scans for good, in any state: image, outline, result, report and keys (204). There is no
+Deletes one of your own scans for good, in any state: image, outline, result, report, patient details and keys (204). There is no
 undo. 404 if it does not exist or is not yours. Audited as `scan.deleted`.
 
 ### `GET /scans/analyzer`
@@ -484,6 +488,39 @@ itself. If the connection breaks off before that size, the file is incomplete: s
 
 The raw upload is never served. Every file sent is in the audit log (`scan.file_viewed`).
 
+## Patient details (signed in; CSRF header on PUT and DELETE)
+
+Who the patient is, for the header of the report (D207). Sent on their own after the scan was accepted, never with the file. No AI step gets
+them. Only your own scans: another user's answers 404 `Scan not found.` Works in every state of the scan.
+
+### `GET /scans/{id}/patient-details`
+200 with all seven fields; each is null when it was not entered. Audited as `patient.details_viewed` when there are any.
+```json
+{"name": "Test Patient 001", "patient_id": "TEST-0001", "age": 45, "sex": "female | male | other",
+ "referring_doctor": "Dr. Example", "indication": "Headache for three weeks.", "exam_date": "2026-12-20"}
+```
+500 `The stored patient details could not be read. Enter them again.` when they are damaged; a PUT repairs that.
+
+### `PUT /scans/{id}/patient-details`
+The same fields as the body, all optional. Replaces everything: a field that is left out is emptied, and with every field empty nothing is kept.
+200 with what was stored (spaces tidied). Audited as `patient.details_added` or `patient.details_changed`, with the names of the fields only.
+
+| Field | Allowed |
+|---|---|
+| `name`, `referring_doctor` | up to 120 characters |
+| `patient_id` | up to 64 characters |
+| `age` | whole years, 0 to 130 |
+| `sex` | `female`, `male`, `other` |
+| `indication` | up to 500 characters, one line |
+| `exam_date` | `YYYY-MM-DD` |
+
+Text: only letters the PDF can print (Latin with accents, Greek, Cyrillic) and no control characters (D210).
+422 `{"detail": [{"loc": ["body", "age"], "msg": "..."}]}` names the field and what is allowed, and never repeats what was sent.
+429 after 120 changes an hour per account.
+
+### `DELETE /scans/{id}/patient-details`
+204, also when there are none. The scan and its report stay. Audited as `patient.details_deleted`.
+
 ## Reports (signed in; CSRF header on POST) — M6
 
 One report per result, written by the worker in the background from the facts card. Only your own:
@@ -602,7 +639,8 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
   "created_at": "...", "finished_at": "... or null"
 }
 ```
-`document` is the report as the page and the PDF show it, in this order (D205); `check` null marks a line of the app that is not checked.
+`document` is the report as the page and the PDF show it, in this order (D205). The patient details are put into its header and `indication` only
+here, when it is shown (D207); "Could not be read" when they are damaged. In it, `check` null marks a line of the app that is not checked.
 `report` is what is stored: its background and sources are not shown, and its own closing sentence is replaced by the fixed one (D206).
 `report`, `checks`, `shown`, `document`, `writer` and `checker` are null until the status is `done`. `checks` (what the checker stored) and
 `shown` (the words for the page, the same as in the PDF, D201) have one entry per sentence, in the same order. `reason` is set

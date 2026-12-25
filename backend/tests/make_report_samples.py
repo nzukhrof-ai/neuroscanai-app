@@ -8,7 +8,7 @@ deliberate wrong side (D109). `report-sample-long.pdf` is a hand-written text ov
 
 import sys
 import uuid
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 
 from app.core.time import utcnow
@@ -18,6 +18,7 @@ from app.reports.build import build_report
 from app.reports.contract import Report, StoredReport
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.reports.pdf import render_pdf
+from app.schemas.patient_details import PatientDetails
 from app.schemas.reports import ReportOut, report_out
 from app.services.reports import OpenedReport
 from tests.test_reports import cards_with_sides, unused_mask
@@ -35,6 +36,7 @@ def opened(
     at: datetime | None = None,
     zone: tzinfo = UTC,
     presence: str | None = None,
+    patient: PatientDetails | None = None,
 ) -> ReportOut:
     now = at or utcnow()
     scan = Scan(
@@ -52,7 +54,19 @@ def opened(
         model_details={"files": [], "presence": {"result": presence}} if presence else None,
     )
     record = ReportRecord(status=ReportStatus.DONE, created_at=now, finished_at=now)
-    return report_out(OpenedReport(scan, analysis, record, content), zone)
+    return report_out(OpenedReport(scan, analysis, record, content, patient), zone)
+
+
+# Made up, as everything here (CLAUDE.md: never real patient data).
+SAMPLE_PATIENT = PatientDetails(
+    name="Test Patient 001",
+    patient_id="TEST-0001",
+    age=45,
+    sex="female",
+    referring_doctor="Dr. Example",
+    indication="Made-up headache for three weeks.",
+    exam_date=date(2026, 12, 20),
+)
 
 
 def mock_report(facts: FactsCard) -> StoredReport:
@@ -101,7 +115,8 @@ def main(folder: Path) -> None:
         ("report-sample.pdf", mock_report(facts)),
         ("report-sample-long.pdf", long_report(facts)),
     ):
-        (folder / name).write_bytes(render_pdf(opened(facts, content), scan_id=SCAN_ID))
+        report = opened(facts, content, study_t2=T2State.PRESENT, patient=SAMPLE_PATIENT)
+        (folder / name).write_bytes(render_pdf(report, scan_id=SCAN_ID))
         print(folder / name)
 
 

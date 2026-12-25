@@ -5,7 +5,15 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.api.cookies import clear_session_cookies
-from app.api.deps import ClientIpDep, CurrentSessionDep, DbDep, FileStoreDep, LimiterDep, MailerDep
+from app.api.deps import (
+    ClientIpDep,
+    CurrentSessionDep,
+    DbDep,
+    FileStoreDep,
+    LimiterDep,
+    MailerDep,
+    PatientVaultDep,
+)
 from app.api.owner_check import OwnerCheckDep
 from app.core import permissions
 from app.core.mailer import send_quietly
@@ -27,12 +35,17 @@ class ZipResponse(StreamingResponse):
 
 @router.post("/export", response_class=ZipResponse, responses={401: {}, 403: {}, 429: {}})
 def export_my_data(
-    body: OwnerProofIn, owner: OwnerCheckDep, db: DbDep, limiter: LimiterDep, store: FileStoreDep
+    body: OwnerProofIn,
+    owner: OwnerCheckDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+    vault: PatientVaultDep,
 ) -> ZipResponse:
     """Your account, scans, results and reports as one zip, made while it is sent.
     There is no Content-Length, because the size is not known at the start."""
     user = owner.confirm(body)
-    content = data_export.export_own_data(db, store, limiter, user=user)
+    content = data_export.export_own_data(db, store, vault, limiter, user=user)
     name = f"neuroscanai-data-{utcnow():%Y-%m-%d}.zip"
     return ZipResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

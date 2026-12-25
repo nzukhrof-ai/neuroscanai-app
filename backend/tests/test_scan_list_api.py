@@ -120,6 +120,7 @@ def test_the_list_is_newest_first_and_only_your_own(client: TestClient, db: Sess
         },
         "analyzer": {"name": "mock-1", "mock": True, "files": [], "gate": None, **NO_3D},
         "report": None,
+        "patient_id": None,  # not asked for (D208)
         "created_at": body["scans"][0]["created_at"],
         "finished_at": body["scans"][0]["finished_at"],
     }

@@ -14,10 +14,12 @@ from pydantic import BaseModel
 from app.core.local_time import moment_text
 from app.models import InputType, Scan, T2State
 from app.reports.wording import ShownCheck
+from app.schemas.patient_details import PatientDetails
 from app.schemas.scans import t2_warning
 
 NOT_RECORDED = "Not recorded"
 NOT_PROVIDED = "Not provided"
+UNREADABLE = "Could not be read"  # stored, but damaged: never shown as "not recorded"
 
 SPECIALIST_LINE = "Specialist review recommended."  # the owner's words, always the last line
 # The app's earlier closing sentences (app/reports/mock.py, llm_writer.py). They say the same as the
@@ -104,15 +106,28 @@ def limitations(scan: Scan, location_reason: str | None) -> list[str]:
     return [line for line in lines if line]
 
 
-def _header(finished_at: datetime | None, zone: tzinfo) -> list[HeaderField]:
+def _age(years: int | None) -> str | None:
+    if years is None:
+        return None
+    return "Under 1 year" if years == 0 else f"{years} year{'' if years == 1 else 's'}"
+
+
+def _header(
+    patient: PatientDetails, missing: str, finished_at: datetime | None, zone: tzinfo
+) -> list[HeaderField]:
+    day = patient.exam_date
+    fields: list[tuple[str, str | None]] = [
+        ("Patient name", patient.name),
+        ("Patient ID", patient.patient_id),
+        ("Age", _age(patient.age)),
+        ("Sex", patient.sex.capitalize() if patient.sex else None),
+        ("Referring doctor", patient.referring_doctor),
+        # Never the upload date in its place: that is another day (D210).
+        ("Exam date", f"{day.day} {day:%B %Y}" if day else None),
+    ]
     written = moment_text(finished_at, zone) if finished_at else NOT_RECORDED
     return [
-        HeaderField(label="Patient name", value=NOT_RECORDED),
-        HeaderField(label="Patient ID", value=NOT_RECORDED),
-        HeaderField(label="Age", value=NOT_RECORDED),
-        HeaderField(label="Sex", value=NOT_RECORDED),
-        HeaderField(label="Referring doctor", value=NOT_RECORDED),
-        HeaderField(label="Exam date", value=NOT_RECORDED),
+        *(HeaderField(label=label, value=value or missing) for label, value in fields),
         HeaderField(label="Report date", value=written),
     ]
 
@@ -129,13 +144,19 @@ def report_document(
     location_reason: str | None,
     finished_at: datetime | None,
     zone: tzinfo,
+    patient: PatientDetails | None = None,
+    patient_unreadable: bool = False,
 ) -> ReportDocument:
+    """`patient` comes in only here, when the report is shown: writing and checking it never have
+    it (D207)."""
+    patient = patient or PatientDetails()
+    missing = UNREADABLE if patient_unreadable else NOT_RECORDED
     closing = ShownSentence(text=SPECIALIST_LINE, check=None)
     return ReportDocument(
-        header=_header(finished_at, zone),
+        header=_header(patient, missing, finished_at, zone),
         examination=examination(scan),
         technique=technique(scan),
-        indication=NOT_PROVIDED,
+        indication=patient.indication or (UNREADABLE if patient_unreadable else NOT_PROVIDED),
         findings=_lines(*findings),
         impression=[*(s for s in _lines(*impression) if s.text not in CLOSING_SENTENCES), closing],
         limitations=limitations(scan, location_reason),

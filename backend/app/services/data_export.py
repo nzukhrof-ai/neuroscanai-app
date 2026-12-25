@@ -5,7 +5,8 @@ section 11, D122, D123).
     account.json               the account, linked Google account, sessions
     security-log.json          the user's own entries of the security log
     scans/<date>_<scan id>/    result.json, image.png or image.nii.gz, image_t2.nii.gz (a 3D
-                               study), outline.nii.gz, report.json, report.pdf
+                               study), outline.nii.gz, patient_details.json, report.json,
+                               report.pdf
 
 The zip is made while it is sent and never stored, so there is no second copy to encrypt or delete.
 Files are decrypted piece by piece, so the size of the account does not matter for memory. Each file
@@ -49,11 +50,13 @@ from app.models import (
 from app.reports.contract import StoredReport
 from app.reports.pdf import render_pdf
 from app.schemas.auth import UserOut
+from app.schemas.patient_details import PatientDetails
 from app.schemas.reports import report_out
 from app.schemas.scans import DISCLAIMER, ScanOut, scan_out
 from app.services import reports as report_service
 from app.services import scans as scan_service
 from app.services.audit import AuditEvent, own_security_log, record_event
+from app.services.patient_details import PatientVault, details_to_show
 from app.services.storage import FileStore, FileTooLargeError
 
 logger = logging.getLogger(__name__)
@@ -94,6 +97,8 @@ What is inside
     image.png or image.nii.gz   the stored image, without patient details
     image_t2.nii.gz   a 3D study only: its T2 (image.nii.gz is then its T1C)
     outline.nii.gz    the tumor outline, if a tumor was found
+    patient_details.json   who the patient is, if you entered it. It identifies a person. The
+                      same details are in the header of report.json and report.pdf.
     report.json, report.pdf     the report, if one was written
     report_draft.json what the language model wrote before the app's rules, with what was removed
                       and why. Not a report: it can contain wrong statements. Do not use it.
@@ -106,6 +111,8 @@ Before you use the files
 - MRI sequence: for a 3D study, the T1C and T2 as labelled at upload. For any other scan it is not
   known (T1, T1 with contrast, T2 or FLAIR); the label "t1c" is only the app's default.
 - Images can have names or dates printed into the picture. Check them before sharing.
+- patient_details.json, report.json and report.pdf can name the patient. Remove them before you
+  share a scan.
 - These files are not encrypted. Keep them in a safe place.
 
 What is not inside
@@ -126,6 +133,8 @@ class _ScanParts:
     mask: StoredFile | None
     report: ReportRecord | None
     report_file: StoredFile | None
+    patient: PatientDetails | None
+    patient_unreadable: bool = False
 
 
 class _Outbox:
@@ -155,6 +164,10 @@ def _json(value: object) -> bytes:
     return json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8")
 
 
+PATIENT_NOTE = (
+    "Patient details as typed at upload or changed later. They identify a person: keep this file "
+    "private. No AI step ever received them."
+)
 DRAFT_NOTE = (
     "This is what the language model wrote before the app's rules, not a report. It can contain "
     "wrong statements. It is kept to show what was removed and why. Do not use it."
@@ -217,11 +230,17 @@ def _account(db: Session, user: User) -> dict[str, Any]:
     }
 
 
-def _parts(db: Session, scan: Scan) -> _ScanParts:
+def _parts(db: Session, vault: PatientVault, user: User, scan: Scan) -> _ScanParts:
     analysis = scan_service.latest_analysis(db, scan)
     done = scan.status is ScanStatus.DONE
     report = report_service.report_of(db, analysis)
     images = scan_service.has_file(scan, FileKind.IMAGE)
+    patient, unreadable = None, False
+    try:
+        patient = details_to_show(db, vault, user, scan.id, "export")
+    except DecryptionError:
+        logger.error("export: the patient details of scan %s failed their check", scan.id)
+        unreadable = True
     return _ScanParts(
         scan=scan,
         analysis=analysis,
@@ -232,6 +251,8 @@ def _parts(db: Session, scan: Scan) -> _ScanParts:
         mask=scan_service.mask_of(db, scan, analysis) if done else None,
         report=report,
         report_file=report_service.file_of(db, report) if report else None,
+        patient=patient,
+        patient_unreadable=unreadable,
     )
 
 
@@ -330,11 +351,20 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
         else:
             left_out.append(name)
 
+    if parts.patient is not None:
+        content_of_form = {"note": PATIENT_NOTE, **parts.patient.model_dump(mode="json")}
+        yield out.add(folder + "patient_details.json", _json(content_of_form))
+        files.append("patient_details.json")
+    elif parts.patient_unreadable:
+        left_out.append("patient_details.json")
+
     report = parts.report
     if parts.analysis and report and report.status is ReportStatus.DONE:
         try:
             content = report_service.read_content(store, parts.report_file)
-            opened = report_service.OpenedReport(scan, parts.analysis, report, content)
+            opened = report_service.OpenedReport(
+                scan, parts.analysis, report, content, parts.patient, parts.patient_unreadable
+            )
             shown = report_out(opened)
             pdf = render_pdf(shown, scan_id=scan.id)
         except (DecryptionError, FileTooLargeError, OSError, ValueError):
@@ -353,7 +383,7 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
 
 
 def export_own_data(
-    db: Session, store: FileStore, limiter: RateLimiter, *, user: User
+    db: Session, store: FileStore, vault: PatientVault, limiter: RateLimiter, *, user: User
 ) -> Iterator[bytes]:
     """The caller confirmed the owner. Checks, reads the database and writes the audit entry now;
     the returned iterator then only needs the stored files, so a long download holds no database
@@ -365,7 +395,7 @@ def export_own_data(
     scans = db.scalars(
         select(Scan).where(Scan.owner_id == user.id).order_by(Scan.created_at, Scan.id)
     ).all()
-    everything = [_parts(db, scan) for scan in scans]
+    everything = [_parts(db, vault, user, scan) for scan in scans]
     record_event(
         db,
         AuditEvent.DATA_EXPORTED,

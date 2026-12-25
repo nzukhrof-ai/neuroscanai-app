@@ -1214,13 +1214,13 @@ The note about the green mark stays under Impression. Background and sources are
 1. [x] **Report layout, backend.** (D205, D206) New `reports/layout.py` (all app-written sections, one place for page and PDF), `schemas/reports.py`, `reports/pdf.py`,
    `docs/api.md`. Tests: order of sections, 2D / 3D / no T2 / older texts, limitations only when they apply, background and sources stored but not shown.
 2. [x] **Report layout, page.** `report-document.tsx`, `lib/api/scans.ts`, fake API and tests. `docs/DESIGN.md` (sections of the report).
-3. [ ] **Patient details, storage and API.** `models/patient_details.py`, migration 0011, `services/patient_details.py`, `schemas/patient_details.py`,
+3. [x] **Patient details, storage and API.** `models/patient_details.py`, migration 0011, `services/patient_details.py`, `schemas/patient_details.py`,
    `api/patient_details.py`, `core/permissions.py`, `services/audit.py`. Tests: encrypted at rest, 404 for others, audit without values, errors without values.
-4. [ ] **Into the report, export and deletion.** `services/reports.py`, `reports/layout.py`, `services/data_export.py`, `services/scans.py`,
+4. [x] **Into the report, export and deletion.** `services/reports.py`, `reports/layout.py`, `services/data_export.py`, `services/scans.py`,
    `services/account_deletion.py`, and `services/scan_list.py` for question 3.
-5. [ ] **Proof that no AI step gets them.** A scan with made-up details goes through the whole worker with fakes: the values are not in the facts card, the
+5. [x] **Proof that no AI step gets them.** A scan with made-up details goes through the whole worker with fakes: the values are not in the facts card, the
    model inputs, the language model's request, the raw draft, the stored report or the logs, and the worker never queries `patient_details`.
-6. [ ] **Form and pre-fill.** New `patient-fields.tsx`, `lib/upload/dicom-tags.ts` (reads only the tags needed), `upload-form.tsx`, `study-upload.tsx`,
+6. [x] **Form and pre-fill.** New `patient-fields.tsx`, `lib/upload/dicom-tags.ts` (reads only the tags needed), `upload-form.tsx`, `study-upload.tsx`,
    the edit dialog on the report page, the History column, the privacy notice. Tests with made-up DICOM files ("Test Patient 001").
 7. [ ] **Documents and full check.** SECURITY.md, `docs/decisions.md`, `CLAUDE.md` (one line), two light screenshots (report page, first PDF page), all suites, push.
    No pull request, no merge. No real model or language model runs on this laptop.

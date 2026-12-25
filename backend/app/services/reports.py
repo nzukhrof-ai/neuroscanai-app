@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import permissions
+from app.core.crypto import DecryptionError
 from app.core.permissions import Action
 from app.core.rate_limit import Limit, RateLimiter, RedisContext, RedisUnavailableError
 from app.models import (
@@ -21,8 +22,10 @@ from app.models import (
     User,
 )
 from app.reports.contract import StoredReport
+from app.schemas.patient_details import PatientDetails
 from app.services import job_queue
 from app.services.audit import AuditEvent, record_event
+from app.services.patient_details import PatientVault, ShownIn, details_to_show
 from app.services.scans import get_own_scan, latest_analysis
 from app.services.storage import FileStore
 
@@ -51,6 +54,8 @@ class OpenedReport:
     analysis: Analysis
     record: ReportRecord
     content: StoredReport | None  # only when the report is done
+    patient: PatientDetails | None = None  # for the header; not part of the stored report (D207)
+    patient_unreadable: bool = False
 
 
 def report_of(db: Session, analysis: Analysis | None) -> ReportRecord | None:
@@ -129,24 +134,44 @@ def request_report(
 
 
 def open_own_report(
-    db: Session, store: FileStore, *, user: User, scan_id: uuid.UUID
+    db: Session, store: FileStore, vault: PatientVault, *, user: User, scan_id: uuid.UUID
 ) -> OpenedReport:
     """The report about the scan's newest result. Reading a finished one is audited; asking for
     the state of an unfinished one is not. Raises DecryptionError, OSError or ValueError if the
     stored file is damaged."""
     return _open(
-        db, store, user, scan_id, action=Action.VIEW_REPORT, event=AuditEvent.REPORT_VIEWED
+        db,
+        store,
+        vault,
+        user,
+        scan_id,
+        action=Action.VIEW_REPORT,
+        event=AuditEvent.REPORT_VIEWED,
+        where="report",
     )
 
 
 def open_own_report_for_pdf(
-    db: Session, store: FileStore, limiter: RateLimiter, *, user: User, scan_id: uuid.UUID
+    db: Session,
+    store: FileStore,
+    vault: PatientVault,
+    limiter: RateLimiter,
+    *,
+    user: User,
+    scan_id: uuid.UUID,
 ) -> OpenedReport:
     """Like open_own_report, but only a finished report, limited, and audited as a download."""
     permissions.require(user, Action.DOWNLOAD_REPORT)
     limiter.hit(PDFS_PER_USER, str(user.id))
     opened = _open(
-        db, store, user, scan_id, action=Action.DOWNLOAD_REPORT, event=AuditEvent.REPORT_DOWNLOADED
+        db,
+        store,
+        vault,
+        user,
+        scan_id,
+        action=Action.DOWNLOAD_REPORT,
+        event=AuditEvent.REPORT_DOWNLOADED,
+        where="pdf",
     )
     if opened.content is None:
         raise ReportNotReadyError
@@ -156,11 +181,13 @@ def open_own_report_for_pdf(
 def _open(
     db: Session,
     store: FileStore,
+    vault: PatientVault,
     user: User,
     scan_id: uuid.UUID,
     *,
     action: Action,
     event: AuditEvent,
+    where: ShownIn,
 ) -> OpenedReport:
     scan = get_own_scan(db, user, scan_id, action)
     analysis = latest_analysis(db, scan)
@@ -176,5 +203,11 @@ def _open(
         actor_user_id=user.id,
         details={"scan_id": str(scan.id), "report_id": str(record.id)},
     )
+    patient, unreadable = None, False
+    try:
+        patient = details_to_show(db, vault, user, scan.id, where)
+    except DecryptionError:  # the report itself is fine, and entering them again repairs it
+        logger.error("scan %s: the patient details failed their check", scan.id)
+        unreadable = True
     db.commit()
-    return OpenedReport(scan, analysis, record, content)
+    return OpenedReport(scan, analysis, record, content, patient, unreadable)

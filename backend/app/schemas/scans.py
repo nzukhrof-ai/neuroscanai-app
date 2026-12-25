@@ -414,6 +414,7 @@ class ScanListItem(BaseModel):
     result: ResultOut | None  # null while running, and for a scan that was not accepted
     analyzer: AnalyzerOut | None
     report: ReportStatus | None
+    patient_id: str | None = None  # only when asked for (?patient_ids=true), D208
     created_at: datetime
     finished_at: datetime | None
 

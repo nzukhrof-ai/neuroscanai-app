@@ -11,14 +11,11 @@ import threading
 import uuid
 from collections.abc import Iterator
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     BaseDocTemplate,
@@ -34,15 +31,9 @@ from reportlab.platypus import (
 
 from app.reports.contract import SentenceStatus
 from app.reports.layout import HeaderField, ShownSentence
+from app.reports.printable import BOLD, REGULAR, drawable
 from app.reports.wording import ShownCheck
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut
-
-_FONTS = Path(__file__).parent / "fonts"
-REGULAR, BOLD = "IBMPlexSans", "IBMPlexSans-SemiBold"
-_REGULAR_FONT = TTFont(REGULAR, str(_FONTS / "IBMPlexSans-Regular.ttf"))
-pdfmetrics.registerFont(_REGULAR_FONT)
-pdfmetrics.registerFont(TTFont(BOLD, str(_FONTS / "IBMPlexSans-SemiBold.ttf")))
-_GLYPHS: frozenset[int] = frozenset(_REGULAR_FONT.face.charToGlyph)
 
 # The light theme of frontend/app/globals.css: (text, background, border).
 _INK, _MUTED, _LINE = "#0f172a", "#475569", "#e5e7eb"
@@ -81,14 +72,9 @@ _SMALL = _style(8.5, _MUTED)
 _LABEL = _style(10, _MUTED)
 
 
-def _drawable(text: str) -> str:
-    """A character the font lacks would print as an empty box, so its code is printed instead."""
-    return "".join(c if ord(c) in _GLYPHS else f"[U+{ord(c):04X}]" for c in text)
-
-
 def _text(text: str, style: ParagraphStyle = _BODY) -> Paragraph:
     """The only way text gets into the PDF."""
-    return Paragraph(html.escape(_drawable(text)), style)
+    return Paragraph(html.escape(drawable(text)), style)
 
 
 def _box(lines: list[str], colors: tuple[str, str, str]) -> list[Flowable]:

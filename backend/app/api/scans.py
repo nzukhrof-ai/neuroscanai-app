@@ -36,6 +36,7 @@ from app.api.deps import (
     DbDep,
     FileStoreDep,
     LimiterDep,
+    PatientVaultDep,
     RedisDep,
 )
 from app.core.crypto import DecryptionError
@@ -57,6 +58,7 @@ from app.schemas.scans import (
     scan_out,
     stored_card,
 )
+from app.services import patient_details as patient_service
 from app.services import reports as report_service
 from app.services import scan_list, uploads
 from app.services import scans as scan_service
@@ -387,13 +389,16 @@ def _list_item(row: ScanRow) -> ScanListItem:
 def list_scans(
     current: CurrentSessionDep,
     db: DbDep,
+    vault: PatientVaultDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     after: Annotated[str | None, Query(max_length=64)] = None,
     scan_status: Annotated[StatusFilter | None, Query(alias="status")] = None,
     result: TumorLabel | None = None,
     uncertain: bool = False,
+    patient_ids: bool = False,
 ) -> ScanListOut:
-    """Your own scans, newest first. Not written to the audit log, like status checks."""
+    """Your own scans, newest first. Not written to the audit log, like status checks; except with
+    `patient_ids`, when a page shows any: one entry (D208)."""
     try:
         page = scan_list.list_own_scans(
             db,
@@ -406,9 +411,11 @@ def list_scans(
         )
     except BadCursorError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=BAD_CURSOR) from None
-    return ScanListOut(
-        scans=[_list_item(row) for row in page.rows], total=page.total, next=page.next_cursor
-    )
+    items = [_list_item(row) for row in page.rows]
+    if patient_ids:
+        ids = patient_service.patient_ids(db, vault, current.user, [item.id for item in items])
+        items = [item.model_copy(update={"patient_id": ids.get(item.id)}) for item in items]
+    return ScanListOut(scans=items, total=page.total, next=page.next_cursor)
 
 
 @router.get("/summary", response_model=ScanSummaryOut, responses={403: {}})

@@ -6,7 +6,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from app.api.deps import CurrentSessionDep, DbDep, FileStoreDep, LimiterDep, RedisDep
+from app.api.deps import (
+    CurrentSessionDep,
+    DbDep,
+    FileStoreDep,
+    LimiterDep,
+    PatientVaultDep,
+    RedisDep,
+)
 from app.api.scans import SCAN_NOT_FOUND
 from app.core.crypto import DecryptionError
 from app.core.local_time import MAX_ZONE_NAME, zone_of
@@ -61,11 +68,14 @@ def get_report(
     current: CurrentSessionDep,
     db: DbDep,
     store: FileStoreDep,
+    vault: PatientVaultDep,
     tz: TimeZoneName = None,
 ) -> ReportOut:
     """The report with one check per sentence. Poll while the status is queued or processing."""
     try:
-        opened = report_service.open_own_report(db, store, user=current.user, scan_id=scan_id)
+        opened = report_service.open_own_report(
+            db, store, vault, user=current.user, scan_id=scan_id
+        )
     except ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
     except report_service.ReportNotFoundError:
@@ -93,12 +103,13 @@ def get_report_pdf(
     db: DbDep,
     limiter: LimiterDep,
     store: FileStoreDep,
+    vault: PatientVaultDep,
     tz: TimeZoneName = None,
 ) -> Response:
     """The finished report as a PDF, made for this request and never stored."""
     try:
         opened = report_service.open_own_report_for_pdf(
-            db, store, limiter, user=current.user, scan_id=scan_id
+            db, store, vault, limiter, user=current.user, scan_id=scan_id
         )
     except ScanNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None

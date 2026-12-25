@@ -51,6 +51,8 @@ Key screens
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
+- Patient details (D207): one form of seven optional fields, on the upload page above the upload button and in "Edit patient details" on the
+  report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only, the Dashboard nothing (D208).
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
 
 Copy

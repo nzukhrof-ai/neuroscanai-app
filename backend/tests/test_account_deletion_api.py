@@ -74,7 +74,9 @@ def rows(db: Session) -> dict[str, int]:
 def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     """Something in every table that can point to a user."""
     ask_and_write(client, db, store, scan_with_card(db, store, user))
-    finished_scan(db, store, user)
+    named = finished_scan(db, store, user)
+    saved = client.put(f"/scans/{named.id}/patient-details", json={"name": "Test Patient 001"})
+    assert saved.status_code == 200, saved.text
     now = utcnow()
     db.add_all(
         [

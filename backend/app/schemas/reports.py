@@ -190,6 +190,8 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             location_reason=_location_reason(facts, scan),
             finished_at=record.finished_at,
             zone=zone,
+            patient=opened.patient,
+            patient_unreadable=opened.patient_unreadable,
         )
         if out.checker.mock:
             out.checker_notice = EARLIER_CHECKER_NOTICE
