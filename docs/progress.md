@@ -1118,7 +1118,7 @@ value decides its side, its regions or its volume.
    label and reason; verified ones plain with a small green check mark and label; no claim: a dash. No model names. Reports checked by
    `mock-check-1` are not checked again, keep the "simulated" banner and say "Checked by the earlier test checker". New reports and result pages
    have no banner. `docs/DESIGN.md`, `docs/api.md`, `CLAUDE.md` and new screenshots.
-6. [ ] **Evaluation.** `ml/evaluation/cgvm/eval_raw_drafts.py` (default: the six cases of `D:\testdata\3d\`), table as CSV and Markdown, and
+6. [x] **Evaluation.** (D204; both modes run on 2 cases here, the full run waits for the GPU laptop) `ml/evaluation/cgvm/eval_raw_drafts.py` (default: the six cases of `D:\testdata\3d\`), table as CSV and Markdown, and
    `docs/eval_raw_drafts.md` for the GPU laptop. Run on 1 or 2 cases here. It has its own time limit for the language model: at the app's limit
    most reports on this laptop fell back to fixed sentences (32 of 38, D167). Raw texts stay in a git-ignored folder; only numbers are committed.
 7. [ ] All suites, docs, last push. No pull request, no merge.

@@ -2650,3 +2650,23 @@ D183 are shown, and the texts of D171, D177 and D192).
 **D203. Older reports keep the result of the earlier test checker** (owner's decision, 2026-12-25).
 - They are not checked again. The report and its PDF say "Checked by the earlier test checker." and keep the banner "Test version — report
   checking is simulated". Its own text is the reason for a highlighted sentence. New reports and all result pages have no banner.
+
+**D204. Evaluation of the raw drafts: what the model wrote, and who caught its mistakes** (owner's decision, 2026-12-25).
+- `ml/evaluation/cgvm/eval_raw_drafts.py`, guide `docs/eval_raw_drafts.md`. Cases go through the app's own report path. N = claims of the raw draft that
+  `cgvm-1` contradicts, A = those in sentences the writer removed, B = contradicted claims in the final report; also by kind: side, region,
+  volume, size, midline.
+- `--masks predicted`: outline from the real 3D models, default the six local cases. `--masks ground-truth` (the owner's addition, because six are too
+  few): outline from the expert, default the 100 cases of the CGVM test split and the 28 pituitary test cases. The full run is for the GPU laptop.
+- The case numbers of D149 depend on the whole list of 1251. The script refuses any other count, and compares the core volume of each of the
+  100 cases with the published test file, so the split is proven to be the same one. `--trial` takes any cases and labels the output "not a result".
+- Expert cards say 95% for every case, because an expert gives no confidence. The expert labels 1 and 3 become the core, 2 the edema.
+- Pituitary scans are off the atlas grid, so side, region and midline are all "cannot verify" there. Only volume and size can be judged. An invented
+  side is counted under "cannot verify", not under N.
+- Committed: numbers only. The drafts and outlines stay in `ml/evaluation/cgvm/raw_drafts/` (git-ignored), since they may echo paper text.
+- Its time limit for one answer is 30 minutes, not the app's 10: the text is measured here, not the speed.
+- **Proof on this laptop, 2 cases per mode, not a result:** 4 of 4 reports written by the model, 13 claims in the drafts, 0 contradicted, 0 in the final
+  reports; about 5 to 6 minutes a report on the CPU. The outlines gave the same core volumes as D182 (52.7 and 3.7 mL).
+- What this suggests, to be tested by the full run: the model mostly copies the card, so N may be small, and then the thesis number says that the
+  card works rather than that the checker is needed. The checker's own strength is measured with injected mistakes (D149).
+- Seen in both pituitary drafts: "The location cannot be determined from a single image", although the scans are 3D. The writer replaced it. It names no
+  place, so it is not a claim and is counted nowhere except as a removed sentence.
