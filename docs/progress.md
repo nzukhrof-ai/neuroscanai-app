@@ -1099,7 +1099,7 @@ value decides its side, its regions or its volume.
 2. [x] **Switch.** `reports/registry.py`: `DEFAULT_CHECKER = "cgvm-1"`. `worker/report_job.py`: mask decrypted in memory only, passed with the
    reason. 2D: side and region "Cannot verify", "A single 2D image has no known orientation"; no volume on 2D; the 2D mask is never opened.
    No claims, no tumor, unreadable mask: a finished report, never a crash.
-3. [ ] **Raw draft.** `reports/contract.py`, `llm_writer.py`, `build.py`: inside the encrypted report file, optional so older reports still open:
+3. [x] **Raw draft.** (D200) `reports/contract.py`, `llm_writer.py`, `build.py`: inside the encrypted report file, optional so older reports still open:
    the model's sentences as written, each removed sentence with its reason, each reworded one, and `cgvm-1`'s check of every raw findings and
    impression sentence. Raw background is kept but not checked (general knowledge). Also kept when the report fell back after an unusable
    reply. Never in the logs, never in the page's API answer. No database change.

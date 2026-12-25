@@ -11,6 +11,7 @@ Same interface as the mock checker. Every new report is checked by this one (D19
 from __future__ import annotations
 
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -52,7 +53,7 @@ from app.reports.contract import (
     SentenceStatus,
     SideEvidence,
 )
-from app.reports.interfaces import MaskFile, ReportChecker
+from app.reports.interfaces import MaskFile, ReportChecker, as_checks
 from app.reports.mock import NO_CLAIM, NO_TUMOR, TYPE_UNCHECKED
 
 VERIFIED = SentenceStatus.VERIFIED
@@ -473,7 +474,9 @@ class CgvmReportChecker(ReportChecker):
         except GridError:
             return outline_facts(voxels, affine, scheme, thresholds=self._t)
 
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
         reason: str | None = None
         measured: MaskFacts | None = None
         if not facts.tumor_present:
@@ -492,24 +495,14 @@ class CgvmReportChecker(ReportChecker):
             except ValueError:
                 reason = UNREADABLE
         t2_unusable = mask is not None and mask.t2_unusable
-        return self._checks(report, measured, reason, t2_unusable)
+        return [self._check(s, measured, reason, t2_unusable) for s in sentences]
 
     def check_measured(self, report: Report, measured: MaskFacts) -> Checks:
         """Check a report against facts already measured (the evaluation measures each case once
         and judges it under several threshold settings, D146)."""
-        return self._checks(report, measured, None)
-
-    def _checks(
-        self,
-        report: Report,
-        measured: MaskFacts | None,
-        reason: str | None,
-        t2_unusable: bool = False,
-    ) -> Checks:
-        def checked(sentences: list[str]) -> list[SentenceCheck]:
-            return [self._check(s, measured, reason, t2_unusable) for s in sentences]
-
-        return Checks(findings=checked(report.findings), impression=checked(report.impression))
+        return as_checks(
+            report, [self._check(s, measured, None, False) for s in report.sentences()]
+        )
 
     def _check(
         self,

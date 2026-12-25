@@ -1,6 +1,7 @@
 """The report format, the mock writer and the mock checker (no database)."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,6 @@ from app.reports import claims, mock
 from app.reports.build import InvalidReportError, build_report
 from app.reports.contract import (
     BackgroundSentence,
-    Checks,
     FallbackReason,
     Report,
     SentenceCheck,
@@ -375,8 +375,10 @@ class FakeWriter(ReportWriter):
 class ShortChecker(ReportChecker):
     name = "short"
 
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
-        return Checks(findings=[], impression=[])
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
+        return []
 
 
 @pytest.mark.parametrize("sentence", ["It is on the left.", "It is in the occipital lobe."])

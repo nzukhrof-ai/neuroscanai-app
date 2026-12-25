@@ -46,6 +46,7 @@ from app.models import (
     StoredFile,
     User,
 )
+from app.reports.contract import StoredReport
 from app.reports.pdf import render_pdf
 from app.schemas.auth import UserOut
 from app.schemas.reports import report_out
@@ -94,6 +95,8 @@ What is inside
     image_t2.nii.gz   a 3D study only: its T2 (image.nii.gz is then its T1C)
     outline.nii.gz    the tumor outline, if a tumor was found
     report.json, report.pdf     the report, if one was written
+    report_draft.json what the language model wrote before the app's rules, with what was removed
+                      and why. Not a report: it can contain wrong statements. Do not use it.
 
 Before you use the files
 - Results and reports made with a test model say so in result.json and report.json. They have no
@@ -150,6 +153,28 @@ class _Outbox:
 
 def _json(value: object) -> bytes:
     return json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8")
+
+
+DRAFT_NOTE = (
+    "This is what the language model wrote before the app's rules, not a report. It can contain "
+    "wrong statements. It is kept to show what was removed and why. Do not use it."
+)
+
+
+def _draft(content: StoredReport) -> bytes:
+    """The raw draft with the checker's results (D200). The page never shows it."""
+    if content.raw_draft is None:
+        raise ValueError("this report has no draft")
+    details = content.writer_details
+    return _json(
+        {
+            "note": DRAFT_NOTE,
+            "disclaimer": DISCLAIMER,
+            "writer": details.model_dump(mode="json") if details else None,
+            "checker": content.checker,
+            **content.raw_draft.model_dump(mode="json"),
+        }
+    )
 
 
 def _iso(when: datetime | None) -> str | None:
@@ -319,6 +344,9 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
             yield out.add(folder + "report.json", _json(shown.model_dump(mode="json")))
             yield out.add(folder + "report.pdf", pdf)
             files += ["report.json", "report.pdf"]
+            if content.raw_draft is not None:
+                yield out.add(folder + "report_draft.json", _draft(content))
+                files.append("report_draft.json")
 
     result = _result(scan_out(scan, parts.analysis, report), parts, files, left_out)
     yield out.add(folder + "result.json", result)

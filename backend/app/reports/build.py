@@ -1,14 +1,49 @@
 """Write a report, refuse it if it breaks a rule that does not depend on the writer, check it."""
 
 from app.inference.contract import FactsCard, Hemisphere
-from app.reports.claims import names_location, names_place_word
-from app.reports.contract import StoredReport
-from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter, WrittenReport
+from app.reports.claims import extract, names_location, names_place_word
+from app.reports.contract import (
+    MAX_SENTENCE,
+    RawDraft,
+    RawSentence,
+    SentenceCheck,
+    StoredReport,
+)
+from app.reports.interfaces import (
+    MaskFile,
+    ReportChecker,
+    ReportWriter,
+    WrittenReport,
+    as_checks,
+)
 from app.reports.mock import MockReportWriter, disagree_report
 
 
 class InvalidReportError(ValueError):
     """The writer's or the checker's output breaks the rules; nothing of it is kept."""
+
+
+def _checkable(sentence: RawSentence) -> bool:
+    """A raw sentence follows no rules, and one that cannot be read must not cost the report."""
+    if sentence.section == "background" or len(sentence.text) > MAX_SENTENCE:
+        return False
+    try:
+        extract(sentence.text)
+    except ValueError:  # e.g. an impossible number
+        return False
+    return True
+
+
+def _checked(raw: RawDraft, checks: list[SentenceCheck]) -> RawDraft:
+    left = iter(checks)
+    return raw.model_copy(
+        update={
+            "sentences": [
+                s.model_copy(update={"check": next(left)}) if _checkable(s) else s
+                for s in raw.sentences
+            ]
+        }
+    )
 
 
 def build_report(
@@ -41,15 +76,22 @@ def build_report(
         raise InvalidReportError("a report without a tumor has no background")
     if any(names_place_word(b.text) for b in report.background):
         raise InvalidReportError("a background sentence names a place")
-    checks = checker.check(report, facts, mask)
+    # The raw draft is checked in the same go, so the outline is measured once (D200).
+    raw = written.raw_draft
+    checkable = [s.text for s in raw.sentences if _checkable(s)] if raw else []
+    count = len(report.sentences())
+    found = checker.check_sentences([*report.sentences(), *checkable], facts, mask)
+    if len(found) != count + len(checkable):
+        raise InvalidReportError("every sentence needs exactly one check")
     try:
         return StoredReport(
             report=report,
-            checks=checks,
+            checks=as_checks(report, found[:count]),
             checker=checker.name,
             test_fault=written.test_fault,
             fallback=written.fallback,
             writer_details=written.details,
+            raw_draft=_checked(raw, found[count:]) if raw else None,
         )
     except ValueError as exc:
         raise InvalidReportError("the checks do not fit the report") from exc

@@ -2620,3 +2620,13 @@ D183 are shown, and the texts of D171, D177 and D192).
   They match the outline, which may itself be wrong.
 - A 2D image: "A single 2D image has no known orientation."; a volume or size: "cannot be measured on a single 2D image". The 2D outline is never opened.
 - An unreadable, empty or missing outline: every claim cannot be verified, and the report is still finished.
+
+**D200. The language model's raw draft is stored and checked too** (owner's decision, 2026-12-25; for the thesis and the later Report trail page).
+- In the encrypted report file (`StoredReport.raw_draft`, optional, so older reports still open): the reply as text, and every sentence as the
+  model wrote it with its section, whether it was kept, reworded or removed, the reason, its final words, and the result of `cgvm-1`.
+  Final report and draft are checked in one go, so the outline is measured once. No database change.
+- Background sentences are stored but not checked: they are general knowledge. A sentence over 500 characters, or with an impossible number, has no
+  check. A broken draft never costs the report.
+- A report written with fixed sentences after an unusable reply keeps that reply; all its sentences count as removed. No draft exists when the
+  model gave no answer, or was not asked (D186, D191).
+- Not in the logs and not in the answer for the page. In "Export my data" as `report_draft.json`, with a note that it is not a report.

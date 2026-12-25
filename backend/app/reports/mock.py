@@ -10,13 +10,13 @@ the fault. It takes the mask like the real one will, but does not open it.
 
 import hashlib
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import InputType
 from app.reports import claims
 from app.reports.contract import (
-    Checks,
     Claim,
     ClaimCheck,
     ClaimType,
@@ -190,11 +190,10 @@ class MockReportChecker(ReportChecker):
     name = "mock-check-1"
     is_mock = True
 
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
-        return Checks(
-            findings=[self._check(s, facts) for s in report.findings],
-            impression=[self._check(s, facts) for s in report.impression],
-        )
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
+        return [self._check(sentence, facts) for sentence in sentences]
 
     def _check(self, sentence: str, facts: FactsCard) -> SentenceCheck:
         """The worst of its claims decides (D115)."""

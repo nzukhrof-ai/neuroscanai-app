@@ -3,6 +3,7 @@ limited, audited. Real database and Redis; synthetic data only."""
 
 import json
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 from functools import cache
 from io import BytesIO
@@ -37,7 +38,7 @@ from app.models import (
     UploadFormat,
     User,
 )
-from app.reports.contract import Checks, Report
+from app.reports.contract import SentenceCheck
 from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
@@ -551,9 +552,11 @@ class RecordingChecker(MockReportChecker):
     def __init__(self) -> None:
         self.masks: list[MaskFile | None] = []
 
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
         self.masks.append(mask)
-        return super().check(report, facts, mask)
+        return super().check_sentences(sentences, facts, mask)
 
 
 def test_the_checker_gets_the_mask_path_and_can_read_the_mask(

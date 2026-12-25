@@ -33,6 +33,9 @@
    the library cannot be opened, or the result breaks the report format, the mock writer writes the
    report, labelled as a fallback, and never with its deliberate wrong side.
 
+6. The raw draft (every sentence as the model wrote it, and what became of it) goes with the report
+   into its encrypted file (D200).
+
 Report text, prompts and passages are never logged; only the kind of a drop or a failure.
 """
 
@@ -41,7 +44,7 @@ import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -60,10 +63,16 @@ from app.rag.search import IndexMismatchError, Library, search_card
 from app.reports import claims
 from app.reports.contract import (
     MAX_BACKGROUND,
+    MAX_RAW_SENTENCE,
+    MAX_RAW_SENTENCES,
+    MAX_REPLY,
     BackgroundSentence,
     ClaimType,
     FallbackReason,
+    Fate,
     Polarity,
+    RawDraft,
+    RawSentence,
     Report,
     SourceDetail,
     WriterDetails,
@@ -108,6 +117,19 @@ class PromptTooLongError(LlmUnavailableError):
 
 
 @dataclass
+class _Written:
+    """One sentence of the model and what became of it (RawSentence)."""
+
+    section: Literal["findings", "impression", "background"]
+    text: str
+    final: str | None = None
+    reason: str | None = None  # set: removed
+
+
+NOT_USED = "the whole draft was not used (fixed sentences instead)"
+
+
+@dataclass
 class Draft:
     """Everything about one report, for the writer and for the 38-card run (B6)."""
 
@@ -120,6 +142,49 @@ class Draft:
     dropped: list[str] = field(default_factory=list)  # kinds of drops, never text
     prompt_tokens: int | None = None  # of the prompt that was sent
     trimmed: list[int] = field(default_factory=list)  # token counts that were too long (D169)
+    written: list[_Written] = field(default_factory=list)  # the model's sentences, in order (D200)
+
+    def drop(self, item: _Written, reason: str) -> None:
+        """The kind goes to the log; the sentence only into the encrypted report file."""
+        self.dropped.append(f"{item.section}: {reason}")
+        item.final, item.reason = None, reason
+
+    def record(self) -> RawDraft | None:
+        """The model's answer as it is stored: None when it gave none."""
+        if self.raw_text is None:
+            return None
+        sentences = [
+            RawSentence(
+                section=item.section,
+                text=_storable(item.text, MAX_RAW_SENTENCE),
+                fate=_fate(item),
+                reason=item.reason or (None if item.final else NOT_USED),
+                final=None if item.reason else item.final,
+            )
+            for item in self.written[:MAX_RAW_SENTENCES]
+        ]
+        return RawDraft(
+            reply=_storable(self.raw_text, MAX_REPLY),
+            usable=self.raw is not None,
+            retried=self.retried,
+            sentences=sentences,
+            sentences_left_out=max(0, len(self.written) - MAX_RAW_SENTENCES),
+        )
+
+
+def _storable(text: str, limit: int) -> str:
+    """JSON from a model may hold half a character pair, which cannot be written to a file."""
+    return text.encode("utf-8", "replace").decode("utf-8")[:limit]
+
+
+def _fate(item: _Written) -> Fate:
+    if item.reason or item.final is None:
+        return Fate.REMOVED
+    text = " ".join(
+        _CITATION.sub("", item.text).split()
+    )  # the period and the passage id do not count
+    same = text.rstrip(" .!;:,") == item.final.rstrip(".")
+    return Fate.KEPT if same else Fate.REWORDED
 
 
 def _card_for_prompt(facts: FactsCard) -> dict[str, Any]:
@@ -209,9 +274,7 @@ def _same(a: frozenset[str], b: frozenset[str]) -> bool:
     return len(a & b) / len(a | b) >= NEAR_DUPLICATE
 
 
-def _dedupe(
-    sentences: list[str], from_model: set[str], where: str, dropped: list[str]
-) -> list[str]:
+def _dedupe(sentences: list[str], from_model: set[str], where: str, draft: Draft) -> list[str]:
     """Drops a model sentence that repeats an app sentence or an earlier sentence of the same
     section; the app's own sentences are always kept (D170)."""
     app = [_signature(s) for s in sentences if s not in from_model]
@@ -220,7 +283,11 @@ def _dedupe(
     for sentence in sentences:
         sig = _signature(sentence)
         if sentence in from_model and any(_same(sig, other) for other in [*app, *seen]):
-            dropped.append(f"{where}: duplicate")
+            used = [w for w in draft.written if w.section == where and w.final == sentence]
+            if used:
+                draft.drop(used[-1], "duplicate")
+            else:  # an app sentence that the model also wrote in the other section
+                draft.dropped.append(f"{where}: duplicate")
             continue
         out.append(sentence)
         seen.append(sig)
@@ -345,12 +412,14 @@ class LlmReportWriter(ReportWriter):
         except (FileNotFoundError, IndexMismatchError):
             return self._fallback(facts, FallbackReason.LIBRARY_UNAVAILABLE)
         if draft.raw is None:
-            return self._fallback(facts, FallbackReason.INVALID_REPLY)
+            return self._fallback(facts, FallbackReason.INVALID_REPLY, draft)
         if draft.report is None:
-            return self._fallback(facts, FallbackReason.INVALID_REPORT)
+            return self._fallback(facts, FallbackReason.INVALID_REPORT, draft)
         for kind in draft.dropped:
             logger.info("report writer dropped: %s", kind)
-        return WrittenReport(draft.report, details=self._details(draft.seed))
+        return WrittenReport(
+            draft.report, details=self._details(draft.seed), raw_draft=draft.record()
+        )
 
     def draft(self, facts: FactsCard) -> Draft:
         """Search, ask the model (one retry on invalid JSON), apply the app's rules."""
@@ -392,10 +461,19 @@ class LlmReportWriter(ReportWriter):
             )
             draft.passages = draft.passages[:-1]  # passages come best first
 
-    def _fallback(self, facts: FactsCard, reason: FallbackReason) -> WrittenReport:
+    def _fallback(
+        self, facts: FactsCard, reason: FallbackReason, draft: Draft | None = None
+    ) -> WrittenReport:
         logger.warning("report writer fell back to fixed sentences: %s", reason.value)
         written = MockReportWriter(deliberate_faults=False).write(facts)
-        return WrittenReport(written.report, fallback=reason, details=self._details(None))
+        raw = None
+        if draft is not None:
+            for item in draft.written:  # nothing of the model is in a fallback report
+                item.reason = item.reason or NOT_USED
+            raw = draft.record()
+        return WrittenReport(
+            written.report, fallback=reason, details=self._details(None), raw_draft=raw
+        )
 
     def _details(self, seed: int | None) -> WriterDetails:
         return WriterDetails(
@@ -415,7 +493,7 @@ class LlmReportWriter(ReportWriter):
         confidence = _percent(kind.confidence)
         stated: set[str] = set()
 
-        def keep(items: list[str], where: str) -> list[str]:
+        def keep(items: list[str], where: Literal["findings", "impression"]) -> list[str]:
             kept: list[str] = []
             # The disclaimer is three sentences: take it out before splitting (the app adds it).
             disclaimer = re.compile(re.escape(rag_checks.DISCLAIMER), re.IGNORECASE)
@@ -423,62 +501,68 @@ class LlmReportWriter(ReportWriter):
             for item in items:
                 without = disclaimer.sub(" ", " ".join(item.split()))
                 if without != " ".join(item.split()):
-                    draft.dropped.append(f"{where}: disclaimer")
+                    draft.written.append(_Written(where, rag_checks.DISCLAIMER))
+                    draft.drop(draft.written[-1], "disclaimer")
                 cleaned.append(without)
             after_drop = False  # the sentence before this one was dropped (D171-RAG)
-            for sentence in map(_pituitary_tumor, _sentences(cleaned)):
-                count = len(draft.dropped)
-                keep_one(sentence, where, after_drop, kept)
-                after_drop = len(draft.dropped) > count
+            for original in _sentences(cleaned):
+                written = _Written(where, original)
+                draft.written.append(written)
+                keep_one(_pituitary_tumor(original), written, after_drop, kept)
+                after_drop = written.reason is not None
             from_model.update(kept)
             return kept
 
-        def keep_one(sentence: str, where: str, after_drop: bool, kept: list[str]) -> None:
+        def keep_one(sentence: str, written: _Written, after_drop: bool, kept: list[str]) -> None:
+            def drop(reason: str) -> None:
+                draft.drop(written, reason)
+
             if after_drop and _POINTS_BACK.match(sentence):
                 rewritten = _the_tumor(sentence) if facts.tumor_present else None
                 if rewritten is None:
-                    draft.dropped.append(f"{where}: points to a dropped sentence")
+                    drop("points to a dropped sentence")
                     return
                 sentence = rewritten
             lowered = sentence.lower()
             if rag_checks.DISCLAIMER.lower() in lowered:
-                draft.dropped.append(f"{where}: disclaimer")
+                drop("disclaimer")
             elif rag_checks.IMAGING_TERMS.search(sentence):
-                draft.dropped.append(f"{where}: imaging detail")
+                drop("imaging detail")
             elif "cannot be determined" in lowered or lowered.startswith(
                 UNCERTAIN_LINE.lower().rstrip(".")
             ):
-                draft.dropped.append(f"{where}: prompt wording replaced")
+                drop("prompt wording replaced")
             elif facts.input_type is not InputType.IMAGE_2D and _CALLS_IT_2D.search(sentence):
-                draft.dropped.append(f"{where}: calls a 3D scan a 2D image")
+                drop("calls a 3D scan a 2D image")
             elif facts.tumor_present and kind.uncertain and claims.names_tumor_type(sentence):
                 # Low confidence is never shown as final (CLAUDE.md, D170)
-                draft.dropped.append(f"{where}: tumor type stated as fact (uncertain)")
+                drop("tumor type stated as fact (uncertain)")
             elif (
                 facts.tumor_present
                 and facts.input_type is InputType.IMAGE_2D
                 and _VOLUME_WORD.search(sentence)
             ):
-                draft.dropped.append(f"{where}: volume on a 2D image (the app's sentence)")
+                drop("volume on a 2D image (the app's sentence)")
             elif facts.volume_ml is not None and (
                 _VOLUME_WORD.search(sentence) or rules.states_volume(sentence)
             ):
-                draft.dropped.append(f"{where}: volume (the app's tumor core sentence)")
+                drop("volume (the app's tumor core sentence)")
             elif not facts.tumor_present and (
                 claims.extract(sentence) or claims.names_place_word(sentence)
             ):
-                draft.dropped.append(f"{where}: place or size without a tumor")
+                drop("place or size without a tumor")
             else:
                 ok, said = rules.confirms(sentence)
                 if not ok:
-                    draft.dropped.append(f"{where}: claim not on the facts card")
+                    drop("claim not on the facts card")
                     return
                 ended = _with_period(sentence)
                 if ended is None or len(ended) > 500 or not ended.isprintable():
-                    draft.dropped.append(f"{where}: not a valid sentence")
+                    drop("not a valid sentence")
                     return
                 stated.update(said)
                 kept.append(ended)
+                written.final = ended
 
         from_model: set[str] = set()
 
@@ -490,13 +574,14 @@ class LlmReportWriter(ReportWriter):
             # with it, e.g. a passage id the model was never given (B6, c20).
             for sentence in raw.get("background", []):
                 problems = rag_checks.background_problems(sentence, [])
-                draft.dropped.append(f"background: {', '.join(['no tumor', *problems])}")
+                draft.written.append(_Written("background", sentence))
+                draft.drop(draft.written[-1], ", ".join(["no tumor", *problems]))
             findings.append(NO_TUMOR_FINDING)
             impression += [*NO_TUMOR_IMPRESSION]
             if kind.uncertain:
                 impression.insert(0, UNCERTAIN_NOTICE)
-            findings = _dedupe(findings, from_model, "findings", draft.dropped)
-            impression = _dedupe(impression, from_model, "impression", draft.dropped)
+            findings = _dedupe(findings, from_model, "findings", draft)
+            impression = _dedupe(impression, from_model, "impression", draft)
             return Report(findings=findings, impression=impression, sources=[], model=self.name)
 
         # Facts of the card that no kept sentence states, in the app's words.
@@ -532,8 +617,8 @@ class LlmReportWriter(ReportWriter):
             impression.insert(0, UNCERTAIN_NOTICE)
         if SPECIALIST not in impression:
             impression.append(SPECIALIST)
-        findings = _dedupe(findings, from_model, "findings", draft.dropped)
-        impression = _dedupe(impression, from_model, "impression", draft.dropped)
+        findings = _dedupe(findings, from_model, "findings", draft)
+        impression = _dedupe(impression, from_model, "impression", draft)
 
         background, details = self._background(raw, draft)
         return Report(
@@ -553,16 +638,18 @@ class LlmReportWriter(ReportWriter):
         by_id = {p["id"]: p for p in draft.passages}
         kept: list[BackgroundSentence] = []
         for sentence in raw.get("background", []):
+            written = _Written("background", sentence)
+            draft.written.append(written)
             if len(kept) >= MAX_BACKGROUND:
-                draft.dropped.append("background: more than two")
+                draft.drop(written, "more than two")
                 continue
             problems = rag_checks.background_problems(sentence, ids, texts)
             if problems:
-                draft.dropped.append(f"background: {', '.join(problems)}")
+                draft.drop(written, ", ".join(problems))
                 continue
             text = _with_period(" ".join(_CITATION.sub("", sentence).split())) or ""
             if claims.names_place_word(text):
-                draft.dropped.append("background: place word")  # D165: logged, never shown
+                draft.drop(written, "place word")  # D165: logged, never shown
                 continue
             if (
                 not text
@@ -570,8 +657,9 @@ class LlmReportWriter(ReportWriter):
                 or len(text) > 500
                 or not text.isprintable()
             ):
-                draft.dropped.append("background: not one valid sentence")
+                draft.drop(written, "not one valid sentence")
                 continue
+            written.final = text
             source = rag_checks.CHUNK_ID.findall(sentence)[0]
             kept.append(BackgroundSentence(text=text, source=source))
         details: list[SourceDetail] = []

@@ -2,13 +2,20 @@
 in Phase 3. Both run in the worker, never in a web request."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
 from app.inference.contract import FactsCard
-from app.reports.contract import Checks, FallbackReason, Report, WriterDetails
+from app.reports.contract import (
+    Checks,
+    FallbackReason,
+    RawDraft,
+    Report,
+    SentenceCheck,
+    WriterDetails,
+)
 
 
 @dataclass(frozen=True)
@@ -19,6 +26,8 @@ class WrittenReport:
     # Set by the LLM writer when the fixed-sentence writer wrote the report instead (D165).
     fallback: FallbackReason | None = None
     details: WriterDetails | None = None
+    # What the language model wrote before the app's rules, not yet checked (D200).
+    raw_draft: RawDraft | None = None
 
 
 class ReportWriter(ABC):
@@ -55,5 +64,15 @@ class ReportChecker(ABC):
     is_mock: ClassVar[bool] = False
 
     @abstractmethod
-    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+    def check_sentences(
+        self, sentences: Sequence[str], facts: FactsCard, mask: MaskFile | None
+    ) -> list[SentenceCheck]:
         """One check per sentence, in order. `mask` is None when no outline is stored."""
+
+    def check(self, report: Report, facts: FactsCard, mask: MaskFile | None) -> Checks:
+        return as_checks(report, self.check_sentences(report.sentences(), facts, mask))
+
+
+def as_checks(report: Report, checks: Sequence[SentenceCheck]) -> Checks:
+    count = len(report.findings)
+    return Checks(findings=list(checks[:count]), impression=list(checks[count:]))

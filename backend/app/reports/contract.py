@@ -290,6 +290,54 @@ class WriterDetails(BaseModel):
     seed: int | None  # None for a fallback report
 
 
+MAX_RAW_SENTENCE = 4000
+MAX_RAW_SENTENCES = 200
+MAX_REPLY = 100_000
+
+
+class Fate(StrEnum):
+    KEPT = "kept"  # in the report as written, apart from a period at the end
+    REWORDED = "reworded"  # in the report in other words: "It is ..." -> "The tumor is ..."
+    REMOVED = "removed"
+
+
+class RawSentence(BaseModel):
+    """One sentence as the language model wrote it, before the app's rules, and what became of it.
+    Untrusted text that never passed the report's rules: never shown as a report."""
+
+    model_config = _STRICT
+
+    section: Literal["findings", "impression", "background"]
+    text: Annotated[str, Field(max_length=MAX_RAW_SENTENCE)]
+    fate: Fate
+    reason: Annotated[str, Field(max_length=MAX_SENTENCE)] | None = None  # why it was removed
+    final: Annotated[str, Field(max_length=MAX_SENTENCE)] | None = None  # its words in the report
+    # The checker's result. None: background (general knowledge), or a sentence that cannot be read
+    # for claims (over 500 characters, or an impossible number).
+    check: SentenceCheck | None = None
+
+    @model_validator(mode="after")
+    def _a_reason_exactly_when_removed(self) -> Self:
+        if (self.fate is Fate.REMOVED) != (self.reason is not None):
+            raise ValueError("a removed sentence has a reason, a used one has none")
+        if (self.fate is Fate.REMOVED) != (self.final is None):
+            raise ValueError("a used sentence has its final words, a removed one has none")
+        return self
+
+
+class RawDraft(BaseModel):
+    """What the language model really answered (D200). For the thesis and the later Report trail
+    page; inside the encrypted report file only, never in a log or in the page's answer."""
+
+    model_config = _STRICT
+
+    reply: Annotated[str, Field(max_length=MAX_REPLY)]  # the last reply, as text
+    usable: bool  # False: not the JSON that was asked for, so there are no sentences
+    retried: bool
+    sentences: Annotated[list[RawSentence], Field(max_length=MAX_RAW_SENTENCES)] = []
+    sentences_left_out: Annotated[int, Field(ge=0)] = 0  # over MAX_RAW_SENTENCES
+
+
 class StoredReport(BaseModel):
     """The content of the encrypted report file."""
 
@@ -304,6 +352,8 @@ class StoredReport(BaseModel):
     # for reports written before.
     fallback: FallbackReason | None = None
     writer_details: WriterDetails | None = None
+    # None for fixed sentences, when the model gave no answer, and for reports before D200.
+    raw_draft: RawDraft | None = None
 
     @model_validator(mode="after")
     def _one_check_per_sentence(self) -> Self:
