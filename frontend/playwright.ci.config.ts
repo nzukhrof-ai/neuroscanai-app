@@ -32,12 +32,12 @@ export default defineConfig({
     // imitate a phone only in Chromium).
     {
       name: "firefox",
-      testMatch: /(report|frame)\.spec\.ts$/,
+      testMatch: /(report|report-review|frame)\.spec\.ts$/,
       use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 900 } },
     },
     {
       name: "touch",
-      testMatch: /report\.spec\.ts$/,
+      testMatch: /(report|report-review)\.spec\.ts$/,
       use: { ...devices["Pixel 7"] },
     },
   ],

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Loader2, Pencil } from "lucide-react";
+import { Check, Download, Loader2, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
@@ -9,6 +9,7 @@ import { EditPatientDialog } from "@/components/patient/edit-patient-dialog";
 import { TestBanner } from "@/components/test-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiClient } from "@/lib/api/client";
 import { problemText } from "@/lib/api/errors";
 import { NO_REPORT_DETAIL, scansApi, type ReportStatus, type ScanReport } from "@/lib/api/scans";
@@ -17,7 +18,10 @@ import { isRunning, useReport } from "@/lib/results/use-scan";
 import { useWriteReport } from "@/lib/results/use-write-report";
 import { useSession } from "@/lib/session/session-provider";
 
+import { ApproveDialog } from "./approve-dialog";
 import { ReportDocument } from "./report-document";
+import { ReportTrail } from "./report-trail";
+import { ReviewPanel } from "./review-panel";
 
 const ANNOUNCED: Record<ReportStatus, string> = {
   queued: "Waiting to be written",
@@ -91,14 +95,29 @@ interface FinishedProps {
   client: ApiClient;
   id: string;
   data: ScanReport;
-  /** The patient details were changed: the report has to be asked for again. */
-  onChanged: () => void;
+  /** Loads the page again from the start. */
+  onRetry: () => void;
 }
 
-function Finished({ client, id, data, onChanged }: FinishedProps) {
+function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
+  const [newer, setNewer] = useState<ScanReport | null>(null);
+  const data = newer ?? loaded;
+  const { review } = data;
+  const canReview = review?.can_review === true;
   const [editing, setEditing] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
+  /** After a change: the same page with the new report, without losing one's place. */
+  async function reload() {
+    try {
+      setNewer(await scansApi(client).report(id));
+    } catch {
+      onRetry(); // shows what is wrong, with "Try again"
+    }
+  }
 
   async function download() {
     setBusy(true);
@@ -122,6 +141,15 @@ function Finished({ client, id, data, onChanged }: FinishedProps) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-text">Brain MRI analysis report</h1>
+          {review ? (
+            <p
+              data-testid="review-status"
+              className="mt-1 flex items-start gap-1.5 text-sm font-medium break-words text-text"
+            >
+              {review.approved ? <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-verified" /> : null}
+              <span className="min-w-0">{review.status}</span>
+            </p>
+          ) : null}
           {written ? <p className="mt-1 text-13 text-muted">Written {written}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -130,10 +158,11 @@ function Finished({ client, id, data, onChanged }: FinishedProps) {
             <Pencil aria-hidden="true" />
             Edit patient details
           </Button>
-          <Button onClick={() => void download()} loading={busy}>
+          <Button variant={canReview ? "secondary" : "primary"} onClick={() => void download()} loading={busy}>
             {busy ? null : <Download aria-hidden="true" />}
             Download PDF
           </Button>
+          {canReview && !review.approved ? <Button onClick={() => setApproving(true)}>Approve report</Button> : null}
         </div>
       </div>
       {problem ? (
@@ -142,7 +171,48 @@ function Finished({ client, id, data, onChanged }: FinishedProps) {
           <AlertDescription className="text-text">{problem}</AlertDescription>
         </Alert>
       ) : null}
-      <ReportDocument id={id} data={data} />
+      {canReview ? (
+        <Tabs defaultValue="report">
+          <TabsList aria-label="Report and how it was made">
+            <TabsTrigger value="report">Report</TabsTrigger>
+            <TabsTrigger value="trail">Report trail</TabsTrigger>
+          </TabsList>
+          <TabsContent value="report" className="grid gap-4">
+            {reviewing ? (
+              <ReviewPanel client={client} id={id} data={data} onChanged={reload} onDone={() => setReviewing(false)} />
+            ) : (
+              <>
+                <div>
+                  <Button variant="secondary" onClick={() => setReviewing(true)}>
+                    <Pencil aria-hidden="true" />
+                    Review and edit
+                  </Button>
+                </div>
+                <ReportDocument id={id} data={data} />
+              </>
+            )}
+          </TabsContent>
+          <TabsContent value="trail">
+            <ReportTrail client={client} id={id} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <ReportDocument id={id} data={data} />
+      )}
+      {canReview ? (
+        <ApproveDialog
+          open={approving}
+          client={client}
+          id={id}
+          review={review}
+          contradicted={data.contradicted}
+          onClose={() => setApproving(false)}
+          onApproved={() => {
+            setApproving(false);
+            void reload();
+          }}
+        />
+      ) : null}
       <EditPatientDialog
         open={editing}
         client={client}
@@ -150,7 +220,7 @@ function Finished({ client, id, data, onChanged }: FinishedProps) {
         onClose={() => setEditing(false)}
         onSaved={() => {
           setEditing(false);
-          onChanged();
+          void reload();
         }}
       />
     </div>
@@ -194,7 +264,7 @@ export function ReportView({ id }: { id: string }) {
   } else if (isRunning(state.value)) {
     content = <Waiting id={id} data={state.value} problem={state.problem} />;
   } else if (state.value.status === "done") {
-    content = <Finished client={client} id={id} data={state.value} onChanged={retry} />;
+    content = <Finished client={client} id={id} data={state.value} onRetry={retry} />;
   } else {
     const failure = state.value.error ?? "The report could not be written. Try again.";
     content = <Write client={client} id={id} failure={failure} onAccepted={retry} />;

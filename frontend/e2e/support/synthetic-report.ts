@@ -1,4 +1,13 @@
-import type { ClaimCheck, PatientDetails, ReportSections, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
+import type {
+  ClaimCheck,
+  PatientDetails,
+  ReportReview,
+  ReportSections,
+  ReportTrail,
+  ScanReport,
+  SentenceCheck,
+  ShownCheck,
+} from "../../lib/api/scans";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
@@ -24,13 +33,34 @@ function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" |
   };
 }
 
+export const NOT_REVIEWED = "AI draft, not yet reviewed";
+
+/** As a clinician sees their own report before doing anything with it (D212, D213). */
+export function reviewOf(changes: Partial<ReportReview> = {}): ReportReview {
+  return {
+    status: NOT_REVIEWED,
+    approved: false,
+    changed: 0,
+    can_review: true,
+    version: "0.0",
+    suggested_name: null,
+    removed: [],
+    ...changes,
+  };
+}
+
 const CLOSING = "Review by a qualified specialist is required.";
 
 /** The shown sections as the backend builds them (app/reports/layout.py, D205, D206). */
 function sectionsOf({ report, shown }: ScanReport): ReportSections | null {
   if (!report || !shown) return null;
   const lines = (part: "findings" | "impression") =>
-    report[part].map((text, index) => ({ text, check: shown[part][index]! }));
+    report[part].map((text, index) => ({
+      text,
+      check: shown[part][index]!,
+      place: { section: part, index },
+      edited: false,
+    }));
   return {
     header: [
       ...["Patient name", "Patient ID", "Age", "Sex", "Referring doctor", "Exam date"].map((label) => ({
@@ -48,7 +78,7 @@ function sectionsOf({ report, shown }: ScanReport): ReportSections | null {
     findings: lines("findings"),
     impression: [
       ...lines("impression").filter(({ text }) => text !== CLOSING),
-      { text: "Specialist review recommended.", check: null },
+      { text: "Specialist review recommended.", check: null, place: null, edited: false },
     ],
     limitations: ["This is an AI-generated draft for decision support."],
   };
@@ -144,6 +174,9 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
       "Made with a test model: result, report text. It has no medical meaning.",
     test_banner: null,
     document: null,
+    review: reviewOf(),
+    type_line:
+      "Most likely glioma (61%); meningioma also possible (30%). Uncertain \u2014 specialist review recommended.",
     t2_warning: null,
     uncertain: "Uncertain \u2014 specialist review recommended",
     uncertain_reason: null,
@@ -179,6 +212,7 @@ export function report2d(): ScanReport {
     checks: { findings: findings.map(() => NO_CLAIM), impression: impression.map(() => NO_CLAIM) },
     shown: { findings: findings.map(() => DASH), impression: impression.map(() => DASH) },
     uncertain: null,
+    type_line: null,
     contradicted: null,
     test_fault: null,
   });
@@ -186,6 +220,144 @@ export function report2d(): ScanReport {
   data.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
   data.document!.limitations.unshift("Side and region cannot be determined from a single 2D image.");
   return data;
+}
+
+/** GET /scans/{id}/report/trail for reportOf(), as app/reports/trail.py writes it (D211). */
+export function trailOf(changes: Partial<ReportTrail> = {}): ReportTrail {
+  const { document } = reportOf();
+  const wrong = document!.findings[0]!;
+  return {
+    facts: {
+      note: "The report writer received these facts and the reference passages in step 2, never the image.",
+      given: [
+        { label: "Scan", value: "3D scan" },
+        { label: "Tumor type", value: "Glioma (61% confidence)" },
+        { label: "Certainty", value: "Uncertain" },
+        { label: "Side", value: "Left hemisphere" },
+        { label: "Regions", value: "Frontal lobe" },
+        { label: "Tumor core volume", value: "24.1 mL" },
+      ],
+      also_measured: [
+        { label: "Second most likely", value: "Meningioma (30%)" },
+        { label: "Whole tumor volume, with edema", value: "41 mL" },
+      ],
+    },
+    passages: {
+      note: null,
+      passages: [
+        {
+          title: "Made-up review of brain tumors on MRI",
+          year: 2023,
+          page: 7,
+          excerpt: "Gliomas typically show heterogeneous enhancement on MRI.",
+          used_for: ["Typically, gliomas show heterogeneous enhancement."],
+        },
+        {
+          title: "Made-up guide to radiology reports",
+          year: 2021,
+          page: 3,
+          excerpt: "A report states findings before the impression.",
+          used_for: [],
+        },
+      ],
+    },
+    draft: {
+      note: null,
+      sentences: [
+        ...document!.findings.map(({ text }) => ({ section: "findings" as const, text })),
+        { section: "findings", text: "The tumor shows strong enhancement." },
+        { section: "background", text: "Typically, gliomas show heterogeneous enhancement [chunk_0001]." },
+      ],
+      reply: null,
+    },
+    safety_filter: {
+      note: null,
+      removed: [
+        {
+          section: "findings",
+          text: "The tumor shows strong enhancement.",
+          reason: "It describes details of the image, which the report writer never saw.",
+        },
+      ],
+    },
+    check: {
+      note: null,
+      sentences: [
+        {
+          section: "findings",
+          text: wrong.text,
+          status: "contradicted",
+          label: wrong.check!.label,
+          reason: wrong.check!.reason,
+          claims: [
+            {
+              quote: "right hemisphere",
+              said: "right hemisphere",
+              status: "contradicted",
+              label: "Location contradicted",
+              measured: ["97% of the tumor is left of the midline, 3% right of it."],
+              atlas_labels: [12, 22],
+            },
+          ],
+        },
+        {
+          section: "findings",
+          text: "It involves the frontal lobe.",
+          status: "verified",
+          label: "Location verified",
+          reason: null,
+          claims: [
+            {
+              quote: "frontal lobe",
+              said: "frontal lobe",
+              status: "verified",
+              label: "Location verified",
+              measured: ["82% of the tumor is in the frontal lobe."],
+              atlas_labels: [11, 12],
+            },
+          ],
+        },
+        {
+          section: "findings",
+          text: "The appearance suggests a glioma (model confidence 61%).",
+          status: "no_location_claim",
+          label: "\u2013",
+          reason: null,
+          claims: [],
+        },
+      ],
+    },
+    final: {
+      status: NOT_REVIEWED,
+      sentences: (["findings", "impression"] as const).flatMap((section) =>
+        document![section]
+          .filter(({ place }) => place)
+          .map(({ text, check }) => ({
+            section,
+            text,
+            original: null,
+            status: check!.status,
+            label: check!.label,
+          })),
+      ),
+      history: [],
+    },
+    ...changes,
+  };
+}
+
+/** About a 2D image, written with fixed sentences: most steps are one line. */
+export function trail2d(): ReportTrail {
+  const none = "There is no draft: this report was written with fixed sentences from the scan result.";
+  return trailOf({
+    passages: { note: "No reference text was needed for this report.", passages: [] },
+    draft: { note: none, sentences: [], reply: null },
+    safety_filter: { note: "There was no draft to filter: this report has fixed sentences.", removed: [] },
+    check: {
+      note: "Location is checked on 3D scans; this 2D image shows type and outline.",
+      sentences: [],
+    },
+  });
 }
 
 /** Made-up patient details (CLAUDE.md: never a real person). */

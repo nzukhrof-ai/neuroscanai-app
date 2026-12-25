@@ -374,6 +374,38 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+// The Report trail with the evidence slice, and an approved report (D211, D213). Made-up data.
+test("report trail and approved report", async ({ page }) => {
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn().use3dScan({ dims: [240, 240, 155], spacing: [1, 1, 1] });
+  api.report = reportOf();
+  api.patient = TEST_DETAILS;
+  await api.install(page.context());
+  await page.goto(`/analyses/${SCAN_ID}/report`);
+  await settle(page);
+  await page.getByRole("tab", { name: "Report trail" }).click();
+  for (const name of [/^2\. Reference/, /^4\. Safety/, /^5\. Location/]) await page.getByRole("button", { name }).click();
+  await page.getByRole("button", { name: /^It involves the frontal lobe/ }).click();
+  await expect(page.getByRole("img", { name: /^Axial slice/ })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0)); // the top bar stays at the top of the picture
+  await page.screenshot({ path: path.join(OUT, "report-trail-light.png"), fullPage: true });
+
+  await page.getByRole("tab", { name: "Report", exact: true }).click();
+  await page.getByRole("button", { name: "Review and edit" }).click();
+  await page.getByRole("button", { name: /^Edit: A tumor is outlined in the right/ }).click();
+  await page.getByLabel("New sentence").fill("A tumor is outlined in the left hemisphere.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByLabel("New sentence")).toBeHidden();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Approve report" }).click();
+  await page.getByLabel("Your name").fill("Dr. Example Reviewer");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("review-status")).toHaveText(/^Reviewed and approved by/);
+  await page.screenshot({ path: path.join(OUT, "report-approved-light.png"), fullPage: true });
+  expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+});
+
 // The upload page: 2D as it opens, and 3D with a chosen case folder (D192 to D194). Nothing is sent.
 for (const theme of ["light", "dark"] as const) {
   test(`upload page, ${theme}`, async ({ page }, info) => {

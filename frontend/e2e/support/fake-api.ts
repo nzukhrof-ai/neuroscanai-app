@@ -2,10 +2,18 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 
 import type { AdminUser, AuditEntry } from "../../lib/api/admin";
 import type { Evaluations } from "../../lib/api/evaluations";
-import type { AnalyzerInfo, PatientDetails, ScanListItem, ScanReport, StudyInfo } from "../../lib/api/scans";
-import { headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
+import type {
+  AnalyzerInfo,
+  PatientDetails,
+  ReportTrail,
+  ScanListItem,
+  ScanReport,
+  SentenceEdit,
+  StudyInfo,
+} from "../../lib/api/scans";
+import { headRegions, headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
-import { reportOf, withPatient } from "./synthetic-report";
+import { NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
@@ -27,6 +35,8 @@ export const APP_CODE = "123456";
 export const SECRET = "SYNTHETIC".padEnd(32, "A");
 export const CSRF = "csrf-e2e";
 
+const LIMITATION_APPROVED = "This report was drafted by AI for decision support.";
+const REPORT_CHANGED = "The report changed in another window. Reload the page.";
 const SIGN_IN_REQUIRED = "Sign in to continue.";
 const PATIENT_FIELDS = ["name", "patient_id", "age", "sex", "referring_doctor", "indication", "exam_date"];
 const CSRF_FAILED = "Missing or invalid security token. Reload the page and try again.";
@@ -194,6 +204,9 @@ export class FakeApi {
   history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
+  trail: ReportTrail = trailOf();
+  /** The made-up region map of a 3D scan (use3dScan). */
+  regions: Buffer | null = null;
   /** The patient details of the scan; null: none. */
   patient: PatientDetails | null = null;
   /** Set to refuse saving them, as the API does. */
@@ -214,6 +227,7 @@ export class FakeApi {
   use3dScan(size: HeadSize): this {
     const { image, mask } = headVolume(size);
     this.scanImage = niftiGz(image, size.dims, size.spacing);
+    this.regions = niftiGz(headRegions(size), size.dims, size.spacing);
     this.scanMask = niftiGz(mask, size.dims, size.spacing);
     Object.assign(this.scan, { upload_format: "dicom_zip", input_type: "3d_volume" });
     const millilitres = (mask.reduce((a, b) => a + b, 0) * size.spacing[0] * size.spacing[1] * size.spacing[2]) / 1000;
@@ -442,6 +456,63 @@ export class FakeApi {
     });
   }
 
+  /**
+   * POST /scans/{id}/report/edits. The made-up tumor is a glioma on the left: a sentence with
+   * "right" contradicts the outline, one with "meningioma" names another type.
+   */
+  private edit({ section, index, text, version, confirm }: SentenceEdit): Reply {
+    const { document, review } = this.report ?? {};
+    if (!document || !review) return json(409, { detail: "The report is not finished." });
+    if (version !== review.version) return json(409, { detail: REPORT_CHANGED });
+    const lines = document[section];
+    const at = lines.findIndex(({ place }) => place?.index === index);
+    const old = lines[at];
+    const wrong = text !== null && /\bright\b/.test(text);
+    const reason = "The outline is mostly in the left hemisphere (97%).";
+    const warnings = [
+      ...(wrong ? [`This sentence does not match the measured tumor: ${reason}`] : []),
+      ...(text && /meningioma/.test(text) ? ["This sentence names meningioma, but the result is glioma."] : []),
+    ];
+    if (warnings.length > 0 && !confirm) return json(200, { saved: false, warnings });
+
+    if (text === null) {
+      lines.splice(at, 1);
+      review.removed.push({ section, index, text: old!.text });
+    } else {
+      const check = wrong
+        ? { status: "contradicted" as const, label: "Location contradicted", reason, claims: [] }
+        : { status: "verified" as const, label: "Location verified", reason: null, claims: [] };
+      const place = { section, index };
+      const putBack = review.removed.some((one) => one.section === section && one.index === index);
+      review.removed = review.removed.filter((one) => one.section !== section || one.index !== index);
+      if (old) lines[at] = { text, check, place, edited: true };
+      else lines.splice(index, 0, { text, check, place, edited: !putBack });
+    }
+    const all = [...document.findings, ...document.impression];
+    const contradicted = all.filter(({ check }) => check?.status === "contradicted").length;
+    this.report!.contradicted = contradicted
+      ? `${contradicted} sentence${contradicted === 1 ? "" : "s"} in this report ${contradicted === 1 ? "is" : "are"} contradicted by the tumor outline`
+      : null;
+    const history = this.trail.final.history;
+    history.push({
+      number: history.length + 1,
+      at: "15 December 2026, 10:15 (UTC)",
+      by: this.user.email,
+      section,
+      old: old?.text ?? null,
+      new: text,
+      status_before: old?.check?.status === "contradicted" ? "Contradicted" : "Verified",
+      status_after: text === null ? "Removed" : wrong ? "Contradicted" : "Verified",
+      warnings,
+    });
+    review.version = `${history.length}.0`;
+    review.changed += 1;
+    review.approved = false; // an edit ends an approval (D213)
+    review.status = this.trail.final.status = NOT_REVIEWED;
+    document.limitations = ["This is an AI-generated draft for decision support."];
+    return json(200, { saved: true, warnings });
+  }
+
   private async answer(call: string, request: Request): Promise<Reply> {
     if (call === "GET /auth/csrf") return json(200, { csrf_token: CSRF });
     if (call === "GET /health") return json(200, { status: "ok" });
@@ -575,11 +646,41 @@ export class FakeApi {
         return json(202, { status: this.report.status });
       }
 
+      case "GET /scans/atlas-regions":
+        return this.session() ?? (this.regions ? { status: 200, file: this.regions } : json(404, { detail: "Not found." }));
+
+      case `GET /scans/${SCAN_ID}/report/trail`:
+        return this.session() ?? json(200, this.trail);
+
+      case `POST /scans/${SCAN_ID}/report/edits`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["section", "index", "text", "version", "confirm"]);
+        return "status" in body ? (body as Reply) : this.edit(body as unknown as SentenceEdit);
+      }
+
+      case `POST /scans/${SCAN_ID}/report/approval`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["name", "version"]);
+        if ("status" in body) return body as Reply;
+        const review = this.report?.review;
+        if (!review || body.version !== review.version) return json(409, { detail: REPORT_CHANGED });
+        review.approved = true;
+        review.suggested_name = String(body.name);
+        review.status = `Reviewed and approved by ${review.suggested_name} on 15 December 2026, 10:20 (UTC)`;
+        this.trail.final.status = review.status;
+        this.report!.document!.limitations = [LIMITATION_APPROVED];
+        return { status: 204 };
+      }
+
       case `GET /scans/${SCAN_ID}/report/pdf`: {
         const refused = this.session();
         if (refused) return refused;
         if (this.report?.status !== "done") return json(409, { detail: "The report is not finished." });
-        return { status: 200, file: this.reportPdf };
+        // The real PDF carries the approval line; the text is tested in backend/tests/test_report_review_api.py.
+        const approved = this.report.review?.approved ? Buffer.from(`\n% ${this.report.review.status}`) : Buffer.alloc(0);
+        return { status: 200, file: Buffer.concat([this.reportPdf, approved]) };
       }
 
       case "POST /scans": {
