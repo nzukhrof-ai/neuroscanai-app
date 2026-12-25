@@ -150,6 +150,16 @@ export interface ClaimCheck {
   status: Exclude<SentenceStatus, "no_location_claim">;
 }
 
+/** Ready-made words for one sentence. */
+export interface ShownCheck {
+  status: SentenceStatus;
+  label: string;
+  /** Only for contradicted and cannot verify. */
+  reason: string | null;
+  /** One line per claim, only when such a sentence holds several. */
+  claims: string[];
+}
+
 export interface SentenceCheck {
   status: SentenceStatus;
   evidence: string;
@@ -195,6 +205,10 @@ export interface ScanReport {
   report: ReportText | null;
   /** One check per sentence, in the same order. */
   checks: { findings: SentenceCheck[]; impression: SentenceCheck[] } | null;
+  /** What the page and the PDF write beside each sentence, in the same order (D201). */
+  shown: { findings: ShownCheck[]; impression: ShownCheck[] } | null;
+  /** Set for a report checked before the real checker (D203). */
+  checker_notice: string | null;
   contradicted: string | null;
   test_fault: string | null;
   /** Set when the language model could not write the report and fixed sentences were used. */

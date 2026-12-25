@@ -2630,3 +2630,23 @@ D183 are shown, and the texts of D171, D177 and D192).
 - A report written with fixed sentences after an unusable reply keeps that reply; all its sentences count as removed. No draft exists when the
   model gave no answer, or was not asked (D186, D191).
 - Not in the logs and not in the answer for the page. In "Export my data" as `report_draft.json`, with a note that it is not a report.
+
+**D201. The label says what was compared** (owner's decision, 2026-12-25; changes the words of D115, not the colours or their meaning).
+- Side or region: "Location verified" / "Location contradicted". Volume: "Matches the measured volume" / "Does not match the measured volume
+  (measured X mL)". Size: the same with mm (the largest diameter). Midline: "Matches the outline" / "Contradicted by the outline". "Cannot
+  verify" for every kind.
+- With several claims the worst status decides (D115), and the label comes from the claims that have it; different kinds are joined.
+- The words are made in one place, `app/reports/wording.py`, and sent as `shown`, so the page and the PDF cannot differ.
+
+**D202. Uncertainty is shown, not hidden** (owner's decision, 2026-12-25; changes D117 and D132 for the display).
+- On the page and in the PDF, contradicted sentences are highlighted in red and those that cannot be verified in grey, each with a short plain
+  reason, such as "The outline is mostly in the left hemisphere (97%)." or "A single 2D image has no known orientation."
+- Verified sentences stay plain, with a small green mark and their label: no evidence line and no claim list.
+- The list of claims is shown only under a highlighted sentence with several claims, where it says which one is meant.
+- All evidence stays in the stored report and in the export.
+- On a finished report red and grey are rare: the writer already removes places and volumes that do not match the facts card, which comes from the
+  same outline. The check of the raw draft (D200) is where most of them are.
+
+**D203. Older reports keep the result of the earlier test checker** (owner's decision, 2026-12-25).
+- They are not checked again. The report and its PDF say "Checked by the earlier test checker." and keep the banner "Test version — report
+  checking is simulated". Its own text is the reason for a highlighted sentence. New reports and all result pages have no banner.

@@ -159,12 +159,14 @@ def test_a_contradicted_sentence_stays_marked_with_a_warning_at_the_top() -> Non
     facts = fault_card()
     content = mock_report(facts)
     text = text_of(opened(facts, content))
+    out_hint = schemas.CONTRADICTED_HINT
     warning = text.index("1 sentence in this report is contradicted by the tumor outline")
     assert warning < text.index(schemas.TEST_FAULT_NOTICE) < text.index("Clinical information")
     sentence, check = content.report.findings[0], content.checks.findings[0]
     assert check.status == "contradicted"
     after = text[text.index(sentence) :]
     assert after.index(check.evidence) < after.index(content.report.findings[1])
+    assert out_hint in text
     assert "Location contradicted" in after[: after.index(content.report.findings[1])]
 
 
@@ -180,28 +182,42 @@ def test_several_contradictions_are_counted() -> None:
     assert out.contradicted in text_of(out)
 
 
-def test_every_sentence_is_there_with_its_check() -> None:
+def test_every_sentence_is_there_with_its_label_and_the_doubtful_ones_with_a_reason() -> None:
     facts = uncertain_fault_card()
     content = long_report(facts)
-    text = text_of(opened(facts, content))
-    for sentence in content.report.sentences():
+    out = opened(facts, content)
+    text = text_of(out)
+    assert out.shown is not None
+    everything = [*out.shown.findings, *out.shown.impression]
+    assert {str(shown.status) for shown in everything} == {
+        "verified",
+        "contradicted",
+        "cannot_verify",
+        "no_location_claim",
+    }
+    for sentence, shown in zip(content.report.sentences(), everything, strict=True):
         assert sentence in text
-    everything = [*content.checks.findings, *content.checks.impression]
-    for status, label in (
-        ("verified", "Location verified"),
-        ("contradicted", "Location contradicted"),
-        ("cannot_verify", "Cannot verify"),
-        ("no_location_claim", "–"),  # noqa: RUF001
-    ):
-        wanted = sum(check.status == status for check in everything)
-        assert wanted > 0
-        # Each claim line ends with its own status too.
-        wanted += sum(claim.status == status for check in everything for claim in check.claims)
-        # The notes at the top and the bottom explain two of the labels.
-        assert len(re.findall(rf"(?<!\"){label}(?! means)", text)) == wanted
-    assert text.count("Check: ") == sum(c.status != "no_location_claim" for c in everything)
+        doubtful = shown.status in ("contradicted", "cannot_verify")
+        assert (shown.reason is not None) is doubtful  # verified ones stay plain (D202)
+        if shown.reason:
+            assert shown.reason in text
+    verified = sum(shown.status == "verified" for shown in everything)
+    assert text.count("\N{CHECK MARK} Location verified") == verified > 0
+    assert text.count("\N{CHECK MARK}") == verified
     assert all(source in text for source in content.report.sources)
     assert schemas.VERIFIED_NOTE in text
+
+
+def test_an_older_report_says_which_checker_and_a_new_one_does_not() -> None:  # D203
+    old = opened(sound_card(), mock_report(sound_card()))
+    assert old.checker_notice == "Checked by the earlier test checker."
+    text = text_of(old)
+    assert old.checker_notice in text and TEST_BANNER in text
+    content = mock_report(sound_card()).model_copy(update={"checker": "cgvm-1"})
+    new = opened(sound_card(), content)
+    assert (new.checker_notice, new.test_banner) == (None, None)
+    text = text_of(new)
+    assert "test checker" not in text and TEST_BANNER not in text and "cgvm" not in text
 
 
 @pytest.mark.parametrize(
@@ -250,9 +266,8 @@ def test_markup_is_printed_not_obeyed(sentence: str, tmp_path: Path) -> None:
 def test_markup_in_the_other_texts_is_printed_too() -> None:
     out = report_with("A tumor is outlined on the left.", model="<b>m</b>")
     out.test_model = "Test <b>model</b>"
-    assert out.checks is not None
-    evidence = out.checks.findings[0].model_copy(update={"evidence": "<i>why</i>"})
-    out.checks = out.checks.model_copy(update={"findings": [evidence]})
+    assert out.shown is not None
+    out.shown.findings[0].reason = "<i>why</i>"
     text = text_of(out)
     assert "Test <b>model</b>" in text
     assert "<i>why</i>" in text
@@ -294,12 +309,13 @@ def test_reports_made_at_the_same_time_do_not_mix() -> None:
         assert re.findall(r"Only report (\d+) says", text) == [str(n)]
 
 
-def test_every_claim_is_listed_under_its_sentence() -> None:
+def test_the_claims_are_listed_when_a_doubtful_sentence_holds_several() -> None:
     sentence = "The mass is in the left frontal lobe, without extension into the insula."
     text = text_of(report_with(sentence, card()))
     after = text[text.index(sentence) :]
     assert '"left frontal lobe": location left, frontal lobe. Location verified.' in after
     assert '"insula": location insula, negated. Cannot verify.' in after
+    assert "Claim:" not in text_of(report_with("The mass is in the insula.", card()))
 
 
 def test_a_hedged_claim_says_so() -> None:

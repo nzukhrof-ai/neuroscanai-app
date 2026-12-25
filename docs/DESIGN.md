@@ -45,9 +45,11 @@ Key screens
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, hemisphere, regions, volume).
 - Report: looks like a real radiology report document (Clinical information, Findings, Impression).
-  Each sentence has a small status label (Location verified / Location contradicted /
-  Cannot verify, or a plain dash for no location claim). The segmentation evidence is always
-  shown under the sentence, never only on hover. Disclaimer at the bottom, always visible.
+  Each sentence has a small status label in words that fit the claim (D201): Location verified,
+  Matches the measured volume, Location contradicted, Cannot verify, or a plain dash for no claim.
+  Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
+  highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
+  with a small green mark. Disclaimer at the bottom, always visible.
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
 
 Copy

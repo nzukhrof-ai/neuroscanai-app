@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
 import { writeCaseFolder } from "./support/synthetic-dicom";
-import { report2d, reportOf } from "./support/synthetic-report";
+import { olderReport, report2d, reportOf } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
 
 // Screenshots for the owner's design reviews (docs/progress.md, M4): the dashboard and one
@@ -346,6 +346,7 @@ for (const theme of ["light", "dark"] as const) {
   const reports = {
     report: reportOf(),
     "report-2d": report2d(),
+    "report-older": olderReport(),
     "report-waiting": reportOf({ status: "processing", report: null, checks: null }),
   };
   for (const [name, report] of Object.entries(reports)) {

@@ -49,9 +49,9 @@ test("from upload to PDF: the PDF says what the page says", async ({ page, brows
   expect(file.suggestedFilename()).toBe(`neuroscanai-report-${id.slice(0, 8)}.pdf`);
   const pages = pdfPages(readFileSync(await file.path()));
 
-  const checks = [...data.checks!.findings, ...data.checks!.impression];
+  const checks = [...data.shown!.findings, ...data.shown!.impression];
   expect(checks.length).toBeGreaterThan(0);
-  const evidence = checks.filter((check) => check.status !== "no_location_claim").map((check) => check.evidence);
+  const evidence = checks.flatMap((check) => (check.reason ? [check.label, check.reason] : []));
   const notices = [data.uncertain, data.uncertain_reason, data.contradicted, data.test_fault];
   const texts = [...data.report!.findings, ...data.report!.impression, ...evidence, data.disclaimer, id];
   texts.push(...notices.filter((notice) => notice !== null));

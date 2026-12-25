@@ -1,4 +1,4 @@
-import type { ClaimCheck, ScanReport, SentenceCheck } from "../../lib/api/scans";
+import type { ClaimCheck, ScanReport, SentenceCheck, ShownCheck } from "../../lib/api/scans";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
@@ -6,6 +6,9 @@ const NO_CLAIM: SentenceCheck = {
   evidence: "This sentence names no side, region, volume, size or midline crossing.",
   claims: [],
 };
+
+const DASH: ShownCheck = { status: "no_location_claim", label: "\u2013", reason: null, claims: [] };
+const verified = (label: string): ShownCheck => ({ status: "verified", label, reason: null, claims: [] });
 
 /** A claim as the backend's mock checker stores it (taken from its output for these sentences). */
 function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" | "status">): ClaimCheck {
@@ -21,7 +24,7 @@ function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" |
   };
 }
 
-/** GET /scans/{id}/report as the mock writer and checker answer it, with every status (D115). */
+/** GET /scans/{id}/report for a report checked by the real checker, with every status (D201, D202). */
 export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
   return {
     status: "done",
@@ -82,13 +85,34 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
         NO_CLAIM,
       ],
     },
+    shown: {
+      findings: [
+        {
+          status: "contradicted",
+          label: "Location contradicted",
+          reason: "The outline is mostly in the left hemisphere (97%).",
+          claims: [],
+        },
+        verified("Location verified"),
+        verified("Matches the measured volume"),
+        {
+          status: "cannot_verify",
+          label: "Cannot verify",
+          reason: "The outline lies at the edge of the insula (3% of it inside), so this cannot be decided.",
+          claims: [],
+        },
+        DASH,
+      ],
+      impression: [DASH, verified("Location verified"), DASH, DASH],
+    },
+    checker_notice: null,
     contradicted: "1 sentence in this report is contradicted by the tumor outline",
     test_fault:
       "The test model named the wrong side in this report on purpose, to show how a contradicted sentence looks. It is not a real error.",
     fallback: null,
     test_model:
       "Made with a test model: result, report text. It has no medical meaning.",
-    test_banner: "Test version \u2014 report checking is simulated",
+    test_banner: null,
     clinical_information: [
       "No clinical information was provided.",
       "Scan type: 3D scan.",
@@ -99,7 +123,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     uncertain: "Uncertain \u2014 specialist review recommended",
     uncertain_reason: null,
     verified_note:
-      "Location verified means the side, region or volume in the sentence matches the tumor outline. It does not mean the finding is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
+      "A green mark means the side, region, volume or size in the sentence matches the tumor outline. It does not mean that the finding, or the outline itself, is correct. A dash marks a sentence without a side, region, volume, size or midline crossing.",
     background_title: "Background from the reference library",
     background_note:
       "General knowledge about this tumor type, not a finding about this scan. These sentences are not checked against the tumor outline.",
@@ -108,6 +132,14 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     finished_at: "2026-12-15T10:01:05Z",
     ...changes,
   };
+}
+
+/** Written and checked before the real checker: it keeps the banner and says so (D203). */
+export function olderReport(): ScanReport {
+  return reportOf({
+    checker_notice: "Checked by the earlier test checker.",
+    test_banner: "Test version \u2014 report checking is simulated",
+  });
 }
 
 /** About a 2D image: no location claim anywhere, and the reason. */
@@ -122,6 +154,7 @@ export function report2d(): ScanReport {
   return reportOf({
     report: { findings, impression, sources: [], model: "mock-report-1", background: [], source_details: [] },
     checks: { findings: findings.map(() => NO_CLAIM), impression: impression.map(() => NO_CLAIM) },
+    shown: { findings: findings.map(() => DASH), impression: impression.map(() => DASH) },
     clinical_information: [
       "No clinical information was provided.",
       "Scan type: 2D image.",

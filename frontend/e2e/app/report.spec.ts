@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
-import { report2d, reportOf } from "../support/synthetic-report";
+import { olderReport, report2d, reportOf } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The report page. These tests run three times: Chromium, Firefox, and a phone with a touch screen
@@ -57,29 +57,36 @@ test.describe("reading and downloading", () => {
     expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1);
   });
 
-  test("every sentence shows its status, and its evidence without hovering", async ({ page, api }) => {
+  test("every sentence shows its label, and the doubtful ones why, without hovering", async ({ page, api }) => {
     const data = reportOf();
     api.report = data;
     await page.goto(PAGE);
-    const labels = {
-      verified: "Location verified",
-      contradicted: "Location contradicted",
-      cannot_verify: "Cannot verify",
-      no_location_claim: "No location claim",
-    };
+    const plain = await row(page, data.report!.findings[1]!).evaluate((e) => getComputedStyle(e).backgroundColor);
     for (const part of ["findings", "impression"] as const) {
       for (const [index, sentence] of data.report![part].entries()) {
-        const { status, evidence } = data.checks![part][index]!;
+        const { status, label, reason } = data.shown![part][index]!;
         const item = row(page, sentence);
-        await expect(item.getByText(labels[status], { exact: true })).toHaveCount(1);
-        const shown = item.getByText(`Check: ${evidence}`);
-        if (status === "no_location_claim") await expect(shown).toHaveCount(0);
-        else await expect(shown).toBeVisible();
+        const words = status === "no_location_claim" ? "No location claim" : label;
+        await expect(item.getByText(words, { exact: true })).toHaveCount(1);
+        await expect(item.locator("svg")).toHaveCount(status === "verified" ? 1 : 0);
+        const doubtful = status === "contradicted" || status === "cannot_verify";
+        expect(reason !== null).toBe(doubtful);
+        if (reason) await expect(item.getByText(reason)).toBeVisible();
+        const background = await item.evaluate((e) => getComputedStyle(e).backgroundColor);
+        expect(background !== plain, `${sentence} is highlighted`).toBe(doubtful);
       }
     }
     for (const notice of [data.uncertain, data.contradicted, data.test_fault, data.test_model, data.disclaimer]) {
       await expect(article(page).getByText(notice!)).toBeVisible();
     }
+    await expect(page.getByTestId("test-banner")).toHaveCount(0);
+    await expect(page.getByText(/cgvm|mock-/)).toHaveCount(0); // no model names (owner's rule)
+  });
+
+  test("an older report keeps the banner and says which checker it had", async ({ page, api }) => {
+    api.report = olderReport();
+    await page.goto(PAGE);
+    await expect(article(page).getByText("Checked by the earlier test checker.")).toBeVisible();
     await expect(page.getByTestId("test-banner")).toHaveText("Test version \u2014 report checking is simulated");
   });
 
@@ -88,7 +95,7 @@ test.describe("reading and downloading", () => {
     await page.goto(PAGE);
     await expect(article(page).getByText(api.report.location_warning!)).toBeVisible();
     await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(6);
-    await expect(article(page).getByText(/^Check:/)).toHaveCount(0);
+    await expect(article(page).locator("li svg")).toHaveCount(0);
   });
 
   test("the PDF is saved unchanged, also when the session has to be refreshed first", async ({

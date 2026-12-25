@@ -1103,7 +1103,7 @@ value decides its side, its regions or its volume.
    the model's sentences as written, each removed sentence with its reason, each reworded one, and `cgvm-1`'s check of every raw findings and
    impression sentence. Raw background is kept but not checked (general knowledge). Also kept when the report fell back after an unusable
    reply. Never in the logs, never in the page's API answer. No database change.
-4. [ ] **Wording.** New `reports/wording.py`, used by the API, so page and PDF show the same text:
+4. [x] **Wording.** (D201) New `reports/wording.py`, used by the API, so page and PDF show the same text:
 
    | Claim | Matches | Does not match |
    |---|---|---|
@@ -1114,7 +1114,7 @@ value decides its side, its regions or its volume.
 
    "Cannot verify" for all kinds. With several claims in a sentence the worst decides (D115), and its kind gives the words. Reasons such as
    "The outline is mostly in the left hemisphere (97%)."
-5. [ ] **Page and PDF.** `report-document.tsx`, `lib/api/scans.ts`, `reports/pdf.py`, `schemas/reports.py`: red and grey sentences highlighted with
+5. [x] **Page and PDF.** (D202, D203) `report-document.tsx`, `lib/api/scans.ts`, `reports/pdf.py`, `schemas/reports.py`: red and grey sentences highlighted with
    label and reason; verified ones plain with a small green check mark and label; no claim: a dash. No model names. Reports checked by
    `mock-check-1` are not checked again, keep the "simulated" banner and say "Checked by the earlier test checker". New reports and result pages
    have no banner. `docs/DESIGN.md`, `docs/api.md`, `CLAUDE.md` and new screenshots.
