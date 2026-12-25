@@ -2714,3 +2714,44 @@ D183 are shown, and the texts of D171, D177 and D192).
 - The exam date is a field of its own. Without it the report says "Not recorded"; the upload date never stands in for it.
 - The form takes only letters the PDF font has: Latin with accents, Greek, Cyrillic. Otherwise the PDF would print codes in place of a name.
   Urdu and Arabic need another font and right-to-left text: a later improvement.
+
+## Phase 3: Report trail, review and approval (2026-12-25)
+
+**D211. The Report trail: how a report was made, in six steps** (owner's decision, 2026-12-25).
+- For the owner of the scan with the clinician role, as a second tab. Not in the PDF. Built from what is stored, no model runs again.
+- New reports store title, year, page and an excerpt of at most 200 characters of every passage the writer was given; never a whole passage (copyright and
+  size). The excerpt of a used passage is the sentence the background sentence came from. An excerpt never holds a model name.
+- Step 1 says the writer received the facts "and the reference passages in step 2", not "these facts only": that would be untrue when passages were given.
+- Whole tumor volume, outline area and runner-up are listed apart, because the writer never got them.
+- No model or tool name on a clinical page. If the draft itself holds one, it reads "[name left out]". Tests search the API's answer and the rendered pages.
+- Missing in an older report: "Not recorded for reports made before 25 December 2026", for that step only. A report with fixed sentences says that there was no draft.
+- The evidence slice is made in the browser from the scan, the outline and the region map (`GET /scans/atlas-regions`): the axial slice with the most
+  measured tumor in the named place, or with the most tumor when none is there.
+
+**D212. A clinician's edits lie over the AI's text and never change it** (owner's decision, 2026-12-25).
+- Table `report_edits` (migration 0012), one encrypted row per edit, only ever added. Statuses and warnings are plain columns, so they can be counted without
+  opening a text. The current text is made from the stored report and the edits each time.
+- Each new sentence is checked by the same checker with the same settings, against the same stored outline, in the web process: the worker may be busy for
+  minutes. One outline is measured at a time, about 1.2 seconds on a made-up outline.
+- A contradicted sentence gives a warning and may still be saved; the warning is stored with the edit.
+- Removing a sentence is an edit and can be undone. New sentences cannot be added. Findings and impression each keep one.
+- Two windows: an edit or approval names the version it was made on, and is refused if the report or its patient details changed since.
+- The master key rotation script (D53, later) must also wrap the keys of both tables again.
+
+**D213. Approval** (owner's decision, 2026-12-25).
+- The clinician types a name, filled in the next time; the account behind it is in the audit log. The name is what they typed, not a checked identity.
+- An edit removes the approval, and so does a change of the patient details, because they are printed on the approved report.
+- Page and PDF say "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>"; the PDF on every page in short. The disclaimer always stays. In
+  an approved report the limitation reads "This report was drafted by AI for decision support."
+
+**D214. A word check for the tumor type of an edited sentence** (owner's decision, 2026-12-25).
+- The outline cannot prove a type wrong, so an edited sentence that names another type than the result gives its own warning, with the same "Save anyway".
+- Words only, no model: glioma (also glioblastoma, astrocytoma), meningioma, pituitary tumor (also adenoma), no tumor. "This is not a meningioma" also warns.
+- An uncertain result accepts the best guess and the runner-up (1% or more).
+
+**D215. Best guess and runner-up also in the report and PDF** (owner's decision, 2026-12-25; extends D175).
+- "Most likely glioma (62%); meningioma also possible (30%). Uncertain — specialist review recommended." Taken from the stored calibrated percentages. Not when the
+  checks disagree (D191) or the type cannot be determined. The facts card and the prompt (`52d919ef151c`) are unchanged.
+
+**D216. The flaky upload test** (2026-12-25). The fake scan was "done" at once, so the results page asked for files the fake did not have; the console-error guard caught
+this only when it was fast enough. The fake scan now stays queued. The guard is unchanged and nothing is retried.

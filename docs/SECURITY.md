@@ -66,6 +66,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Sensitive database fields (e.g. TOTP secrets) encrypted at column level.
 - Patient details (D207): one AES-256-GCM value per scan in the table `patient_details`, with its own random data key, wrapped by a key
   derived from the master key. Both are bound to the scan, and every save makes a new data key.
+- Report edits and approvals (D212, D213): one AES-256-GCM value per row in `report_edits` and `report_approvals`, each with its own data key wrapped by a
+  key derived from the master key and bound to the row.
 - Deleting a user deletes their data keys too, so any leftover copies cannot be read.
 
 ## 10. Denial of service
@@ -93,9 +95,17 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - The uploaded DICOM file still holds its own tags until it is processed: it waits encrypted, only the sandboxed reader opens it (it compares
   the patient ID of T1C and T2 in memory, D177), and it is deleted after that. No AI step gets it.
 
+### Report edits and approvals (D212, D213)
+- Who: only the owner of the scan, with a verified email and the clinician role. Researchers and admins read a report of their own, nothing more.
+- Edits are only ever added. The AI's own text is never changed, and each edit keeps the old and new sentence, both statuses and the warnings that were shown.
+- The typed name on an approval is not proof of identity; the account behind it is in the audit log.
+- A damaged edit blocks the report instead of showing the AI's sentence as if nobody had changed it.
+- No AI step reads them. Deleted with the scan or the account; in the owner's data export.
+
 ## 12. Audit log
 - Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions, and patient details
   added, viewed, changed or deleted (scan, field names and where shown; never a value).
+- Report edited, approved, approval removed: ids, number of edits and warnings, and what ended the approval. Never a sentence or a name.
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
   Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
   entry after a change with full database rights, is not noticed.
