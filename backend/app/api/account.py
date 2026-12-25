@@ -13,6 +13,7 @@ from app.api.deps import (
     LimiterDep,
     MailerDep,
     PatientVaultDep,
+    ReviewVaultDep,
 )
 from app.api.owner_check import OwnerCheckDep
 from app.core import permissions
@@ -41,11 +42,12 @@ def export_my_data(
     limiter: LimiterDep,
     store: FileStoreDep,
     vault: PatientVaultDep,
+    reviews: ReviewVaultDep,
 ) -> ZipResponse:
     """Your account, scans, results and reports as one zip, made while it is sent.
     There is no Content-Length, because the size is not known at the start."""
     user = owner.confirm(body)
-    content = data_export.export_own_data(db, store, vault, limiter, user=user)
+    content = data_export.export_own_data(db, store, vault, reviews, limiter, user=user)
     name = f"neuroscanai-data-{utcnow():%Y-%m-%d}.zip"
     return ZipResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

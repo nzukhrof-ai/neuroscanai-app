@@ -30,7 +30,13 @@ ACCOUNT_MODULES = {
     "services/two_factor.py",
     "cli.py",
 }
-NOT_FOR_ALL = {Action.DELETE_ACCOUNT, Action.MANAGE_USERS, Action.VIEW_AUDIT_LOG}
+CLINICIAN_ONLY = {Action.VIEW_REPORT_TRAIL, Action.REVIEW_REPORT}
+NOT_FOR_ALL = {
+    Action.DELETE_ACCOUNT,
+    Action.MANAGE_USERS,
+    Action.VIEW_AUDIT_LOG,
+    *CLINICIAN_ONLY,
+}
 ROLE_USE = re.compile(r"\bUserRole\b|\.role\b")
 
 
@@ -57,6 +63,14 @@ def test_only_admins_see_accounts_and_the_audit_log(action: Action) -> None:
     assert is_allowed(_user(UserRole.ADMIN), action)
     assert not is_allowed(_user(UserRole.CLINICIAN), action)
     assert not is_allowed(_user(UserRole.RESEARCHER), action)
+
+
+@pytest.mark.parametrize("action", sorted(CLINICIAN_ONLY))
+def test_only_clinicians_open_the_trail_and_review_reports(action: Action) -> None:
+    assert is_allowed(_user(UserRole.CLINICIAN), action)
+    assert not is_allowed(_user(UserRole.CLINICIAN, verified=False), action)
+    assert not is_allowed(_user(UserRole.RESEARCHER), action)
+    assert not is_allowed(_user(UserRole.ADMIN), action)
 
 
 def test_admins_give_up_the_role_before_deleting_their_account() -> None:

@@ -32,6 +32,7 @@ from reportlab.platypus import (
 from app.reports.contract import SentenceStatus
 from app.reports.layout import HeaderField, ShownSentence
 from app.reports.printable import BOLD, REGULAR, drawable
+from app.reports.review import NOT_REVIEWED
 from app.reports.wording import ShownCheck
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut
 
@@ -139,6 +140,8 @@ def _sentences(sentences: list[ShownSentence]) -> Table:
     ]
     for row, sentence in enumerate(sentences):
         content = [_text(sentence.text)]
+        if sentence.edited:
+            content.append(_text("Edited by the clinician.", _SMALL))
         check = sentence.check
         if check is None:  # a fixed line of the app: not checked, no status
             rows.append([content, ""])
@@ -160,6 +163,9 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
         raise ValueError("only a finished report can be made into a PDF")
     yield _text("Brain MRI analysis report", _style(16, _INK, BOLD))
     yield Spacer(1, 4)
+    if out.review:  # whether a clinician stands behind this text (D213)
+        yield _text(out.review.status, _style(10, _INK if out.review.approved else _MUTED, BOLD))
+        yield Spacer(1, 4)
     yield _text(f"Scan reference: {scan_id}", _SMALL)
     yield Spacer(1, 10)
     yield _header_table(document.header)
@@ -169,7 +175,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
     disagree = out.checks_disagree
     notice = [
         *((disagree.headline, disagree.resembles) if disagree else ()),
-        out.uncertain,
+        # The type line ends with the same words as `uncertain` (D215).
+        out.type_line or out.uncertain,
         out.uncertain_reason,
     ]
     if lines := [line for line in notice if line]:
@@ -231,6 +238,10 @@ def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[byt
         canvas.setFont(BOLD, 9)
         canvas.setFillColor(HexColor(_INK))
         canvas.drawString(_MARGIN, _PAGE_HEIGHT - 40, "NeuroScanAI")
+        if out.review:  # a loose page must say it too
+            label = "Reviewed and approved" if out.review.approved else NOT_REVIEWED
+            canvas.setFont(REGULAR, 8.5)
+            canvas.drawRightString(_MARGIN + _WIDTH, _PAGE_HEIGHT - 40, label)
         for paragraph in top:
             paragraph.drawOn(canvas, _MARGIN, _PAGE_HEIGHT - 46 - top_height)
         canvas.setStrokeColor(HexColor(_LINE))

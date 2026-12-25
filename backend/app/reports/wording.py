@@ -53,7 +53,7 @@ def number(value: float) -> str:
     return f"{value:.1f}".removesuffix(".0")
 
 
-def _percent(share: float) -> str:
+def percent(share: float) -> str:
     """Never "0%" for a little, never "100%" for almost all."""
     if 0 < share < 0.01:
         return "under 1%"
@@ -77,9 +77,9 @@ def claim_label(claim: ClaimCheck) -> str:
 
 def _side_reason(ev: SideEvidence) -> str:
     left, right = ev.left_fraction, ev.right_fraction
-    both = f"{_percent(left)} left, {_percent(right)} right"
+    both = f"{percent(left)} left, {percent(right)} right"
     if ev.side is Hemisphere.MIDLINE:
-        share = _percent(ev.midline_structure_fraction)
+        share = percent(ev.midline_structure_fraction)
         return f"The outline is mostly in midline structures ({share})."
     if ev.side is Hemisphere.BILATERAL:
         return f"The outline is in both hemispheres ({both})."
@@ -87,24 +87,24 @@ def _side_reason(ev: SideEvidence) -> str:
         return f"The outline does not lie clearly on one side ({both})."
     on_side, name = (left, "left") if ev.side is Hemisphere.LEFT else (right, "right")
     where = "in" if on_side == 1 else "mostly in"
-    return f"The outline is {where} the {name} hemisphere ({_percent(on_side)})."
+    return f"The outline is {where} the {name} hemisphere ({percent(on_side)})."
 
 
 def _region_reason(ev: RegionEvidence) -> str:
     name = f"{ev.side} {ev.region.value}" if ev.side else ev.region.value
     if ev.zone == "uncertain":
         return (
-            f"The outline lies at the edge of the {name} ({_percent(ev.fraction)} of it inside), "
+            f"The outline lies at the edge of the {name} ({percent(ev.fraction)} of it inside), "
             "so this cannot be decided."
         )
     if ev.fraction == 0:
         return f"No part of the outline is in the {name}."
-    share = _percent(ev.fraction)
+    share = percent(ev.fraction)
     return f"{share[0].upper()}{share[1:]} of the outline is in the {name}."
 
 
 def _crossing_reason(ev: SideEvidence, crossing: str) -> str:
-    split = f"{_percent(ev.left_fraction)} left, {_percent(ev.right_fraction)} right"
+    split = f"{percent(ev.left_fraction)} left, {percent(ev.right_fraction)} right"
     if crossing == "yes":
         return f"The outline crosses the midline ({split})."
     if crossing == "no":

@@ -19,16 +19,14 @@ from sqlalchemy.orm import Session
 
 from app.core.crypto import DecryptionError
 from app.core.time import utcnow
-from app.inference.registry import REAL_3D_ANALYZER
 from app.models import Analysis, FileKind, ReportRecord, ReportStatus, Scan
 from app.reports.build import InvalidReportError, build_report
-from app.reports.interfaces import MaskFile, ReportChecker, ReportWriter
+from app.reports.interfaces import ReportChecker, ReportWriter
+from app.reports.mask_source import mask_file
 from app.reports.registry import CHECKERS, DEFAULT_CHECKER
-from app.schemas.scans import checks_disagree, stored_card, t2_warning
+from app.schemas.scans import checks_disagree, stored_card
 from app.services.audit import AuditEvent, record_event
-from app.services.scans import mask_of
 from app.services.storage import FileStore
-from app.services.uploads import MAX_3D_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -79,22 +77,6 @@ def _claim(db: Session, report_id: uuid.UUID) -> bool:
     return claimed is not None
 
 
-def _mask_file(db: Session, store: FileStore, scan: Scan, analysis: Analysis) -> MaskFile | None:
-    stored = mask_of(db, scan, analysis)
-    if stored is None:
-        if analysis.facts.get("mask_file") is not None:
-            raise InvalidReportError("the result names a mask that is not stored")
-        return None
-    db.expunge(stored)  # read() is called after the transaction has ended
-    return MaskFile(
-        path=store.path_for(stored.id),
-        read=lambda: store.read_all(stored, max_bytes=MAX_3D_BYTES),
-        # The real 3D models store tumor core (1) and edema (2); older masks are 0 and 1 (D178).
-        labels="dataset501" if analysis.model_name == REAL_3D_ANALYZER else "binary",
-        t2_unusable=t2_warning(scan) is not None,
-    )
-
-
 def process_report(
     db: Session,
     store: FileStore,
@@ -122,7 +104,7 @@ def process_report(
         facts = stored_card(analysis.facts)
         if facts is None:
             raise InvalidReportError("no facts card")
-        mask = _mask_file(db, store, scan, analysis)
+        mask = mask_file(db, store, scan, analysis)
         disagree = checks_disagree(analysis) is not None  # read before the rollback
         db.rollback()  # end the read transaction; nothing is held while the report is written
         content = build_report(writer, checker, facts, mask, checks_disagree=disagree)

@@ -23,6 +23,7 @@ from app.core.tokens import read_access_token
 from app.db.session import get_db
 from app.models import User
 from app.services.patient_details import PatientVault
+from app.services.review_store import ReviewVault
 from app.services.sessions import session_active
 from app.services.storage import FileStore
 
@@ -84,6 +85,18 @@ def get_patient_vault(settings: SettingsDep) -> PatientVault:
 
 
 PatientVaultDep = Annotated[PatientVault, Depends(get_patient_vault)]
+
+
+@lru_cache
+def _review_vault(master_key: bytes) -> ReviewVault:
+    return ReviewVault(master_key)
+
+
+def get_review_vault(settings: SettingsDep) -> ReviewVault:
+    return _review_vault(settings.master_key_bytes)
+
+
+ReviewVaultDep = Annotated[ReviewVault, Depends(get_review_vault)]
 
 
 def get_google(request: Request) -> GoogleClient | None:

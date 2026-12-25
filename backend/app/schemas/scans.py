@@ -1,6 +1,7 @@
 """Response bodies for /scans. Texts follow DESIGN.md: plain, short, say what to do."""
 
 import json
+import math
 import uuid
 from datetime import datetime
 from typing import Any, Literal
@@ -346,6 +347,53 @@ def analyzer_out(analysis: Analysis) -> AnalyzerOut:
             "location_note": LOCATION_NOTES.get(location.reason or "") if location else None,
         }
     )
+
+
+def _calibrated_classes(analysis: Analysis) -> list[ClassOut]:
+    """Best guess first; empty for a result whose percentages mean nothing (not calibrated)."""
+    out = analyzer_out(analysis)
+    return out.classes if out.calibrated else []
+
+
+def runner_up(analysis: Analysis) -> ClassOut | None:
+    """The second most likely type; None when every other type is below 1%, as the page says."""
+    classes = _calibrated_classes(analysis)
+    if len(classes) < 2 or whole_percent(classes[1].probability) < 1:
+        return None
+    return classes[1]
+
+
+_IN_A_SENTENCE = {TumorLabel.PITUITARY: "pituitary tumor", TumorLabel.NO_TUMOR: "no tumor"}
+
+
+def whole_percent(share: float) -> int:
+    """Rounded down, like the page: 69.9% must not read as 70% beside "uncertain"."""
+    return math.floor(share * 100 + 1e-6)
+
+
+def uncertain_type_line(analysis: Analysis) -> str | None:
+    """ "Most likely glioma (62%); meningioma also possible (30%). Uncertain ..." for the report and
+    its PDF (D215), in the words of the result page (frontend/lib/results/texts.ts). None when the
+    result is certain, has no type, or its two checks disagree (D191)."""
+    card = stored_card(analysis.facts)
+    classes = _calibrated_classes(analysis)
+    kind = card.tumor_type if card else None
+    if kind is None or not kind.uncertain or not classes or checks_disagree(analysis):
+        return None
+    if kind.label is TumorLabel.CANNOT_DETERMINE:
+        return None
+    first, second = classes[0], runner_up(analysis)
+
+    def name(one: ClassOut) -> str:
+        return _IN_A_SENTENCE.get(one.label, one.label.value)
+
+    other = (
+        f"{name(second)} also possible ({whole_percent(second.probability)}%)."
+        if second
+        else "every other type is below 1%."
+    )
+    best = f"Most likely {name(first)} ({whole_percent(first.probability)}%)"
+    return f"{best}; {other} {UNCERTAIN_NOTICE}."
 
 
 class ScanUploadedOut(BaseModel):

@@ -49,6 +49,7 @@ from app.models import (
 )
 from app.reports.contract import StoredReport
 from app.reports.pdf import render_pdf
+from app.reports.review import NO_REVIEW, Review
 from app.schemas.auth import UserOut
 from app.schemas.patient_details import PatientDetails
 from app.schemas.reports import report_out
@@ -57,6 +58,7 @@ from app.services import reports as report_service
 from app.services import scans as scan_service
 from app.services.audit import AuditEvent, own_security_log, record_event
 from app.services.patient_details import PatientVault, details_to_show
+from app.services.review_store import ReviewVault, read_review, review_for_export
 from app.services.storage import FileStore, FileTooLargeError
 
 logger = logging.getLogger(__name__)
@@ -102,6 +104,9 @@ What is inside
     report.json, report.pdf     the report, if one was written
     report_draft.json what the language model wrote before the app's rules, with what was removed
                       and why. Not a report: it can contain wrong statements. Do not use it.
+    report_review.json   your edits of the report, with the sentence before and after, and your
+                      approvals with the name you entered. "report" in report.json is the text as
+                      it was drafted; "document" in it and report.pdf have your edits.
 
 Before you use the files
 - Results and reports made with a test model say so in result.json and report.json. They have no
@@ -135,6 +140,9 @@ class _ScanParts:
     report_file: StoredFile | None
     patient: PatientDetails | None
     patient_unreadable: bool = False
+    review: Review = NO_REVIEW
+    review_rows: dict[str, object] | None = None
+    review_unreadable: bool = False
 
 
 class _Outbox:
@@ -230,7 +238,9 @@ def _account(db: Session, user: User) -> dict[str, Any]:
     }
 
 
-def _parts(db: Session, vault: PatientVault, user: User, scan: Scan) -> _ScanParts:
+def _parts(
+    db: Session, vault: PatientVault, reviews: ReviewVault, user: User, scan: Scan
+) -> _ScanParts:
     analysis = scan_service.latest_analysis(db, scan)
     done = scan.status is ScanStatus.DONE
     report = report_service.report_of(db, analysis)
@@ -241,6 +251,14 @@ def _parts(db: Session, vault: PatientVault, user: User, scan: Scan) -> _ScanPar
     except DecryptionError:
         logger.error("export: the patient details of scan %s failed their check", scan.id)
         unreadable = True
+    review, edits, review_unreadable = NO_REVIEW, None, False
+    if report is not None:
+        try:
+            review = read_review(db, reviews, user, report_id=report.id, scan_id=scan.id)
+            edits = review_for_export(db, reviews, user, report.id)
+        except DecryptionError:
+            logger.error("export: the edits of the report about scan %s failed", scan.id)
+            review_unreadable = True
     return _ScanParts(
         scan=scan,
         analysis=analysis,
@@ -253,6 +271,9 @@ def _parts(db: Session, vault: PatientVault, user: User, scan: Scan) -> _ScanPar
         report_file=report_service.file_of(db, report) if report else None,
         patient=patient,
         patient_unreadable=unreadable,
+        review=review,
+        review_rows=edits,
+        review_unreadable=review_unreadable,
     )
 
 
@@ -362,8 +383,16 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
     if parts.analysis and report and report.status is ReportStatus.DONE:
         try:
             content = report_service.read_content(store, parts.report_file)
+            if parts.review_unreadable:  # never the AI's text as if nobody had changed it
+                raise ValueError("the edits of this report could not be read")
             opened = report_service.OpenedReport(
-                scan, parts.analysis, report, content, parts.patient, parts.patient_unreadable
+                scan,
+                parts.analysis,
+                report,
+                content,
+                parts.patient,
+                parts.patient_unreadable,
+                parts.review,
             )
             shown = report_out(opened)
             pdf = render_pdf(shown, scan_id=scan.id)
@@ -377,13 +406,22 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
             if content.raw_draft is not None:
                 yield out.add(folder + "report_draft.json", _draft(content))
                 files.append("report_draft.json")
+            if parts.review_rows is not None:
+                yield out.add(folder + "report_review.json", _json(parts.review_rows))
+                files.append("report_review.json")
 
     result = _result(scan_out(scan, parts.analysis, report), parts, files, left_out)
     yield out.add(folder + "result.json", result)
 
 
 def export_own_data(
-    db: Session, store: FileStore, vault: PatientVault, limiter: RateLimiter, *, user: User
+    db: Session,
+    store: FileStore,
+    vault: PatientVault,
+    reviews: ReviewVault,
+    limiter: RateLimiter,
+    *,
+    user: User,
 ) -> Iterator[bytes]:
     """The caller confirmed the owner. Checks, reads the database and writes the audit entry now;
     the returned iterator then only needs the stored files, so a long download holds no database
@@ -395,7 +433,7 @@ def export_own_data(
     scans = db.scalars(
         select(Scan).where(Scan.owner_id == user.id).order_by(Scan.created_at, Scan.id)
     ).all()
-    everything = [_parts(db, vault, user, scan) for scan in scans]
+    everything = [_parts(db, vault, reviews, user, scan) for scan in scans]
     record_event(
         db,
         AuditEvent.DATA_EXPORTED,

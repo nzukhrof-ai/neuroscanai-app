@@ -2,6 +2,8 @@
 
 import logging
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -13,6 +15,7 @@ from app.api.deps import (
     LimiterDep,
     PatientVaultDep,
     RedisDep,
+    ReviewVaultDep,
 )
 from app.api.scans import SCAN_NOT_FOUND
 from app.core.crypto import DecryptionError
@@ -34,6 +37,24 @@ NO_RESULT = "There is no result to write a report about."
 NO_REPORT = "There is no report for this scan."
 NOT_READY = "The report is not finished."
 REPORT_UNREADABLE = "The stored report could not be read."
+
+
+@contextmanager
+def report_errors(scan_id: uuid.UUID) -> Iterator[None]:
+    """The replies when a stored report cannot be opened, the same for every route."""
+    try:
+        yield
+    except ScanNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
+    except report_service.ReportNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=NO_REPORT) from None
+    except report_service.ReportNotReadyError:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NOT_READY) from None
+    except (DecryptionError, FileTooLargeError, OSError, ValueError):
+        logger.error("scan %s: the stored report is missing or failed its check", scan_id)
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail=REPORT_UNREADABLE
+        ) from None
 
 
 @router.post(
@@ -69,22 +90,14 @@ def get_report(
     db: DbDep,
     store: FileStoreDep,
     vault: PatientVaultDep,
+    reviews: ReviewVaultDep,
     tz: TimeZoneName = None,
 ) -> ReportOut:
     """The report with one check per sentence. Poll while the status is queued or processing."""
-    try:
+    with report_errors(scan_id):
         opened = report_service.open_own_report(
-            db, store, vault, user=current.user, scan_id=scan_id
+            db, store, vault, reviews, user=current.user, scan_id=scan_id
         )
-    except ScanNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
-    except report_service.ReportNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=NO_REPORT) from None
-    except (DecryptionError, FileTooLargeError, OSError, ValueError):
-        logger.error("scan %s: the stored report is missing or failed its check", scan_id)
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, detail=REPORT_UNREADABLE
-        ) from None
     return report_out(opened, zone_of(tz))
 
 
@@ -104,24 +117,14 @@ def get_report_pdf(
     limiter: LimiterDep,
     store: FileStoreDep,
     vault: PatientVaultDep,
+    reviews: ReviewVaultDep,
     tz: TimeZoneName = None,
 ) -> Response:
     """The finished report as a PDF, made for this request and never stored."""
-    try:
+    with report_errors(scan_id):
         opened = report_service.open_own_report_for_pdf(
-            db, store, vault, limiter, user=current.user, scan_id=scan_id
+            db, store, vault, reviews, limiter, user=current.user, scan_id=scan_id
         )
-    except ScanNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
-    except report_service.ReportNotFoundError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=NO_REPORT) from None
-    except report_service.ReportNotReadyError:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=NOT_READY) from None
-    except (DecryptionError, FileTooLargeError, OSError, ValueError):
-        logger.error("scan %s: the stored report is missing or failed its check", scan_id)
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, detail=REPORT_UNREADABLE
-        ) from None
     # The name holds a random id only, nothing about the patient or the file that was uploaded.
     name = f"neuroscanai-report-{scan_id.hex[:8]}.pdf"
     return PdfResponse(

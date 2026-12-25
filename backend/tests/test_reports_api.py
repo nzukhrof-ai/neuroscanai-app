@@ -205,7 +205,12 @@ def test_from_request_to_report(
     ]
     assert body["document"]["indication"] == "Not provided"
     assert body["document"]["limitations"] == [LIMITATION_AI]
-    assert body["document"]["impression"][-1] == {"text": SPECIALIST_LINE, "check": None}
+    assert body["document"]["impression"][-1] == {
+        "text": SPECIALIST_LINE,
+        "check": None,
+        "place": None,
+        "edited": False,
+    }
     assert (body["test_fault"], body["error"]) == (None, None)
     assert body["t2_warning"] is None
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
