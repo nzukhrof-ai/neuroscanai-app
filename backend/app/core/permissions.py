@@ -32,6 +32,7 @@ class Action(StrEnum):
     EXPORT_DATA = "export_data"  # everything of one's own in one zip (M7)
     MANAGE_USERS = "manage_users"  # the admin page: list, role, two-factor reset (M7)
     VIEW_AUDIT_LOG = "view_audit_log"  # and check its chain
+    VIEW_EVALUATIONS = "view_evaluations"  # the Research page: figures of the models (D219)
     DELETE_ACCOUNT = "delete_account"  # one's own, with everything in it (M7)
 
 
@@ -54,6 +55,8 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.EXPORT_DATA: _ALL_ROLES,
     Action.MANAGE_USERS: frozenset({UserRole.ADMIN}),
     Action.VIEW_AUDIT_LOG: frozenset({UserRole.ADMIN}),
+    # Technical figures with model names: not for clinical accounts (owner's decision, D219).
+    Action.VIEW_EVALUATIONS: frozenset({UserRole.RESEARCHER, UserRole.ADMIN}),
     # Admins give up that role first, on the command line (D119).
     Action.DELETE_ACCOUNT: _ALL_ROLES - {UserRole.ADMIN},
 }

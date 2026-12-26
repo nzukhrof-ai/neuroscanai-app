@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -173,7 +174,13 @@ def test_png_is_cleaned_stored_and_its_quarantine_deleted(
     assert sorted(p.name for p in _on_disk(store)) == expected
     event = audit_events(db)[-1]
     assert event.event_type == "scan.finished"
-    assert event.details == {
+    # The processing record (D221): the worker's own steps round the models' (here a stand-in).
+    recorded = [s["step"] for s in analysis.model_details["processing"]["steps"]]
+    assert recorded == ["reading_files", "facts"]
+    details = dict(event.details)
+    assert re.fullmatch(r"reading files [\d.]+ s, facts [\d.]+ s", str(details.pop("times")))
+    assert re.fullmatch(r"[0-9a-f]{16}", str(details.pop("models_sha256")))
+    assert details == {
         "scan_id": str(scan.id),
         "status": "done",
         "error_code": None,
@@ -446,6 +453,9 @@ def test_a_tumor_stores_image_mask_and_facts_card(
     assert store.path_for(mask.id).read_bytes().find(MASK_BYTES) == -1
     # These bytes are no NIfTI, so there is no 3D model; the scan is done all the same (D217).
     assert _files(db, scan, FileKind.MESH) == []
+    [failed] = [e for e in audit_events(db) if e.event_type == "scan.model_3d_failed"]
+    assert failed.actor_user_id == user.id
+    assert failed.details == {"scan_id": str(scan.id), "reason": "unexpected_error"}
     assert _card(db, scan) == {
         "input_type": "3d_volume",
         "is_brain_mri": True,
@@ -1100,13 +1110,23 @@ def test_a_real_3d_study_is_analysed_by_the_3d_models(
     assert volumes.orientation_known is True
     [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
     assert analysis.model_name == REAL_3D_ANALYZER
+    assert analysis.model_details is not None
+    recorded = analysis.model_details.pop("processing")["steps"]  # D221
+    assert [s["step"] for s in recorded] == ["reading_files", "facts", "model_3d"]
+    assert all(s["seconds"] >= 0 for s in recorded)
     assert analysis.model_details == {
         "analyzer": REAL_3D_ANALYZER,
         "segmentation": {"setting": "B", "device": "cpu", "note": "gpu_out_of_memory"},
     }
-    event = audit_events(db)[-1]
+    db.refresh(analysis)
+    built, event = audit_events(db)[-2:]
+    assert built.event_type == "scan.model_3d_built"
+    assert (built.actor_user_id, list(built.details)) == (user.id, ["bytes", "scan_id"])
     assert event.event_type == "scan.finished"
-    assert event.details == {
+    details = dict(event.details)
+    times = r"reading files [\d.]+ s, facts [\d.]+ s, 3D model [\d.]+ s"
+    assert re.fullmatch(times, str(details.pop("times")))
+    assert details == {
         "scan_id": str(scan.id),
         "status": "done",
         "error_code": None,

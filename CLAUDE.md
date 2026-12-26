@@ -15,9 +15,10 @@ A web app where a clinician uploads a brain MRI (a 3D scan or a single 2D image)
 Team: Zukhrof Naveed (ML, Scrum Master), Sana Shahzad (backend, LLM/RAG), Ayesha Tariq (frontend, reports, docs).
 
 ## Current state
-Nothing of the app exists. Build from zero. The ML models are being trained separately on Kaggle and are NOT ready.
-So every AI step starts as a MOCK behind a clean interface, and is swapped for the real model later
-without changing the rest of the app.
+M0 to M7 are built, and of Phase 3 the real 2D and 3D models, the RAG report with the local LLM, the claim extractor and the real report
+check: they run in the app. Not built: Grad-CAM. What is done and what is next: `docs/progress.md`.
+The mocks stay behind the same interfaces for the tests; no upload goes to them. The mock writer's fixed sentences are also the
+report when the language model is not available.
 
 ## Stack (decided)
 - Frontend: Next.js (App Router, TypeScript, strict mode), Tailwind CSS, shadcn/ui as a base (restyled per DESIGN.md).
@@ -39,14 +40,14 @@ neuroscanai/
   docs/            SECURITY.md, DESIGN.md, API notes, decisions log
   backend/         FastAPI app, models, migrations, workers, tests
   frontend/        Next.js app
-  ml/              model wrappers (mock first, real later)
+  ml/              training and evaluation scripts, result files
   docker-compose.yml
   .github/workflows/
   .env.example     (real .env is never committed)
 ```
 
 ## The facts card (contract between AI and everything else)
-Every analysis produces exactly this JSON. Mock and real models must both return it.
+Every analysis produces exactly this JSON.
 ```json
 {
   "input_type": "3d_volume | 2d_image",
@@ -86,7 +87,7 @@ Patient details (name, ID, age, ...) are never on the facts card and no AI step 
 - M4 Frontend shell: design system, layout, auth pages.
 - M5 Upload page and results viewer (2D image + 3D slice viewer with mask overlay).
 - M6 Report page with per-sentence verification status (mock), PDF export with disclaimer.
-- M7 History, delete my data, export my data, audit log, admin page, benchmark page.
+- M7 History, delete my data, export my data, audit log, admin page, Research page (model evaluations), Report trail page.
 Then Phase 3: real models, RAG + Ollama report, claim extractor, real CGVM, Grad-CAM (see docs/progress.md).
 - M8 (after Phase 3, so it tests the finished system) Security testing and hardening (see SECURITY.md),
   performance, documentation. The automatic CI checks still run on every commit before that.

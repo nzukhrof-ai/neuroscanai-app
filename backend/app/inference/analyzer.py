@@ -1,4 +1,4 @@
-"""The interface every analyzer implements: the mock now, the real models in Phase 3.
+"""The interface every analyzer implements: the real models, and the mock in tests.
 
 An analyzer runs inside the sandboxed parsing child (app/worker/child.py), on the cleaned pixels,
 with the child's time and memory limits and without database, keys or secrets. It returns a

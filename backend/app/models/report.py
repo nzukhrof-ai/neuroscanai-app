@@ -8,8 +8,10 @@ can be left out of any count without opening them (D109).
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import CheckConstraint, Enum, ForeignKey, String, Uuid, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import utcnow
@@ -50,6 +52,11 @@ class ReportRecord(Base):
     )
     test_fault: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     error_code: Mapped[str | None] = mapped_column(String(64))
+    # "writing" or "checking" while it is processed (app/worker/report_job.py); null otherwise.
+    progress_step: Mapped[str | None] = mapped_column(String(32))
+    # How it was made: step times, model checksums, processor (D221). For the export and the audit
+    # log only. Null while unfinished, for a failed report and for reports before migration 0014.
+    processing: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         default=utcnow, server_default=func.now(), onupdate=utcnow

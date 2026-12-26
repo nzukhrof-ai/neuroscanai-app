@@ -2773,3 +2773,39 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 - A scan whose surfaces cannot be made is still done; only the 3D view is missing. Scans from before this: `python -m app.cli build-meshes`.
 - **Export**: the surfaces are not in it. The README in the zip says they can be made again from `outline.nii.gz` and `image.nii.gz`, which are.
 - Browser: three.js 0.187.0 from npm (0.188.0 was 4 days old, D10), bundled and loaded only when the view is opened. The CSP is unchanged.
+
+## M7 finished (2026-12-25)
+
+**D218. The Report trail as its own page, live while an analysis runs** (owner's decision, 2026-12-25).
+- In the sidebar for clinicians, in place of Benchmarks. It reuses the trail of D211; the tab beside each report stays.
+- Steps: MRI check, Outline, Tumor type, Facts, Writing report, Checking claims. They follow the status the pages already ask for: `GET /scans/{id}` and
+  `GET /scans/{id}/report` now also give the step as a code. The report's step is stored in `reports.progress_step` (migration 0014).
+- A report is asked for by hand, so after "Facts" the page shows "Write report".
+- A 2D analysis takes seconds in one call and reports no steps in between: its steps are ticked together at the end.
+- A step that was not needed is "Skipped", with the reason. A failed analysis shows its message and no steps, because the step it failed at is not stored.
+- The picker says "report ready" but no other state, because that could be out of date while the list is open.
+
+**D219. Model evaluations are for researchers and admins** (owner's decision, 2026-12-25; replaces the Benchmarks page of D128).
+- The page is `/research`, linked only from the bottom of the dashboard. `GET /evaluations` refuses a clinician (403) through the permission module.
+- It is the only page that names the models.
+- The dashboard's test model notice (D85) is gone: no upload goes to the stand-in any more. Old results made by it keep their label.
+
+**D220. The results file, version 2** (owner's decision, 2026-12-25; replaces the Phase 1 file of D159).
+- `docs/benchmarks/current_models.json`: one card per model (what it does, trained on, used for, files with SHA-256) and its results (data, number of cases,
+  date, source). The strict check of D128 stays. The file lists are compared with the files the app loads, and figures with the result files in `ml/evaluation/`.
+- No list of limitations (owner). Each figure keeps the condition it was measured under, for example "expert outline".
+- A date the run did not record is shown as "Date not recorded", never guessed.
+- 2D tumor type on skull-stripped slices: 79.3% with the expert outline and 62.0% with the app's own; both shown, as a robustness test, because the app refuses such
+  images (D188). The whole-image method they are compared with reached 42.7%.
+- The claim extractor's held-out figures are of version 1.0; the app runs 1.2. The row says so.
+- Not shown: the calibration error of the 2D type model on BRISC, which got slightly worse with the temperature (0.016 to 0.022, D185).
+
+**D221. The processing record** (owner's decision, 2026-12-25).
+- Each analysis keeps the time of each step, the processor and the SHA-256 of its model files in `analyses.model_details["processing"]` and `files`; each report in
+  `reports.processing` (migration 0014). The report's part asks the local Ollama which models it holds (`/api/ps`); if it cannot say, the report is finished without.
+- Shown only as one line in the audit log (one checksum over all files, times as text) and in full in "Export my data". Nothing on a clinical page.
+- Analyses and reports from before this have no times.
+
+**D222. The 3D model in the audit log** (2026-12-25; extends D217).
+- `scan.model_3d_built` (size) and `scan.model_3d_failed` (a fixed reason). From `build-meshes` they are marked "command line".
+- A test reads the backend's list of events and fails when one has no plain name or no filter group on the admin page.

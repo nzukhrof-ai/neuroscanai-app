@@ -1,0 +1,32 @@
+{
+  "what": "2D models on skull-stripped axial T1C slices of the 474 locked 3D test scans (never used for any 2D training)",
+  "crop_expert": {
+    "n": 474,
+    "no_outline": 0,
+    "balanced_accuracy": 0.7927,
+    "recall": {
+      "glioma": 0.77,
+      "meningioma": 0.608,
+      "pituitary": 1.0
+    }
+  },
+  "crop_seg": {
+    "n": 474,
+    "no_outline": 9,
+    "balanced_accuracy": 0.6197,
+    "recall": {
+      "glioma": 0.754,
+      "meningioma": 0.661,
+      "pituitary": 0.444
+    }
+  },
+  "cls4_detects_tumor": {
+    "rate": 0.19,
+    "per_type": {
+      "glioma": 0.052,
+      "meningioma": 0.397,
+      "pituitary": 0.0
+    }
+  },
+  "old_B1_for_comparison": "cls4 as classifier: balanced accuracy 0.427 (3-class), 81% called no tumor"
+}

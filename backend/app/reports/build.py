@@ -1,5 +1,7 @@
 """Write a report, refuse it if it breaks a rule that does not depend on the writer, check it."""
 
+from collections.abc import Callable
+
 from app.inference.contract import FactsCard, Hemisphere
 from app.reports.claims import extract, names_location, names_place_word
 from app.reports.contract import (
@@ -53,9 +55,11 @@ def build_report(
     mask: MaskFile | None,
     *,
     checks_disagree: bool = False,
+    on_checking: Callable[[], None] = lambda: None,
 ) -> StoredReport:
     """`checks_disagree`: the facts card cannot say it, so the writer is not asked and the report
-    is the fixed sentences of D191. No language model can state a type or a confidence then."""
+    is the fixed sentences of D191. No language model can state a type or a confidence then.
+    `on_checking` is called when the text is ready and its claims are checked next."""
     if checks_disagree:
         written = WrittenReport(disagree_report(facts, writer.name))
     else:
@@ -80,6 +84,7 @@ def build_report(
     raw = written.raw_draft
     checkable = [s.text for s in raw.sentences if _checkable(s)] if raw else []
     count = len(report.sentences())
+    on_checking()
     found = checker.check_sentences([*report.sentences(), *checkable], facts, mask)
     if len(found) != count + len(checkable):
         raise InvalidReportError("every sentence needs exactly one check")

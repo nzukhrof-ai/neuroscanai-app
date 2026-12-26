@@ -1,4 +1,5 @@
-"""Reading the benchmark results file (D128). Small, so it is read and checked on every request."""
+"""Reading the results file of the Research page (D128). Small, so it is read and checked on every
+request."""
 
 import logging
 from pathlib import Path

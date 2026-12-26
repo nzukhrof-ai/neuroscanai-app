@@ -2,12 +2,14 @@
 limited, audited. Real database and Redis; synthetic data only."""
 
 import json
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import timedelta
 from functools import cache
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -214,6 +216,45 @@ def test_from_request_to_report(
     assert (body["test_fault"], body["error"]) == (None, None)
     assert body["t2_warning"] is None
     assert client.get(f"/scans/{scan.id}").json()["report"] == "done"
+
+
+def test_the_steps_are_shown_while_it_runs_and_timed_when_done(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:  # D218, D221
+    scan = finished_scan(db, store, user)
+
+    def step() -> object:
+        body = client.get(f"/scans/{scan.id}/report").json()
+        return (body["status"], body["step"])
+
+    seen: list[object] = []
+
+    class Watched(MockReportWriter):
+        def write(self, facts: FactsCard) -> WrittenReport:
+            seen.append(step())
+            return super().write(facts)
+
+    class WatchedChecker(MockReportChecker):
+        def check_sentences(self, *args: Any) -> list[SentenceCheck]:
+            seen.append(step())
+            return super().check_sentences(*args)
+
+    report_id = queued(client, db, scan)
+    assert step() == ("queued", None)
+    process_report(db, store, report_id, writer=Watched(), checker=WatchedChecker())
+    assert (seen[0], set(seen[1:])) == (("processing", "writing"), {("processing", "checking")})
+    assert step() == ("done", None)
+
+    record = only_report(db)
+    assert record.progress_step is None and record.processing is not None
+    assert [s["step"] for s in record.processing["steps"]] == ["writing", "checking"]
+    assert record.processing["writer"] == "mock-report-1"
+    [finished] = [d for name, d in report_events(db) if name == "report.finished"]
+    assert re.fullmatch(
+        r"writing report [\d.]+ s, checking claims [\d.]+ s", str(finished["times"])
+    )
+    # Never on a page of the app.
+    assert "processing" not in client.get(f"/scans/{scan.id}/report").json()
 
 
 def test_the_dates_follow_the_browsers_time_zone(

@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from app.core.processing import Stopwatch
 from app.inference.contract import Finding, TumorLabel
 from app.inference.real2d.crop import crop_input, type_probabilities
 from app.inference.real2d.loading import LoadedModels
@@ -87,9 +88,17 @@ def _named(labels: tuple[TumorLabel, ...], probabilities: list[float]) -> dict[s
     return {label.value: p for label, p in zip(labels, probabilities, strict=True)}
 
 
+def _device_of(network: torch.nn.Module) -> str:
+    """ "cpu" or "cuda": where the network's weights are."""
+    weights = next(network.parameters(), None)
+    return "cpu" if weights is None else weights.device.type
+
+
 def analyze_picture(models: LoadedModels, picture: U8Image) -> Real2dResult:
-    probability = gate_probability(models.gate, gate_input(picture))
-    skull = check_skull(picture)
+    watch = Stopwatch()
+    with watch.step("mri_check"):
+        probability = gate_probability(models.gate, gate_input(picture))
+        skull = check_skull(picture)
     details: dict[str, Any] = {
         "analyzer": ANALYZER_NAME,
         "files": [record.as_json() for record in models.files],
@@ -98,6 +107,8 @@ def analyze_picture(models: LoadedModels, picture: U8Image) -> Real2dResult:
         "presence": None,
         "outline": None,
         "classifier": None,  # the type, from the outlined tumor
+        # The same list the stopwatch goes on filling (D221).
+        "processing": {"device": _device_of(models.gate), "steps": watch.steps},
     }
     accepted = probability >= models.gate_threshold
     if skull.skull_stripped and probability >= min(LIKELY_BRAIN, models.gate_threshold):
@@ -105,11 +116,13 @@ def analyze_picture(models: LoadedModels, picture: U8Image) -> Real2dResult:
     if not accepted:
         return Real2dResult(Finding(is_brain_mri=False), details)
 
-    whole = ensemble_probabilities(
-        models.classifiers, classifier_input(picture), models.temperature
-    )
+    with watch.step("tumor_check"):
+        whole = ensemble_probabilities(
+            models.classifiers, classifier_input(picture), models.temperature
+        )
     no_tumor = whole[CLASS_ORDER.index(TumorLabel.NO_TUMOR)]
-    drawn = outline(models.segmenter, picture)
+    with watch.step("outline"):
+        drawn = outline(models.segmenter, picture)
     presence = cross_check(1.0 - no_tumor, drawn.largest_percent)
     if not drawn.largest_piece.any() and presence in (
         Presence.BOTH_TUMOR,
@@ -142,11 +155,12 @@ def analyze_picture(models: LoadedModels, picture: U8Image) -> Real2dResult:
         )
         return Real2dResult(finding, details)
 
-    types = type_probabilities(
-        models.crop_classifiers,
-        crop_input(picture, drawn.largest_piece),
-        models.crop_temperature,
-    )
+    with watch.step("tumor_type"):
+        types = type_probabilities(
+            models.crop_classifiers,
+            crop_input(picture, drawn.largest_piece),
+            models.crop_temperature,
+        )
     best = max(range(len(types)), key=types.__getitem__)
     details["classifier"] = {
         "temperature": models.crop_temperature,

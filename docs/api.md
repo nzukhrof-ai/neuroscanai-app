@@ -128,7 +128,7 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 | `README.txt` | what is inside, and what must not be read into it |
 | `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
 | `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
-| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, device, times, raw numbers; null for a test model, D179), `files`, `files_that_could_not_be_read` |
+| `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, processor, time of each step, raw numbers; null for a test model, D179, D221), `report_technical_details` (the same for the report), `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
 | `.../report.json`, `report.pdf` | the finished report: the same as `GET /scans/{id}/report`, and its PDF. Both have the patient details in the header |
 | `.../report_review.json` | your edits (old and new sentence, warnings) and approvals with the name you entered, if any (D212, D213) |
@@ -360,7 +360,7 @@ Signed in. 200, per kind of upload (D152):
                "segmentation": null, "volumes": null, "location_note": null, "outline_area_percent": null}}
 ```
 The analyzer new uploads of each kind are analysed with, and whether it is a test model whose results mean nothing
-medically. The dashboard shows a notice while either `mock` is true (D85). `files` and `gate` are filled only on a result.
+medically. No page of the app asks for it since D218. `files` and `gate` are filled only on a result.
 
 ### `GET /scans/{id}`
 200:
@@ -385,6 +385,7 @@ medically. The dashboard shows a notice while either `mock` is true (D85). `file
   "analyzer": {"name": "mock-1", "mock": true},
   "report": "queued | processing | done | failed, or null when no report was asked for",
   "progress": "Checking the files | Segmenting: outlining the tumor | Classifying the tumor type | Measuring side, regions and volume, or null (only while processing)",
+  "step": "checking_files | segmenting | classifying | measuring: the same as a code, or null (D218)",
   "disclaimer": "Decision support only. Not a diagnosis. Review by a qualified specialist is required.",
   "created_at": "...", "finished_at": "... or null"
 }
@@ -529,7 +530,7 @@ One report per result, written by the worker in the background from the facts ca
 another user's scan answers 404 `Scan not found.`
 
 ### The report format
-What every report writer returns: the mock now, the RAG package and the local LLM in Phase 3 (D106). These four
+What every report writer returns (D106). These four
 keys, and the two of D165 (`background`, `source_details`), which may be left out and are then empty; anything else
 is refused and nothing is kept:
 ```json
@@ -595,6 +596,7 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
 ```json
 {
   "status": "queued | processing | done | failed",
+  "step": "writing | checking, or null (only while processing, D218)",
   "error": "text to show when failed, or null",
   "report": {"findings": [], "impression": [], "sources": [], "model": "rag-report-1",
              "background": [], "source_details": []},
@@ -730,25 +732,27 @@ account, no scan image (D112). Each download is in the audit log (`report.downlo
 | 429 | More than 60 downloads an hour per account (`Retry-After`) |
 | 500 | The stored report is damaged |
 
-## Benchmarks (signed in) — M7
+## Research (researchers and admins)
 
 ### `GET /evaluations`
 
-The offline results of `docs/benchmarks/phase1_offline_results.json` (setting `BENCHMARKS_FILE`), for the Benchmarks page
-(D128). No such file is committed until Phase 3 (D130), so today the answer is `"available": false`. Not under `/benchmarks`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
-request: unknown fields or metrics, a number outside 0 to 1, a label other than "Offline evaluation on Kaggle, not the model
-running in this app", class counts that do not add up to `n_cases`, a date in the future or an empty list of limitations refuse
-the whole file.
+The models the app runs and their test results (D128, D219, D220), from `docs/benchmarks/current_models.json` (setting `BENCHMARKS_FILE`),
+for the Research page. Not under `/research`, which is the page; Caddy sends `/evaluations` to the API. The file is read and checked on every
+request. Any of these refuses the whole file: unknown fields or metrics, a share outside 0 to 1, a count that does not fit its share, class
+counts that do not add up to `n_cases`, a date in the future, a result without its card, data or source, a checksum that is not SHA-256.
 
-`200`: `{"available", "title", "label", "recorded_on", "metric_definitions", "results": [...], "limitations": [...]}`. Every
-result has `id, task, model, selected, dataset, n_cases, n_per_class, metrics, evaluated_in, note`, and the file's `recorded_on`
-and `label` again, so no figure can be shown without them. `metrics` keys: `balanced_accuracy, macro_f1, ece, accept_rate,
-reject_rate`, each 0 to 1. The file's `source` is not sent. No file yet: `available` is false and the lists are empty.
+`200`: `{"available", "title", "label", "recorded_on", "metric_definitions", "cards": [...], "results": [...]}`.
+- A card is one model or rule set: `id, name, model, does, trained_on, used_for, temperature, model_files` (file and SHA-256; empty for rules and the
+  language model).
+- A result: `id, card, test, data, n_cases, unit, n_per_class, metrics, evaluated_on, source, in_app`. `metrics` maps a name to
+  `{"value", "count", "total"}`. `evaluated_on` is null when the run did not record it. `in_app` is false for a comparison.
+- No file: `available` is false and the lists are empty.
 
 | Status | Meaning |
 |---|---|
 | 401 | Not signed in |
-| 500 | `The benchmark results could not be read. The file failed its check.` (the reason is in the API's log) |
+| 403 | The account is a clinician's |
+| 500 | `The evaluation results could not be read. The file failed its check.` (the reason is in the API's log) |
 
 ## Owner command line (no endpoint)
 

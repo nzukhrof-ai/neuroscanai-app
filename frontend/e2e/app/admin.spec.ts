@@ -31,10 +31,10 @@ test("an admin finds an account, resets its two-factor and reads its log", async
 
   await page.getByRole("link", { name: "Log of s.ahmed@example.com" }).click();
   await expect(page.getByText("Only entries about s.ahmed@example.com")).toBeVisible();
-  await expect(page.getByRole("row")).toHaveCount(6);
+  await expect(page.getByRole("row")).toHaveCount(13);
   await page.getByLabel("Events").selectOption("scan");
   await expect(page).toHaveURL(/group=scan&user=/);
-  await expect(page.getByRole("row")).toHaveCount(2);
+  await expect(page.getByRole("row")).toHaveCount(5);
 });
 
 test("verify the log", async ({ page, api }) => {
@@ -43,6 +43,8 @@ test("verify the log", async ({ page, api }) => {
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Audit log");
   await page.getByRole("button", { name: "Verify log" }).click();
   await expect(page.getByText(/The chain is intact. 1284 entries checked/)).toBeVisible();
+  // The longest lines (times per step) wrap instead of running off the page.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test("other roles get one line, and nothing is asked of the API", async ({ page, api }) => {

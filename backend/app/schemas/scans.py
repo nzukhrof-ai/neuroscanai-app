@@ -439,6 +439,8 @@ class ScanOut(BaseModel):
     report: ReportStatus | None
     # While the scan is processing: the step it is at, in words (D178); null otherwise.
     progress: str | None = None
+    # The same step as a code, for the Report trail page (D218): a key of PROGRESS_TEXT.
+    step: str | None = None
     disclaimer: str = DISCLAIMER
     created_at: datetime
     finished_at: datetime | None
@@ -553,6 +555,7 @@ def scan_out(scan: Scan, analysis: Analysis | None, report: ReportRecord | None)
         analyzer=analyzer_out(analysis) if analysis else None,
         report=report.status if report else None,
         progress=progress_text(scan),
+        step=scan.progress_step if progress_text(scan) else None,
         created_at=scan.created_at,
         finished_at=scan.finished_at,
     )

@@ -513,6 +513,11 @@ def test_random_weight_models_load_and_run_the_whole_path(random_models: Models)
     picture = _picture(200, 160)
     first = analyze_picture(accepting, picture)
     second = analyze_picture(accepting, picture)
+    # The processing record (D221): the steps in order; their times are all that may differ.
+    for result in (first, second):
+        assert result.details["processing"]["device"] == "cpu"
+        steps = [s["step"] for s in result.details["processing"].pop("steps")]
+        assert steps[:3] == ["mri_check", "tumor_check", "outline"]
     assert (first.finding, first.details) == (second.finding, second.details)  # deterministic
     assert first.finding is not None and first.finding.is_brain_mri is True
     probabilities = first.details["presence"]["probabilities"]

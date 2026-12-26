@@ -1,34 +1,46 @@
-import type { BenchmarkResult, Evaluations } from "../../lib/api/evaluations";
+import type { BenchmarkResult, Evaluations, Metric, ModelCard } from "../../lib/api/evaluations";
 
-// The answer when there is no results file (D130); the app has one again since Phase 3 (D159).
+/** The answer when the server has no results file. */
 export const NO_EVALUATIONS: Evaluations = {
   available: false,
   title: null,
-  label: "Offline evaluation on held-out test sets. The app runs the model files produced by that run; their SHA-256 is shown.",
+  label: "Measured outside the app, on the data named in each row. The figures describe those data, not any single result in the app.",
   recorded_on: null,
   metric_definitions: {},
+  cards: [],
   results: [],
-  limitations: [],
 };
 
 const DAY = "2026-12-15";
+const share = (value: number): Metric => ({ value, count: null, total: null });
 
-function made(id: string, change: Partial<BenchmarkResult>): BenchmarkResult {
+function card(id: string, name: string, change: Partial<ModelCard> = {}): ModelCard {
   return {
     id,
-    task: "Tumor type, 2D image",
+    name,
     model: "Made-up model A",
-    selected: true,
-    dataset: "Made-up test set",
-    n_cases: 400,
-    n_per_class: null,
-    metrics: { balanced_accuracy: 0.912, macro_f1: 0.905, ece: 0.031 },
-    evaluated_on: DAY,
-    evaluated_in: "made-up notebook",
+    does: "Names the type.",
+    trained_on: "Made-up data, 100 images",
+    used_for: "2D images",
+    temperature: null,
     model_files: [{ file: "made-up/model.pt", sha256: "0".repeat(64) }],
-    note: null,
-    recorded_on: DAY,
-    label: `Offline evaluation on held-out test sets (15 Dec 2026, made-up notebook). The app runs the model files produced by that run; their SHA-256 is shown.`,
+    ...change,
+  };
+}
+
+function result(id: string, change: Partial<BenchmarkResult> = {}): BenchmarkResult {
+  return {
+    id: `${id}-test`,
+    card: id,
+    test: "Made-up test",
+    data: "Made-up test set",
+    n_cases: 400,
+    unit: "images",
+    n_per_class: null,
+    metrics: { balanced_accuracy: share(0.912), missed_tumor: { value: 0.05, count: 20, total: 400 } },
+    evaluated_on: DAY,
+    source: "made-up/results.json",
+    in_app: true,
     ...change,
   };
 }
@@ -36,23 +48,30 @@ function made(id: string, change: Partial<BenchmarkResult>): BenchmarkResult {
 /** Made-up figures in the shape GET /evaluations gives them, for testing the page's layout only. */
 export function madeUpEvaluations(): Evaluations {
   return {
+    ...NO_EVALUATIONS,
     available: true,
-    title: "Offline evaluation (made up)",
-    label: NO_EVALUATIONS.label,
+    title: "Made-up models",
     recorded_on: DAY,
     metric_definitions: {
       balanced_accuracy: "Mean of the recall of every class.",
-      macro_f1: "Mean of the F1 score of every class.",
-      ece: "Expected calibration error: how far confidence is from accuracy. Lower is better.",
-      accept_rate: "Share of brain MRIs the gate accepts.",
-      reject_rate: "Share of other images the gate rejects.",
+      missed_tumor: "Share of images with a tumor that were called no tumor.",
+      dice: "Overlap with the expert outline.",
+      mistakes_caught: "Share of the planted mistakes that were found.",
     },
-    results: [
-      made("cls-a", {}),
-      made("seg-a", { task: "Tumor outline, 3D", model: "Made-up model B", n_cases: 120, metrics: { macro_f1: 0.874 } }),
-      made("gate-a", { task: "Brain MRI gate", model: "Made-up model C", n_cases: 900, metrics: { accept_rate: 0.994, reject_rate: 0.987 } }),
-      made("cls-b", { model: "Made-up model D", selected: false, metrics: { balanced_accuracy: 0.884, ece: 0.052 } }),
+    cards: [
+      card("type", "Tumor type", { temperature: 0.8 }),
+      card("outline", "Tumor outline", { model: "Made-up model B" }),
+      card("check", "Report check", { model: "Fixed rules", model_files: [] }),
     ],
-    limitations: ["Made-up figures for testing the page.", "Measured on one dataset only."],
+    results: [
+      result("type"),
+      result("outline", { metrics: { dice: share(0.874) }, unit: "scans", n_cases: 120 }),
+      result("check", {
+        metrics: { mistakes_caught: { value: 0.9, count: 90, total: 100 } },
+        unit: "cases",
+        n_cases: 100,
+        evaluated_on: null,
+      }),
+    ],
   };
 }

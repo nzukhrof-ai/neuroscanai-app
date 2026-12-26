@@ -26,6 +26,7 @@ longer "processing" (for example the sweep gave up on it meanwhile).
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Callable
 
@@ -35,6 +36,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.crypto import DecryptionError
+from app.core.processing import Stopwatch, combined_sha256, times_text
 from app.core.time import utcnow
 from app.inference.contract import (
     DEFAULT_UNCERTAIN_THRESHOLD,
@@ -152,13 +154,38 @@ def _technical(model_name: str, details: dict[str, JsonValue] | None) -> dict[st
     if isinstance(files, list):
         names = [f"{f.get('model')} v{f.get('version')}" for f in files if isinstance(f, dict)]
         out["models"] = ", ".join(dict.fromkeys(names))
+    processing = (details or {}).get("processing")
+    if isinstance(processing, dict) and isinstance(processing.get("device"), str):
+        out["device"] = str(processing["device"])
     segmentation = (details or {}).get("segmentation")
     if isinstance(segmentation, dict):
         for name in ("setting", "device", "note"):
             value = segmentation.get(name)
             if isinstance(value, str):
                 out[name] = value
-    return {**out, **_scores_2d(details or {})}
+    out |= _scores_2d(details or {})
+    if (checksum := combined_sha256(files)) is not None:
+        out["models_sha256"] = checksum
+    if isinstance(processing, dict) and (times := times_text(processing.get("steps"))):
+        out["times"] = times
+    return out
+
+
+def _with_times(
+    details: dict[str, JsonValue] | None, before: Stopwatch, after: Stopwatch
+) -> dict[str, JsonValue] | None:
+    """The models' details with the worker's own steps round theirs (D221). A result without
+    details, from a stand-in, stays without."""
+    if details is None:
+        return None
+    found = details.get("processing")
+    processing = found if isinstance(found, dict) else {}
+    steps = processing.get("steps")
+    middle = steps if isinstance(steps, list) else []
+    return {
+        **details,
+        "processing": {**processing, "steps": [*before.steps, *middle, *after.steps]},
+    }
 
 
 def _scores_2d(details: dict[str, JsonValue]) -> dict[str, DetailValue]:
@@ -271,6 +298,8 @@ def process_scan(
     args, plaintext = inputs
 
     two_d_format = not scan.study_3d and image_format_for(scan.upload_format) is ImageFormat.PNG
+    before, after = Stopwatch(), Stopwatch()
+    started = time.perf_counter()
     result = sandbox(
         CHILD_MODULE,
         [*args, analyzer],
@@ -278,6 +307,7 @@ def process_scan(
         timeout_seconds=limits.TIMEOUT_2D_SECONDS if two_d_format else limits.TIMEOUT_3D_SECONDS,
         memory_bytes=limits.MEMORY_LIMIT_BYTES,
     )
+    before.add("reading_files", time.perf_counter() - started)
     del plaintext
     db.rollback()  # end the read transaction; nothing is held while the child ran
 
@@ -324,6 +354,7 @@ def process_scan(
         _fail(db, store, scan, ErrorCode.WORKER_FAILED)
         return
     report, files = decoded
+    started = time.perf_counter()
 
     if not report.ok:
         _fail(db, store, scan, report.error_code or ErrorCode.UNREADABLE)
@@ -372,7 +403,7 @@ def process_scan(
             _fail(db, store, scan, two_d_error or ErrorCode.ANALYSIS_FAILED)
             return
         if two_d_result.refusal is not None:
-            _refuse_2d(db, store, scan, report, image, two_d_result)
+            _refuse_2d(db, store, scan, report, image, two_d_result, before)
             return
         if two_d_result.finding is None:
             _fail(db, store, scan, ErrorCode.ANALYSIS_FAILED)
@@ -417,17 +448,22 @@ def process_scan(
     scan.study_match_checked = report.study_match_checked
     if has_t2:
         scan.study_t2 = T2State.EMPTY if report.t2_empty else T2State.PRESENT
-    technical = _technical(model_name, details)
-    if scan.study_t2 in (T2State.EMPTY, T2State.MISSING):
-        technical["t2"] = scan.study_t2.value
-    db.add(
-        Analysis(
-            scan_id=scan.id,
-            facts=card.model_dump(mode="json"),
-            model_name=model_name,
-            model_details=details,
-        )
+    analysis = Analysis(
+        scan_id=scan.id,
+        facts=card.model_dump(mode="json"),
+        model_name=model_name,
+        model_details=details,
     )
+    db.add(analysis)
+
+    def recorded() -> dict[str, DetailValue]:
+        """Adds the times to the stored result; returns the line for the audit log."""
+        analysis.model_details = _with_times(details, before, after)
+        technical = _technical(model_name, analysis.model_details)
+        if scan.study_t2 in (T2State.EMPTY, T2State.MISSING):
+            technical["t2"] = scan.study_t2.value
+        return technical
+
     # The clean image is kept also when the scan is not accepted, so the user can look at what
     # the gatekeeper could not confirm (owner's decision, D156). The card says nothing more.
     # A study's images carry the sequence the user declared; a single upload's the default (D94).
@@ -446,16 +482,19 @@ def process_scan(
         ) as writer:
             writer.write(image_t2)
     if not card.is_brain_mri:
-        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, technical)
+        after.add("facts", time.perf_counter() - started)
+        _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, recorded())
         return
     if mask is not None:
         with store.create(
             db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MASK, file_id=mask_id
         ) as writer:
             writer.write(mask)
-        if report.input_type is InputType.VOLUME_3D:
+    after.add("facts", time.perf_counter() - started)  # the card and the encrypted files
+    if mask is not None and report.input_type is InputType.VOLUME_3D:
+        with after.step("model_3d"):
             store_mesh(db, store, scan, mask, image)
-    finish(db, store, scan, ScanStatus.DONE, technical=technical)
+    finish(db, store, scan, ScanStatus.DONE, technical=recorded())
 
 
 def _refuse_2d(
@@ -465,6 +504,7 @@ def _refuse_2d(
     report: ChildReport,
     image: bytes,
     result: TwoDResult,
+    before: Stopwatch,
 ) -> None:
     """A 2D image the models must not judge (skull-stripped, D188): no card and no result, but the
     image is kept so the user can look at it; the scores go to the audit log."""
@@ -475,7 +515,8 @@ def _refuse_2d(
         db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE, sequence=None
     ) as writer:
         writer.write(image)
-    technical = _technical(result.model_name, result.details)
+    details = _with_times(result.details, before, Stopwatch())
+    technical = _technical(result.model_name, details)
     _fail(db, store, scan, result.refusal or ErrorCode.ANALYSIS_FAILED, technical)
 
 

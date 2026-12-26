@@ -220,6 +220,29 @@ def test_release_takes_the_model_out_of_memory() -> None:  # D196
     ]
 
 
+def test_loaded_says_which_models_ran_where_and_only_reads() -> None:  # D221
+    def entry(name: str, digest: str, size: int, on_gpu: int) -> dict[str, object]:
+        return {"name": name, "digest": digest, "size": size, "size_vram": on_gpu}
+
+    listed = [
+        entry("llama3.1:8b", "ab" * 32, 100, 60),
+        entry("nomic-embed-text:latest", "sha256:" + "cd" * 32, 10, 0),
+        entry("someone-elses:7b", "ef" * 32, 10, 10),
+        "not an entry",
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path, request.content) == ("GET", "/api/ps", b"")
+        return httpx2.Response(200, json={"models": listed})
+
+    found = _client(handler).loaded(["llama3.1:8b", "nomic-embed-text"])
+    assert [(m.name, m.sha256[:2], m.device) for m in found] == [
+        ("llama3.1:8b", "ab", "cuda and cpu"),
+        ("nomic-embed-text", "cd", "cpu"),
+    ]
+    assert _client(lambda _: httpx2.Response(200, json={"models": None})).loaded(["a"]) == []
+
+
 @pytest.mark.parametrize(
     ("response", "words"),
     [

@@ -61,10 +61,9 @@ test("upload, benchmarks, export my data and delete my account, behind Caddy", a
   await chooseCase(page, writeCaseFolder(info.outputPath("case"), 12, 24));
   const id = await analyseStudy(page);
 
-  await page.getByRole("link", { name: "Benchmarks" }).click();
-  // The committed results file (D159): the real 2D models' offline figures.
-  await expect(page.getByRole("table", { name: "Models chosen for the app" })).toBeVisible();
-  await expect(page.getByText(/^Offline evaluation on held-out test sets \(15 Dec 2026/)).toHaveCount(2);
+  // The evaluation results are not for clinicians (D219); the server says so too.
+  const refused = await page.evaluate(async () => (await fetch("/evaluations")).status);
+  expect(refused).toBe(403);
 
   await page.goto("/settings/data");
   await page.getByRole("button", { name: "Download my data" }).click();

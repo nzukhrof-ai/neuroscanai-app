@@ -9,6 +9,16 @@ export function canOpenAdmin(user: Pick<User, "role"> | null): boolean {
   return user?.role === "admin";
 }
 
+/** How a report was made (D211, D218): for the clinician who reviews it. */
+export function canOpenReportTrail(user: Pick<User, "role"> | null): boolean {
+  return user?.role === "clinician";
+}
+
+/** The models and their evaluation results (D219). Not for clinicians: the page names the models. */
+export function canOpenResearch(user: Pick<User, "role"> | null): boolean {
+  return user?.role === "researcher" || user?.role === "admin";
+}
+
 /** Admins must keep two-factor authentication on (D39, D42): no "Turn off" for them. */
 export function mustKeepTwoFactor(user: Pick<User, "role"> | null): boolean {
   return user?.role === "admin";

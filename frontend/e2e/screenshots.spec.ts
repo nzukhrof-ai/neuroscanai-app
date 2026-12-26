@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { FakeApi, madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "./support/fake-api";
+import { NO_EVALUATIONS } from "./support/synthetic-evaluations";
 import { writeCaseFolder } from "./support/synthetic-dicom";
 import { olderReport, report2d, reportOf, TEST_DETAILS } from "./support/synthetic-report";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-images";
@@ -10,9 +12,8 @@ import { greyPng, headPixels, pngMask, tumorPixels } from "./support/synthetic-i
 // placeholder page (commit 3), sign-in and sign-up (commit 4); light and dark, desktop width.
 // Run with the app up through Caddy:  npm run screenshots
 //
-// For the signed-in pages only GET /auth/me (a synthetic clinician) and GET /scans/analyzer are
-// answered here, so no real account is needed; the pages themselves, their CSP and headers come
-// from the real server.
+// For the signed-in pages only GET /auth/me (a synthetic clinician) is answered here, so no real
+// account is needed; the pages themselves, their CSP and headers come from the real server.
 
 const OUT = path.resolve(__dirname, "..", "..", "docs", "screenshots");
 
@@ -63,17 +64,6 @@ async function signedIn(page: Page, theme: "light" | "dark") {
   await page.route("**/auth/me", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USER) }),
   );
-  // Signed-in calls need a real session, so this one is answered too, as the API does today.
-  await page.route("**/scans/analyzer", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        image_2d: { name: "gate2-cls4-seg2d-crop-v1", mock: false },
-        volume_3d: { name: "mock-1", mock: true },
-      }),
-    }),
-  );
   return errors;
 }
 
@@ -94,7 +84,6 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(address);
       await settle(page);
       await expect(page.getByRole("table")).toBeVisible();
-      await expect(page.getByText(/test model\./)).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) });
       if (name === "history") {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -145,21 +134,59 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: path.join(OUT, `delete-account-${theme}.png`) });
     expect(errors).toEqual([]);
   });
-
-  // The Benchmarks page as it is until Phase 3: no results yet (D130).
-  test(`benchmarks, ${theme}`, async ({ page }) => {
-    const errors = watchErrors(page);
-    await chooseTheme(page, theme);
-    await new FakeApi().signIn().install(page.context());
-    await page.goto("/benchmarks");
-    await settle(page);
-    await expect(page.getByText("No benchmark results yet.")).toBeVisible();
-    await page.screenshot({ path: path.join(OUT, `benchmarks-${theme}.png`), fullPage: true });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: path.join(OUT, `benchmarks-phone-${theme}.png`) });
-    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
-  });
 }
+
+// The Research page with the committed results file (D220), as a researcher sees it.
+test("research, light", async ({ page }) => {
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn({ email: "researcher@example.com", role: "researcher" });
+  const file = JSON.parse(readFileSync(path.resolve(OUT, "..", "benchmarks", "current_models.json"), "utf-8"));
+  const plain = { count: null, total: null };
+  api.evaluations = {
+    ...NO_EVALUATIONS,
+    ...file,
+    available: true,
+    cards: file.cards.map((card: object) => ({ temperature: null, ...card })),
+    results: file.results.map((result: { metrics: Record<string, object> }) => ({
+      n_per_class: null,
+      in_app: true,
+      ...result,
+      metrics: Object.fromEntries(Object.entries(result.metrics).map(([name, metric]) => [name, { ...plain, ...metric }])),
+    })),
+  };
+  await api.install(page.context());
+  await page.goto("/research");
+  await settle(page);
+  await expect(page.getByRole("table")).toHaveCount(file.cards.length);
+  await page.screenshot({ path: path.join(OUT, "research-light.png"), fullPage: true });
+  expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+});
+
+// The Report trail page (D218): an analysis that is running, and a finished report. Made-up data.
+test("report trail page, light", async ({ page }) => {
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn().use3dStudy({ dims: [240, 240, 155], spacing: [1, 1, 1] });
+  const row = { ...madeUpHistory(2)[1]!, id: SCAN_ID, input_type: "3d_volume" as const, upload_format: "nifti_gz" as const };
+  api.history = [{ ...row, status: "processing", result: null, report: null }, ...madeUpHistory(6).slice(1)];
+  Object.assign(api.scan, { status: "processing", step: "classifying" });
+  await api.install(page.context());
+  await page.goto("/report-trail");
+  await settle(page);
+  await expect(page.getByRole("list", { name: "Steps" })).toContainText("Running");
+  await page.screenshot({ path: path.join(OUT, "report-trail-page-running-light.png") });
+
+  Object.assign(api.scan, { status: "done", step: null });
+  api.report = reportOf();
+  api.history = [{ ...row, report: "done" }, ...madeUpHistory(6).slice(1)];
+  await page.goto("/report-trail");
+  await settle(page);
+  await page.getByRole("button", { name: /^5\. Location/ }).click();
+  await page.mouse.click(5, 895); // no focus ring in the picture
+  await page.screenshot({ path: path.join(OUT, "report-trail-page-light.png"), fullPage: true });
+  expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+});
 
 // Sign-in pages (M4 commit 4): signed out for real, every call goes to the real API.
 for (const theme of ["light", "dark"] as const) {

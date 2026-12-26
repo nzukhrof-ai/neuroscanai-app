@@ -1,4 +1,5 @@
-"""The mock writer and the mock checker, used until Phase 3.
+"""The mock writer and the mock checker, for tests. The writer's sentences, without its deliberate
+mistakes, are also the fixed report when the language model is not available.
 
 The writer fills fixed sentences from the facts card. A writer that is always right would never
 show "Contradicted", so in about 1 in 4 scans with a left or right side it names the wrong side on

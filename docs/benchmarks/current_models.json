@@ -1,0 +1,588 @@
+{
+  "schema_version": 2,
+  "title": "The models this app runs",
+  "recorded_on": "2026-12-25",
+  "metric_definitions": {
+    "balanced_accuracy": "Mean of the recall of each tumor type. Fair when the types have different numbers of cases.",
+    "accuracy": "Share of all cases that were named correctly.",
+    "ece_before": "The calibration error before the confidence was adjusted (temperature scaling).",
+    "ece": "How far the shown confidence is from the real accuracy. Lower is better.",
+    "accept_rate": "Share of brain MRI images that are accepted.",
+    "reject_rate": "Share of images that are not brain MRIs and are refused.",
+    "missed_tumor": "Share of images with a tumor that were called no tumor. Lower is better.",
+    "no_tumor_recall": "Share of images without a tumor that were called no tumor.",
+    "dice": "Overlap of the outline with the expert outline, from 0 (none) to 1 (the same).",
+    "dice_glioma": "The same, for images with a glioma.",
+    "dice_meningioma": "The same, for images with a meningioma.",
+    "dice_pituitary": "The same, for images with a pituitary tumor.",
+    "dice_whole_tumor": "Overlap for the tumor core and the edema together.",
+    "dice_tumor_core": "Overlap for the tumor core alone.",
+    "precision": "Share of the statements found that are right in every detail.",
+    "recall": "Share of the real statements that were found and are right in every detail.",
+    "f1": "Precision and recall in one figure.",
+    "mistakes_caught": "Share of the planted mistakes that were marked as contradicted.",
+    "correct_flagged": "Share of the correct sentences that were marked as contradicted. Lower is better.",
+    "claims_contradicted": "Statements in the first drafts that do not match the outline.",
+    "claims_cannot_verify": "Statements in the first drafts that could not be checked.",
+    "final_claims_flagged": "Statements in the finished reports that were marked as contradicted.",
+    "median_seconds": "Half of the reports took less time than this. Laptop with a 4 GB graphics card."
+  },
+  "cards": [
+    {
+      "id": "mri-check",
+      "name": "Brain MRI check (gatekeeper)",
+      "model": "ResNet-18 (resnet18.a1_in1k), accepts from a probability of 0.9976",
+      "does": "Decides whether a 2D image is a brain MRI at all.",
+      "trained_on": "Brain MRI images (Cheng, the BRISC 2025 training split, IXI) against other medical images (MedMNIST) and photos (CIFAR-10). The 2D data are about 10,800 images in all, with the test images: Cheng 3,064, BRISC 2025 6,000 and IXI about 1,743.",
+      "used_for": "The first step for a 2D image. An image it does not accept gets no result.",
+      "model_files": [
+        {
+          "file": "gate2/gate2_resnet18.zip",
+          "sha256": "ec6c33945f0be01b21783d80980af7a7f7b08d5a3f6fd2803de66b41e58a8998"
+        },
+        {
+          "file": "gate2/gate_results.json",
+          "sha256": "0e980ebf3f911b565bb87c6756e500a3a289ed3243331863f7f11f27dbdf7116"
+        }
+      ]
+    },
+    {
+      "id": "tumor-check",
+      "name": "Tumor or no tumor (2D)",
+      "model": "ConvNeXt-T (convnext_tiny.fb_in22k_ft_in1k), 5 folds together",
+      "does": "Decides from the whole 2D image whether there is a tumor.",
+      "trained_on": "Cheng and BRISC 2025 training images and healthy IXI slices. The 2D data are about 10,800 images in all, with the test images: Cheng 3,064, BRISC 2025 6,000 and IXI about 1,743.",
+      "used_for": "2D images. Its answer is compared with the outline, and a disagreement is shown. It does not name the tumor type.",
+      "model_files": [
+        {
+          "file": "cls4/fold0/model.pt",
+          "sha256": "efbd6e54b0a655c830b4c02c27b703ac01f87755a70b177872d7a40ac7d12fba"
+        },
+        {
+          "file": "cls4/fold1/model.pt",
+          "sha256": "119f27553c48f9caac56ac293181bfd20dab7ab01b54d6a72315955bb42ea655"
+        },
+        {
+          "file": "cls4/fold2/model.pt",
+          "sha256": "cbcb850dfc1ea218ff2018f20e2ee62e317f00c00abe9897818f35eeee8de177"
+        },
+        {
+          "file": "cls4/fold3/model.pt",
+          "sha256": "05a40d1acedfd5d01659497b1a3293c5bbb97146e213c161b838852a8a8bac61"
+        },
+        {
+          "file": "cls4/fold4/model.pt",
+          "sha256": "f47f233764153f9b1822d2acb73ebc8d764d1a914131e11ee19611c20e584195"
+        },
+        {
+          "file": "cls4/results.json",
+          "sha256": "60944259afc9bd4105fb426a9596093f2e5e54520f1fe9ceeb438410a7754f16"
+        }
+      ]
+    },
+    {
+      "id": "outline-2d",
+      "name": "2D tumor outline",
+      "model": "U-Net with a ResNet34 encoder, 256 x 256 pixels",
+      "does": "Draws the outline of the tumor on a 2D image.",
+      "trained_on": "The BRISC 2025 training split, images with an expert outline.",
+      "used_for": "The outline on the result page, and the region from which the tumor type is read.",
+      "model_files": [
+        {
+          "file": "model_seg2d.pt",
+          "sha256": "8e9cafe73d97c8a994aa37b0776d6b874b395c395ea08ec8ef75d1057d6a5e0d"
+        }
+      ]
+    },
+    {
+      "id": "type-2d",
+      "name": "2D tumor type",
+      "model": "ConvNeXt-T (convnext_tiny.fb_in22k_ft_in1k), 5 folds together",
+      "does": "Names the tumor type from the outlined tumor only. Everything around it is made black first.",
+      "trained_on": "3,135 images with an expert outline, from the Cheng and BRISC 2025 training images.",
+      "used_for": "2D images with an outlined tumor.",
+      "temperature": 0.8287,
+      "model_files": [
+        {
+          "file": "cls2d_crop/fold0/model.pt",
+          "sha256": "193731139bd87408843c2a98b45e379354d3760ff107191d6f3d8fabe51b0553"
+        },
+        {
+          "file": "cls2d_crop/fold1/model.pt",
+          "sha256": "bd6791bf31013103cca1021826ed46ace5054677304dce8609a4011ebe40b262"
+        },
+        {
+          "file": "cls2d_crop/fold2/model.pt",
+          "sha256": "d9ad098bc2f570bb69074dadfc8227b61f479c00671b663cfebf1079b0d473f3"
+        },
+        {
+          "file": "cls2d_crop/fold3/model.pt",
+          "sha256": "29b0b8ad6a29b8674f06dbe2e6594dc38a49a0b26fdfb92d0ea298603ff0c645"
+        },
+        {
+          "file": "cls2d_crop/fold4/model.pt",
+          "sha256": "935bfe0f78e273a2ee5f6a019288c46b6d8dbea6d86753b9834c1efa89c9d9df"
+        },
+        {
+          "file": "cls2d_crop/calibration_cls2d_crop.json",
+          "sha256": "4e008f6d8ec695d8b9a6e5a4b13917e132db9f8d79333b01b1abbf8b0217eb8f"
+        }
+      ]
+    },
+    {
+      "id": "outline-3d",
+      "name": "3D tumor outline",
+      "model": "nnU-Net v2 (3d_fullres), folds 0 and 1 together",
+      "does": "Outlines the tumor core and the edema in a 3D study (T1 with contrast and T2).",
+      "trained_on": "The 3D scans outside the test set. The 3D data are 2,387 scans in all, with the 474 test scans: BraTS glioma 1,251, BraTS meningioma 1,000 and pituitary 136.",
+      "used_for": "The outline, volume, side and regions of a 3D study. No outline means no tumor.",
+      "model_files": [
+        {
+          "file": "seg3d/plans.json",
+          "sha256": "2f54efd693bf45f98eedeaa49bc7cff98551cb5a31712b72d97e4daf06b3fd1b"
+        },
+        {
+          "file": "seg3d/dataset.json",
+          "sha256": "af05ef3aa48b9109574ff7ff52cfee19ae14ab3340ca2efd86ece14d41197ff4"
+        },
+        {
+          "file": "seg3d/dataset_fingerprint.json",
+          "sha256": "68ef45685291760283989615fb44cf0b3749f5725ed86ec6688935a908ea56f9"
+        },
+        {
+          "file": "seg3d/fold_0/checkpoint_final.pth",
+          "sha256": "84262bf5e6cb3a50e11bda2adc5feb6f7a8d4efebb6aba28e18b0d710da32b43"
+        },
+        {
+          "file": "seg3d/fold_1/checkpoint_final.pth",
+          "sha256": "a9412081ee70934d39fabafdf5c94ad198e14087441e50bab7584ef58bb49125"
+        }
+      ]
+    },
+    {
+      "id": "type-3d",
+      "name": "3D tumor type",
+      "model": "DenseNet121 (3D), a 96 mm cube around the tumor",
+      "does": "Names the tumor type from the outlined tumor in the T1 scan with contrast.",
+      "trained_on": "The 3D scans outside the test set. The 3D data are 2,387 scans in all, with the 474 test scans: BraTS glioma 1,251, BraTS meningioma 1,000 and pituitary 136.",
+      "used_for": "3D studies with an outlined tumor.",
+      "temperature": 0.7584,
+      "model_files": [
+        {
+          "file": "cls3d/model_cls3d.pt",
+          "sha256": "b3a866239662f5fc68a164a205f45a63c0e51b1b9e5cdf46b51abc8dd432c4b3"
+        },
+        {
+          "file": "cls3d/results_cls3d.json",
+          "sha256": "e41ae884c63b0b0a1e08f17f8372f9428ce4204a76ba136d70d9f6c5bafdf9cc"
+        },
+        {
+          "file": "cls3d/calibration_cls3d.json",
+          "sha256": "33ac2c8793fa43efb017c6c2c0a04016e72497230fb65cc8d3c505c1af118c7d"
+        }
+      ]
+    },
+    {
+      "id": "claims",
+      "name": "Claim extractor",
+      "model": "Fixed rules, version 1.2",
+      "does": "Finds the statements about side, region, volume, size and midline in a report sentence.",
+      "trained_on": "Not trained. The rules were written on separate development sentences.",
+      "used_for": "Every report sentence, before the report check.",
+      "model_files": []
+    },
+    {
+      "id": "report-check",
+      "name": "Report check",
+      "model": "Fixed rules on the tumor outline and the SRI24 brain atlas (cgvm-1)",
+      "does": "Compares each statement in the report with the stored outline.",
+      "trained_on": "Not trained. Its limits were chosen on other cases than the test cases.",
+      "used_for": "Every report, and every sentence a clinician edits.",
+      "model_files": []
+    },
+    {
+      "id": "report-writer",
+      "name": "Report writer",
+      "model": "llama3.1:8b, on this server through Ollama (prompt 52d919ef151c)",
+      "does": "Writes the draft report from the measured facts and the reference passages.",
+      "trained_on": "A published language model, used as it is. Not trained by us.",
+      "used_for": "The first draft of every report. Rules and the report check follow.",
+      "model_files": []
+    }
+  ],
+  "results": [
+    {
+      "id": "gate-brain",
+      "card": "mri-check",
+      "test": "Real brain MRIs accepted",
+      "data": "BRISC 2025 test split and held-out IXI subjects",
+      "n_cases": 1351,
+      "unit": "images",
+      "metrics": {
+        "accept_rate": {
+          "value": 0.9919
+        }
+      },
+      "evaluated_on": "2026-12-15",
+      "source": "gate_results.json of the training run (kept with the model file, SHA-256 on the model card)"
+    },
+    {
+      "id": "gate-other",
+      "card": "mri-check",
+      "test": "Other images refused",
+      "data": "Kinds of images never used in training: MedMNIST test images and CIFAR-100 photos",
+      "n_cases": 2556,
+      "unit": "images",
+      "n_per_class": {
+        "breast ultrasound": 156,
+        "retina photo": 400,
+        "blood microscopy": 500,
+        "retinal OCT": 500,
+        "photo": 1000
+      },
+      "metrics": {
+        "reject_rate": {
+          "value": 0.9984
+        }
+      },
+      "evaluated_on": "2026-12-15",
+      "source": "gate_results.json of the training run (kept with the model file, SHA-256 on the model card)"
+    },
+    {
+      "id": "tumor-cheng",
+      "card": "tumor-check",
+      "test": "Missed tumors",
+      "data": "Cheng test images, split by patient. Every image has a tumor",
+      "n_cases": 645,
+      "unit": "images",
+      "n_per_class": {
+        "glioma": 285,
+        "meningioma": 156,
+        "pituitary": 204
+      },
+      "metrics": {
+        "missed_tumor": {
+          "value": 0.0,
+          "count": 0,
+          "total": 645
+        }
+      },
+      "evaluated_on": "2026-12-18",
+      "source": "results.json of the training run (kept with the model files, SHA-256 on the model card)"
+    },
+    {
+      "id": "tumor-brisc",
+      "card": "tumor-check",
+      "test": "Missed tumors and healthy images",
+      "data": "BRISC 2025 test split without copies of other images. 315 images with a tumor, 139 without",
+      "n_cases": 454,
+      "unit": "images",
+      "n_per_class": {
+        "glioma": 71,
+        "meningioma": 161,
+        "pituitary": 83,
+        "no tumor": 139
+      },
+      "metrics": {
+        "missed_tumor": {
+          "value": 0.0508,
+          "count": 16,
+          "total": 315
+        },
+        "no_tumor_recall": {
+          "value": 1.0,
+          "count": 139,
+          "total": 139
+        }
+      },
+      "evaluated_on": "2026-12-18",
+      "source": "results.json of the training run (kept with the model files, SHA-256 on the model card)"
+    },
+    {
+      "id": "tumor-ixi",
+      "card": "tumor-check",
+      "test": "Healthy images",
+      "data": "IXI healthy volunteers not used in training. All tumor images come from other sources",
+      "n_cases": 351,
+      "unit": "images",
+      "n_per_class": {
+        "no tumor": 351
+      },
+      "metrics": {
+        "no_tumor_recall": {
+          "value": 1.0,
+          "count": 351,
+          "total": 351
+        }
+      },
+      "evaluated_on": "2026-12-18",
+      "source": "results.json of the training run (kept with the model files, SHA-256 on the model card)"
+    },
+    {
+      "id": "outline-2d-brisc",
+      "card": "outline-2d",
+      "test": "Overlap with the expert outline",
+      "data": "2D test set without copies of training images, 543 images (BRISC 2025)",
+      "n_cases": 543,
+      "unit": "images",
+      "n_per_class": {
+        "glioma": 184,
+        "meningioma": 150,
+        "pituitary": 209
+      },
+      "metrics": {
+        "dice": {
+          "value": 0.8693
+        },
+        "dice_glioma": {
+          "value": 0.7861
+        },
+        "dice_meningioma": {
+          "value": 0.9417
+        },
+        "dice_pituitary": {
+          "value": 0.8906
+        }
+      },
+      "evaluated_on": "2026-12-24",
+      "source": "ml/evaluation/seg2d/results/results_seg2d.json"
+    },
+    {
+      "id": "type-2d-cheng",
+      "card": "type-2d",
+      "test": "Tumor type",
+      "data": "Cheng test images. Tumor cut out with the app's own outline; 12 of the images had no outline and are not in the figure",
+      "n_cases": 645,
+      "unit": "images",
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.978
+        }
+      },
+      "evaluated_on": "2026-12-25",
+      "source": "ml/evaluation/cls2d_crop/results/results_cls2d_crop.json"
+    },
+    {
+      "id": "type-2d-brisc",
+      "card": "type-2d",
+      "test": "Tumor type",
+      "data": "BRISC 2025 test images. Tumor cut out with the app's own outline; 1 of the images had no outline and is not in the figure",
+      "n_cases": 315,
+      "unit": "images",
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.9526
+        }
+      },
+      "evaluated_on": "2026-12-25",
+      "source": "ml/evaluation/cls2d_crop/results/results_cls2d_crop.json"
+    },
+    {
+      "id": "type-2d-stripped-expert",
+      "card": "type-2d",
+      "test": "Tumor type on unseen skull-stripped slices, expert outline",
+      "data": "Robustness test, not a type of image the app accepts: skull-stripped slices of the 474 test scans of the 3D data. Tumor cut out with the expert outline",
+      "n_cases": 474,
+      "unit": "scans",
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.7927
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/cls2d_crop/results/results_crossdomain2d.json",
+      "in_app": false
+    },
+    {
+      "id": "type-2d-stripped-app",
+      "card": "type-2d",
+      "test": "Tumor type on unseen skull-stripped slices, the app's own outline",
+      "data": "Robustness test, not a type of image the app accepts: skull-stripped slices of the 474 test scans of the 3D data. Tumor cut out with the app's own outline; 9 of the slices had no outline",
+      "n_cases": 474,
+      "unit": "scans",
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.6197
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/cls2d_crop/results/results_crossdomain2d.json",
+      "in_app": false
+    },
+    {
+      "id": "type-2d-stripped-whole",
+      "card": "type-2d",
+      "test": "For comparison: type read from the whole image",
+      "data": "Robustness test, not a type of image the app accepts: skull-stripped slices of the 474 test scans of the 3D data. The earlier method, which reads the type from the whole image",
+      "n_cases": 474,
+      "unit": "scans",
+      "n_per_class": {
+        "glioma": 252,
+        "meningioma": 194,
+        "pituitary": 28
+      },
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.4266
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/cls2d_crop/results/results_cls3d_from2d_wholeimage_baseline.json",
+      "in_app": false
+    },
+    {
+      "id": "outline-3d-fold0",
+      "card": "outline-3d",
+      "test": "Overlap with the expert outline, fold 0",
+      "data": "Cross-validation: scans that fold 0 was not trained on. One fold alone; the app uses both together",
+      "n_cases": 368,
+      "unit": "scans",
+      "metrics": {
+        "dice_whole_tumor": {
+          "value": 0.8735
+        },
+        "dice_tumor_core": {
+          "value": 0.8856
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/seg3d/results/summary_fold0.json"
+    },
+    {
+      "id": "outline-3d-fold1",
+      "card": "outline-3d",
+      "test": "Overlap with the expert outline, fold 1",
+      "data": "Cross-validation: scans that fold 1 was not trained on. One fold alone; the app uses both together",
+      "n_cases": 381,
+      "unit": "scans",
+      "metrics": {
+        "dice_whole_tumor": {
+          "value": 0.8845
+        },
+        "dice_tumor_core": {
+          "value": 0.9026
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/seg3d/results/summary_fold1.json"
+    },
+    {
+      "id": "type-3d-test",
+      "card": "type-3d",
+      "test": "Tumor type",
+      "data": "Locked 3D test scans. Tumor cut out with the expert outline",
+      "n_cases": 474,
+      "unit": "scans",
+      "n_per_class": {
+        "glioma": 252,
+        "meningioma": 194,
+        "pituitary": 28
+      },
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.9857
+        },
+        "accuracy": {
+          "value": 0.981
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/cls3d/results/results_cls3d.json"
+    },
+    {
+      "id": "type-3d-calibration",
+      "card": "type-3d",
+      "test": "Confidence before and after calibration",
+      "data": "The same 474 test scans and expert outlines",
+      "n_cases": 474,
+      "unit": "scans",
+      "metrics": {
+        "ece_before": {
+          "value": 0.0275
+        },
+        "ece": {
+          "value": 0.0119
+        }
+      },
+      "evaluated_on": "2026-12-24",
+      "source": "ml/evaluation/cls3d/results/calibration_cls3d.json"
+    },
+    {
+      "id": "claims-test",
+      "card": "claims",
+      "test": "Statements found and read correctly",
+      "data": "Held-out sentences. Measured with version 1.0; version 1.2 also corrects the errors found in this test",
+      "n_cases": 464,
+      "unit": "sentences",
+      "metrics": {
+        "precision": {
+          "value": 0.985
+        },
+        "recall": {
+          "value": 0.99
+        },
+        "f1": {
+          "value": 0.988
+        }
+      },
+      "evaluated_on": "2026-12-19",
+      "source": "ml/evaluation/claims/results_test_frozen.txt"
+    },
+    {
+      "id": "check-planted",
+      "card": "report-check",
+      "test": "Planted mistakes",
+      "data": "100 unseen BraTS cases with the expert outline: 893 sentences with a mistake put in on purpose and 639 correct ones",
+      "n_cases": 100,
+      "unit": "cases",
+      "metrics": {
+        "mistakes_caught": {
+          "value": 0.9664,
+          "count": 863,
+          "total": 893
+        },
+        "correct_flagged": {
+          "value": 0.0031,
+          "count": 2,
+          "total": 639
+        }
+      },
+      "evaluated_on": "2026-12-21",
+      "source": "ml/evaluation/cgvm/results/summary_test.txt"
+    },
+    {
+      "id": "drafts",
+      "card": "report-writer",
+      "test": "Statements in real AI drafts",
+      "data": "Drafts for 100 BraTS and 28 pituitary scans, facts and check from the same expert outline. For the pituitary scans only volume and size can be checked",
+      "n_cases": 128,
+      "unit": "drafts",
+      "n_per_class": {
+        "BraTS": 100,
+        "pituitary": 28
+      },
+      "metrics": {
+        "claims_contradicted": {
+          "value": 0.0,
+          "count": 0,
+          "total": 789
+        },
+        "claims_cannot_verify": {
+          "value": 0.0,
+          "count": 0,
+          "total": 789
+        },
+        "final_claims_flagged": {
+          "value": 0.0,
+          "count": 0,
+          "total": 690
+        },
+        "median_seconds": {
+          "value": 32.3
+        }
+      },
+      "evaluated_on": null,
+      "source": "ml/evaluation/cgvm/results/raw_drafts_ground_truth.json"
+    }
+  ]
+}

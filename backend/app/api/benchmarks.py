@@ -1,24 +1,25 @@
-"""GET /evaluations: the offline benchmark results for the Benchmarks page (D128).
+"""GET /evaluations: the results and model cards of the Research page (D128, D219, D220).
 
-Not under /benchmarks, which is the page; Caddy sends /evaluations to the API.
+Not under /research, which is the page; Caddy sends /evaluations to the API.
 """
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentSessionDep, SettingsDep
+from app.core import permissions
+from app.core.permissions import Action
 from app.schemas.benchmarks import EvaluationsOut, evaluations_out
 from app.services.benchmarks import BenchmarkFileError, load_benchmarks
 
-router = APIRouter(prefix="/evaluations", tags=["benchmarks"])
+router = APIRouter(prefix="/evaluations", tags=["research"])
 
-FILE_BROKEN = "The benchmark results could not be read. The file failed its check."
+FILE_BROKEN = "The evaluation results could not be read. The file failed its check."
 
 
-@router.get("", response_model=EvaluationsOut, responses={500: {}})
+@router.get("", response_model=EvaluationsOut, responses={403: {}, 500: {}})
 def get_evaluations(current: CurrentSessionDep, settings: SettingsDep) -> EvaluationsOut:
-    """Offline results measured on Kaggle, each with its model, dataset, cases, date and label.
-    Every signed-in account may read them; they hold nothing about anyone."""
-    del current  # signed in is enough
+    """The models the app runs and their offline results. For researchers and admins only."""
+    permissions.require(current.user, Action.VIEW_EVALUATIONS)
     try:
         data = load_benchmarks(settings.benchmarks_file)
     except BenchmarkFileError:

@@ -1,0 +1,35 @@
+{
+  "method": "temperature scaling on mean logits (normal + left-right flip), fitted on the validation fold (fold 0), checked once on the locked test set",
+  "temperature": 0.7584,
+  "n_validation": 370,
+  "n_test": 474,
+  "validation_before": {
+    "nll": 0.104,
+    "ece": 0.0205,
+    "mean_confidence": 0.9471,
+    "accuracy": 0.9676,
+    "share_below_0_70": 0.0486
+  },
+  "validation_after": {
+    "nll": 0.0978,
+    "ece": 0.0096,
+    "mean_confidence": 0.9646,
+    "accuracy": 0.9676,
+    "share_below_0_70": 0.0351
+  },
+  "test_before": {
+    "nll": 0.076,
+    "ece": 0.0275,
+    "mean_confidence": 0.957,
+    "accuracy": 0.981,
+    "share_below_0_70": 0.0316
+  },
+  "test_after": {
+    "nll": 0.0668,
+    "ece": 0.0119,
+    "mean_confidence": 0.9731,
+    "accuracy": 0.981,
+    "share_below_0_70": 0.0148
+  },
+  "note": "cube and tumor-only mask from the expert mask here; in the app from nnU-Net's predicted mask. share_below_0_70 = how often the app would show Uncertain (threshold 0.70)."
+}

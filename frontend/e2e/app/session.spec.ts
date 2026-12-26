@@ -34,11 +34,11 @@ test("two tabs with an expired access token send exactly one refresh (D32)", asy
   }
 
   api.expireAccessToken();
-  // Each tab asks GET /auth/me and GET /scans/analyzer again: four 401s across two tabs.
+  // Each tab asks GET /auth/me and the dashboard's lists again: several 401s across two tabs.
   await Promise.all([page.reload(), second.reload()]);
   for (const tab of [page, second]) {
     await expect(tab.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(tab.getByText(/test model\./)).toBeVisible();
+    await expect(tab.getByText("No analyses yet.")).toBeVisible();
   }
 
   expect(api.count("POST /auth/refresh")).toBe(1);

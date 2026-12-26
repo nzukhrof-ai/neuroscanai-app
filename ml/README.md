@@ -1,6 +1,6 @@
 # ml/
 
-Training notes and model export for the real models (Phase 3).
+Training scripts, evaluation scripts and result files of the models the app runs.
 
 - `atlas/`: builds the SRI24 12-region map the real checker uses (see `atlas/README.md`).
 - `evaluation/claims/`: the claim extractor's labelled sentences and evaluation script.
@@ -15,10 +15,14 @@ Training notes and model export for the real models (Phase 3).
   the app runs the models as intended, not an evaluation (D189).
 - `evaluation/seg3d/time_inference.py`: how long the 3D segmentation takes on a computer, per setting (D174).
 
+- `evaluation/*/results/`: the result files the figures on the Research page come from (D220): `seg2d`, `cls2d_crop`, `seg3d`
+  (nnU-Net's validation summaries of folds 0 and 1), `cls3d`, `claims` and `cgvm` (planted mistakes and real drafts). The page
+  itself reads `docs/benchmarks/current_models.json`; a test compares the two.
+
 The code the app runs lives in the backend, because the worker imports it (D73):
 - `backend/app/inference/contract.py`: the facts card (`CLAUDE.md`) and its rules.
 - `backend/app/inference/analyzer.py`: the `Analyzer` interface every model implements.
-- `backend/app/inference/mock.py`: the deterministic mock (`mock-1`) used until the real models are ready.
+- `backend/app/inference/mock.py`: a small stand-in (`mock-1`) for tests. No upload goes to it.
 - `backend/app/inference/registry.py`: which analyzer each kind of upload goes to: 2D images to the real
   models (`gate2-cls4-seg2d-crop-v1`), 3D studies to the real 3D models.
 - `backend/app/inference/real2d/`: the real 2D models: the manifest of files and SHA-256 (`manifest.py`),

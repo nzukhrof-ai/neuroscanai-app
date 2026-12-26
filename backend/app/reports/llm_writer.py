@@ -393,6 +393,22 @@ class LlmReportWriter(ReportWriter):
             return
         logger.info("report model released: %s", self._model)
 
+    def runtime(self) -> dict[str, Any]:
+        """What the local Ollama says about the models it has just used. Never costs the report."""
+        ask = getattr(self._client, "loaded", None)
+        if ask is None:
+            return {}
+        try:
+            found = ask([self._model, self._embed_model])
+        except (LlmUnavailableError, NotLocalError) as exc:
+            logger.warning("report model details not recorded: %s", exc)
+            return {}
+        device = next((m.device for m in found if m.name == self._model), None)
+        return {
+            "device": device,
+            "files": [{"model": m.name, "sha256": m.sha256} for m in found],
+        }
+
     # ------------------------------------------------------------------ writing
     def write(self, facts: FactsCard) -> WrittenReport:
         if facts.tumor_type is None:

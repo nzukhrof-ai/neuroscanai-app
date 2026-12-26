@@ -1,12 +1,12 @@
-"""What a report writer and a report checker must implement: mocks now, the LLM and the real CGVM
-in Phase 3. Both run in the worker. The checker also runs in a web request, for one sentence that a
+"""What a report writer and a report checker must implement: the LLM writer and CGVM, and mocks
+in tests. Both run in the worker. The checker also runs in a web request, for one sentence that a
 clinician edited (app/services/report_review.py)."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from app.inference.contract import FactsCard
 from app.reports.contract import (
@@ -42,6 +42,11 @@ class ReportWriter(ABC):
     @abstractmethod
     def write(self, facts: FactsCard) -> WrittenReport:
         """The writer sees the facts card, nothing else from the scan (SECURITY.md section 13)."""
+
+    def runtime(self) -> dict[str, Any]:
+        """Where its models ran and their checksums (`device`, `files`), asked right after a report
+        for the processing record (D221). Empty when there is no model or it cannot say."""
+        return {}
 
 
 @dataclass(frozen=True)

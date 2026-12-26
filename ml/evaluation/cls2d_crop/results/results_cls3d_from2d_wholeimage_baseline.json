@@ -1,0 +1,42 @@
+{
+  "method": "2D ConvNeXt-T 4-class 5-fold ensemble on axial tumor slices of the 3D T1 contrast scan, probabilities averaged",
+  "slices": "up to 15 axial slices with >= 25% of the largest tumor area (ground-truth mask)",
+  "n_cases": 474,
+  "n_per_class": {
+    "glioma": 252,
+    "meningioma": 194,
+    "pituitary": 28
+  },
+  "balanced_accuracy_3class": 0.426594119893089,
+  "balanced_accuracy_4class": 0.13931162384770632,
+  "recall_per_class_3class": {
+    "glioma": 0.1984126984126984,
+    "meningioma": 0.9742268041237113,
+    "pituitary": 0.10714285714285714
+  },
+  "missed_tumor_rate": 0.8080168776371308,
+  "blackout_balanced_accuracy_3class": 0.37778868706703755,
+  "note": "3class = argmax over the three tumor types; 4class = argmax incl. no_tumor (a tumor called no_tumor is wrong). Blackout: tumor + 3 voxels set to 0; if accuracy stays high, the model reads the dataset, not the tumor.",
+  "confusion_matrix_4class": {
+    "glioma": {
+      "glioma": 4,
+      "meningioma": 0,
+      "pituitary": 0
+    },
+    "meningioma": {
+      "glioma": 9,
+      "meningioma": 78,
+      "pituitary": 0
+    },
+    "pituitary": {
+      "glioma": 0,
+      "meningioma": 0,
+      "pituitary": 0
+    },
+    "no_tumor": {
+      "glioma": 239,
+      "meningioma": 116,
+      "pituitary": 28
+    }
+  }
+}

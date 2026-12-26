@@ -38,12 +38,6 @@ export interface AnalyzerInfo {
   outline_area_percent?: number | null;
 }
 
-/** GET /scans/analyzer: what new uploads are analysed with, by kind of upload. */
-export interface AnalyzersInfo {
-  image_2d: AnalyzerInfo;
-  volume_3d: AnalyzerInfo;
-}
-
 export interface UploadedScan {
   scan_id: string;
   /** "awaiting_files": a 3D study whose T2 has not been sent yet (D177). */
@@ -125,6 +119,8 @@ export interface Scan {
   report: ReportStatus | null;
   /** While processing: the step it is at, in words (D178). */
   progress?: string | null;
+  /** The same as a code, for the Report trail page (D218). A 2D image stays at the first one. */
+  step?: "checking_files" | "segmenting" | "classifying" | "measuring" | null;
   created_at: string;
   finished_at: string | null;
 }
@@ -328,6 +324,8 @@ export interface ReportSections {
 /** GET /scans/{id}/report. Every text is ready to show; null when it does not apply. */
 export interface ScanReport {
   status: ReportStatus;
+  /** While it is processing (D218). */
+  step?: "writing" | "checking" | null;
   error: string | null;
   /** Null until the status is done, like `checks`. */
   report: ReportText | null;
@@ -453,8 +451,6 @@ function timeZoneQuery(): string {
 
 export function scansApi(client: ApiClient = apiClient()) {
   return {
-    analyzer: async () =>
-      (await client.request<AnalyzersInfo>("GET", "/scans/analyzer")).data,
     /** One's own scans, newest first. */
     list: async (
       options: ScanFilters & {

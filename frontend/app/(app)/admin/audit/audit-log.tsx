@@ -158,10 +158,10 @@ export function AuditLog() {
                 <time dateTime={entry.time}>{whenText(entry.time)}</time>
               </td>
               <td className={CELL} title={entry.event}>
-                {eventName(entry.event)}
+                {eventName(entry)}
               </td>
               <td className={CELL}>{actorName(entry)}</td>
-              <td className={`${CELL} text-muted`}>{detailsText(entry)}</td>
+              <td className={`${CELL} min-w-80 py-2 break-words whitespace-normal text-muted`}>{detailsText(entry)}</td>
               <td className={`${CELL} text-muted`}>{entry.details.ip ?? ""}</td>
             </tr>
           ))}

@@ -1,0 +1,37 @@
+{
+  "model": "MONAI DenseNet121 3D, T1 contrast, 96 mm cube centred on the tumor (1 mm voxels), z-score in brain, balanced sampling, flips + shift + intensity augmentation, left-right flip TTA",
+  "seed": 42,
+  "epochs_run": 29,
+  "best_validation_balanced_accuracy": 0.9767565767565767,
+  "n_test": 474,
+  "n_test_per_class": {
+    "glioma": 252,
+    "meningioma": 194,
+    "pituitary": 28
+  },
+  "test_balanced_accuracy": 0.9857224676812306,
+  "test_recall_per_class": {
+    "glioma": 0.9880952380952381,
+    "meningioma": 0.9690721649484536,
+    "pituitary": 1.0
+  },
+  "test_balanced_accuracy_tumor_blacked_out": 0.6666939398898162,
+  "confusion_matrix": {
+    "glioma": {
+      "glioma": 249,
+      "meningioma": 3,
+      "pituitary": 0
+    },
+    "meningioma": {
+      "glioma": 2,
+      "meningioma": 188,
+      "pituitary": 0
+    },
+    "pituitary": {
+      "glioma": 1,
+      "meningioma": 3,
+      "pituitary": 28
+    }
+  },
+  "note": "Tumor crop uses the ground-truth mask here; in the app it uses the segmentation model's mask. Blackout = tumor + 3 voxels set to 0: if accuracy stays high, the model reads the surroundings/dataset, not the tumor. Chance level is 0.333."
+}

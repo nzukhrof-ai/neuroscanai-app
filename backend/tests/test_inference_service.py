@@ -168,6 +168,10 @@ def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
         second = service.analyze(picture)
     finally:
         service.close()
+    # The times of the steps (D221) are all that may differ.
+    for result in (first, second):
+        processing = result.details.pop("processing")
+        assert isinstance(processing, dict) and processing["device"] == "cpu"
     assert first == second  # deterministic in one process
     files = first.details["files"]
     assert isinstance(files, list)

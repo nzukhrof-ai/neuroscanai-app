@@ -1,0 +1,54 @@
+{
+  "method": "temperature scaling, one T for all 5 folds; probs = mean_k softmax(mean_flip_logits_k / T); fitted on out-of-fold validation, checked once on test",
+  "temperature": 0.8287,
+  "threshold_for_uncertain": 0.7,
+  "validation_oof_before": {
+    "n": 3135,
+    "nll": 0.1167,
+    "ece": 0.0208,
+    "mean_confidence": 0.9538,
+    "accuracy": 0.9694,
+    "share_below_threshold": 0.0207
+  },
+  "validation_oof_after": {
+    "n": 3135,
+    "nll": 0.1104,
+    "ece": 0.0046,
+    "mean_confidence": 0.9725,
+    "accuracy": 0.9694,
+    "share_below_threshold": 0.0175
+  },
+  "test_cheng_before": {
+    "n": 645,
+    "nll": 0.0887,
+    "ece": 0.0297,
+    "mean_confidence": 0.9496,
+    "accuracy": 0.9705,
+    "share_below_threshold": 0.0341
+  },
+  "test_cheng_after": {
+    "n": 645,
+    "nll": 0.0755,
+    "ece": 0.0142,
+    "mean_confidence": 0.9665,
+    "accuracy": 0.9705,
+    "share_below_threshold": 0.0341
+  },
+  "test_brisc_before": {
+    "n": 315,
+    "nll": 0.2653,
+    "ece": 0.016,
+    "mean_confidence": 0.9134,
+    "accuracy": 0.9175,
+    "share_below_threshold": 0.0984
+  },
+  "test_brisc_after": {
+    "n": 315,
+    "nll": 0.2726,
+    "ece": 0.0216,
+    "mean_confidence": 0.9325,
+    "accuracy": 0.9175,
+    "share_below_threshold": 0.0889
+  },
+  "note": "Crops from the expert outline. In the app the crop comes from the 2D segmentation outline. share_below_threshold = how often the app would show Uncertain."
+}

@@ -12,7 +12,7 @@ Choices and their reasons are logged in `docs/decisions.md`.
 |---|---|
 | `backend/` | FastAPI API, database models, background workers, tests |
 | `frontend/` | Next.js web app |
-| `ml/` | Model wrappers (mock first, real models later) |
+| `ml/` | Training scripts, evaluation scripts and result files of the models |
 | `docs/` | Rules, decisions, security report |
 | `.github/` | CI checks and Dependabot |
 
@@ -109,12 +109,12 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 2. Choose "New analysis" and upload one of the files: the PNG files as "2D image", the others as "3D study"
    (the file in the table as the T1C, the file with `-t2` in its name as the T2):
 
-| File | What you should see |
+| File | What it shows |
 |---|---|
-| `head-series.zip` | 3D viewer at the slice where the tumor is largest, letters at the edges. Hemisphere says left or right, and the outline is on that side: the patient's **left is on the screen's right** |
+| `head-series.zip` | 3D viewer with letters at the edges: the patient's **left is on the screen's right**. With a tumor it opens at the slice where the outline is largest |
 | `head-no-orientation.nii.gz` | The same head without letters. Hemisphere and regions say "Cannot verify", with the reason |
-| `head.png` | 2D viewer, no letters, "Cannot verify", "Cannot measure" |
-| `blank.png` | "Scan not accepted" |
+| `head.png` | A 2D image: no letters, no side and no volume |
+| `blank.png` | An empty image, which should not be accepted |
 
 3. In the viewer:
 
@@ -129,8 +129,10 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 4. Choose "Write report". Each sentence gets a status and, when it names a side, region or volume, what the outline shows.
    "Download PDF" saves the same report.
 
-Results come from a test model: they show how the app works and mean nothing medically. The address of a result
-(`/analyses/<id>`) keeps working; a list of your scans comes with M7.
+The trained models analyse these files too, but a drawn head is not an MRI: they may find no tumor or not accept the image, and
+the result means nothing medically. All your scans are listed under "History". "Report trail" (for clinicians) shows each step
+while an analysis runs, and how the finished report was made. The models and their test results are on the Research page,
+which researchers and admins open from the bottom of the dashboard.
 Accepted: PNG and JPEG for a 2D image; for a 3D study a DICOM series (its files, folder or a zip) or NIfTI. Compressed
 DICOM is not yet.
 

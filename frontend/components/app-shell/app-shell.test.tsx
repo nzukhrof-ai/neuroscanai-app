@@ -7,7 +7,7 @@ import { madeUpHistory } from "@/e2e/support/fake-api";
 import type { User } from "@/lib/api/auth";
 import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { AnalyzersInfo, ScanListItem } from "@/lib/api/scans";
+import type { ScanListItem } from "@/lib/api/scans";
 import { SessionProvider } from "@/lib/session/session-provider";
 
 import { AppShell, DISCLAIMER } from "./app-shell";
@@ -29,12 +29,7 @@ const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", t
 
 let history: ScanListItem[] = [];
 
-const MOCK = { name: "mock-1", mock: true };
-const REAL_2D = { name: "gate2-cls4-v1", mock: false };
-// As the API answers today: real models for 2D images, the mock for 3D volumes.
-const ANALYZERS: AnalyzersInfo = { image_2d: REAL_2D, volume_3d: MOCK };
-
-function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}, analyzer: AnalyzersInfo = ANALYZERS) {
+function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
   const calls: string[] = [];
   const client: ApiClient = {
     async request<T>(method: Method, path: string) {
@@ -43,7 +38,6 @@ function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}, an
       const failure = fail[call];
       if (failure) throw failure;
       if (path === "/auth/me") return { status: 200, data: user as T } as ApiResponse<T>;
-      if (path === "/scans/analyzer") return { status: 200, data: analyzer as T } as ApiResponse<T>;
       if (path === "/scans?limit=5") {
         return { status: 200, data: { scans: history, total: history.length, next: null } as T };
       }
@@ -65,9 +59,8 @@ async function renderShell(
   user: User,
   children = <p>Page body</p>,
   fail = {},
-  analyzer: AnalyzersInfo = ANALYZERS,
 ) {
-  const fake = fakeClient(user, fail, analyzer);
+  const fake = fakeClient(user, fail);
   render(
     <SessionProvider client={fake.client}>
       <AppShell initialTheme="system">{children}</AppShell>
@@ -98,7 +91,7 @@ describe("app frame", () => {
     await renderShell(CLINICIAN);
     const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
-    expect(links).toEqual(["Dashboard", "New analysis", "History", "Benchmarks", "Settings"]);
+    expect(links).toEqual(["Dashboard", "New analysis", "History", "Report trail", "Settings"]);
     expect(screen.getByText("Page body")).toBeDefined();
     expect(screen.getByText(DISCLAIMER)).toBeDefined();
   });
@@ -201,30 +194,16 @@ describe("pages", () => {
     expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]); // local time
   });
 
-  it("dashboard shows the test-model notice only while the API reports a mock analyzer", async () => {
+  it("links to the Research page at the bottom, for researchers and admins only (D219)", async () => {
+    const link = () => screen.queryByRole("link", { name: /^For researchers: model evaluations and benchmarks/ });
     await renderShell(CLINICIAN, <Dashboard />);
-    const notice = (await screen.findByText(/test model\./)).textContent;
-    expect(notice).toBe(
-      "3D scans currently use a test model. Its results have no medical meaning. 2D images use the trained models.",
-    );
-    cleanup();
-
-    await renderShell(CLINICIAN, <Dashboard />, {}, { image_2d: MOCK, volume_3d: MOCK });
-    expect((await screen.findByText(/test model\./)).textContent).toBe(
-      "Analyses currently use a test model. Its results have no medical meaning.",
-    );
-    cleanup();
-
-    const { calls } = await renderShell(CLINICIAN, <Dashboard />, {}, { image_2d: REAL_2D, volume_3d: REAL_2D });
-    await waitFor(() => expect(calls).toContain("GET /scans/analyzer"));
-    expect(screen.queryByText(/test model/)).toBeNull();
-    cleanup();
-
-    // If the API cannot be asked, no notice rather than a guess.
-    await renderShell(CLINICIAN, <Dashboard />, {
-      "GET /scans/analyzer": new ApiError(0, "Cannot reach the server."),
-    });
-    expect(screen.queryByText(/test model/)).toBeNull();
+    expect(screen.getByRole("region", { name: "Account" })).toBeDefined();
+    expect(link()).toBeNull();
+    for (const user of [{ ...CLINICIAN, role: "researcher" as const }, ADMIN]) {
+      cleanup();
+      await renderShell(user, <Dashboard />);
+      expect(link()?.getAttribute("href")).toBe("/research");
+    }
   });
 
   it("dashboard says two-factor is on, without a link, when it is", async () => {

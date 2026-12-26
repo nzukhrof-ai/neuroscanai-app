@@ -578,7 +578,7 @@ Plan for the open points carried over from M5 (list above): 1 with the PDF and t
 6 the report page also in Firefox and with touch, large volumes in M8; 7 nothing is deleted, new uploads are used for
 checks and demos.
 
-## M7 — history, export, deletion, admin, benchmarks (in progress)
+## M7 — history, export, deletion, admin, research page, report trail (done)
 
 Goal in simple words: find old scans, take all your data with you, delete a scan or the whole account; admins get users
 and the audit log; a page for measured accuracy. Branch `m7-history-data-admin`, pull request at the end. The work stops
@@ -1267,6 +1267,21 @@ Built on branch `phase3-3d-model`, no pull request yet. Decision D217.
 
 Before using it: `uv sync`, `uv run alembic upgrade head` (0013), `npm ci`, then restart the API, the worker and the frontend.
 
+## M7 finished (2026-12-25)
+
+Built on branch `m7-finish`, no pull request yet. Decisions D218 to D222.
+
+1. [x] **Report trail page** in the sidebar for clinicians: live steps while an analysis or a report runs, then the full trail.
+2. [x] **Research page** `/research` in place of Benchmarks, for researchers and admins; the server refuses clinicians.
+3. [x] **Results of the current models** with a model card each (`docs/benchmarks/current_models.json`); the Phase 1 file is deleted.
+4. [x] **Processing record**: time per step, processor and model checksums, in the audit log and the export only.
+5. [x] **Audit log**: every event has a plain line and a filter group; the 3D model's events are new.
+6. [x] **Delete and export**: one test with a scan that has everything (`backend/tests/test_whole_scan_deletion.py`).
+7. [x] **Old text**: README, `ml/README.md`, `CLAUDE.md`, API notes, dashboard notice.
+
+Before using it: `uv run alembic upgrade head` (0014), then restart the API, the worker and the frontend.
+Next: M8 (security testing, performance, documentation).
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -1336,16 +1351,15 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   - Grad-CAM "model attention" overlay on the result, labelled "Where the model looked, not the tumor outline", as its own
     layer next to the outline (never in its colour, never called a segmentation). Off by default; the same window/level and opacity controls.
   - A shortcut test for the classifier: on cases with a ground-truth mask, measure how much of the Grad-CAM attention falls
-    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Benchmarks page
+    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Research page
     with model, dataset, number of cases and date, like every other figure.
   - "Try a sample" buttons with public scans whose licence allows sharing them, for demos without own data. Each sample
     shows its source and licence. They are run like an upload, so the result is the model's, not a stored answer.
   - Benchmark cases (public datasets with a ground-truth mask): prediction, ground truth, and a split view to compare
     both in the 3D viewer. Only for these cases; uploads have no ground truth.
   - Cine: a play button that steps through the slices.
-  - Model card on the Benchmarks page: what each model was trained on, what it is for, what it cannot do, its figures.
-  - Benchmark results back on the Benchmarks page (D130): the Phase 1 results, kept outside the repo until then, as
-    `docs/benchmarks/phase1_offline_results.json` with the models the app now runs; the file check (D128) is ready.
+  - Model card on the Research page: what each model was trained on, what it is for, its figures. Met in "M7 finished" (D220).
+  - Benchmark results back in the app (D130). Met in "M7 finished" (D220): `docs/benchmarks/current_models.json`.
   - (The 3D tumor model: done in Block D, D217.) Optional: a 3D tumor model that can be turned, and tumor core versus whole-tumor volumes. The volumes need the
     multi-label 3D model (BraTS) and add fields to the facts card, so the facts card contract changes with them.
   - Related work, to be cited (not copied): github.com/atleekumaar/neuroscan-ai (MIT licence), a public project with

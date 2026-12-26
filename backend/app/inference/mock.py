@@ -1,4 +1,4 @@
-"""The mock analyzer ("mock-1"), used until the real models are ready (CLAUDE.md, Phase 2).
+"""The mock analyzer ("mock-1"): a stand-in for tests. No upload goes to it (registry.py).
 
 Deterministic: the same image always gives the same result, because every choice comes from a
 SHA-256 of the pixels. It is not a model and its answers mean nothing medically; it exists so the

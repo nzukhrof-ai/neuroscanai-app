@@ -42,6 +42,7 @@ from app.cgvm.orientation import has_orientation, is_axis_aligned, spacing_mm
 from app.core.crypto import DecryptionError
 from app.inference.real3d.postprocess import CORE
 from app.models import FileKind, InputType, Scan, ScanStatus, StoredFile
+from app.services.audit import AuditEvent, record_event
 from app.services.scans import find_file
 from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MAX_3D_BYTES
@@ -216,18 +217,51 @@ def build_mesh(mask_file: bytes, image_file: bytes) -> bytes:
     raise MeshError("the surface is too complex")
 
 
+def _record_failure(
+    db: Session, scan_id: uuid.UUID, owner_id: uuid.UUID | None, reason: str
+) -> None:
+    """`owner_id` None: tried by the owner of the system, on the command line."""
+    via = {} if owner_id else {"via": "command_line"}
+    record_event(
+        db,
+        AuditEvent.SCAN_MODEL_FAILED,
+        actor_user_id=owner_id,
+        details={"scan_id": str(scan_id), "reason": reason, **via},
+    )
+
+
 def store_mesh(
-    db: Session, store: FileStore, scan: Scan, mask_file: bytes, image_file: bytes
+    db: Session,
+    store: FileStore,
+    scan: Scan,
+    mask_file: bytes,
+    image_file: bytes,
+    *,
+    command_line: bool = False,
 ) -> StoredFile | None:
     """Build and store a scan's model, encrypted like its mask. None if it cannot be made: the
-    result does not depend on it, so that never fails the scan. The caller commits."""
+    result does not depend on it, so that never fails the scan. Both are audited. The caller
+    commits."""
+    actor = None if command_line else scan.owner_id
     try:
         mesh = build_mesh(mask_file, image_file)
     except Exception as exc:  # whatever goes wrong here must not cost the user the result
         logger.warning("scan %s: no 3D model (%s)", scan.id, type(exc).__name__)
+        reason = "no_surface" if isinstance(exc, MeshError) else "unexpected_error"
+        _record_failure(db, scan.id, actor, reason)
         return None
     with store.create(db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.MESH) as writer:
         writer.write(mesh)
+    record_event(
+        db,
+        AuditEvent.SCAN_MODEL_BUILT,
+        actor_user_id=actor,
+        details={
+            "scan_id": str(scan.id),
+            "bytes": len(mesh),
+            **({"via": "command_line"} if command_line else {}),
+        },
+    )
     return writer.stored
 
 
@@ -257,14 +291,18 @@ def build_missing(db: Session, store: FileStore, out: Callable[[str], None]) -> 
             continue
         started = time.monotonic()
         stored = None
-        if image is not None and find_file(db, scan, FileKind.MESH) is None:
+        if image is None:
+            _record_failure(db, scan_id, None, "file_missing")
+        elif find_file(db, scan, FileKind.MESH) is None:
             try:
                 files = [store.read_all(f, max_bytes=MAX_3D_BYTES) for f in (mask, image)]
-                stored = store_mesh(db, store, scan, *files)
+                stored = store_mesh(db, store, scan, *files, command_line=True)
             except (DecryptionError, FileTooLargeError, OSError):
                 logger.warning("scan %s: a stored file could not be read", scan_id)
+                db.rollback()  # nothing half-written stays
+                _record_failure(db, scan_id, None, "file_unreadable")
         if stored is None:
-            db.rollback()
+            db.commit()  # the audit entry; nothing else was changed
             failed += 1
             out(f"{scan_id}: not built, see the log above")
             continue

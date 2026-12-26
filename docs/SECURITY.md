@@ -32,6 +32,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 5. Access control
 - Roles: clinician, researcher, admin. Checked on the server for every endpoint.
+- The model evaluations (`GET /evaluations`, D219) are for researchers and admins; a clinician gets 403.
 - Every scan, report and file query is filtered by owner. A user can never read another user's data by changing an ID.
 - Public IDs are random UUIDs, not 1, 2, 3.
 - Automated tests try to access another user's scan and must get 404.
@@ -106,6 +107,9 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions, and patient details
   added, viewed, changed or deleted (scan, field names and where shown; never a value).
 - Report edited, approved, approval removed: ids, number of edits and warnings, and what ended the approval. Never a sentence or a name.
+- Processing record (D221): `scan.finished` and `report.finished` also name the processor (CPU or GPU), the time of each step and one checksum over the
+  model files. No patient data. In full only in the owner's data export; never on a clinical page.
+- 3D model of the 3D view: built, or not built with a fixed reason code. Opening it is `scan.file_viewed` with the file `mesh`.
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
   Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
   entry after a change with full database rights, is not noticed.

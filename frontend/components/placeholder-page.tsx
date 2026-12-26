@@ -2,10 +2,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 
-/**
- * A page that a later milestone builds. DESIGN.md's empty-state rule: one line of text and one
- * action button, no illustration.
- */
+/** A page this account cannot use: one line of text and one action button (DESIGN.md). */
 export function PlaceholderPage({
   title,
   text,

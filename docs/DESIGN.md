@@ -35,7 +35,7 @@ Shape and depth
   compact rows (40px), sticky header.
 
 Layout
-- App shell: left sidebar (Dashboard, New analysis, History, Benchmarks, Settings; Admin for admins),
+- App shell: left sidebar (Dashboard, New analysis, History, Report trail for clinicians, Settings; Admin for admins),
   top bar with breadcrumb and user menu. The sidebar runs the full height of the page.
   On phone width the breadcrumb shows only the current page name.
 - 8px spacing grid. Max content width for forms ~640px. Data pages use full width.
@@ -57,6 +57,9 @@ Key screens
 - Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF.
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
   draft, safety filter, location and size check, final report. Steps are named by what they do. No model or tool name ever appears on a clinical page.
+- Report trail page (D218): the same trail as its own sidebar page, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
+  a word for its state (Waiting, Running, Done, Skipped, Stopped). A step that was not needed says why.
+- Research page (D219): not in the sidebar; one small centred link at the bottom of the dashboard, for researchers and admins. The only page that names the models.
   Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in the light accent blue.
 - Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway".
 - Patient details (D207): one form of seven optional fields, on the upload page above the upload button and in "Edit patient details" on the
