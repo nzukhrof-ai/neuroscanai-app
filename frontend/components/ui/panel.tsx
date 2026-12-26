@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 /**
- * A titled section with one 1px border and no shadow (DESIGN.md), named by its heading for
+ * A titled section with one 1px border, 10px corners and no shadow (DESIGN.md), named by its heading for
  * screen readers. Used by the dashboard and the settings pages.
  */
 export function Panel({
@@ -15,7 +15,7 @@ export function Panel({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-md border border-border bg-surface">
+    <section aria-labelledby={id} className="rounded-lg border border-border bg-surface">
       <div className="flex h-11 items-center justify-between gap-4 border-b border-border px-4">
         <h2 id={id} className="text-sm font-medium text-text">
           {title}

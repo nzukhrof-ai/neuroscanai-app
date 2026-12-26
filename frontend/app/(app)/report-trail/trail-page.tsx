@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { PlaceholderPage } from "@/components/placeholder-page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -197,7 +198,7 @@ export function TrailPage() {
   if (!canOpenReportTrail(user)) return <PlaceholderPage title="Report trail" text="This page is for clinicians." />;
   return (
     <div className="grid max-w-220 grid-cols-1 gap-4">
-      <h1 className="text-xl font-semibold text-text">Report trail</h1>
+      <PageHeader title="Report trail" />
       <Trails client={client} />
     </div>
   );

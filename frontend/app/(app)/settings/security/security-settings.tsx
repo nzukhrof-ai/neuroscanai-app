@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { SignOutEverywhereDialog } from "@/components/session/sign-out-everywhere-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ export function SecuritySettings() {
 
   return (
     <div className="grid max-w-3xl gap-6">
-      <h1 className="text-xl font-semibold text-text">Security</h1>
+      <PageHeader title="Security" />
 
       <Panel title="Two-factor authentication">
         <div className="grid gap-3 border-b border-border px-4 py-3 last:border-b-0">

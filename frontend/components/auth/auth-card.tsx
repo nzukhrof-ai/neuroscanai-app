@@ -17,7 +17,7 @@ export function AuthCard({
 }) {
   return (
     <div className="mx-auto w-full max-w-sm">
-      <div className="rounded-md border border-border bg-surface p-6">
+      <div className="rounded-lg border border-border bg-surface p-6">
         <h1 className="text-xl font-semibold text-text">{title}</h1>
         {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
         <div className="mt-6">{children}</div>

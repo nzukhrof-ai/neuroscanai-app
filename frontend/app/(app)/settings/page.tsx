@@ -2,6 +2,8 @@ import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PageHeader } from "@/components/app-shell/page-header";
+
 export const metadata: Metadata = { title: "Settings" };
 
 const SECTIONS = [
@@ -21,8 +23,8 @@ const SECTIONS = [
 export default function SettingsPage() {
   return (
     <div className="grid max-w-3xl gap-6">
-      <h1 className="text-xl font-semibold text-text">Settings</h1>
-      <ul className="rounded-md border border-border bg-surface">
+      <PageHeader title="Settings" />
+      <ul className="rounded-lg border border-border bg-surface">
         {SECTIONS.map((section) => (
           <li key={section.href} className="border-b border-border last:border-b-0">
             <Link

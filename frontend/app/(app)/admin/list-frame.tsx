@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-export const HEAD = "sticky top-0 z-10 bg-surface px-4 py-2 text-left font-medium text-muted xl:top-12";
+export const HEAD = "sticky top-0 z-10 bg-surface-muted px-4 py-2 text-left font-medium text-muted xl:top-14";
 export const CELL = "h-10 px-4 py-1";
 
 /** The box around a table that grows with "Show more", and what stands there without rows. */
@@ -46,7 +46,7 @@ export function ListFrame({
         </div>
       ) : null}
       {rows !== null || !problem ? (
-        <div className="min-w-0 rounded-md border border-border bg-surface">
+        <div className="min-w-0 overflow-clip rounded-lg border border-border bg-surface">
           {rows?.length ? (
             <div className="relative overflow-x-auto xl:overflow-visible">
               <table aria-label={label} className="w-full whitespace-nowrap text-13 text-text">

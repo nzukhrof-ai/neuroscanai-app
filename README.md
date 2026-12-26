@@ -68,7 +68,7 @@ uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-se
 # 4b. Analysis worker (another terminal, from backend/): processes uploaded scans
 uv run python -m app.worker
 # Without it, uploads stay "queued"; a queued upload is deleted after 1 hour (expired).
-# Stop with Ctrl+C. Several workers may run at once.
+# Stop with Ctrl+C. Run one worker: with two, two reports would be written at the same time on the same GPU (D229).
 # 2D images (JPG and PNG) are analysed by the real models (D152). Their files are not in
 # the repository: set GATE2_MODEL_DIR, CLS4_MODEL_DIR and CLS2D_CROP_MODEL_DIR in .env to the folders that
 # hold them, and SEG2D_MODEL_PATH to the outline model's file (examples in .env.example). The worker loads
@@ -107,7 +107,8 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 1. Open https://localhost:8443, create an account, confirm it from the email in Mailpit (http://localhost:8025) and
    sign in.
 2. Choose "New analysis" and upload one of the files: the PNG files as "2D image", the others as "3D study"
-   (the file in the table as the T1C, the file with `-t2` in its name as the T2):
+   (the file in the table as the T1C, the file with `-t2` in its name as the T2). Then press "Analyse scan": the page shows each step,
+   writes the report by itself and opens the result. "View result now" does not wait for the report:
 
 | File | What it shows |
 |---|---|
@@ -126,13 +127,13 @@ uv run python -m tests.make_samples "$env:TEMP\neuroscan-samples"
 | Move the image | "Move" and drag; arrow keys in 2D, Shift and the arrow keys in 3D |
 | Back to the start | "Reset view" or 0; "Jump to tumor" for the slice |
 
-4. Choose "Write report". Each sentence gets a status and, when it names a side, region or volume, what the outline shows.
+4. Choose "Open report" ("Write report" if there is none yet). Each sentence gets a status and, when it names a side, region or volume, what the outline shows.
    "Download PDF" saves the same report.
 
 The trained models analyse these files too, but a drawn head is not an MRI: they may find no tumor or not accept the image, and
 the result means nothing medically. All your scans are listed under "History". "Report trail" (for clinicians) shows each step
 while an analysis runs, and how the finished report was made. The models and their test results are on the Research page,
-which researchers and admins open from the bottom of the dashboard.
+which researchers and admins open from the bottom of the sidebar.
 Accepted: PNG and JPEG for a 2D image; for a 3D study a DICOM series (its files, folder or a zip) or NIfTI.
 DICOM may be uncompressed or compressed as JPEG (baseline or lossless), JPEG-LS or JPEG 2000.
 

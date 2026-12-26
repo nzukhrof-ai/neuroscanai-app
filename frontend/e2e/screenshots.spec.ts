@@ -279,6 +279,7 @@ for (const theme of ["light", "dark"] as const) {
       api.use3dScan({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
     },
     "analysis-result-3d-study": (api) => {
+      api.report = reportOf(); // "Open report", as after a new analysis (D229)
       api.scan.burned_in_text_warning = null;
       api.use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
     },
@@ -366,6 +367,33 @@ for (const theme of ["light", "dark"] as const) {
       expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
     });
   }
+}
+
+// The steps of an analysis that was started from New analysis (D229), and the page on a phone.
+for (const theme of ["light", "dark"] as const) {
+  test(`analysis with its report, ${theme}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await chooseTheme(page, theme);
+    const api = new FakeApi().signIn().use3dStudy({ dims: [200, 240, 130], spacing: [0.9, 0.9, 1.4] });
+    api.scan.created_at = new Date(Date.now() - 412_000).toISOString();
+    api.report = reportOf({ status: "processing", step: "writing", report: null, checks: null });
+    api.reportToCome = api.report; // keeps being written
+    await api.install(page.context());
+    await page.addInitScript((id) => sessionStorage.setItem(`ns_report_after:${id}`, "1"), SCAN_ID);
+    await page.goto(`/analyses/${SCAN_ID}`);
+    await settle(page);
+    await expect(page.getByText("Analysis finished. Writing the report")).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, `analysis-report-running-${theme}.png`), animations: "disabled" });
+    if (theme === "light") {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/analyses/new");
+      await page.getByLabel("Scan file").setInputFiles({ name: "head.png", mimeType: "image/png", buffer: greyPng(headPixels(256), 256, 256) });
+      await expect(page.getByTestId("chosen")).toContainText("head.png");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await page.screenshot({ path: path.join(OUT, "new-analysis-phone-light.png") });
+    }
+    expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
+  });
 }
 
 // The 3D view (D217) with the drawn head's model.
@@ -483,15 +511,17 @@ for (const theme of ["light", "dark"] as const) {
     const errors = watchErrors(page);
     await chooseTheme(page, theme);
     await new FakeApi().signIn().install(page.context());
+    // A window as tall as the page: a full-page picture would draw the pinned bar in its middle.
+    await page.setViewportSize({ width: 1440, height: 1300 });
     await page.goto("/analyses/new");
     await settle(page);
     await expect(page.getByText("Drag one image here")).toBeVisible();
-    await page.screenshot({ path: path.join(OUT, `new-analysis-${theme}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(OUT, `new-analysis-${theme}.png`) });
     await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
     await page.getByLabel("Case folder").setInputFiles(writeCaseFolder(info.outputPath("case"), 24, 256));
     await expect(page.getByText(/^24 files, /)).toHaveCount(2);
-    await page.mouse.click(5, 895); // move focus away, so no focus ring in the picture
-    await page.screenshot({ path: path.join(OUT, `new-analysis-3d-${theme}.png`), fullPage: true });
+    await page.mouse.move(5, 895);
+    await page.screenshot({ path: path.join(OUT, `new-analysis-3d-${theme}.png`) });
     expect(errors, "no console errors (CSP refusals show up here)").toEqual([]);
   });
 }

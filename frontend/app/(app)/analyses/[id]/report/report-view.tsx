@@ -4,6 +4,7 @@ import { Check, Download, Loader2, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { PageMessage } from "@/components/page-message";
 import { EditPatientDialog } from "@/components/patient/edit-patient-dialog";
 import { TestBanner } from "@/components/test-banner";
@@ -72,7 +73,7 @@ function Write({ client, id, failure, onAccepted }: WriteProps) {
 function Waiting({ id, data, problem }: { id: string; data: ScanReport; problem: string | null }) {
   return (
     <PageMessage title="Report in progress">
-      <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
+      <div className="grid w-full gap-2 rounded-lg border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
           <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
           <p className="text-sm font-medium text-text">{ANNOUNCED[data.status]}</p>
@@ -135,16 +136,25 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
   const written = data.finished_at
     ? new Date(data.finished_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
     : null;
+  // One primary button: approving, and once that is done (or for others) the PDF.
+  const toApprove = canReview && !review.approved;
+  const approve = <Button onClick={() => setApproving(true)}>Approve report</Button>;
+  const pdfButton = (
+    <Button variant={toApprove ? "secondary" : "primary"} onClick={() => void download()} loading={busy}>
+      {busy ? null : <Download aria-hidden="true" />}
+      Download PDF
+    </Button>
+  );
   return (
     <div className="grid max-w-220 gap-4">
+      <PageHeader title="Brain MRI analysis report" actions={toApprove ? approve : pdfButton} />
       <TestBanner text={data.test_banner} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-text">Brain MRI analysis report</h1>
           {review ? (
             <p
               data-testid="review-status"
-              className="mt-1 flex items-start gap-1.5 text-sm font-medium break-words text-text"
+              className="flex items-start gap-1.5 text-sm font-medium break-words text-text"
             >
               {review.approved ? <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-verified" /> : null}
               <span className="min-w-0">{review.status}</span>
@@ -158,11 +168,7 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
             <Pencil aria-hidden="true" />
             Edit patient details
           </Button>
-          <Button variant={canReview ? "secondary" : "primary"} onClick={() => void download()} loading={busy}>
-            {busy ? null : <Download aria-hidden="true" />}
-            Download PDF
-          </Button>
-          {canReview && !review.approved ? <Button onClick={() => setApproving(true)}>Approve report</Button> : null}
+          {toApprove ? pdfButton : null}
         </div>
       </div>
       {problem ? (
@@ -238,7 +244,12 @@ export function ReportView({ id }: { id: string }) {
 
   let content: ReactNode;
   if (state.state === "loading") {
-    content = <p className="text-13 text-muted">Loading the report</p>;
+    content = (
+      <>
+        <PageHeader title="Report" />
+        <p className="text-13 text-muted">Loading the report</p>
+      </>
+    );
   } else if (state.state === "missing" && state.detail === NO_REPORT_DETAIL) {
     content = <Write client={client} id={id} failure={null} onAccepted={retry} />;
   } else if (state.state === "missing") {

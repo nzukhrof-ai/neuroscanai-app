@@ -50,16 +50,16 @@ export async function signIn(page: Page, email: string, password: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
 }
 
 /** Signs up, confirms from the email and signs in. Returns the address. */
-export async function newSignedInAccount(page: Page): Promise<string> {
+export async function newSignedInAccount(page: Page, role: "Clinician" | "Researcher" = "Researcher"): Promise<string> {
   const email = `e2e-${Date.now()}@example.com`;
   await openReady(page, "/sign-up");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("radio", { name: /Researcher/ }).check();
+  await page.getByRole("radio", { name: role }).check();
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
@@ -88,12 +88,22 @@ export async function chooseCase(page: Page, folder: string) {
   await page.goto("/analyses/new");
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
   await page.getByLabel("Case folder").setInputFiles(folder);
-  await expect(page.getByRole("button", { name: "Upload study" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Analyse scan" })).toBeEnabled();
+}
+
+/** Waits until the analysis has ended. The report that follows by itself (D229) is not waited for. */
+export async function viewResult(page: Page, timeout: number) {
+  const early = page.getByRole("button", { name: "View result now" });
+  const ended = page.getByRole("heading", { level: 1, name: /^(Analysis result|Scan not accepted)$/ });
+  await expect(early.or(ended)).toBeVisible({ timeout });
+  if (await early.isVisible()) await early.click();
+  await expect(ended).toBeVisible();
 }
 
 /** Sends the chosen study and waits for its result. Returns the scan's id. */
 export async function analyseStudy(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Upload study" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible({ timeout: STUDY_TIMEOUT });
+  await page.getByRole("button", { name: "Analyse scan" }).click();
+  await viewResult(page, STUDY_TIMEOUT);
+  await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible();
   return new URL(page.url()).pathname.split("/").pop()!;
 }

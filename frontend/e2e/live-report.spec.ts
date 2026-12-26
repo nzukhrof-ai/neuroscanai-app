@@ -36,9 +36,15 @@ test("from upload to PDF: the PDF says what the page says", async ({ page, brows
   test.setTimeout(STUDY_TIMEOUT + REPORT_TIMEOUT + 120_000);
   await signedInSharedAccount(page);
   await chooseCase(page, writeCaseFolder(info.outputPath("case"), 10, 24));
+  // The form is filled in from the DICOM files (D207), and the report shows what the form holds. Emptied, so
+  // that the name in the files must not turn up anywhere.
+  await expect(page.getByLabel("Patient name")).toHaveValue(/SYNTHETIC/);
+  await page.getByLabel("Patient name").fill("");
+  await page.getByLabel("Patient ID").fill("");
   const id = await analyseStudy(page);
 
-  await page.getByRole("button", { name: "Write report" }).click();
+  // It was asked for by itself after the analysis (D229).
+  await page.getByRole("link", { name: "Open report" }).click();
   const article = page.getByRole("article", { name: "Report" });
   await expect(article).toBeVisible({ timeout: REPORT_TIMEOUT });
   const data = await page.evaluate(async (url) => (await (await fetch(url)).json()) as ScanReport, `/scans/${id}/report`);

@@ -3,8 +3,10 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { StepBar } from "@/components/analysis/step-bar";
+import { PageHeader } from "@/components/app-shell/page-header";
 import { DeleteScanDialog } from "@/components/scans/delete-scan-dialog";
 import { PageMessage } from "@/components/page-message";
 import { TestBanner } from "@/components/test-banner";
@@ -16,17 +18,22 @@ import { ModelViewer, type ModelLegend } from "@/components/viewer/model-viewer"
 import { SliceViewer } from "@/components/viewer/slice-viewer";
 import { ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
-import { ApiError } from "@/lib/api/errors";
+import { ApiError, problemText } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
+import { forgetReport, isReportWanted } from "@/lib/results/auto-report";
+import { analysisSteps, type TrailStep } from "@/lib/results/trail-steps";
 import { classificationLine, elapsedText, noOutlineText, scanSummary, whenText } from "@/lib/results/texts";
-import { isRunning, useScan } from "@/lib/results/use-scan";
+import { isRunning, useReport, useScan } from "@/lib/results/use-scan";
 import { imageProblem, useScanImage } from "@/lib/results/use-scan-image";
 import { useWriteReport } from "@/lib/results/use-write-report";
+import { canOpenReportTrail } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 import { readMesh } from "@/lib/viewer/mesh";
 import { readSecondVolume, type GreyVolume } from "@/lib/viewer/volume-3d";
 
+import { LiveSteps } from "../../report-trail/live-steps";
 import { FactsPanel } from "./facts-panel";
+import { NextStep } from "./next-step";
 import { SeriesPicker } from "./series-picker";
 
 const SLOW_AFTER_MS = 2 * 60 * 1000;
@@ -61,14 +68,14 @@ function DeleteButton({ client, scan }: { client: ApiClient; scan: Scan }) {
 }
 
 /**
- * "Write report" until there is one, then the way to it. A report is asked for by hand, never made
- * by itself after an analysis (owner's answer 2, M6).
+ * The way to the report, or "Write report" when there is none or the last try failed. An analysis
+ * started from New analysis asks for its report by itself (D229); any other by this button.
  */
 function ReportButton({ client, scan }: { client: ApiClient; scan: Scan }) {
   const router = useRouter();
   const page = `/analyses/${scan.id}/report`;
   const { busy, problem, write } = useWriteReport(client, scan.id, () => router.push(page));
-  if (scan.report !== null) {
+  if (scan.report !== null && scan.report !== "failed") {
     return (
       <Button asChild>
         <Link href={page}>Open report</Link>
@@ -81,7 +88,7 @@ function ReportButton({ client, scan }: { client: ApiClient; scan: Scan }) {
         Write report
       </Button>
       {problem ? (
-        <Alert tone="error" className="order-last w-full">
+        <Alert tone="error" className="order-last w-full md:absolute md:top-16 md:right-6 md:w-96 md:shadow-float">
           <AlertDescription className="text-text">The report was not started. {problem}</AlertDescription>
         </Alert>
       ) : null}
@@ -89,54 +96,151 @@ function ReportButton({ client, scan }: { client: ApiClient; scan: Scan }) {
   );
 }
 
-function Waiting({ scan, problem }: { scan: Scan; problem: string | null }) {
+/** What runs now and for how long, with the steps under it. */
+function RunningCard({ scan, text, steps, announce, children }: {
+  scan: Scan;
+  text: string;
+  steps: TrailStep[];
+  announce: boolean;
+  children?: (elapsed: number) => ReactNode;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   const elapsed = now - Date.parse(scan.created_at); // from the server, so a reload does not restart it
-  const queued = scan.status === "queued";
-  const waitingForT2 = scan.status === "awaiting_files";
-  const slow = elapsed > (scan.study ? SLOW_STUDY_AFTER_MS : SLOW_AFTER_MS);
-
   return (
-    <PageMessage title={waitingForT2 ? "3D study waiting for its T2" : "Analysis in progress"}>
-      <div className="grid w-full gap-2 rounded-md border border-border bg-surface p-4">
+    <>
+      <div className="grid w-full gap-2 rounded-lg border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
-          <Loader2 className="size-4 shrink-0 text-muted motion-safe:animate-spin" aria-hidden="true" />
-          <p className="text-sm font-medium text-text">
-            {stepText(scan)}
-          </p>
+          <Loader2 className="size-4 shrink-0 text-accent motion-safe:animate-spin" aria-hidden="true" />
+          <p className="text-sm font-medium text-text">{text}</p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">
             Elapsed time {elapsedText(elapsed)}
           </p>
         </div>
-        {waitingForT2 ? (
-          <p className="text-13 text-text">
-            The T1C has arrived, the T2 has not. Without the T2 the study is deleted{" "}
-            {scan.study?.wait_minutes ?? 30} minutes after the T1C was uploaded. To try again, start a new
-            analysis with both files.
-          </p>
-        ) : (
+        {children?.(elapsed)}
+      </div>
+      <div className="w-full empty:hidden">
+        <LiveSteps steps={steps} announce={announce} />
+      </div>
+    </>
+  );
+}
+
+function KeepsChecking({ problem }: { problem: string | null }) {
+  if (!problem) return null;
+  return (
+    <Alert tone="warning" className="w-full">
+      <AlertDescription className="text-text">{problem} This page keeps checking.</AlertDescription>
+    </Alert>
+  );
+}
+
+/** `follow`: started from New analysis, so its report comes next (D229). */
+function Waiting({ scan, problem, follow }: { scan: Scan; problem: string | null; follow: boolean }) {
+  const queued = scan.status === "queued";
+  const waitingForT2 = scan.status === "awaiting_files";
+  return (
+    <PageMessage title={waitingForT2 ? "3D study waiting for its T2" : "Analysis in progress"}>
+      {follow ? <StepBar current="Analyse" /> : null}
+      <RunningCard scan={scan} text={stepText(scan)} steps={waitingForT2 ? [] : analysisSteps(scan, null, follow)} announce={false}>
+        {(elapsed) =>
+          waitingForT2 ? (
+            <p className="text-13 text-text">
+              The T1C has arrived, the T2 has not. Without the T2 the study is deleted{" "}
+              {scan.study?.wait_minutes ?? 30} minutes after the T1C was uploaded. To try again, start a new
+              analysis with both files.
+            </p>
+          ) : (
+            <>
+              <p className="text-13 text-muted">
+                {scan.study ? "A 3D study usually takes several minutes. " : ""}The result appears here by itself. You can also leave and open it from History later.
+                {follow ? " The report starts after the analysis, if this page is open." : ""}
+              </p>
+              {elapsed > (scan.study ? SLOW_STUDY_AFTER_MS : SLOW_AFTER_MS) ? (
+                <p className="text-13 text-text">
+                  {queued
+                    ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
+                    : "This is taking longer than usual. Large scans need more time."}
+                </p>
+              ) : null}
+            </>
+          )
+        }
+      </RunningCard>
+      <KeepsChecking problem={problem} />
+    </PageMessage>
+  );
+}
+
+interface ReportPhaseProps {
+  client: ApiClient;
+  scan: Scan;
+  /** The result can be shown; `problem` says why there is no report. */
+  onEnd: (problem: string | null) => void;
+}
+
+/** The analysis is finished and its report was asked for: followed until it is there. */
+function ReportProgress({ client, scan, onEnd }: ReportPhaseProps) {
+  const [state] = useReport(client, scan.id);
+  const report = state.state === "ready" ? state.value : null;
+  const ended = report ? !isRunning(report) : state.state !== "loading";
+  // When only the question about it failed, the report may well be written: the result says how it is.
+  const failure = report?.status === "failed" ? (report.error ?? "Try again.") : null;
+  useEffect(() => {
+    if (ended) onEnd(failure);
+  }, [ended, failure, onEnd]);
+
+  const queued = report?.status !== "processing";
+  return (
+    <>
+      <RunningCard
+        scan={scan}
+        text={queued ? "Analysis finished. The report is waiting its turn" : "Analysis finished. Writing the report"}
+        steps={analysisSteps(scan, report, true)}
+        announce
+      >
+        {() => (
           <p className="text-13 text-muted">
-            {scan.study ? "A 3D study usually takes several minutes. " : ""}The result appears here by itself. You can also leave and open it from History later.
+            Reports are written one at a time, which can take some minutes. The result opens when this one is ready.
+            It is also written if you go on now.
           </p>
         )}
-        {slow && !waitingForT2 ? (
-          <p className="text-13 text-text">
-            {queued
-              ? "This is taking longer than usual. A scan that has waited for an hour is deleted and must be uploaded again."
-              : "This is taking longer than usual. Large scans need more time."}
-          </p>
-        ) : null}
-      </div>
-      {problem ? (
-        <Alert tone="warning" className="w-full">
-          <AlertDescription className="text-text">{problem} This page keeps checking.</AlertDescription>
-        </Alert>
-      ) : null}
+      </RunningCard>
+      <KeepsChecking problem={state.state === "ready" ? state.problem : null} />
+      <Button variant="secondary" onClick={() => onEnd(null)}>
+        View result now
+      </Button>
+    </>
+  );
+}
+
+/** Asks for the report once. The server never makes a second one, also after a reload (docs/api.md). */
+function ReportPhase({ client, scan, onEnd }: ReportPhaseProps) {
+  const [asked, setAsked] = useState(scan.report !== null);
+  const started = useRef(asked);
+  const { id } = scan;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    scansApi(client)
+      .writeReport(id)
+      .then(
+        () => setAsked(true),
+        (error: unknown) => onEnd(problemText(error)),
+      );
+  }, [client, id, onEnd]);
+  return (
+    <PageMessage title="Analysis in progress">
+      <StepBar current="Analyse" />
+      {asked ? (
+        <ReportProgress client={client} scan={scan} onEnd={onEnd} />
+      ) : (
+        <RunningCard scan={scan} text="Analysis finished. Asking for the report" steps={analysisSteps(scan, null, true)} announce={false} />
+      )}
     </PageMessage>
   );
 }
@@ -275,22 +379,31 @@ function Views({ client, scan }: { client: ApiClient; scan: Scan }) {
   );
 }
 
-function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
+function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan; reportProblem: string | null }) {
+  const { user } = useSession();
   const noOutline = noOutlineText(scan.facts);
   return (
     <div className="grid gap-4">
+      <PageHeader
+        title="Analysis result"
+        actions={
+          <>
+            {canOpenReportTrail(user) ? (
+              <Button asChild variant="secondary">
+                <Link href={`/report-trail?analysis=${scan.id}`}>Report trail</Link>
+              </Button>
+            ) : null}
+            <ReportButton client={client} scan={scan} />
+          </>
+        }
+      />
       <TestBanner text={scan.test_banner} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-text">Analysis result</h1>
-          <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <DeleteButton client={client} scan={scan} />
-          <NewAnalysisButton />
-          <ReportButton client={client} scan={scan} />
-        </div>
-      </div>
+      <p className="text-13 text-muted">{scanSummary(scan)}</p>
+      {reportProblem ? (
+        <Alert tone="error">
+          <AlertDescription className="text-text">The report was not written. {reportProblem}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {scan.uncertain ? (
         <Alert tone="warning">
@@ -331,6 +444,7 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
               disagree={scan.checks_disagree ?? null}
             />
           ) : null}
+          <NextStep report={scan.report} approves={canOpenReportTrail(user)} />
           <TestModelNotice scan={scan} />
           {scan.study?.match_warning ? (
             <Alert tone="info">
@@ -346,6 +460,10 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
           ) : null}
         </div>
       </div>
+      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+        <NewAnalysisButton />
+        <DeleteButton client={client} scan={scan} />
+      </div>
     </div>
   );
 }
@@ -359,17 +477,9 @@ function Result({ client, scan }: { client: ApiClient; scan: Scan }) {
 function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
   return (
     <div className="grid gap-4">
+      <PageHeader title="Scan not accepted" actions={<NewAnalysisButton primary />} />
       <TestBanner text={scan.test_banner} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-text">Scan not accepted</h1>
-          <p className="mt-1 text-13 text-muted">{scanSummary(scan)}</p>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <DeleteButton client={client} scan={scan} />
-          <NewAnalysisButton primary />
-        </div>
-      </div>
+      <p className="text-13 text-muted">{scanSummary(scan)}</p>
       <Alert tone="error">
         <AlertDescription className="text-text">{scan.error}</AlertDescription>
       </Alert>
@@ -389,6 +499,9 @@ function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
           <p className="text-text">{scan.disclaimer}</p>
         </div>
       </div>
+      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+        <DeleteButton client={client} scan={scan} />
+      </div>
     </div>
   );
 }
@@ -398,7 +511,7 @@ function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
   if (rejected && scan.refusal) return <Refused client={client} scan={scan} />;
   return (
     <PageMessage title={rejected ? "Scan not accepted" : "Analysis failed"}>
-      <p className="-mt-3 text-13 text-muted">{scanSummary(scan)}</p>
+      <p className="text-13 text-muted">{scanSummary(scan)}</p>
       <Alert tone="error" className="w-full">
         <AlertDescription className="text-text">
           {scan.error ?? "The scan could not be processed. Check the file and upload it again."}
@@ -434,10 +547,31 @@ function stepText(scan: Scan): string {
 export function AnalysisResult({ id }: { id: string }) {
   const { client } = useSession();
   const [state, retry] = useScan(client, id);
+  const [follow, setFollow] = useState(() => isReportWanted(id));
+  const [reportProblem, setReportProblem] = useState<string | null>(null);
+  const endReport = useCallback(
+    (problem: string | null) => {
+      forgetReport(id);
+      setFollow(false);
+      setReportProblem(problem);
+      retry(); // the scan again, now with the state of its report
+    },
+    [id, retry],
+  );
+  // A scan that was not accepted, or is gone, gets no report.
+  const status = state.state === "ready" ? state.value.status : state.state;
+  useEffect(() => {
+    if (status === "rejected" || status === "failed" || status === "missing") forgetReport(id);
+  }, [status, id]);
 
   let content: ReactNode;
   if (state.state === "loading") {
-    content = <p className="text-13 text-muted">Loading the analysis</p>;
+    content = (
+      <>
+        <PageHeader title="Analysis" />
+        <p className="text-13 text-muted">Loading the analysis</p>
+      </>
+    );
   } else if (state.state === "missing") {
     content = (
       <PageMessage title="Scan not found">
@@ -465,9 +599,11 @@ export function AnalysisResult({ id }: { id: string }) {
       </SeriesPicker>
     );
   } else if (isRunning(state.value)) {
-    content = <Waiting scan={state.value} problem={state.problem} />;
+    content = <Waiting scan={state.value} problem={state.problem} follow={follow} />;
+  } else if (state.value.status === "done" && follow) {
+    content = <ReportPhase client={client} scan={state.value} onEnd={endReport} />;
   } else if (state.value.status === "done") {
-    content = <Result client={client} scan={state.value} />;
+    content = <Result client={client} scan={state.value} reportProblem={reportProblem} />;
   } else {
     content = <Stopped client={client} scan={state.value} />;
   }

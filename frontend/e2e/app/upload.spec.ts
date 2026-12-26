@@ -39,7 +39,7 @@ async function open(page: Page) {
 const scan = { name: "scan.png", mimeType: "image/png", buffer: greyPng(headPixels(32), 32, 32) };
 /** A finished upload opens the scan's own page. */
 const onResultsPage = (page: Page) => expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
-const uploadButton = (page: Page) => page.getByRole("button", { name: "Upload scan" });
+const uploadButton = (page: Page) => page.getByRole("button", { name: "Analyse scan" });
 
 test("a 3D study: each folder is zipped in a background thread, without names, T1C first", async ({
   page,
@@ -58,7 +58,7 @@ test("a 3D study: each folder is zipped in a background thread, without names, T
   await expect(page.getByText("DICOM series", { exact: true })).toHaveCount(2);
   await expect(page.getByText(/^5 files, /)).toHaveCount(2);
   await expect(page.getByText("1 other file will not be sent.")).toHaveCount(2);
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   await onResultsPage(page);
 
   expect(threads).toBe(2); // one zip for each series
@@ -89,7 +89,7 @@ test("a case folder fills both boxes by file name, and the study is sent", async
   await expect(page.getByRole("checkbox")).toHaveCount(0); // the T2 is required (D193)
   const t1c = page.getByRole("region", { name: "T1C (T1 with contrast)" });
   const t2 = page.getByRole("region", { name: "T2", exact: true });
-  const upload = page.getByRole("button", { name: "Upload study" });
+  const upload = page.getByRole("button", { name: "Analyse scan" });
 
   await page.getByLabel("Case folder").setInputFiles(writeCase(info.outputPath("no-t2"), ["a-t1c", "a-t2f"]));
   await expect(t1c.getByText("a-t1c.nii.gz")).toBeVisible();
@@ -116,7 +116,7 @@ test("a folder in one box: the file is found by name, or picked from a list", as
   await expect(list.getByRole("button")).toHaveCount(2); // the table is not offered
   await list.getByRole("button", { name: /second\.nii\.gz/ }).click();
   await expect(page.getByRole("region", { name: "T2", exact: true }).getByText("second.nii.gz")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Upload study" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Analyse scan" })).toBeEnabled();
 });
 
 test("the result of a study without a T2 says so", async ({ page, api }) => {
@@ -163,7 +163,8 @@ test("one file is dropped on the page and sent unchanged", async ({ page, api })
     return transfer;
   }, [...scan.buffer]);
   await page.getByTestId("drop-zone").dispatchEvent("drop", { dataTransfer: data });
-  await expect(page.getByText("scan.png")).toBeVisible();
+  await expect(page.getByText("scan.png", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("chosen")).toContainText("scan.png");
   await uploadButton(page).click();
   await onResultsPage(page);
   expect((await lastUpload(page)).equals(scan.buffer)).toBe(true);
@@ -244,7 +245,7 @@ test("patient details: filled in from the DICOM files, checked, and sent apart f
   await expect(page.getByText(/^Filled in from the DICOM file/)).toBeVisible();
   await page.getByLabel("Age in years").fill("46");
   await page.getByLabel("Clinical indication").fill("Made-up headache");
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   await onResultsPage(page);
 
   const call = `PUT /scans/${api.scan.id}/patient-details`;
@@ -280,7 +281,7 @@ test("patient details inside a .zip are found too; when saving fails, the scan i
       .setInputFiles({ name: `${box}.zip`, mimeType: "application/zip", buffer: Buffer.from(zip) });
   }
   await expect(page.getByLabel("Patient ID")).toHaveValue("TEST-0001");
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   await expect(page.getByText(/^The scan was uploaded, but the patient details were not saved\./)).toBeVisible();
   // The browser logs the refused answer; that one is expected here.
   expect(consoleErrors.splice(0).filter((error) => !/status of 429/.test(error))).toEqual([]);

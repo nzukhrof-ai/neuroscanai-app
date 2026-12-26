@@ -7,12 +7,12 @@ const labels = (role: "clinician" | "researcher" | "admin" | null) =>
   navItemsFor(role ? { role } : null).map((item) => item.label);
 
 describe("navigation", () => {
-  it("lists the DESIGN.md items in order, Report trail only for clinicians and Admin only for admins", () => {
+  it("lists the DESIGN.md items in order, Report trail only for clinicians, Research and Admin by role", () => {
     const everyone = ["Dashboard", "New analysis", "History", "Settings"];
     expect(labels("clinician")).toEqual(["Dashboard", "New analysis", "History", "Report trail", "Settings"]);
-    expect(labels("researcher")).toEqual(everyone);
+    expect(labels("researcher")).toEqual([...everyone, "Research"]);
     expect(labels(null)).toEqual(everyone);
-    expect(labels("admin")).toEqual([...everyone, "Admin"]);
+    expect(labels("admin")).toEqual([...everyone, "Admin", "Research"]);
   });
 
   it("never uses an API path for a page (D75)", () => {
@@ -33,8 +33,8 @@ describe("navigation", () => {
   it("shows only the page's own name for sidebar pages", () => {
     expect(breadcrumbFor("/")).toEqual([{ label: "Dashboard" }]);
     expect(breadcrumbFor("/report-trail")).toEqual([{ label: "Report trail" }]);
-    // The Research page is reached from the dashboard and is no sidebar item (D219).
-    expect(breadcrumbFor("/research")).toEqual([{ label: "Dashboard", href: "/" }, { label: "Research" }]);
+    // The Research page is a sidebar item since D228.
+    expect(breadcrumbFor("/research")).toEqual([{ label: "Research" }]);
     expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
     expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa")).toEqual([
       { label: "History", href: "/history" },

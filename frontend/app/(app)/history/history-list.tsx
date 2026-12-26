@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { DeleteScanDialog } from "@/components/scans/delete-scan-dialog";
 import { ScansTable, testModelText } from "@/components/scans/scans-table";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -107,7 +108,7 @@ export function HistoryList() {
             Clear filters
           </Button>
         ) : (
-          <Button asChild className="mt-3">
+          <Button asChild variant="secondary" className="mt-3">
             <Link href="/analyses/new">New analysis</Link>
           </Button>
         )}
@@ -120,19 +121,21 @@ export function HistoryList() {
 
   return (
     <div className="grid grid-cols-1 gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-text">History</h1>
-        <Button asChild>
-          <Link href="/analyses/new">New analysis</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="History"
+        actions={
+          <Button asChild>
+            <Link href="/analyses/new">New analysis</Link>
+          </Button>
+        }
+      />
       <Filters filters={filters} onChange={show} />
       {testModel ? (
         <Alert tone="info">
           <AlertDescription className="text-text">{testModel}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="min-w-0 rounded-md border border-border bg-surface">{content}</div>
+      <div className="min-w-0 overflow-clip rounded-lg border border-border bg-surface">{content}</div>
       {list.state === "ready" && list.problem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">{list.problem}</AlertDescription>

@@ -55,3 +55,24 @@ export function trailSteps(scan: Scan, report: Pick<ScanReport, "status" | "step
   else steps = upTo(6, "done");
   return withSkipped(steps, scan.facts);
 }
+
+/**
+ * The same steps on the page of a running analysis (D229): MRI check, outline, tumor type, and with
+ * `withReport` the report and its claim check. Measuring has no line of its own there, so it is
+ * named beside the tumor type.
+ */
+export function analysisSteps(
+  scan: Scan,
+  report: Pick<ScanReport, "status" | "step"> | null,
+  withReport: boolean,
+): TrailStep[] {
+  const [check, outline, type, facts, writing, checking] = trailSteps(scan, report);
+  if (!check || !outline || !type || !facts || !writing || !checking) return [];
+  const steps: TrailStep[] = [
+    check,
+    outline,
+    facts.state === "running" ? { ...type, state: "running", note: "measuring side and volume" } : type,
+  ];
+  if (withReport) steps.push({ ...writing, name: "Report" }, { ...checking, name: "Claim check" });
+  return steps;
+}

@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+// WCAG AA in both modes (DESIGN.md): 4.5:1 for text, 3:1 for the edges of fields, focus rings and
+// marks that carry a meaning. Computed from the tokens themselves, so a new value is checked at once.
+
+const css = readFileSync(join(process.cwd(), "app", "globals.css"), "utf8");
+
+function tokens(selector: string): Record<string, string> {
+  const start = css.indexOf(`${selector} {`);
+  const block = css.slice(start, css.indexOf("}", start));
+  return Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6});/g)].map(([, name, value]) => [name, value]));
+}
+const light = tokens(":root");
+const MODES = { light, dark: { ...light, ...tokens('[data-theme="dark"]') } };
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const part = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+function contrast(one: string, two: string): number {
+  const [high, low] = [luminance(one), luminance(two)].sort((x, y) => y - x);
+  return (high! + 0.05) / (low! + 0.05);
+}
+
+const GROUNDS = ["page", "surface", "surface-muted", "surface-hover"];
+const TEXT: [string, string[]][] = [
+  ["text", GROUNDS],
+  ["text-muted", GROUNDS],
+  ["text-subtle", GROUNDS],
+  ["accent-text", [...GROUNDS, "info-bg"]],
+  ["on-accent", ["accent", "accent-hover"]],
+  ...["verified", "uncertain", "error", "unverifiable", "info"].map(
+    (status): [string, string[]] => [status, [...GROUNDS, `${status}-bg`]],
+  ),
+  ["text", ["verified-bg", "uncertain-bg", "error-bg", "unverifiable-bg", "info-bg"]],
+  ["text-muted", ["info-bg"]],
+  ["sidebar-text", ["sidebar", "sidebar-hover"]],
+  ["sidebar-on-active", ["sidebar", "sidebar-hover", "sidebar-active"]],
+];
+const MARKS: [string, string[]][] = [
+  ["border-strong", ["surface", "page"]],
+  ["focus", GROUNDS],
+  ["sidebar-focus", ["sidebar", "sidebar-active"]],
+  ["accent", ["surface"]],
+  ...["edge-blue", "edge-sky", "edge-amber"].map((edge): [string, string[]] => [edge, ["surface"]]),
+];
+
+describe.each(Object.entries(MODES))("contrast in %s mode", (_, colours) => {
+  const pairs = (list: [string, string[]][]) => list.flatMap(([front, backs]) => backs.map((back) => [front, back] as const));
+  const below = (list: [string, string[]][], least: number) =>
+    pairs(list)
+      .map(([front, back]) => ({ pair: `${front} on ${back}`, ratio: contrast(colours[front]!, colours[back]!) }))
+      .filter(({ ratio }) => !(ratio >= least)); // also catches a token that is missing (NaN)
+
+  it("text has 4.5:1", () => expect(below(TEXT, 4.5)).toEqual([]));
+  it("field edges, focus rings and marks have 3:1", () => expect(below(MARKS, 3)).toEqual([]));
+});
+
+it("measures as WCAG does", () => {
+  expect(contrast("#000000", "#ffffff")).toBeCloseTo(21);
+  expect(contrast("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
+});

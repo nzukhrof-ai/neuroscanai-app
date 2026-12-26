@@ -11,7 +11,7 @@ export function ViewerFrame({ children }: { children: ReactNode }) {
     <section
       aria-label="Image viewer"
       data-theme="dark"
-      className="overflow-hidden rounded-md border border-border bg-viewer text-text"
+      className="overflow-hidden rounded-lg border border-border bg-viewer text-text"
     >
       {children}
     </section>

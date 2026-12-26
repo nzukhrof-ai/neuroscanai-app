@@ -26,28 +26,37 @@
   color-scheme: light;
 
   /* Neutral (slate) */
-  --page: #f6f7f9;
+  --page: #f3f5f9;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --surface-hover: #f1f5f9;
+  --surface-muted: #f1f4f9; /* table headers, quiet boxes */
+  --surface-hover: #f6f8fc;
   --text: #0f172a;
   --text-muted: #475569;
-  --text-subtle: #64748b;
-  --border: #e5e7eb;
-  --border-strong: #94a3b8;
+  --text-subtle: #5b6b82;
+  --border: #e5e9f0;
+  --border-strong: #7f8da3; /* edges of fields: 3:1 on white (WCAG 1.4.11) */
 
-  /* The one accent: clinical blue */
-  --accent: #1f5fbf;
-  --accent-hover: #1a50a3;
-  --accent-text: #1f5fbf;
+  /* The sidebar is navy in both modes, so these are not repeated below. */
+  --sidebar: #0b1730;
+  --sidebar-text: #a9b4c8;
+  --sidebar-hover: #13244a;
+  --sidebar-active: #1e3a6e;
+  --sidebar-on-active: #ffffff;
+  --sidebar-border: #1d2c4e;
+  --sidebar-focus: #a9c4fb;
+
+  /* The one accent */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-text: #1d4ed8;
   --on-accent: #ffffff;
-  --focus: #1f5fbf;
+  --focus: #1d4ed8;
 
   /* Status, always shown with a text label */
   --verified: #15803d;
   --verified-bg: #f0fdf4;
   --verified-border: #bbf7d0;
-  --uncertain: #a16207;
+  --uncertain: #92580a;
   --uncertain-bg: #fffbeb;
   --uncertain-border: #fde68a;
   --error: #b91c1c;
@@ -55,7 +64,15 @@
   --error-border: #fecaca;
   --unverifiable: #475569;
   --unverifiable-bg: #f1f5f9;
-  --unverifiable-border: #e2e8f0;
+  --unverifiable-border: #dbe2ec;
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-border: #bfdbfe;
+
+  /* The coloured top edge of the dashboard's number cards */
+  --edge-blue: #1d4ed8;
+  --edge-sky: #0284c7;
+  --edge-amber: #d97706;
 
   --shadow-float: 0 4px 16px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
 }
@@ -63,64 +80,76 @@
 /* The dark values appear twice (chosen, and followed from the system); a test keeps them equal. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --page: #0f1115;
-  --surface: #16191e;
-  --surface-muted: #1c2026;
-  --surface-hover: #20252c;
-  --text: #e6e8eb;
-  --text-muted: #a3acb9;
-  --text-subtle: #8a94a3;
-  --border: #2a2f37;
-  --border-strong: #4b5563;
-  --accent: #2b6ad0;
-  --accent-hover: #3a78dc;
-  --accent-text: #6ea0ec;
+  --page: #0a1120;
+  --surface: #111a2b;
+  --surface-muted: #18233a;
+  --surface-hover: #1a2640;
+  --text: #e6eaf2;
+  --text-muted: #a9b4c8;
+  --text-subtle: #929fb6;
+  --border: #24314a;
+  --border-strong: #64759a;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #82abf9;
   --on-accent: #ffffff;
-  --focus: #6ea0ec;
+  --focus: #82abf9;
   --verified: #4ade80;
-  --verified-bg: #0f2418;
-  --verified-border: #1d4a30;
+  --verified-bg: #0f2a22;
+  --verified-border: #1d4f3c;
   --uncertain: #fbbf24;
-  --uncertain-bg: #2a2110;
-  --uncertain-border: #5a4413;
-  --error: #f87171;
-  --error-bg: #2a1414;
-  --error-border: #5c2323;
-  --unverifiable: #a3acb9;
-  --unverifiable-bg: #1c2026;
-  --unverifiable-border: #2a2f37;
+  --uncertain-bg: #2b2413;
+  --uncertain-border: #5e4a16;
+  --error: #f98080;
+  --error-bg: #2f1820;
+  --error-border: #63303a;
+  --unverifiable: #a9b4c8;
+  --unverifiable-bg: #1b263c;
+  --unverifiable-border: #2f3d59;
+  --info: #82abf9;
+  --info-bg: #14244a;
+  --info-border: #29437c;
+  --edge-blue: #3b82f6;
+  --edge-sky: #38bdf8;
+  --edge-amber: #f59e0b;
   --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --page: #0f1115;
-    --surface: #16191e;
-    --surface-muted: #1c2026;
-    --surface-hover: #20252c;
-    --text: #e6e8eb;
-    --text-muted: #a3acb9;
-    --text-subtle: #8a94a3;
-    --border: #2a2f37;
-    --border-strong: #4b5563;
-    --accent: #2b6ad0;
-    --accent-hover: #3a78dc;
-    --accent-text: #6ea0ec;
+    --page: #0a1120;
+    --surface: #111a2b;
+    --surface-muted: #18233a;
+    --surface-hover: #1a2640;
+    --text: #e6eaf2;
+    --text-muted: #a9b4c8;
+    --text-subtle: #929fb6;
+    --border: #24314a;
+    --border-strong: #64759a;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-text: #82abf9;
     --on-accent: #ffffff;
-    --focus: #6ea0ec;
+    --focus: #82abf9;
     --verified: #4ade80;
-    --verified-bg: #0f2418;
-    --verified-border: #1d4a30;
+    --verified-bg: #0f2a22;
+    --verified-border: #1d4f3c;
     --uncertain: #fbbf24;
-    --uncertain-bg: #2a2110;
-    --uncertain-border: #5a4413;
-    --error: #f87171;
-    --error-bg: #2a1414;
-    --error-border: #5c2323;
-    --unverifiable: #a3acb9;
-    --unverifiable-bg: #1c2026;
-    --unverifiable-border: #2a2f37;
+    --uncertain-bg: #2b2413;
+    --uncertain-border: #5e4a16;
+    --error: #f98080;
+    --error-bg: #2f1820;
+    --error-border: #63303a;
+    --unverifiable: #a9b4c8;
+    --unverifiable-bg: #1b263c;
+    --unverifiable-border: #2f3d59;
+    --info: #82abf9;
+    --info-bg: #14244a;
+    --info-border: #29437c;
+    --edge-blue: #3b82f6;
+    --edge-sky: #38bdf8;
+    --edge-amber: #f59e0b;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }
@@ -142,9 +171,10 @@
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
 
-  /* 6px, 4px for small controls */
+  /* 4px small controls, 6px buttons and fields, 10px cards */
   --radius-sm: 4px;
   --radius-md: 6px;
+  --radius-lg: 10px;
 
   --color-page: var(--page);
   --color-surface: var(--surface);
@@ -172,6 +202,18 @@
   --color-unverifiable: var(--unverifiable);
   --color-unverifiable-bg: var(--unverifiable-bg);
   --color-unverifiable-border: var(--unverifiable-border);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-info-border: var(--info-border);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-on-active: var(--sidebar-on-active);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-edge-blue: var(--edge-blue);
+  --color-edge-sky: var(--edge-sky);
+  --color-edge-amber: var(--edge-amber);
   --color-viewer: #0b0d10;
   --color-tumor: #22d3ee; /* the outline, MASK_COLOUR in lib/viewer/render.ts */
   --color-edema: #facc15; /* EDEMA_COLOUR, same file */
@@ -201,6 +243,10 @@
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+  /* The blue ring would not show on navy. */
+  [data-sidebar] :focus-visible {
+    outline-color: var(--sidebar-focus);
   }
   ::selection {
     background-color: color-mix(in srgb, var(--accent) 25%, transparent);

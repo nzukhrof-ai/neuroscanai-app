@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { FactsCard, Scan } from "@/lib/api/scans";
 
-import { trailSteps } from "./trail-steps";
+import { analysisSteps, trailSteps } from "./trail-steps";
 
 const FACTS: FactsCard = {
   input_type: "3d_volume",
@@ -53,5 +53,21 @@ describe("the steps of the Report trail page", () => {
   it("stop at the check that refused the image, and claim nothing about a failed analysis", () => {
     expect(states(scan({ status: "rejected", facts: null }), null)).toEqual(["stopped", ...Array(5).fill("skipped")]);
     expect(trailSteps(scan({ status: "failed", facts: null }), null)).toEqual([]);
+  });
+});
+
+describe("the steps of a running analysis (D228)", () => {
+  const names = (...args: Parameters<typeof analysisSteps>) => analysisSteps(...args).map((step) => step.name);
+
+  it("follow the order the analysis really has, with the report only when it comes by itself", () => {
+    expect(names(scan({}), null, true)).toEqual(["MRI check", "Outline", "Tumor type", "Report", "Claim check"]);
+    expect(names(scan({}), null, false)).toEqual(["MRI check", "Outline", "Tumor type"]);
+    expect(names(scan({ status: "failed", facts: null }), null, true)).toEqual([]);
+  });
+
+  it("never look idle while the side and volume are measured", () => {
+    const steps = analysisSteps(scan({ status: "processing", facts: null, step: "measuring" }), null, true);
+    expect(steps.map((step) => step.state)).toEqual(["done", "done", "running", "waiting", "waiting"]);
+    expect(steps[2]!.note).toBe("measuring side and volume");
   });
 });

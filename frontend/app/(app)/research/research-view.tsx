@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { PlaceholderPage } from "@/components/placeholder-page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 // The only page that names the models (D219). Every text and figure comes from docs/benchmarks/.
 
 const TITLE = "Research: model evaluations";
-const HEAD = "px-4 py-2 text-left align-bottom font-medium text-muted";
+const HEAD = "bg-surface-muted px-4 py-2 text-left align-bottom font-medium text-muted";
 const CELL = "px-4 py-2 align-top";
 
 export const METRIC_NAMES: Record<MetricName, string> = {
@@ -240,7 +241,7 @@ export function ResearchView() {
   }
   return (
     <div className="grid grid-cols-1 gap-4">
-      <h1 className="text-xl font-semibold text-text">{TITLE}</h1>
+      <PageHeader title={TITLE} />
       <Loaded client={client} />
     </div>
   );

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { PlaceholderPage } from "@/components/placeholder-page";
 import { canOpenAdmin } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
@@ -26,7 +27,7 @@ export function AdminContent({ title, children }: { title: string; children: Rea
   }
   return (
     <div className="grid grid-cols-1 gap-4">
-      <h1 className="text-xl font-semibold text-text">{title}</h1>
+      <PageHeader title={title} />
       <nav aria-label="Admin pages" className="flex gap-6 border-b border-border text-sm">
         {PAGES.map((page) => {
           const here = pathname === page.href;

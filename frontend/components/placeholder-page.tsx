@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { Button } from "@/components/ui/button";
 
 /** A page this account cannot use: one line of text and one action button (DESIGN.md). */
@@ -14,7 +15,7 @@ export function PlaceholderPage({
 }) {
   return (
     <div className="max-w-160">
-      <h1 className="text-xl font-semibold text-text">{title}</h1>
+      <PageHeader title={title} />
       <p className="mt-2 text-sm text-muted">{text}</p>
       <Button asChild variant="secondary" className="mt-4">
         <Link href={action.href}>{action.label}</Link>

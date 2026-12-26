@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { dicomSlice, TEST_PATIENT } from "@/e2e/support/synthetic-dicom";
 import type { PostFileOptions } from "@/lib/api/post-file";
 import { ApiError } from "@/lib/api/errors";
+import { isReportWanted } from "@/lib/results/auto-report";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, type Handler } from "@/lib/testing/fake-client";
 import type { ZipOptions } from "@/lib/upload/zip-in-background";
@@ -40,7 +41,7 @@ function studyMode() {
 
 async function chooseFor(which: "T1C" | "T2", files: File[]) {
   fireEvent.change(screen.getByLabelText(`${which} files`), { target: { files } });
-  await screen.findByRole("button", { name: `Choose another ${which}` });
+  await screen.findByRole("button", { name: `Change file: ${which}` });
 }
 
 /** An upload the test finishes by hand. */
@@ -69,8 +70,11 @@ function setup(handlers: Record<string, Handler> = {}) {
 
 async function choose(files: File[]) {
   fireEvent.change(screen.getByLabelText("Scan file"), { target: { files } });
-  await screen.findByRole("button", { name: "Upload scan" });
+  await screen.findByRole("button", { name: "Change file" });
 }
+/** The rules beside the drop zone; the step bar is a list too. */
+const whatToUpload = () => within(screen.getByRole("list", { name: "What to upload" })).getAllByRole("listitem");
+const NOTHING_YET = "Nothing is uploaded until you press “Analyse scan”.";
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const bar = () => screen.getByRole("progressbar").getAttribute("aria-valuenow");
 
@@ -94,7 +98,7 @@ describe("upload page", () => {
     expect(screen.getByText("picture.png")).toBeDefined();
     expect(closingAsks()).toBe(false);
 
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     expect(zips).toHaveLength(0);
     expect(uploads[0]!.file).toBe(file);
@@ -120,9 +124,10 @@ describe("upload page", () => {
     expect(screen.getByRole("button", { name: "Choose file" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Choose folder" })).toBeNull();
     expect(screen.queryByLabelText("Scan folder")).toBeNull();
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    expect(whatToUpload().map((item) => item.textContent)).toEqual([
       "One PNG or JPEG image, up to 20 MB.",
       "Files are encrypted on arrival.",
+      NOTHING_YET,
     ]);
   });
 
@@ -141,7 +146,7 @@ describe("upload page", () => {
   it("cancel stops the upload, keeps the choice and can send again", async () => {
     const { uploads } = setup();
     await choose([png]);
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     click("Cancel upload");
     expect(uploads[0]!.options.signal?.aborted).toBe(true);
@@ -149,23 +154,23 @@ describe("upload page", () => {
     // A late answer from the cancelled upload changes nothing.
     await act(async () => uploads[0]!.resolve({ status: 202, data: { scan_id: "s1", status: "queued" } }));
     expect(push).not.toHaveBeenCalled();
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(2));
   });
 
   it("shows the API's refusal and keeps the choice", async () => {
     const { uploads } = setup();
     await choose([png]);
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.reject(new ApiError(429, "Too many uploads.", { retryAfter: 120 })));
     expect(screen.getByRole("alert").textContent).toBe("Too many uploads. Try again in 2 minutes.");
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(2));
     const down = "The service is temporarily unavailable. Try again in a minute."; // says the wait itself
     await act(async () => uploads[1]!.reject(new ApiError(503, down, { retryAfter: 60 })));
     expect(screen.getByRole("alert").textContent).toBe(down);
-    expect(screen.getByRole("button", { name: "Upload scan" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Analyse scan" })).toBeDefined();
   });
 
   it("refuses a wrong file before sending anything", async () => {
@@ -178,7 +183,7 @@ describe("upload page", () => {
   it("asks before a link leaves a running upload; staying keeps it going", async () => {
     const { uploads } = setup();
     await choose([png]);
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     fireEvent.click(screen.getByRole("link", { name: "History" }));
     expect(screen.getByRole("dialog", { name: "Leave and stop the upload?" })).toBeDefined();
@@ -194,10 +199,58 @@ describe("upload page", () => {
   it("stops the upload when the page goes away", async () => {
     const { uploads, view } = setup();
     await choose([png]);
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     view.unmount();
     expect(uploads[0]!.options.signal?.aborted).toBe(true);
+  });
+});
+
+describe("the steps and the pinned bar (D228)", () => {
+  const step = () => within(screen.getByRole("list", { name: "Steps of a new analysis" })).getAllByRole("listitem").find((item) => item.getAttribute("aria-current") === "step")?.textContent;
+  const analyse = () => screen.getByRole<HTMLButtonElement>("button", { name: "Analyse scan" });
+
+  it("nothing is sent before Analyse scan; the bar shows the file, and Change file starts over", async () => {
+    const { uploads, zips, api } = setup();
+    expect(step()).toContain("Upload");
+    expect(analyse().disabled).toBe(true);
+    expect(screen.getByTestId("chosen").textContent).toBe("No file chosen yet");
+
+    await choose([png]);
+    fireEvent.change(screen.getByLabelText("Patient name"), { target: { value: "Test Patient" } });
+    expect(step()).toContain("Patient details");
+    expect(screen.getByTestId("chosen").textContent).toContain("picture.png");
+    expect(analyse().disabled).toBe(false);
+    expect([uploads, zips]).toEqual([[], []]);
+    expect(api.calls.every(({ call }) => call === "GET /auth/me")).toBe(true);
+
+    click("Change file");
+    expect(analyse().disabled).toBe(true);
+    expect(screen.getByTestId("chosen").textContent).toBe("No file chosen yet");
+    await choose([png]);
+    click("Analyse scan");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(step()).toContain("Analyse");
+  });
+
+  it("asks for the report of this scan to follow by itself (D229)", async () => {
+    sessionStorage.clear();
+    const { uploads } = setup();
+    await choose([png]);
+    click("Analyse scan");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(isReportWanted(STUDY)).toBe(false);
+    await act(async () => uploads[0]!.resolve(accepted("queued")));
+    expect(isReportWanted(STUDY)).toBe(true);
+    expect(isReportWanted("another")).toBe(false);
+  });
+
+  it("a wrong patient field gets the focus, because the button may be far from it", async () => {
+    setup();
+    await choose([png]);
+    fireEvent.change(screen.getByLabelText("Age in years"), { target: { value: "200" } });
+    click("Analyse scan");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Age in years")));
   });
 });
 
@@ -216,15 +269,16 @@ describe("3D study upload", () => {
   it("states what to upload, and no limitations; the T2 is required (D193)", async () => {
     setup();
     studyMode();
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    expect(whatToUpload().map((item) => item.textContent)).toEqual([
       "Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).",
       "You can drop one case folder: the T1C and T2 files are found by name.",
       "Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The others are deleted.",
       "DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).",
       "Files are encrypted on arrival, and patient details are removed from them before analysis.",
+      NOTHING_YET,
     ]);
     expect(screen.queryByRole("checkbox")).toBeNull();
-    const upload = () => screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled");
+    const upload = () => screen.getByRole("button", { name: "Analyse scan" }).hasAttribute("disabled");
     await chooseFor("T1C", [nifti("t1c.nii")]);
     expect(upload()).toBe(true);
     await chooseFor("T2", [nifti("t2.nii")]);
@@ -234,13 +288,13 @@ describe("3D study upload", () => {
   it("zips the T1C series, starts the study, adds the T2 to it, then opens its page", async () => {
     const { uploads, zips } = setup();
     studyMode();
-    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Analyse scan" }).hasAttribute("disabled")).toBe(true);
     await chooseFor("T1C", [slice("a"), slice("b")]);
     await chooseFor("T2", [nifti("t2.nii")]);
     expect(screen.getByText("DICOM series")).toBeDefined();
     expect(screen.getByText("t2.nii")).toBeDefined();
 
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(zips).toHaveLength(1));
     expect(screen.getByText("Step 1 of 2: preparing the T1C files on this computer")).toBeDefined();
     act(() => zips[0]!.options.onProgress(400));
@@ -276,7 +330,7 @@ describe("3D study upload", () => {
     expect(await t1cBox().findByText("a-t1c.nii")).toBeDefined();
     expect(box("T2").getByText("a-t2w.nii")).toBeDefined();
     expect(uploads).toHaveLength(0);
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     expect((uploads[0]!.file as File).name).toBe("a-t1c.nii");
   });
@@ -288,7 +342,7 @@ describe("3D study upload", () => {
     const whole = await screen.findByRole("region", { name: "Whole examination" });
     expect(within(whole).getByText(/^4 files, /)).toBeDefined();
     expect(screen.queryByRole("region", { name: "T2" })).toBeNull();
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(zips).toHaveLength(1));
     expect(screen.getByText("Preparing the files on this computer")).toBeDefined();
     const zip = new Blob(["zip"]);
@@ -306,10 +360,10 @@ describe("3D study upload", () => {
     studyMode();
     chooseCase([slice("SE1/a"), slice("SE1/b")]);
     await screen.findByRole("region", { name: "Whole examination" });
-    click("Choose something else");
+    click("Change file");
     expect(screen.queryByRole("region", { name: "Whole examination" })).toBeNull();
     expect(box("T2").getByRole("button", { name: "Choose files" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Analyse scan" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("a case folder without a T2 says so, and leaves nothing of another case", async () => {
@@ -322,9 +376,9 @@ describe("3D study upload", () => {
     );
     expect(t1cBox().getByText("a-t1c.nii")).toBeDefined();
     expect(screen.queryByText("old-t2.nii")).toBeNull();
-    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Analyse scan" }).hasAttribute("disabled")).toBe(true);
     await chooseFor("T2", [nifti("mine.nii")]);
-    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Analyse scan" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("a folder whose names do not say it gives a list to pick from", async () => {
@@ -333,7 +387,7 @@ describe("3D study upload", () => {
     fireEvent.change(screen.getByLabelText("T1C folder"), { target: { files: [nifti("one.nii"), nifti("two.nii")] } });
     expect(await screen.findByText("No file name here says T1C. Pick the T1C file.")).toBeDefined();
     fireEvent.click(within(screen.getByRole("list", { name: "Files to pick the T1C from" })).getByRole("button", { name: /two\.nii/ }));
-    expect(await screen.findByRole("button", { name: "Choose another T1C" })).toBeDefined();
+    expect(await screen.findByRole("button", { name: "Change file: T1C" })).toBeDefined();
     expect(t1cBox().getByText("two.nii")).toBeDefined();
   });
 
@@ -377,7 +431,7 @@ describe("3D study upload", () => {
     studyMode();
     await chooseFor("T1C", [nifti("t1c.nii")]);
     await chooseFor("T2", [nifti("t2.nii")]);
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
     await waitFor(() => expect(uploads).toHaveLength(2));
@@ -395,14 +449,14 @@ describe("3D study upload", () => {
     studyMode();
     await chooseFor("T1C", [nifti("t1c.nii")]);
     await chooseFor("T2", [nifti("t2.nii")]);
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
     await waitFor(() => expect(uploads).toHaveLength(2));
     const gone = "This 3D study is not waiting for files any more. Start a new 3D study.";
     await act(async () => uploads[1]!.reject(new ApiError(409, gone)));
     expect(screen.getByRole("alert").textContent).toBe(gone);
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(3));
     expect(uploads[2]!.path).toBe("/scans/studies");
   });
@@ -412,13 +466,13 @@ describe("3D study upload", () => {
     studyMode();
     await chooseFor("T1C", [nifti("t1c.nii")]);
     await chooseFor("T2", [nifti("t2.nii")]);
-    click("Upload study");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.resolve(accepted("awaiting_files")));
     await waitFor(() => expect(uploads).toHaveLength(2));
     await act(async () => uploads[1]!.reject(new ApiError(0, "The connection was lost.")));
 
-    click("Choose another T1C");
+    click("Change file: T1C");
     await waitFor(() => expect(api.sent(`DELETE /scans/${STUDY}`)).toHaveLength(1));
     expect(screen.queryByText(/The T1C has arrived/)).toBeNull();
   });
@@ -441,7 +495,7 @@ describe("patient details (D207)", () => {
       expect(box(label).required).toBe(false);
     }
     await choose([png]);
-    click("Upload scan");
+    click("Analyse scan");
     await finishUpload(uploads);
     expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
     expect(api.calls.some(({ call }) => call.includes("patient-details"))).toBe(false);
@@ -459,7 +513,7 @@ describe("patient details (D207)", () => {
     await choose([png]);
     type("Patient name", " Test  Patient 001 ");
     type("Age in years", "45");
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
     expect(uploads[0]!.file).toBe(png); // nothing beside the file itself
     expect(api.sent(SAVE)).toHaveLength(0);
@@ -484,13 +538,13 @@ describe("patient details (D207)", () => {
     const { uploads } = setup();
     await choose([png]);
     type("Age in years", "200");
-    click("Upload scan");
+    click("Analyse scan");
     expect(screen.getByText("Enter whole years from 0 to 130.")).toBeDefined();
     expect(box("Age in years").getAttribute("aria-invalid")).toBe("true");
     expect(uploads).toHaveLength(0);
     type("Age in years", "20");
     expect(screen.queryByText("Enter whole years from 0 to 130.")).toBeNull();
-    click("Upload scan");
+    click("Analyse scan");
     await waitFor(() => expect(uploads).toHaveLength(1));
   });
 
@@ -504,14 +558,14 @@ describe("patient details (D207)", () => {
     });
     await choose([png]);
     type("Patient name", "Test \u2603");
-    click("Upload scan");
+    click("Analyse scan");
     await finishUpload(uploads);
     expect(screen.getByRole("alert").textContent).toBe(
       "The scan was uploaded, but the patient details were not saved. Use other letters.",
     );
     expect(box("Patient name").getAttribute("aria-invalid")).toBe("true");
     expect(push).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Upload scan" })).toBeNull(); // never a second upload
+    expect(screen.queryByRole("button", { name: "Analyse scan" })).toBeNull(); // never a second upload
     refused = false;
     type("Patient name", "Test");
     click("Try again");
@@ -528,7 +582,7 @@ describe("patient details (D207)", () => {
     });
     await choose([png]);
     type("Patient ID", "TEST-1");
-    click("Upload scan");
+    click("Analyse scan");
     await finishUpload(uploads);
     click("Continue without");
     expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
@@ -558,7 +612,7 @@ describe("patient details (D207)", () => {
     await chooseFor("T1C", ofPatient());
     await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 001"));
     type("Patient ID", "TYPED-7");
-    click("Choose another T1C");
+    click("Change file: T1C");
     expect(box("Patient name").value).toBe("");
     expect(box("Exam date").value).toBe("");
     expect(box("Patient ID").value).toBe("TYPED-7");
@@ -576,7 +630,7 @@ describe("patient details (D207)", () => {
     await chooseFor("T1C", ofPatient());
     await chooseFor("T2", ofPatient());
     await waitFor(() => expect(box("Patient name").value).toBe("Test Patient 001"));
-    click("Choose another T2");
+    click("Change file: T2");
     expect(box("Patient name").value).toBe("Test Patient 001");
     fireEvent.click(screen.getByRole("radio", { name: "2D image" }));
     expect(box("Patient name").value).toBe("");

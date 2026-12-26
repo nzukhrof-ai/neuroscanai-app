@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, CircleUser } from "lucide-react";
 import { useState } from "react";
 
 import { SignOutEverywhereDialog } from "@/components/session/sign-out-everywhere-dialog";
@@ -62,8 +62,10 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="md" className="max-w-[min(18rem,100%)] px-2 font-normal" aria-label="Account menu">
-            <span className="truncate text-13">{user.email}</span>
+          <Button variant="ghost" size="md" className="max-w-72 px-2 font-normal" aria-label="Account menu">
+            {/* The address has no room beside the title on a phone; the open menu shows it. */}
+            <CircleUser className="text-muted" aria-hidden="true" />
+            <span className="hidden truncate text-13 lg:inline">{user.email}</span>
             <ChevronDown className="text-muted" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
@@ -94,7 +96,7 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
       <SignOutEverywhereDialog open={confirmAll} onOpenChange={setConfirmAll} />
 
       {problem ? (
-        <div className="fixed top-14 right-4 z-40 w-80 shadow-float">
+        <div className="fixed top-16 right-4 z-40 w-80 shadow-float">
           <Alert tone="error">
             <AlertDescription className="text-text">Could not sign out. {problem}</AlertDescription>
           </Alert>

@@ -46,7 +46,7 @@ interface LogEntry {
 
 test("upload, benchmarks, export my data and delete my account, behind Caddy", async ({ page, browser }, info) => {
   test.setTimeout(STUDY_TIMEOUT + 240_000);
-  const email = await newSignedInAccount(page);
+  const email = await newSignedInAccount(page, "Clinician");
 
   // A failed sign-in from another browser: in the export without its address (D127).
   const context = await browser.newContext();

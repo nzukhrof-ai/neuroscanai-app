@@ -2849,3 +2849,26 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 - A series that is not MRI, has one image, or has uneven slices is listed with the reason, but cannot be picked.
 - A description that names the patient is hidden completely, not cut: a cut one could leave half a name. A name that is in none of the patient tags of the file cannot be recognised.
 - The T2 stays required (D193). Migration 0015: status `choosing_series`, file kind `series_list`, `stored_files.series_number`.
+
+## New look and easier flow (2026-12-27)
+
+**D228. New look, one clear way through the app** (owner's request and answers, 2026-12-27). Presentation only: no feature, API or security change.
+- Look: navy sidebar, white top bar with title and main action, 10px cards without shadows, tumor types as tags. All colours are tokens (DESIGN.md).
+- The old values missed WCAG AA in four places (faint text, field edges, focus ring on navy, amber on a hovered row). A test now computes the contrast from the tokens.
+- The dashboard greets without a name, because an account has only an email address. The small line chart under "Analyses this month" is gone.
+- Dashboard rows have one "Open" button. The links to the reports stay in History; the dashboard shows the state of a report as text.
+- Research is the last item of the sidebar (researchers and admins), no longer a link under the dashboard. This changes the place given in D219, not who may open it.
+- The side, regions and volume on the result page are titled "Measured from the outline", not "verified": that word belongs to the report check.
+- The outline comes before the tumor type in the steps, because the analysis works in that order.
+- If only the T2 of a study failed to arrive, the button still says "Upload T2 again", because only the T2 is sent.
+
+**D229. The report starts by itself after a new analysis** (owner's decision, 2026-12-27; replaces "a report is asked for by hand" of M6 and D218 for this case).
+- For a scan sent from New analysis, its page asks for the report as soon as the analysis is done, follows it, and then opens the result. "View result now" goes on at once; the report
+  is still written.
+- If the report is refused or fails, the result opens, says why and offers "Write report". The page never asks a second time by itself.
+- The API is the same: the page sends the same request as the button. The server never makes a second report for a scan, so a reload cannot either.
+- Reports wait in the worker's queue, scans before reports. One worker process does one job at a time, so only one report is written at a time. **Run one worker**: two would write two
+  reports at the same time on the same GPU.
+- The page must be open when the analysis ends. If it is not, the report starts when that page is next opened in the same tab, or with "Write report".
+- What the browser keeps for this: the scan's random id in `sessionStorage` of that tab, removed when the report is done. Nothing about the scan or the patient.
+- An analysis opened from History that was never sent from this tab gets no report by itself.

@@ -29,7 +29,7 @@ test("an upload opens its own page, which waits and then shows the result", asyn
   api.scan.status = "queued";
   await page.goto("/analyses/new");
   await page.getByLabel("Scan file").setInputFiles({ name: "scan.png", mimeType: "image/png", buffer: api.scanImage! });
-  await page.getByRole("button", { name: "Upload scan" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
 
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
   await expect(page.getByRole("heading", { level: 1, name: "Analysis in progress" })).toBeVisible();
@@ -37,7 +37,10 @@ test("an upload opens its own page, which waits and then shows the result", asyn
   api.scan.status = "processing";
   await expect(page.getByRole("main").getByText("Analysing the scan").last()).toBeVisible();
   api.scan.status = "done";
+  await expect(page.getByText(/^Analysis finished\. (The report is waiting its turn|Writing the report)$/)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Analysis result" })).toBeVisible();
+  expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(1); // asked for by itself, once (D229)
+  await expect(page.getByRole("link", { name: "Open report" })).toBeVisible();
 
   const result = page.getByRole("region", { name: "Result" });
   await expect(result.getByText("Glioma")).toBeVisible();
