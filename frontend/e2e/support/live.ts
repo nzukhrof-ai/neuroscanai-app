@@ -54,12 +54,12 @@ export async function signIn(page: Page, email: string, password: string) {
 }
 
 /** Signs up, confirms from the email and signs in. Returns the address. */
-export async function newSignedInAccount(page: Page): Promise<string> {
+export async function newSignedInAccount(page: Page, role: "Clinician" | "Researcher" = "Researcher"): Promise<string> {
   const email = `e2e-${Date.now()}@example.com`;
   await openReady(page, "/sign-up");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("radio", { name: /Researcher/ }).check();
+  await page.getByRole("radio", { name: role }).check();
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
