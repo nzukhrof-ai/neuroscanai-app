@@ -21,6 +21,8 @@ queues the scan. `start_without_t2` queues it with the T1C alone, when the user 
 (D181): never by itself, so a T2 that got lost on the way is not mistaken for one. Only formats
 that can hold a 3D volume are taken (a DICOM series as a zip, NIfTI). A 2D analysis (`receive`)
 takes PNG and JPEG only (D192).
+A whole examination (`start_examination`, D227) is one zip of DICOM files that holds both:
+the worker lists its series and the user picks the T1C and the T2 (app/services/series.py).
 Each file is checked like any upload; that they belong together is checked in the worker.
 """
 
@@ -62,13 +64,19 @@ MAX_ACTIVE_SCANS_PER_USER = 2  # SECURITY.md section 10: concurrent jobs per use
 UPLOADS_PER_USER = Limit("upload-user", 20, 60 * 60)
 UPLOADS_PER_IP = Limit("upload-ip", 60, 60 * 60)
 
-ACTIVE = (ScanStatus.AWAITING_FILES, ScanStatus.QUEUED, ScanStatus.PROCESSING)
+ACTIVE = (
+    ScanStatus.AWAITING_FILES,
+    ScanStatus.CHOOSING_SERIES,
+    ScanStatus.QUEUED,
+    ScanStatus.PROCESSING,
+)
 
 # A 2D analysis. No DICOM or NIfTI, not even one slice: not tested with the 2D models (D192).
 IMAGE_FORMATS = frozenset({UploadFormat.PNG, UploadFormat.JPEG})
 _NIFTI_FORMATS = frozenset({UploadFormat.NIFTI, UploadFormat.NIFTI_GZ})
 # A 3D study: the T1C starts it, the T2 completes it (D177). A single DICOM file is one slice.
 STUDY_FORMATS = frozenset({UploadFormat.DICOM_ZIP, UploadFormat.NIFTI, UploadFormat.NIFTI_GZ})
+EXAMINATION_FORMATS = frozenset({UploadFormat.DICOM_ZIP})  # both in one upload (D227)
 FIRST_SEQUENCE = MriSequence.T1C
 LATER_SEQUENCES = (MriSequence.T2,)
 
@@ -83,6 +91,7 @@ class Refusal(StrEnum):
     DICOM_AS_2D = "dicom_as_2d"  # one file or a zip, sent as a 2D image (D192)
     NIFTI_AS_2D = "nifti_as_2d"
     NOT_A_STUDY_FORMAT = "not_a_study_format"  # a 3D study file that cannot hold a volume
+    NOT_AN_EXAMINATION = "not_an_examination"  # a whole examination that is not a zip (D227)
     NOT_WAITING = "not_waiting"  # the study is not waiting for files (queued, finished, ...)
     SEQUENCE_PRESENT = "sequence_present"  # this sequence of the study has arrived already
     NOT_A_STUDY_SEQUENCE = "not_a_study_sequence"  # not one the study takes after the T1C
@@ -196,7 +205,7 @@ def receive(
             register=register,
         ),
     )
-    _enqueue(redis, accepted.scan_id)
+    enqueue(redis, accepted.scan_id)
     return accepted
 
 
@@ -238,6 +247,50 @@ def start_study(
             register=register,
         ),
     )
+
+
+def start_examination(
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    *,
+    user: User,
+    chunks: Iterator[bytes],
+    declared_bytes: int | None,
+) -> Accepted:
+    """A 3D study from one zip that holds a whole examination. Queued at once: the worker lists its
+    series, and then the user chooses."""
+
+    def register(scan_id: uuid.UUID, upload_format: UploadFormat, size: int) -> None:
+        _check_active(db, user)
+        db.add(
+            Scan(
+                id=scan_id,
+                owner_id=user.id,
+                upload_format=upload_format,
+                upload_bytes=size,
+                status=ScanStatus.QUEUED,
+                study_3d=True,
+            )
+        )
+        db.flush()
+
+    accepted = _guarded(
+        db,
+        lambda: _receive(
+            db,
+            store,
+            user=user,
+            chunks=chunks,
+            declared_bytes=declared_bytes,
+            scan_id=uuid.uuid4(),
+            sequence=None,
+            allowed=EXAMINATION_FORMATS,
+            register=register,
+        ),
+    )
+    enqueue(redis, accepted.scan_id)
+    return accepted
 
 
 def check_sequence_wanted(
@@ -305,7 +358,7 @@ def add_sequence(
             register=register,
         ),
     )
-    _enqueue(redis, accepted.scan_id)
+    enqueue(redis, accepted.scan_id)
     return accepted
 
 
@@ -334,7 +387,7 @@ def start_without_t2(
         details={"scan_id": str(scan_id)},
     )
     db.commit()
-    _enqueue(redis, scan_id)
+    enqueue(redis, scan_id)
     return scan_id
 
 
@@ -346,7 +399,7 @@ def _guarded(db: Session, work: Callable[[], Accepted]) -> Accepted:
         raise
 
 
-def _enqueue(redis: RedisContext, scan_id: uuid.UUID) -> None:
+def enqueue(redis: RedisContext, scan_id: uuid.UUID) -> None:
     try:
         job_queue.enqueue_scan(redis, scan_id)
     except RedisUnavailableError:
@@ -364,9 +417,11 @@ def _check_active(db: Session, user: User) -> None:
         raise UploadRefusedError(Refusal.TOO_MANY_ACTIVE)
 
 
-def _wrong_format(upload_format: UploadFormat | None, *, for_study: bool) -> Refusal:
-    if for_study:
+def _wrong_format(upload_format: UploadFormat | None, allowed: frozenset[UploadFormat]) -> Refusal:
+    if allowed is STUDY_FORMATS:
         return Refusal.NOT_A_STUDY_FORMAT
+    if allowed is EXAMINATION_FORMATS:
+        return Refusal.NOT_AN_EXAMINATION
     if upload_format is None:
         return Refusal.UNSUPPORTED_TYPE
     return Refusal.NIFTI_AS_2D if upload_format in _NIFTI_FORMATS else Refusal.DICOM_AS_2D
@@ -389,7 +444,7 @@ def _receive(
         raise UploadRefusedError(Refusal.EMPTY)
     upload_format = detect_format(head.data[:SNIFF_BYTES])
     if upload_format is None or upload_format not in allowed:
-        raise UploadRefusedError(_wrong_format(upload_format, for_study=sequence is not None))
+        raise UploadRefusedError(_wrong_format(upload_format, allowed))
     max_bytes, too_large = limit_for(upload_format)
     if declared_bytes is not None and declared_bytes > max_bytes:
         raise UploadRefusedError(too_large)

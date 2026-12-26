@@ -9,6 +9,7 @@ import type {
   ScanListItem,
   ScanReport,
   SentenceEdit,
+  SeriesList,
   StudyInfo,
 } from "../../lib/api/scans";
 import { headMesh } from "./synthetic-mesh";
@@ -232,6 +233,10 @@ export class FakeApi {
   scanMask: Buffer | null = null;
   /** The T2 of a 3D study. */
   scanT2: Buffer | null = null;
+  /** The series of an upload that holds several (useSeries); chosen ones are in `seriesChosen`. */
+  series: SeriesList | null = null;
+  seriesPreview: Buffer | null = null;
+  seriesChosen: unknown = null;
   /** GET /scans: the user's history, newest first. */
   history: ScanListItem[] = [];
   /** GET /scans/{id}/report; null: none was asked for. */
@@ -260,6 +265,35 @@ export class FakeApi {
 
   useMesh(size: HeadSize, outline: "brain" | "head"): this {
     this.scanMesh = headMesh(size, outline);
+    return this;
+  }
+
+  /** The upload holds a whole examination: the page asks which series to use (D227). */
+  useSeries(preview: Buffer): this {
+    const one = (number: number, description: string | null, images: number, problem: string | null = null) => ({
+      number,
+      description,
+      modality: "MR",
+      images,
+      date: "2026-12-20",
+      roles: problem ? [] : (["t1c", "t2"] as ("t1c" | "t2")[]),
+      problem,
+      has_preview: problem === null,
+    });
+    this.series = {
+      choose: ["t1c", "t2"],
+      series: [
+        one(1, "Localizer", 3, "Slices are missing, duplicated or unevenly spaced"),
+        one(2, "AX T1 PRE", 24),
+        one(3, "AX T1 POST GAD", 24),
+        one(4, "AX T2 FSE", 24),
+        one(5, "SAG T2 FSE", 30),
+        one(6, null, 24),
+      ],
+      expires_at: "2026-12-15T10:45:00Z",
+    };
+    this.seriesPreview = preview;
+    this.scan.status = "choosing_series";
     return this;
   }
 
@@ -573,6 +607,20 @@ export class FakeApi {
 
     if (call.includes(" /auth/admin/")) return this.session() ?? this.admin(call, request);
 
+    if (call === "POST /scans/studies/examination") {
+      const refused = this.session();
+      if (refused) return refused;
+      return json(202, { scan_id: SCAN_ID, status: "queued" });
+    }
+    if (new RegExp(`^GET /scans/${SCAN_ID}/series/[0-9]+/preview$`).test(call)) {
+      return (
+        this.session() ??
+        (this.seriesPreview
+          ? { status: 200, file: this.seriesPreview }
+          : json(404, { detail: "There is no picture for this series." }))
+      );
+    }
+
     // A 3D study (D177): the T1C starts it, the T2 completes it.
     if (call === "POST /scans/studies" || /^PUT \/scans\/[0-9a-f-]{36}\/sequences\/t2$/.test(call)) {
       const refused = this.session();
@@ -593,7 +641,7 @@ export class FakeApi {
           this.session() ??
           json(200, {
             analysed_since: this.history.filter((scan) => scan.status === "done").length,
-            active: this.history.filter((scan) => ["awaiting_files", "queued", "processing"].includes(scan.status))
+            active: this.history.filter((scan) => ["awaiting_files", "choosing_series", "queued", "processing"].includes(scan.status))
               .length,
             uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
           })
@@ -633,6 +681,28 @@ export class FakeApi {
         const nothingYet: object = { input_type: null, facts: null, uncertain: null, analyzer: null, finished_at: null };
         const scan = { ...this.scan, report: this.report?.status ?? null };
         return this.session() ?? json(200, running ? { ...scan, ...nothingYet } : { ...scan, progress: null, step: null });
+      }
+
+      case `GET /scans/${SCAN_ID}/series`: {
+        const none = { detail: "This study is not waiting for a choice of series." };
+        return this.session() ?? (this.series ? json(200, this.series) : json(409, none));
+      }
+
+      case `POST /scans/${SCAN_ID}/series`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["t1c", "t2"]);
+        if ("status" in body) return body as Reply;
+        // Series 5 is sagittal: another grid than the others.
+        if ((body.t1c === 5) !== (body.t2 === 5)) {
+          return json(409, {
+            detail: "These two series are on different grids. Choose a T1C and T2 from the same examination.",
+          });
+        }
+        this.seriesChosen = body;
+        this.series = null;
+        this.scan.status = "done";
+        return json(202, { scan_id: SCAN_ID, status: "queued" });
       }
 
       case `GET /scans/${SCAN_ID}/image`:

@@ -10,6 +10,7 @@ import io
 import stat
 import zipfile
 import zlib
+from collections.abc import Iterator
 
 from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
@@ -38,8 +39,13 @@ def _is_dicom(data: bytes) -> bool:
 
 
 def dicom_files_from_zip(data: bytes) -> list[bytes]:
-    """The DICOM files in a zip. Other files (README, DICOMDIR without images, __MACOSX) are
-    skipped by the caller; an archive inside the archive is refused."""
+    return [content for _, content in each_dicom_file(data)]
+
+
+def each_dicom_file(data: bytes) -> Iterator[tuple[bool, bytes]]:
+    """The DICOM files in a zip, one at a time, each with whether it was packed (compressed). Other
+    files (README, DICOMDIR without images, __MACOSX) are skipped; an archive inside the archive is
+    refused."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError) as exc:
@@ -52,7 +58,6 @@ def dicom_files_from_zip(data: bytes) -> list[bytes]:
         if sum(e.file_size for e in entries) > limits.MAX_UNPACKED_BYTES:
             raise ParseError(ErrorCode.ARCHIVE_TOO_LARGE)
 
-        files: list[bytes] = []
         unpacked = 0
         for entry in entries:
             if _unsafe_name(entry.filename) or _is_link(entry):
@@ -68,8 +73,7 @@ def dicom_files_from_zip(data: bytes) -> list[bytes]:
             if content.startswith(_NESTED_ARCHIVE_MAGIC):
                 raise ParseError(ErrorCode.ARCHIVE_UNSAFE)
             if _is_dicom(content):
-                files.append(content)
-        return files
+                yield entry.compress_type != zipfile.ZIP_STORED, content
 
 
 def _read_entry(archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, budget: int) -> bytes:

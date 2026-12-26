@@ -296,6 +296,11 @@ counts as one of the user's 2 active scans. Audited as `scan.uploaded` with `"se
 The upload page can fill both files from one case folder by their names (D194). That happens in the browser: the API gets
 two separate files, never a folder or a file name, and does not check that the T1C is really a T1C.
 
+### `POST /scans/studies/examination` (D227)
+A 3D study from one upload with a whole examination: a zip of its DICOM files, as the raw body; anything else is 415. 202
+`{"scan_id": "<uuid>", "status": "queued"}` with `Location`. Limits as for the T1C. The worker lists the series, and the study then waits for
+the choice below. Without a usable T1C and T2 (at least two usable series) it is `rejected` with `no_usable_series`.
+
 ### `PUT /scans/{id}/sequences/t2`
 The T2 of one of your own waiting studies, as the raw body. 202 `{"scan_id": "<uuid>", "status": "queued"}`;
 the study is queued. Each file has its own format (a DICOM zip T1C and a NIfTI T2 is allowed). Does not need a
@@ -321,9 +326,37 @@ itself. The result carries `study.t2_warning`. The upload page does not offer th
 A T2 whose voxels all have one value is taken like any other file; the study is analysed as if it had none, with the
 same warning.
 
+### `GET /scans/{id}/series` (D227)
+When an upload of a study holds several series, the study does not go on by itself: its status becomes `choosing_series`. This holds for a whole
+examination and for a zip sent as the T1C or as the T2. 200, for the owner only:
+```json
+{"choose": ["t1c", "t2"],
+ "series": [{"number": 3, "description": "AX T1 POST", "modality": "MR", "images": 24, "date": "2026-12-20",
+             "roles": ["t1c", "t2"], "problem": null, "has_preview": true}],
+ "expires_at": "..."}
+```
+`choose` says which files are still open: one that held a single series is settled. `description` is null when there is none, or when it holds the
+patient's name, an ID, the birth date or the accession number. `roles` is empty when the series cannot be chosen, and `problem` says why. At `expires_at`, 45 minutes
+after the first upload, the upload is deleted (`failed`, `series_not_chosen`). 409 when the study is not waiting for a choice. At most 50 series
+per upload (`too_many_series`).
+
+### `GET /scans/{id}/series/{number}/preview`
+The middle slice as a PNG of at most 160 pixels a side, made from the pixels only. 404 without one: a series that cannot be chosen, or an image
+type that often has text burned in.
+
+### `POST /scans/{id}/series`
+Body: `{"t1c": 3, "t2": 4}`, with exactly the files that `choose` names. 202 `{"scan_id": "<uuid>", "status": "queued"}`. All other series, their keys and the
+list are deleted in the same transaction. Audited as `scan.series_chosen` with counts only (`found`, `kept`, `deleted`). A refused choice deletes nothing:
+
+| Status | When |
+|---|---|
+| 400 | A file missing or not asked for, or a series that is not offered for it |
+| 404 | `Scan not found.` |
+| 409 | `These two series are on different grids. Choose a T1C and T2 from the same examination.`; the same for different patients or examinations; the same series twice; not waiting for a choice |
+
 ### `GET /scans`
 Your own scans, newest first. Not audited, like status checks. Query, all optional:
-`status` (`active` = waiting for files, waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
+`status` (`active` = waiting for files or for a choice of series, waiting or being analysed, `done`, `failed`, `rejected`), `result` (a tumor label),
 `uncertain=true`, `limit` (1 to 100, default 25), `after` (the `next` of the page before).
 
 ```json
@@ -366,7 +399,7 @@ medically. No page of the app asks for it since D218. `files` and `gate` are fil
 200:
 ```json
 {
-  "id": "<uuid>", "status": "awaiting_files | queued | processing | done | failed | rejected",
+  "id": "<uuid>", "status": "awaiting_files | choosing_series | queued | processing | done | failed | rejected",
   "upload_format": "dicom | dicom_zip | nifti | nifti_gz | png | jpeg  (a study: its T1C's)",
   "input_type": "3d_volume | 2d_image | null",
   "study": {"sequences": ["t1c", "t2"], "waiting_for": ["t2"], "wait_minutes": 30,

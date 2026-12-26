@@ -2837,3 +2837,15 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
   structure is not noticed, as in an uncompressed file. Broken files get "The compressed images of this series could not be read. ..."
 - Found on the way: pydicom unpacks a "deflated" DICOM file without a limit. Such a file now has the limits of a zip.
 - Tests compare each kind with its uncompressed twin: lossless exactly, lossy within 3% of the value range. GDCM reads the same made-up files with the same result.
+
+**D227. The user picks the series when an upload holds several** (owner's request, 2026-12-26; replaces "one series at a time").
+- After the upload the page of the scan lists the series: description, modality, number of images, date and a small middle slice. The user picks the T1C, the T2 or both. The
+  study then goes on with these only, by the same way as before.
+- One upload can hold the whole examination (a case folder whose folder names do not say T1C and T2, or one zip). The two boxes stay. A file with one series is never asked about.
+- The sandboxed child reads the headers first, then writes each usable series to its own zip. Reading a 440 MB made-up examination took 9 seconds and at most 1.3 GB of its 3 GB.
+- The choice deletes the other series at once. Without a choice everything is deleted 45 minutes after the upload, so that a late choice still has time in the queue before the hour is over.
+- A pair that cannot be analysed together (other grid, patient or examination, or the same series twice) is refused before anything is deleted, so another can be picked. The worker
+  checks the chosen files again.
+- A series that is not MRI, has one image, or has uneven slices is listed with the reason, but cannot be picked.
+- A description that names the patient is hidden completely, not cut: a cut one could leave half a name. A name that is in none of the patient tags of the file cannot be recognised.
+- The T2 stays required (D193). Migration 0015: status `choosing_series`, file kind `series_list`, `stored_files.series_number`.

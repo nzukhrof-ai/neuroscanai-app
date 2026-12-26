@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## M0 — repository setup (done, on main)
 
@@ -1282,6 +1282,18 @@ Built on branch `m7-finish`, no pull request yet. Decisions D218 to D222.
 Before using it: `uv run alembic upgrade head` (0014), then restart the API, the worker and the frontend.
 Next: M8 (security testing, performance, documentation).
 
+## Owner's changes: approval, DICOM, series (2026-12-26)
+
+Built on branch `fixes-approval-dicom-series`, no pull request yet. Decisions D223 to D227.
+
+1. [x] **Patient rows** always in the report header, "Not provided" in grey; approval needs the name and the ID, checked on the server.
+2. [x] **`alembic heads` and `alembic history`** work again.
+3. [x] **Compressed DICOM**: JPEG, JPEG lossless, JPEG-LS and JPEG 2000.
+4. [x] **Series picker** for an upload with several series; the others are deleted with the choice.
+
+Tested with made-up files only. Before the open house, try one real compressed series and one hospital CD, on this computer and never in the repository.
+Before using it: `uv sync`, `uv run alembic upgrade head` (0015), then restart the API, the worker and the frontend.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -1423,9 +1435,6 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
   outside the database, so that deleting the newest entries, or rewriting all later ones after a change, is noticed too (D126). Left out of M7 because security is frozen.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
-- **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as
-  hospital CDs often do, let the user choose one. Today such an upload is refused with "The zip
-  holds more than one series. Upload one series at a time."
 - **"Remember this device for 30 days" for two-factor sign-in** (owner's request, 2026-12-19):
   - After a correct authenticator or recovery code, an unticked checkbox lets the user trust this browser for 30 days:
     a signed, httpOnly, Secure, SameSite=Strict cookie; only a hash of it is stored server-side.

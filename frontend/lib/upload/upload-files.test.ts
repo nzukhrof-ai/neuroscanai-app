@@ -7,6 +7,7 @@ import { detectFormat, formatBytes, MAX_2D_BYTES, MAX_3D_BYTES, MB } from "./for
 import {
   DICOM_AS_2D,
   inspectCase,
+  inspectExamination,
   inspectFiles as inspectBox,
   inspectImage,
   MAX_CHOSEN_FILES,
@@ -214,6 +215,42 @@ describe("sequenceOf", () => {
     "%s is neither",
     (name) => expect(sequenceOf(name)).toBeNull(),
   );
+});
+
+describe("inspectExamination: a whole examination, or the two files in it (D227)", () => {
+  const dicom = (...names: string[]) => names.map((name) => at(`cd/${name}`, dicomBytes()));
+  const zipBytes = () => new Uint8Array([0x50, 0x4b, 3, 4, ...new Uint8Array(400)]);
+
+  it("sends DICOM files whose folders do not say what they are together", async () => {
+    const files = [...dicom("SE1/1", "SE1/2", "SE2/1", "SE2/2"), at("cd/readme.txt", text)];
+    const found = await inspectExamination(files);
+    expect(found).toMatchObject({ whole: { kind: "series", bytes: 1600, skipped: 1 } });
+  });
+
+  it.each([
+    ["only one is named", ["T1C/1", "T1C/2", "SE2/1", "SE2/2"]],
+    ["two are named the same", ["T1C ax/1", "T1C ax/2", "T1C sag/1", "T1C sag/2", "T2/1", "T2/2"]],
+  ])("also when %s", async (_, names) => {
+    expect(await inspectExamination(dicom(...names))).toHaveProperty("whole.files.length", names.length);
+  });
+
+  it("takes one zip as it is", async () => {
+    const zip = at("exam.zip", zipBytes());
+    expect(await inspectExamination([zip])).toMatchObject({ whole: { kind: "file", format: "dicom_zip" } });
+  });
+
+  it("fills the two boxes when the names say it, and for NIfTI files", async () => {
+    expect(await inspectExamination(dicom("T1C/1", "T1C/2", "T2/1", "T2/2"))).toMatchObject({
+      t1c: { selection: { folder: "T1C" } },
+      t2: { selection: { folder: "T2" } },
+    });
+    expect(await inspectExamination([at("c/x_t1c.nii.gz")])).toHaveProperty("t2.problem");
+  });
+
+  it("keeps the limit of 2,000 files", async () => {
+    const many = dicom(...Array.from({ length: 2001 }, (_, n) => `SE1/${n}`));
+    await expect(inspectExamination(many)).rejects.toThrow("There are 2,001 DICOM files. The limit is 2,000.");
+  });
 });
 
 describe("inspectCase: both files of a case folder", () => {

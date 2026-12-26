@@ -70,6 +70,8 @@ Key screens
 
 Copy
 - Plain clinical language. Short. No marketing tone.
+- Choosing series (D227): one row per series with its middle slice (80 px), description, modality, images and date. A "T1C" and a "T2" button per row; the chosen
+  one is blue. A series that cannot be used has no buttons and says why. Below: what is chosen, then "Continue with these series". The page says that the others are deleted.
 - Errors say what happened and what to do ("File is larger than 500 MB. Upload a smaller series.").
 - Empty states: one line of text and one action button, no illustration.
 

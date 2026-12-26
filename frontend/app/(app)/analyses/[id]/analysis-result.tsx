@@ -27,6 +27,7 @@ import { readMesh } from "@/lib/viewer/mesh";
 import { readSecondVolume, type GreyVolume } from "@/lib/viewer/volume-3d";
 
 import { FactsPanel } from "./facts-panel";
+import { SeriesPicker } from "./series-picker";
 
 const SLOW_AFTER_MS = 2 * 60 * 1000;
 /** A 3D study normally takes minutes, so it is called slow later. */
@@ -416,6 +417,7 @@ function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
 
 const ANNOUNCED: Record<Scan["status"], string> = {
   awaiting_files: "Waiting for the T2 file",
+  choosing_series: "Choose the series to analyse",
   queued: "Waiting to be analysed",
   processing: "Analysing the scan",
   done: "Analysis finished",
@@ -455,6 +457,12 @@ export function AnalysisResult({ id }: { id: string }) {
         </Alert>
         <Button onClick={retry}>Try again</Button>
       </PageMessage>
+    );
+  } else if (state.value.status === "choosing_series") {
+    content = (
+      <SeriesPicker client={client} id={id} onChosen={retry}>
+        <DeleteButton client={client} scan={state.value} />
+      </SeriesPicker>
     );
   } else if (isRunning(state.value)) {
     content = <Waiting scan={state.value} problem={state.problem} />;

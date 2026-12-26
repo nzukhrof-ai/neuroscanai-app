@@ -18,6 +18,7 @@ class ErrorCode(StrEnum):
     ANALYSIS_FAILED = "analysis_failed"  # the analyzer failed or broke the facts card contract
     MODEL_UNAVAILABLE = "model_unavailable"  # a real model file is missing, changed or broken
     STUDY_INCOMPLETE = "study_incomplete"  # the T2 of a 3D study did not arrive in time (D177)
+    SERIES_NOT_CHOSEN = "series_not_chosen"  # no choice from the list in time (D227)
     # rejected
     NOT_MRI = "not_mri"
     NOT_BRAIN_MRI = "not_brain_mri"  # the analyzer's safety gate
@@ -36,6 +37,8 @@ class ErrorCode(StrEnum):
     ARCHIVE_TOO_LARGE = "archive_too_large"
     # 3D studies (D177)
     NEEDS_T2 = "needs_t2"  # a single upload that is a 3D volume: 3D analysis needs T1C + T2
+    NO_USABLE_SERIES = "no_usable_series"  # none for the T1C, or none for the T2 (D227)
+    TOO_MANY_SERIES = "too_many_series"
     STUDY_NOT_3D = "study_not_3d"  # a file of a 3D study is a 2D image
     STUDY_MISMATCH = "study_mismatch"  # the files record different patients or studies
     STUDY_SAME_IMAGE = "study_same_image"  # the same series or image was given twice
@@ -57,6 +60,7 @@ _FAILURES = frozenset(
         ErrorCode.ANALYSIS_FAILED,
         ErrorCode.MODEL_UNAVAILABLE,
         ErrorCode.STUDY_INCOMPLETE,
+        ErrorCode.SERIES_NOT_CHOSEN,
     }
 )
 

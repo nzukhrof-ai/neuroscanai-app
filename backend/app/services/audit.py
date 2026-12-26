@@ -65,6 +65,8 @@ class AuditEvent(StrEnum):
     # M3: uploads and analyses. Status checks (polling) are not audited (owner's answer).
     SCAN_UPLOADED = "scan.uploaded"
     STUDY_WITHOUT_T2 = "scan.study_without_t2"  # D181: the user started a 3D study without a T2
+    # D227: how many series the upload held, how many were kept and how many deleted; no names.
+    SERIES_CHOSEN = "scan.series_chosen"
     SCAN_FINISHED = "scan.finished"  # done, failed or rejected, with a fixed error code
     SCAN_FILE_VIEWED = "scan.file_viewed"  # M5: the cleaned image or the mask was sent
     # The 3D view's model (D217): built with the result or by `build-meshes`; why not, as a code.

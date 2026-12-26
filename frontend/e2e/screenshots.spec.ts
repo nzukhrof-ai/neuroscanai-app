@@ -430,6 +430,21 @@ test("approval refused without patient details", async ({ page }) => {
   await page.screenshot({ path: path.join(OUT, "report-approval-refused-light.png") });
 });
 
+// An upload with several series: the user picks the T1C and the T2 (D227). Made-up data.
+test("series picker", async ({ page }) => {
+  const errors = watchErrors(page);
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn().useSeries(greyPng(headPixels(160), 160, 160));
+  await api.install(page.context());
+  await page.goto(`/analyses/${SCAN_ID}`);
+  await settle(page);
+  await page.getByRole("button", { name: "Use AX T1 POST GAD as T1C" }).click();
+  await page.getByRole("button", { name: "Use AX T2 FSE as T2" }).click();
+  await expect(page.getByRole("img", { name: /^Middle slice/ })).toHaveCount(5);
+  await page.screenshot({ path: path.join(OUT, "series-picker-light.png"), fullPage: true, animations: "disabled" });
+  expect(errors).toEqual([]);
+});
+
 // The Report trail with the evidence slice, and an approved report (D211, D213). Made-up data.
 test("report trail and approved report", async ({ page }) => {
   const errors = watchErrors(page);

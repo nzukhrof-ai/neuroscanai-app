@@ -58,6 +58,33 @@ export interface StudyInfo {
   t2_warning: string | null;
 }
 
+export type StudySequence = "t1c" | "t2";
+
+/** One series of an upload that holds several (D227). */
+export interface SeriesItem {
+  number: number;
+  /** Null when there is none, or when it could name the patient. */
+  description: string | null;
+  modality: string | null;
+  images: number;
+  /** YYYY-MM-DD */
+  date: string | null;
+  /** What it can be chosen as; empty when it cannot be chosen. */
+  roles: StudySequence[];
+  /** Why it cannot be chosen, ready to show. */
+  problem: string | null;
+  has_preview: boolean;
+}
+
+/** GET /scans/{id}/series, while the status is "choosing_series". */
+export interface SeriesList {
+  /** One series is needed for each. */
+  choose: StudySequence[];
+  series: SeriesItem[];
+  /** Without a choice the upload is deleted then. */
+  expires_at: string;
+}
+
 /** "cannot_determine": a tumor is suspected in a 2D image but could not be outlined (D186). */
 export type TumorLabel =
   "glioma" | "meningioma" | "pituitary" | "no_tumor" | "cannot_determine";
@@ -92,7 +119,13 @@ export interface ChecksDisagree {
 export interface Scan {
   id: string;
   status:
-    "awaiting_files" | "queued" | "processing" | "done" | "failed" | "rejected";
+    | "awaiting_files"
+    | "choosing_series"
+    | "queued"
+    | "processing"
+    | "done"
+    | "failed"
+    | "rejected";
   upload_format: "dicom" | "dicom_zip" | "nifti" | "nifti_gz" | "png" | "jpeg";
   input_type: InputType | null;
   /** Null for a single upload. */
@@ -490,6 +523,34 @@ export function scansApi(client: ApiClient = apiClient()) {
     /** The T1C of a new 3D study; the study then waits for its T2. */
     startStudy: async (file: Blob, options?: PostFileOptions) =>
       (await client.upload<UploadedScan>("/scans/studies", file, options)).data,
+    /** A 3D study from one zip with a whole examination: the T1C and the T2 are chosen after it. */
+    startExamination: async (file: Blob, options?: PostFileOptions) =>
+      (
+        await client.upload<UploadedScan>(
+          "/scans/studies/examination",
+          file,
+          options,
+        )
+      ).data,
+    /** The series to choose from. */
+    series: async (id: string, signal?: AbortSignal) =>
+      (
+        await client.request<SeriesList>("GET", `${scanPath(id)}/series`, {
+          signal,
+        })
+      ).data,
+    /** A small PNG of the middle slice. */
+    seriesPreview: async (id: string, number: number, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/series/${number}/preview`, signal),
+    /** Continues with these series. The server deletes all others at once. */
+    chooseSeries: async (
+      id: string,
+      choice: Partial<Record<StudySequence, number>>,
+    ) => {
+      await client.request<UploadedScan>("POST", `${scanPath(id)}/series`, {
+        body: choice,
+      });
+    },
     /** The T2 of a waiting 3D study; the study is then analysed. */
     addT2: async (id: string, file: Blob, options?: PostFileOptions) =>
       (

@@ -14,6 +14,11 @@ MAX_COMPRESSION_RATIO = 100  # per zip entry, and for a gzip as a whole
 # packs over 200:1 and must be accepted (D181); a 1.3 MB file may unpack to this much anyway.
 GZIP_ANY_RATIO_BYTES = 128 * MB
 
+# An upload with several series: the user chooses from a list (D227).
+MAX_SERIES = 50
+MAX_PREVIEW_BYTES = 256 * 1024
+PREVIEW_SIDE = 160
+
 # 2D images (PNG, JPEG): checked from the header before any pixel is decoded.
 MAX_IMAGE_SIDE = 8192
 MAX_IMAGE_PIXELS = 40_000_000

@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/errors";
 import { scansApi } from "@/lib/api/scans";
 
 import type { Sequence } from "./case-files";
-import { inspectCase, inspectFiles, inspectOne, type Found, type Selection } from "./selection";
+import { inspectExamination, inspectFiles, inspectOne, type Found, type Selection } from "./selection";
 import { problemText } from "./use-upload";
 import { zipInBackground, type Zipper } from "./zip-in-background";
 
@@ -15,6 +15,7 @@ import { zipInBackground, type Zipper } from "./zip-in-background";
 // its own or both found in one case folder (D194), then sent one after the other. The T1C starts the study on the server, the T2 completes
 // it. If the T2 fails after the T1C has arrived, the study waits on the server, and sending again
 // sends only the T2. Both are required here (D193).
+// A whole examination (D227) is one upload; its T1C and T2 are chosen on the page of the scan.
 // Everything after a choice runs under one AbortController, as in use-upload.
 
 export type { Sequence };
@@ -23,11 +24,14 @@ export interface Slot extends Found {
   checking: boolean;
 }
 
+/** The file being sent: one of the two, or both in a whole examination. */
+export type Part = Sequence | "whole";
+
 export type StudyRun =
   | { step: "idle"; problem: string | null; cancelled: boolean }
-  | { step: "preparing" | "sending"; which: Sequence; done: number; total: number }
+  | { step: "preparing" | "sending"; which: Part; done: number; total: number }
   /** Every byte of this file is sent; waiting for the server's answer. */
-  | { step: "finishing"; which: Sequence }
+  | { step: "finishing"; which: Part }
   | { step: "done"; scanId: string };
 
 const EMPTY: Slot = { selection: null, choice: null, problem: null, checking: false };
@@ -41,6 +45,8 @@ function studyGone(error: unknown): boolean {
 export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackground) {
   const scans = useMemo(() => scansApi(client), [client]);
   const [slots, setSlots] = useState<Record<Sequence, Slot>>({ t1c: EMPTY, t2: EMPTY });
+  /** Set instead of the two slots. */
+  const [whole, setWhole] = useState<Selection | null>(null);
   const [run, setRun] = useState<StudyRun>({ step: "idle", problem: null, cancelled: false });
   /** The study on the server whose T1C has arrived; only its T2 is still to send. */
   const [waitingId, setWaitingId] = useState<string | null>(null);
@@ -104,10 +110,16 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
       const signal = restart();
       setRun({ step: "idle", problem: null, cancelled: false });
       abandon();
+      setWhole(null);
       setSlots({ t1c: CHECKING, t2: CHECKING });
       try {
-        const found = await inspectCase(await files, signal);
+        const found = await inspectExamination(await files, signal);
         if (signal.aborted) return;
+        if ("whole" in found) {
+          setSlots({ t1c: EMPTY, t2: EMPTY });
+          setWhole(found.whole);
+          return;
+        }
         setSlots({ t1c: { ...found.t1c, checking: false }, t2: { ...found.t2, checking: false } });
       } catch (error) {
         if (signal.aborted) return;
@@ -121,13 +133,13 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
   const send = useCallback(async () => {
     const t1c = slots.t1c.selection;
     const t2 = slots.t2.selection;
-    if (!t1c || !t2) return;
+    if (!whole && (!t1c || !t2)) return;
     const signal = restart();
     const show = (next: StudyRun) => {
       if (!signal.aborted) setRun(next);
     };
 
-    async function body(which: Sequence, selection: Selection): Promise<Blob> {
+    async function body(which: Part, selection: Selection): Promise<Blob> {
       if (selection.kind !== "series") return selection.file;
       const total = selection.bytes;
       show({ step: "preparing", which, done: 0, total });
@@ -137,7 +149,7 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
       });
     }
 
-    function progress(which: Sequence) {
+    function progress(which: Part) {
       return {
         signal,
         onProgress: (done: number, total: number) => show({ step: "sending", which, done, total }),
@@ -147,6 +159,15 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
 
     let scanId = waitingId;
     try {
+      if (whole) {
+        const file = await body("whole", whole);
+        signal.throwIfAborted();
+        show({ step: "sending", which: "whole", done: 0, total: file.size });
+        const { scan_id } = await scans.startExamination(file, progress("whole"));
+        show({ step: "done", scanId: scan_id });
+        return;
+      }
+      if (!t1c || !t2) return;
       if (scanId === null) {
         const first = await body("t1c", t1c);
         signal.throwIfAborted();
@@ -164,7 +185,7 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
       if (scanId !== null && studyGone(error)) setWaitingId(null); // sending again starts anew
       setRun({ step: "idle", problem: problemText(error), cancelled: false });
     }
-  }, [restart, scans, slots, waitingId, zipper]);
+  }, [restart, scans, slots, waitingId, whole, zipper]);
 
   /** Stops the upload and keeps both choices. A study whose T1C has arrived keeps waiting. */
   const cancel = useCallback(() => {
@@ -182,5 +203,11 @@ export function useStudyUpload(client: ApiClient, zipper: Zipper = zipInBackgrou
     [abandon, restart],
   );
 
-  return { slots, run, waitingId, choose, pick, chooseCase, send, cancel, clear };
+  const clearWhole = useCallback(() => {
+    restart();
+    setWhole(null);
+    setRun({ step: "idle", problem: null, cancelled: false });
+  }, [restart]);
+
+  return { slots, whole, run, waitingId, choose, pick, chooseCase, send, cancel, clear, clearWhole };
 }

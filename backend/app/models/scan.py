@@ -40,6 +40,8 @@ def _enum(cls: type[StrEnum], name: str) -> Enum:
 class ScanStatus(StrEnum):
     # A 3D study: the first file (T1C) is in quarantine, the T2 has not arrived yet (D177).
     AWAITING_FILES = "awaiting_files"
+    # A 3D study whose upload holds several series: the user picks the T1C, the T2 or both (D227).
+    CHOOSING_SERIES = "choosing_series"
     QUEUED = "queued"  # received, encrypted in quarantine, waiting for the worker
     PROCESSING = "processing"  # the worker is cleaning and analysing it
     DONE = "done"  # cleaned copy stored, facts card ready

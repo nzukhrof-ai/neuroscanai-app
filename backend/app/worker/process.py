@@ -10,6 +10,9 @@
    worker's 3D inference process analyses (D178): segmentation, classifier, side and regions. The
    page follows the steps (`scans.progress_step`: checking_files, segmenting, classifying,
    measuring).
+   Before that, an upload of a study that is a zip is looked through for its series (D227). With
+   several, the scan stops here and waits for the user's choice (status choosing_series); the choice
+   queues it again.
 3. Build the facts card from the analyzer's finding (app/inference/contract.py: the uncertain
    threshold, 2D, missing orientation, "no tumor" and "not a brain MRI" rules). A finding that
    breaks the contract fails the scan before anything is stored.
@@ -26,6 +29,7 @@ longer "processing" (for example the sweep gave up on it meanwhile).
 """
 
 import logging
+import secrets
 import time
 import uuid
 from collections.abc import Callable
@@ -59,6 +63,7 @@ from app.models import (
 )
 from app.services.audit import AuditEvent, DetailValue, record_event
 from app.services.mesh import store_mesh
+from app.services.series import OfferedSeries, SeriesList, SettledFile, is_preview
 from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MAX_3D_BYTES, limit_for
 from app.worker import limits
@@ -73,7 +78,7 @@ from app.worker.inference_client import (
 )
 from app.worker.parsing.clean import ImageFormat, image_format_for
 from app.worker.parsing.volume import nifti_gz
-from app.worker.protocol import ChildReport, ProtocolError, decode, pack_inputs
+from app.worker.protocol import ChildReport, ProtocolError, SeriesInfo, decode, pack_inputs
 from app.worker.sandbox import Outcome, SandboxResult, run_sandboxed
 
 logger = logging.getLogger(__name__)
@@ -105,6 +110,16 @@ def quarantine_of(db: Session, scan_id: uuid.UUID) -> StoredFile | None:
     return files[0] if len(files) == 1 else None
 
 
+def raw_files(db: Session, scan_id: uuid.UUID) -> list[StoredFile]:
+    """Everything that goes when a scan is finished: the uploads, and the list of their series."""
+    raw = (FileKind.QUARANTINE, FileKind.SERIES_LIST)
+    return list(
+        db.scalars(
+            select(StoredFile).where(StoredFile.scan_id == scan_id, StoredFile.kind.in_(raw))
+        )
+    )
+
+
 def finish(
     db: Session,
     store: FileStore,
@@ -114,8 +129,8 @@ def finish(
     technical: dict[str, DetailValue] | None = None,
 ) -> None:
     """Final state for a scan: delete its quarantine files and keys, record, commit."""
-    for quarantine in quarantine_files(db, scan.id):
-        store.delete(db, quarantine)
+    for raw in raw_files(db, scan.id):
+        store.delete(db, raw)
     scan.status = status
     scan.error_code = error.value if error else None
     scan.progress_step = None
@@ -291,6 +306,13 @@ def process_scan(
     scan = db.get(Scan, scan_id)
     if scan is None:
         return
+    if scan.study_3d:
+        waiting = _look_for_series(db, store, scan, sandbox)
+        if isinstance(waiting, ErrorCode):
+            _fail_if_processing(db, store, scan_id, waiting)
+            return
+        if waiting:
+            return
     inputs = _child_inputs(db, store, scan)
     if isinstance(inputs, ErrorCode):
         _fail_if_processing(db, store, scan_id, inputs)
@@ -518,6 +540,138 @@ def _refuse_2d(
     details = _with_times(result.details, before, Stopwatch())
     technical = _technical(result.model_name, details)
     _fail(db, store, scan, result.refusal or ErrorCode.ANALYSIS_FAILED, technical)
+
+
+def _series_in(
+    store: FileStore, stored: StoredFile, sandbox: Sandbox, key: str
+) -> tuple[tuple[SeriesInfo, ...], dict[str, bytes]] | ErrorCode:
+    """What the sandboxed child found in one upload."""
+    content = _read(store, stored, MAX_3D_BYTES)
+    if content is None or stored.upload_format is None:
+        return ErrorCode.WORKER_FAILED
+    result = sandbox(
+        CHILD_MODULE,
+        ["series", stored.upload_format.value, key],
+        content,
+        timeout_seconds=limits.TIMEOUT_3D_SECONDS,
+        memory_bytes=limits.MEMORY_LIMIT_BYTES,
+    )
+    if result.outcome is Outcome.TIMEOUT:
+        return ErrorCode.TIMEOUT
+    if result.outcome is Outcome.CRASHED:
+        return ErrorCode.WORKER_FAILED
+    try:
+        report, files = decode(result.stdout)
+    except ProtocolError:
+        return ErrorCode.WORKER_FAILED
+    if not report.ok:
+        return report.error_code or ErrorCode.UNREADABLE
+    series = report.series or ()
+    usable = {s.number for s in series if s.problem is None}
+    wanted = {f"series_{n}" for n in usable} if len(series) > 1 else set()
+    pictures = {name for name in files if name.startswith("preview_")}
+    if (
+        not series
+        or [s.number for s in series] != list(range(1, len(series) + 1))
+        or files.keys() - pictures != wanted
+        or not pictures <= {f"preview_{n}" for n in usable}
+        or not all(is_preview(files[name]) for name in pictures)
+    ):
+        return ErrorCode.WORKER_FAILED
+    return series, files
+
+
+def _look_for_series(
+    db: Session, store: FileStore, scan: Scan, sandbox: Sandbox
+) -> bool | ErrorCode:
+    """True when the user must choose: the scan then waits, with one raw file per usable series.
+    False when each upload is one series, as after the choice."""
+    scan_id = scan.id
+    key = secrets.token_hex(32)  # one for the study: its files are compared (SeriesInfo)
+    files = quarantine_files(db, scan_id)
+    whole = len(files) == 1 and files[0].sequence is None
+    if not whole and any(f.sequence is None for f in files):
+        return ErrorCode.WORKER_FAILED
+    found: dict[StoredFile, tuple[tuple[SeriesInfo, ...], dict[str, bytes]]] = {}
+    for stored in files:
+        if stored.upload_format is not UploadFormat.DICOM_ZIP:
+            continue
+        answer = _series_in(store, stored, sandbox, key)
+        if not _still_processing(db, scan_id):  # deleted meanwhile, for example
+            return True
+        _set_step(db, scan_id, CHECKING_FILES)
+        if isinstance(answer, ErrorCode):
+            return answer
+        found[stored] = answer
+    several = [f for f, (series, _) in found.items() if len(series) > 1]
+    if not several:
+        return ErrorCode.NO_USABLE_SERIES if whole else False
+
+    offered: list[OfferedSeries] = []
+    contents: dict[int, bytes] = {}
+    settled: SettledFile | None = None
+    for stored in files:
+        if stored not in several:
+            answer = found.get(stored) or _series_in(store, stored, sandbox, key)
+            if isinstance(answer, ErrorCode):
+                return answer
+            settled = SettledFile(series=answer[0][0])
+            continue
+        roles = STUDY_SEQUENCES if stored.sequence is None else (stored.sequence,)
+        series, parts = found[stored]
+        if sum(s.problem is None for s in series) < len(roles):
+            return ErrorCode.NO_USABLE_SERIES
+        for info in series:
+            number = len(offered) + 1
+            if info.problem is None:
+                contents[number] = parts[f"series_{info.number}"]
+            offered.append(
+                OfferedSeries(
+                    info=info.model_copy(update={"number": number}),
+                    roles=roles,
+                    preview=parts.get(f"preview_{info.number}"),
+                )
+            )
+    return _offer(db, store, scan_id, several, contents, SeriesList(offered, settled))
+
+
+def _offer(
+    db: Session,
+    store: FileStore,
+    scan_id: uuid.UUID,
+    uploads: list[StoredFile],
+    contents: dict[int, bytes],
+    listed: SeriesList,
+) -> bool:
+    """Swaps the uploads with several series for one raw file per series and the list."""
+    scan = _locked_if_processing(db, scan_id)
+    if scan is None:
+        db.rollback()
+        logger.info("scan %s is no longer processing; its series are dropped", scan_id)
+        return True
+    for number, content in contents.items():
+        with store.create(
+            db,
+            owner_id=scan.owner_id,
+            scan_id=scan.id,
+            kind=FileKind.QUARANTINE,
+            upload_format=UploadFormat.DICOM_ZIP,
+            series_number=number,
+        ) as writer:
+            writer.write(content)
+    with store.create(
+        db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.SERIES_LIST
+    ) as writer:
+        writer.write(listed.to_json())
+    replaced = [stored.id for stored in uploads]
+    for stored in uploads:
+        db.delete(stored)
+    scan.status = ScanStatus.CHOOSING_SERIES
+    scan.progress_step = None
+    db.commit()
+    store.remove_from_disk(replaced)
+    logger.info("scan %s holds %d series; waiting for a choice", scan_id, len(listed.series))
+    return True
 
 
 def _child_inputs(db: Session, store: FileStore, scan: Scan) -> tuple[list[str], bytes] | ErrorCode:

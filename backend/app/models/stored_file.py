@@ -33,6 +33,8 @@ class FileKind(StrEnum):
     MASK = "mask"  # the segmentation mask (NIfTI)
     REPORT = "report"  # the report with its sentence checks (JSON, app/reports/contract.py)
     MESH = "mesh"  # the surfaces of the 3D view (app/services/mesh.py)
+    # What the user chooses a series from (JSON, app/services/series.py); deleted with the choice.
+    SERIES_LIST = "series_list"
 
 
 class MriSequence(StrEnum):
@@ -93,6 +95,9 @@ class StoredFile(Base):
             values_callable=lambda formats: [f.value for f in formats],
         )
     )
+    # While the user chooses (D227): which series of the list this raw file is. Null after it, and
+    # for every other file.
+    series_number: Mapped[int | None]
     wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
     plaintext_bytes: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
@@ -101,11 +106,28 @@ class StoredFile(Base):
         CheckConstraint("plaintext_bytes >= 0", name="plaintext_bytes_non_negative"),
         CheckConstraint(
             "(kind <> 'image' OR sequence IS NOT NULL) "
-            "AND (kind NOT IN ('mask', 'report', 'mesh') OR sequence IS NULL)",
+            "AND (kind NOT IN ('mask', 'report', 'mesh', 'series_list') OR sequence IS NULL)",
             name="sequence_matches_kind",
         ),
         CheckConstraint(
             "kind = 'quarantine' OR upload_format IS NULL", name="upload_format_only_in_quarantine"
+        ),
+        CheckConstraint(
+            "series_number IS NULL OR (kind = 'quarantine' AND sequence IS NULL)",
+            name="series_number_only_before_the_choice",
+        ),
+        Index(
+            "uq_stored_files_scan_series",
+            "scan_id",
+            "series_number",
+            unique=True,
+            postgresql_where=text("series_number IS NOT NULL"),
+        ),
+        Index(
+            "uq_stored_files_scan_series_list",
+            "scan_id",
+            unique=True,
+            postgresql_where=text("kind = 'series_list'"),
         ),
         Index(
             "uq_stored_files_scan_image_sequence",

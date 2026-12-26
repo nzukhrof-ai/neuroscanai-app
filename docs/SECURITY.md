@@ -61,6 +61,12 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
   memory limits. The size written inside the compressed data is read first and must match the DICOM header, which was checked against the
   size limits, so a small file cannot unpack to a huge image. A "deflated" DICOM file has the unpacked size and ratio limits of a zip.
   De-identification and the burned-in text warning are the same as for uncompressed files. The warning reads the DICOM tags, not the pixels.
+- An upload with several series (D227): the user picks the T1C and the T2 from a list, and all other series are deleted with their keys in the
+  same transaction. Without a choice everything is deleted 45 minutes after the upload. Until then each usable series is an encrypted raw file in quarantine;
+  the others are not kept. The list (encrypted too) holds the description, modality, number of images and date of each series, and a small
+  picture of the middle slice made from the pixels only. A description that holds the patient's name, an ID, the birth date or the accession
+  number is left out. Patient, study and series identifiers are only compared, as hashes with a random key that is used once and not stored.
+  All limits above stay, and an upload may hold at most 50 series. The audit log has counts only.
 - EXIF and metadata stripped from PNG/JPEG.
 
 ## 9. Encryption

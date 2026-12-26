@@ -42,7 +42,7 @@ function withSkipped(steps: TrailStep[], facts: FactsCard | null): TrailStep[] {
 }
 
 export function trailSteps(scan: Scan, report: Pick<ScanReport, "status" | "step"> | null): TrailStep[] {
-  if (scan.status === "awaiting_files" || scan.status === "queued") return upTo(0, "waiting");
+  if (["awaiting_files", "choosing_series", "queued"].includes(scan.status)) return upTo(0, "waiting");
   if (scan.status === "processing") return upTo(scan.step ? PLACE[scan.step] : 0, "running");
   if (scan.status === "rejected") {
     return upTo(0, "stopped").map((step, i) => (i === 0 ? step : { ...step, state: "skipped" }));

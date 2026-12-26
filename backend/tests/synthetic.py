@@ -69,6 +69,9 @@ def dicom_slice(
     study_uid: str = STUDY_UID,
     frame_uid: str | None = FRAME_UID,
     value_offset: int = 0,
+    description: str | None = None,
+    series_date: str | None = None,
+    origin: tuple[float, float] = (-10.0, -20.0),
 ) -> bytes:
     """One DICOM file. Pixel values are 100 + 10 * index (+ value_offset), with 999 at row 0,
     column 0."""
@@ -95,6 +98,11 @@ def dicom_slice(
     ds.AccessionNumber = "ACC-98765"
     ds.StudyDescription = "BRAIN TUMOUR STUDY"
     ds.ImageType = list(image_type)
+    if description is not None:
+        ds.SpecificCharacterSet = "ISO_IR 192"
+        ds.SeriesDescription = description
+    if series_date is not None:
+        ds.SeriesDate = series_date
     if burned_in is not None:
         ds.BurnedInAnnotation = burned_in
     block = ds.private_block(0x0011, "SYNTHPRIV", create=True)
@@ -102,7 +110,7 @@ def dicom_slice(
 
     if geometry:
         ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
-        ds.ImagePositionPatient = [-10.0, -20.0, float(index * 2.0 if z is None else z)]
+        ds.ImagePositionPatient = [*origin, float(index * 2.0 if z is None else z)]
         ds.PixelSpacing = [0.9, 1.1]
         ds.SliceThickness = 2.0
     ds.Rows, ds.Columns = rows, columns
