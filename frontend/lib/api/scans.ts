@@ -214,6 +214,8 @@ export interface ReportReview {
   changed: number;
   /** May open the trail, edit and approve: the owner of the scan with the clinician role. */
   can_review: boolean;
+  /** The patient's name or ID is missing: the server refuses an approval (D224). */
+  needs_patient_details: boolean;
   /** Sent back with an edit or an approval, so nobody changes a report they are not looking at. */
   version: string;
   suggested_name: string | null;
@@ -312,7 +314,8 @@ export interface ReportTrail {
 
 /** The report as the page and the PDF show it, in this order (D205). */
 export interface ReportSections {
-  header: { label: string; value: string }[];
+  /** `missing`: nothing was entered; the value then says so, in grey (D224). */
+  header: { label: string; value: string; missing: boolean }[];
   examination: string;
   technique: string[];
   indication: string;

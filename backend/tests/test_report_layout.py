@@ -22,6 +22,7 @@ from app.reports.layout import (
 )
 from app.reports.llm_writer import NO_TUMOR_IMPRESSION
 from app.reports.mock import DISAGREE_IMPRESSION, SPECIALIST
+from app.schemas.patient_details import PatientDetails
 from app.schemas.reports import ReportOut
 from app.schemas.scans import DISCLAIMER, NO_T2_LOCATION_NOTICE, ORIENTATION_NOTICE, T2_NOTICE
 from tests.make_report_samples import SCAN_ID, checked, mock_report, opened
@@ -42,12 +43,12 @@ def test_the_sections_are_in_the_order_of_a_radiology_report() -> None:
     out = opened(sound_card(), mock_report(sound_card()), study_t2=T2State.PRESENT)
     text = pdf_text(out)
     order = [
-        "Patient name Not recorded",
-        "Patient ID Not recorded",
-        "Age Not recorded",
-        "Sex Not recorded",
-        "Referring doctor Not recorded",
-        "Exam date Not recorded",
+        "Patient name Not provided",
+        "Patient ID Not provided",
+        "Age Not provided",
+        "Sex Not provided",
+        "Referring doctor Not provided",
+        "Exam date Not provided",
         "Report date",
         "Examination MRI brain, 3D: post-contrast T1 (T1C) and T2",
         "Technique The post-contrast T1 (T1C) and T2 volumes were analysed together.",
@@ -61,6 +62,28 @@ def test_the_sections_are_in_the_order_of_a_radiology_report() -> None:
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert "Comparison" not in text and "Clinical information" not in text
+
+
+def test_the_patient_rows_are_always_there() -> None:
+    """A row without a value says so, marked to be shown in grey (D224)."""
+    rows = {
+        row.label: row for row in document(opened(sound_card(), mock_report(sound_card()))).header
+    }
+    labels = ["Patient name", "Patient ID", "Age", "Sex", "Referring doctor", "Exam date"]
+    assert list(rows) == [*labels, "Report date"]
+    assert all(
+        (rows[label].value, rows[label].missing) == ("Not provided", True) for label in labels
+    )
+    assert rows["Report date"].missing is False
+
+    typed = PatientDetails(name="Not provided", age=0)  # the words typed by hand are a value
+    rows = {
+        row.label: row
+        for row in document(opened(sound_card(), mock_report(sound_card()), patient=typed)).header
+    }
+    assert rows["Patient name"].missing is False
+    assert (rows["Age"].value, rows["Age"].missing) == ("Under 1 year", False)
+    assert rows["Patient ID"].missing is True
 
 
 T1C = "MRI brain, 3D: post-contrast T1 (T1C)"

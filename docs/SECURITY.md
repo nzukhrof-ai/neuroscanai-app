@@ -85,7 +85,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - LLM runs locally (Ollama). No scan data, report or prompt leaves the server. No analytics trackers.
 
 ### Patient details entered by the clinician (D207 to D210)
-- What: patient name, patient ID, age, sex, referring doctor, clinical indication, exam date. All optional. Never a date of birth.
+- What: patient name, patient ID, age, sex, referring doctor, clinical indication, exam date. All optional at upload; name and ID are needed to approve the report. Never a date of birth.
 - Where: only in the table `patient_details`, encrypted (section 9). Not in the scan file, facts card, stored report, logs or file names.
 - Who sees them: only the clinician who uploaded the scan. Admins do not; another user's request answers 404.
 - Where they are shown: in the header and Clinical indication of the report and its PDF, added when it is opened; in the form that changes them;
@@ -99,6 +99,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ### Report edits and approvals (D212, D213)
 - Who: only the owner of the scan, with a verified email and the clinician role. Researchers and admins read a report of their own, nothing more.
 - Edits are only ever added. The AI's own text is never changed, and each edit keeps the old and new sentence, both statuses and the warnings that were shown.
+- The server refuses an approval while the patient's name or ID is missing or cannot be read (D224). It opens the details for this in memory only.
 - The typed name on an approval is not proof of identity; the account behind it is in the audit log.
 - A damaged edit blocks the report instead of showing the AI's sentence as if nobody had changed it.
 - No AI step reads them. Deleted with the scan or the account; in the owner's data export.

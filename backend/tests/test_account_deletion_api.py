@@ -85,6 +85,8 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     }
     edited = client.post(f"{report}/edits", json=edit)
     assert edited.status_code == 200, edited.text
+    patient = {"name": "Test Patient 001", "patient_id": "TEST-0001"}
+    assert client.put(f"/scans/{scan.id}/patient-details", json=patient).status_code == 200
     version = client.get(report).json()["review"]["version"]
     approved = client.post(
         f"{report}/approval", json={"name": "Dr. Example Reviewer", "version": version}

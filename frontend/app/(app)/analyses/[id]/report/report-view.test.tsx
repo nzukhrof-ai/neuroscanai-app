@@ -333,3 +333,44 @@ describe("edit patient details", () => {
     expect((await dialog.findByLabelText<HTMLInputElement>("Patient name")).value).toBe("Test Patient 001");
   });
 });
+
+describe("approval needs to know who the patient is (D224)", () => {
+  const NO_PATIENT = "Add the patient's name and ID before approving.";
+  const APPROVE = `POST /scans/${ID}/report/approval`;
+  const approveDialog = async () => {
+    await theReport();
+    fireEvent.click(screen.getByRole("button", { name: "Approve report" }));
+    return within(await screen.findByRole("dialog", { name: "Approve report" }));
+  };
+
+  it("shows every row of the header, a missing value in grey", async () => {
+    open({ [CALL]: () => withPatient(reportOf(), { ...TEST_DETAILS, age: null, sex: null }) });
+    await theReport();
+    const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling!;
+    for (const label of ["Age", "Sex"]) {
+      expect(value(label).textContent).toBe("Not provided");
+      expect(value(label).className).toContain("text-subtle");
+    }
+    expect(value("Patient name").textContent).toBe("Test Patient 001");
+    expect(value("Patient name").className).not.toContain("text-subtle");
+  });
+
+  it("says what is missing, sends nothing and opens the patient details", async () => {
+    const api = open({ [CALL]: () => reportOf(), [`GET /scans/${ID}/patient-details`]: () => TEST_DETAILS });
+    const dialog = await approveDialog();
+    expect(dialog.getByRole("alert").textContent).toBe(NO_PATIENT);
+    expect(dialog.queryByLabelText("Your name")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Edit patient details" }));
+    expect(await screen.findByRole("dialog", { name: "Edit patient details" })).toBeDefined();
+    expect(api.sent(APPROVE)).toHaveLength(0);
+  });
+
+  it("says the same when only the server knows, because they were removed in another window", async () => {
+    open({ [CALL]: () => withPatient(reportOf(), TEST_DETAILS), [APPROVE]: refuse(409, NO_PATIENT) });
+    const dialog = await approveDialog();
+    fireEvent.change(dialog.getByLabelText("Your name"), { target: { value: "Dr. Example Reviewer" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Approve" }));
+    expect(await dialog.findByText(NO_PATIENT)).toBeDefined();
+    expect(dialog.getByRole("button", { name: "Edit patient details" })).toBeDefined();
+  });
+});

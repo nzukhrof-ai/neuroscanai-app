@@ -38,6 +38,7 @@ export const CSRF = "csrf-e2e";
 
 const LIMITATION_APPROVED = "This report was drafted by AI for decision support.";
 const REPORT_CHANGED = "The report changed in another window. Reload the page.";
+const NO_PATIENT = "Add the patient's name and ID before approving.";
 const SIGN_IN_REQUIRED = "Sign in to continue.";
 const PATIENT_FIELDS = ["name", "patient_id", "age", "sex", "referring_doctor", "indication", "exam_date"];
 const CSRF_FAILED = "Missing or invalid security token. Reload the page and try again.";
@@ -676,6 +677,10 @@ export class FakeApi {
         if (this.refusePatient) return json(this.refusePatient.status, { detail: this.refusePatient.detail });
         const details = body as unknown as PatientDetails;
         this.patient = Object.values(details).some((value) => value !== null) ? details : null;
+        if (this.report?.review?.approved) {
+          this.report.review.approved = false; // printed on the approved report, so it ends the approval (D213)
+          this.report.review.status = NOT_REVIEWED;
+        }
         return json(200, details);
       }
 
@@ -709,6 +714,7 @@ export class FakeApi {
         if ("status" in body) return body as Reply;
         const review = this.report?.review;
         if (!review || body.version !== review.version) return json(409, { detail: REPORT_CHANGED });
+        if (!this.patient?.name || !this.patient.patient_id) return json(409, { detail: NO_PATIENT });
         review.approved = true;
         review.suggested_name = String(body.name);
         review.status = `Reviewed and approved by ${review.suggested_name} on 15 December 2026, 10:20 (UTC)`;

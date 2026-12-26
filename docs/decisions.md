@@ -2815,6 +2815,13 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 **D223. Grad-CAM is not part of the app** (owner's decision, 2026-12-24).
 - It is an analysis for the thesis only. The planned overlay and the shortcut test (M7 review, 2026-12-18) are dropped from the plan.
 
+**D224. Every report says who the patient is before it is approved** (owner's decision, 2026-12-26; extends D207, D210 and D213).
+- The patient rows of the header are always there, on the page and the PDF. A row without a value says "Not provided" in grey. It replaces "Not recorded" in these rows only.
+- The row carries a flag for this, so the same words typed by hand are shown as a value. Damaged details still say "Could not be read".
+- Patient details stay optional at upload. "Approve report" needs the name and the patient ID; age and sex stay optional.
+- The server refuses the approval (409), with the scan locked, so the details cannot be removed at the same moment. Damaged details count as missing.
+- The draft PDF can still be downloaded. A report approved before this rule stays approved.
+
 **D225. Constraint names are built while a migration runs** (2026-12-26).
 - `0006_reports.py` called `op.f()` when the file was imported, so `alembic heads` and `alembic history` stopped with an error. The names are now made inside the
   migration, with the same result. A test lists heads and history, and checks the names of the two constraints after going down and up.

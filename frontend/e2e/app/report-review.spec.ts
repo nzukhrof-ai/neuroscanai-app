@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { NOT_REVIEWED, reportOf, reviewOf, trail2d } from "../support/synthetic-report";
+import { NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The Report trail, editing and approving (D211 to D215), with made-up data against the fake API.
@@ -99,6 +99,7 @@ test("a 2D report says what is shown, step by step", async ({ page, api }) => {
 });
 
 test("edit a sentence, read the warning, save anyway, approve, and edit again", async ({ page, api }) => {
+  api.patient = TEST_DETAILS;
   await page.goto(PAGE);
   await expect(status(page)).toHaveText(NOT_REVIEWED);
   await page.getByRole("button", { name: "Review and edit" }).click();
@@ -164,6 +165,27 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await expect(page.getByRole("region", { name: "Removed sentences" })).toBeHidden();
   await page.getByRole("button", { name: "Approve report" }).click();
   await expect(dialog.getByLabel("Your name")).toHaveValue("Dr. Example Reviewer"); // filled in
+});
+
+test("a report without the patient's name and ID is not approved until they are added (D224)", async ({ page }) => {
+  await page.goto(PAGE);
+  await expect(article(page).getByText("Not provided")).toHaveCount(7); // six rows and the clinical indication
+  await page.getByRole("button", { name: "Approve report" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve report" });
+  await expect(dialog.getByRole("alert")).toHaveText("Add the patient's name and ID before approving.");
+  await expect(dialog.getByLabel("Your name")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Edit patient details" }).click();
+  const form = page.getByRole("dialog", { name: "Edit patient details" });
+  await form.getByLabel("Patient name").fill("Test Patient 001");
+  await form.getByLabel("Patient ID").fill("TEST-0001");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(article(page)).toContainText("TEST-0001");
+  await expect(article(page).getByText("Not provided")).toHaveCount(5); // age and sex stay optional
+
+  await page.getByRole("button", { name: "Approve report" }).click();
+  await dialog.getByLabel("Your name").fill("Dr. Example Reviewer");
+  await dialog.getByRole("button", { name: "Approve" }).click();
+  await expect(status(page)).toHaveText(/^Reviewed and approved by Dr\. Example Reviewer on /);
 });
 
 test("other roles read the report without the trail, editing or approval", async ({ page, api }) => {

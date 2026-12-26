@@ -26,13 +26,38 @@ interface Props {
   contradicted: string | null;
   onClose: () => void;
   onApproved: () => void;
+  /** "Edit patient details", in place of this dialog. */
+  onEditPatient: () => void;
 }
 
-function ApproveForm({ client, id, review, contradicted, onClose, onApproved }: Props) {
+/** The same words as the backend (app/api/report_review.py). */
+const NO_PATIENT = "Add the patient's name and ID before approving.";
+
+/** The server refuses it too; this only saves the clinician from typing a name first. */
+function MissingPatient({ onClose, onEditPatient }: Pick<Props, "onClose" | "onEditPatient">) {
+  return (
+    <div className="grid gap-4">
+      <Alert tone="error">
+        <AlertDescription className="text-text">{NO_PATIENT}</AlertDescription>
+      </Alert>
+      <DialogFooter className="mt-1">
+        <DialogClose asChild>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button onClick={onEditPatient}>Edit patient details</Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
+function ApproveForm({ client, id, review, contradicted, onClose, onApproved, onEditPatient }: Props) {
   const [name, setName] = useState(review.suggested_name ?? "");
   const [nameProblem, setNameProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [noPatient, setNoPatient] = useState(review.needs_patient_details);
 
   async function approve(event: FormEvent) {
     event.preventDefault();
@@ -48,7 +73,8 @@ function ApproveForm({ client, id, review, contradicted, onClose, onApproved }: 
       await scansApi(client).approveReport(id, name, review.version);
     } catch (error) {
       const wrongName = error instanceof ApiError ? error.fieldErrors.name : undefined;
-      if (wrongName) setNameProblem(wrongName);
+      if (error instanceof ApiError && error.message === NO_PATIENT) setNoPatient(true); // removed in another window
+      else if (wrongName) setNameProblem(wrongName);
       else setProblem(`The report was not approved. ${problemText(error)}`);
       setSaving(false);
       return;
@@ -56,6 +82,7 @@ function ApproveForm({ client, id, review, contradicted, onClose, onApproved }: 
     onApproved();
   }
 
+  if (noPatient) return <MissingPatient onClose={onClose} onEditPatient={onEditPatient} />;
   return (
     <form onSubmit={(event) => void approve(event)} noValidate className="grid gap-4">
       {contradicted ? (

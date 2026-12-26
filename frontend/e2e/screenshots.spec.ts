@@ -398,7 +398,7 @@ for (const theme of ["light", "dark"] as const) {
       await chooseTheme(page, theme);
       const api = new FakeApi().signIn();
       api.report = report;
-      if (name === "report") api.patient = TEST_DETAILS; // the others show "Not recorded"
+      if (name === "report") api.patient = TEST_DETAILS; // the others show "Not provided"
       api.reportToCome = report; // a waiting report keeps waiting
       await api.install(page.context());
       await page.goto(`/analyses/${SCAN_ID}/report`);
@@ -416,6 +416,19 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+// Approving without the patient's name and ID (D224).
+test("approval refused without patient details", async ({ page }) => {
+  await chooseTheme(page, "light");
+  const api = new FakeApi().signIn();
+  api.report = reportOf();
+  await api.install(page.context());
+  await page.goto(`/analyses/${SCAN_ID}/report`);
+  await settle(page);
+  await page.getByRole("button", { name: "Approve report" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, "report-approval-refused-light.png") });
+});
 
 // The Report trail with the evidence slice, and an approved report (D211, D213). Made-up data.
 test("report trail and approved report", async ({ page }) => {

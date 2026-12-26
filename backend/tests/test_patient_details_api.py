@@ -284,7 +284,11 @@ def test_damaged_details_do_not_hide_the_report_and_can_be_entered_again(
     damage(db)
     assert client.get(url(scan)).status_code == 500
     document = client.get(f"/scans/{scan.id}/report").json()["document"]
-    assert document["header"][0] == {"label": "Patient name", "value": "Could not be read"}
+    assert document["header"][0] == {
+        "label": "Patient name",
+        "value": "Could not be read",
+        "missing": False,
+    }
     assert document["indication"] == "Could not be read"
     assert client.get("/scans?patient_ids=true").json()["scans"][0]["patient_id"] is None
     save(client, scan)
@@ -337,7 +341,7 @@ def test_the_age_in_words(
     ask_and_write(client, db, store, scan)
     client.put(url(scan), json={"age": age})
     header = client.get(f"/scans/{scan.id}/report").json()["document"]["header"]
-    assert header[2] == {"label": "Age", "value": shown}
+    assert header[2] == {"label": "Age", "value": shown, "missing": False}
 
 
 def test_history_gets_the_patient_id_only_when_it_asks(

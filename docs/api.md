@@ -625,7 +625,7 @@ UTC. The text always says which: `Analysed on 25 December 2026, 14:05 (UTC+05:00
   "test_model": "which parts of the content a test model made (no names), or null when none",
   "test_banner": "Test version — report checking is simulated, or null once the real checker runs",
   "document": {
-    "header": [{"label": "Patient name", "value": "Not recorded"}, ..., {"label": "Report date", "value": "25 December 2026, 14:05 (UTC+05:00)"}],
+    "header": [{"label": "Patient name", "value": "Not provided", "missing": true}, ..., {"label": "Report date", "value": "25 December 2026, 14:05 (UTC+05:00)", "missing": false}],
     "examination": "MRI brain, 3D: post-contrast T1 (T1C) and T2",
     "technique": ["The post-contrast T1 (T1C) and T2 volumes were analysed together.", "The sequences are as labelled at upload."],
     "indication": "Not provided",
@@ -688,7 +688,7 @@ used instead, never with the deliberate mistake (D163, D165). The stored report 
 (`{"section", "index"}`, its place in the stored report; null for a fixed line) and `edited`. `type_line` is set for an uncertain result with calibrated
 percentages: best guess and runner-up, ending with the words of `uncertain` (D215); show it instead of `uncertain`.
 `review` (null until done): `status` ("AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>"), `approved`, `changed` (sentences),
-`can_review`, `version` (send it back with an edit or approval), `suggested_name`, `removed` (`[{"section", "index", "text"}]`).
+`can_review`, `needs_patient_details` (no name or no patient ID: an approval is refused, D224), `version` (send it back with an edit or approval), `suggested_name`, `removed` (`[{"section", "index", "text"}]`).
 
 404 `There is no report for this scan.` when none was asked for; 500 when the stored file is damaged. Reading a finished
 report is in the audit log (`report.viewed`); polling an unfinished one is not.
@@ -717,6 +717,7 @@ through the location and size check first. 200 `{"saved", "warnings"}`: with a w
 ### `POST /scans/{id}/report/approval`
 Body: `{"name", "version"}`. 204. Approves the report as it was shown (D213); again changes nothing. 409 when it changed since. An edit or a change of the
 patient details ends the approval. Audited as `report.approved`; its end as `report.approval_removed` with `because`. 429 over 60 an hour.
+409 `Add the patient's name and ID before approving.` while either is missing or cannot be read (D224).
 
 ### `GET /scans/{id}/report/pdf`
 200 `application/pdf`, as an attachment named `neuroscanai-report-<first 8 characters of the scan id>.pdf`. Made for each
