@@ -10,11 +10,14 @@ institution, private tags and every other UID stay behind, because the output is
 built from the pixels and geometry (volume.nifti_gz). This is stricter than the DICOM PS3.15
 Basic Profile.
 
-Supported: single-frame, uncompressed, greyscale MR images; one file (2D) or one series (3D).
+Supported: single-frame, greyscale MR images; one file (2D) or one series (3D). Uncompressed, or
+JPEG baseline, JPEG lossless, JPEG-LS and JPEG 2000 (dicom_pixels.py, D226): the same rules apply to
+the decoded pixels.
 """
 
 import dataclasses
 import io
+import zlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -25,6 +28,7 @@ from pydicom.errors import InvalidDicomError
 
 from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
+from app.worker.parsing.dicom_pixels import SUPPORTED, check_deflated, decode_pixels
 from app.worker.parsing.volume import FloatArray, SeriesIdentity, Volume, check_shape
 
 # Secondary Capture image storage classes: screenshots and scanned films, often with burned-in text.
@@ -74,18 +78,31 @@ def _burned_in(ds: Dataset) -> bool:
     return any("SCREEN" in str(v).upper() for v in values)
 
 
-def _read_slice(blob: bytes) -> _Slice | None:
-    """One file, or None if it holds no image (for example a DICOMDIR)."""
+def _read_slice(blob: bytes, voxels_left: int) -> _Slice | None:
+    """One file, or None if it holds no image (for example a DICOMDIR). `voxels_left`: what the
+    volume may still grow by, checked before the pixels are decoded."""
     try:
+        check_deflated(blob)
         ds = pydicom.dcmread(io.BytesIO(blob), force=False)
-    except (InvalidDicomError, EOFError, ValueError, TypeError, KeyError, AttributeError) as exc:
+    except ParseError:
+        raise
+    except (
+        InvalidDicomError,
+        EOFError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        zlib.error,
+    ) as exc:
         raise ParseError(ErrorCode.UNREADABLE) from exc
     if "PixelData" not in ds:
         return None
     if str(ds.get("Modality", "")).strip().upper() != "MR":
         raise ParseError(ErrorCode.NOT_MRI)
     transfer_syntax = getattr(getattr(ds, "file_meta", None), "TransferSyntaxUID", None)
-    if transfer_syntax is not None and transfer_syntax.is_compressed:
+    compressed = transfer_syntax is not None and transfer_syntax.is_compressed
+    if compressed and transfer_syntax not in SUPPORTED:
         raise ParseError(ErrorCode.COMPRESSED_DICOM)
     if int(ds.get("NumberOfFrames", 1) or 1) > 1:
         raise ParseError(ErrorCode.MULTIFRAME_DICOM)
@@ -97,9 +114,15 @@ def _read_slice(blob: bytes) -> _Slice | None:
         raise ParseError(ErrorCode.UNREADABLE)
     if max(rows, columns) > limits.MAX_VOLUME_SIDE:
         raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
+    if rows * columns > voxels_left:
+        raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
 
     try:
-        raw = ds.pixel_array
+        raw = (
+            decode_pixels(ds, str(transfer_syntax), rows, columns) if compressed else ds.pixel_array
+        )
+    except (ParseError, MemoryError):
+        raise
     except Exception as exc:  # damaged or truncated pixel data
         raise ParseError(ErrorCode.UNREADABLE) from exc
     if raw.shape != (rows, columns):
@@ -202,14 +225,12 @@ def _series(slices: list[_Slice]) -> Volume:
 
 def volume_from_dicom(files: list[bytes]) -> Volume:
     slices: list[_Slice] = []
-    voxels = 0
+    voxels_left = limits.MAX_VOLUME_VOXELS
     for blob in files:
-        slice_ = _read_slice(blob)
+        slice_ = _read_slice(blob, voxels_left)
         if slice_ is None:
             continue
-        voxels += slice_.pixels.size
-        if voxels > limits.MAX_VOLUME_VOXELS:  # stop early, before decoding every file
-            raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
+        voxels_left -= slice_.pixels.size
         slices.append(slice_)
     if not slices:
         raise ParseError(ErrorCode.NO_IMAGE_DATA)

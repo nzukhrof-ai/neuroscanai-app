@@ -10,6 +10,7 @@ from enum import StrEnum
 class ErrorCode(StrEnum):
     # failed
     UNREADABLE = "unreadable"
+    COMPRESSED_UNREADABLE = "compressed_unreadable"  # damaged compressed DICOM pixels (D226)
     TIMEOUT = "timeout"
     WORKER_FAILED = "worker_failed"
     EXPIRED = "expired"  # waited in quarantine longer than allowed (worker not running)
@@ -25,7 +26,7 @@ class ErrorCode(StrEnum):
     MULTIPLE_SERIES = "multiple_series"
     IRREGULAR_SLICES = "irregular_slices"
     MULTIFRAME_DICOM = "multiframe_dicom"
-    COMPRESSED_DICOM = "compressed_dicom"
+    COMPRESSED_DICOM = "compressed_dicom"  # a kind of compression that is not accepted
     NOT_GRAYSCALE = "not_grayscale"
     UNSUPPORTED_SHAPE = "unsupported_shape"
     IMAGE_TOO_LARGE = "image_too_large"
@@ -48,6 +49,7 @@ class ErrorCode(StrEnum):
 _FAILURES = frozenset(
     {
         ErrorCode.UNREADABLE,
+        ErrorCode.COMPRESSED_UNREADABLE,
         ErrorCode.TIMEOUT,
         ErrorCode.WORKER_FAILED,
         ErrorCode.EXPIRED,

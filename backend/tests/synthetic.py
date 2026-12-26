@@ -11,12 +11,14 @@ import zipfile
 import zlib
 from collections.abc import Sequence
 
+import imagecodecs
 import nibabel as nib
 import numpy as np
 import numpy.typing as npt
 import pydicom
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+from pydicom import uid
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.encaps import encapsulate
 from pydicom.uid import UID, ExplicitVRLittleEndian, JPEGBaseline8Bit, MRImageStorage
@@ -128,6 +130,45 @@ def dicom_slice(
                 ds.NumberOfFrames = frames
             ds.PixelData = np.tile(pixels, (count, 1)).astype(np.uint16).tobytes()
 
+    out = io.BytesIO()
+    pydicom.dcmwrite(out, ds, enforce_file_format=True)
+    return out.getvalue()
+
+
+def encode_pixels(syntax: str, pixels: npt.NDArray[np.generic], bits: int) -> bytes:
+    """One image as the given transfer syntax holds it, by another program part than the one that
+    reads it where there is one (tests/test_compressed_dicom.py checks these with GDCM too)."""
+    if syntax == uid.JPEGBaseline8Bit:
+        out = imagecodecs.jpeg8_encode(pixels.astype(np.uint8), level=98)
+    elif syntax in (uid.JPEGLossless, uid.JPEGLosslessSV1):
+        predictor = 1 if syntax == uid.JPEGLosslessSV1 else 4
+        pixels = pixels.astype(np.uint8 if bits <= 8 else np.uint16)
+        out = imagecodecs.jpeg8_encode(
+            pixels, lossless=True, predictor=predictor, bitspersample=bits
+        )
+    elif syntax in (uid.JPEGLSLossless, uid.JPEGLSNearLossless):
+        out = imagecodecs.jpegls_encode(pixels, level=0 if syntax == uid.JPEGLSLossless else 2)
+    else:
+        lossless = syntax == uid.JPEG2000Lossless
+        out = imagecodecs.jpeg2k_encode(
+            pixels, level=0 if lossless else 80, codecformat="j2k", reversible=lossless
+        )
+    return bytes(out)
+
+
+def compressed_twin(
+    blob: bytes, syntax: str, *, data: bytes | None = None, bits: int = 16
+) -> bytes:
+    """The same DICOM file with its pixels compressed; every tag stays. `data`: put this in place
+    of the compressed image. JPEG baseline holds 8 bits, so the values must fit."""
+    ds = pydicom.dcmread(io.BytesIO(blob))
+    if data is None:
+        data = encode_pixels(syntax, ds.pixel_array, bits)
+    if syntax == uid.JPEGBaseline8Bit:
+        ds.BitsAllocated, ds.BitsStored, ds.HighBit = 8, 8, 7
+    ds.file_meta.TransferSyntaxUID = UID(syntax)
+    ds.PixelData = encapsulate([data])
+    ds["PixelData"].VR = "OB"
     out = io.BytesIO()
     pydicom.dcmwrite(out, ds, enforce_file_format=True)
     return out.getvalue()

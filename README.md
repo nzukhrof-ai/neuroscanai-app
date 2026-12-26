@@ -133,8 +133,8 @@ The trained models analyse these files too, but a drawn head is not an MRI: they
 the result means nothing medically. All your scans are listed under "History". "Report trail" (for clinicians) shows each step
 while an analysis runs, and how the finished report was made. The models and their test results are on the Research page,
 which researchers and admins open from the bottom of the dashboard.
-Accepted: PNG and JPEG for a 2D image; for a 3D study a DICOM series (its files, folder or a zip) or NIfTI. Compressed
-DICOM is not yet.
+Accepted: PNG and JPEG for a 2D image; for a 3D study a DICOM series (its files, folder or a zip) or NIfTI.
+DICOM may be uncompressed or compressed as JPEG (baseline or lossless), JPEG-LS or JPEG 2000.
 
 ## Sign in with Google (optional)
 

@@ -57,6 +57,10 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Parsing happens in the worker with time and memory limits, never in the web process.
 - DICOM de-identification (DICOM PS3.15 Basic Profile) before anything is stored: names, IDs, dates, institution removed.
   Burned-in text warning shown if the image type commonly has it.
+- Compressed DICOM (D226): JPEG baseline, JPEG lossless, JPEG-LS and JPEG 2000 only, decoded in the same sandboxed child with its time and
+  memory limits. The size written inside the compressed data is read first and must match the DICOM header, which was checked against the
+  size limits, so a small file cannot unpack to a huge image. A "deflated" DICOM file has the unpacked size and ratio limits of a zip.
+  De-identification and the burned-in text warning are the same as for uncompressed files. The warning reads the DICOM tags, not the pixels.
 - EXIF and metadata stripped from PNG/JPEG.
 
 ## 9. Encryption

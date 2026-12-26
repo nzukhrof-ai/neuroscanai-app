@@ -1426,12 +1426,6 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
 - **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as
   hospital CDs often do, let the user choose one. Today such an upload is refused with "The zip
   holds more than one series. Upload one series at a time."
-- **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
-  (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
-  compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).
-  Needs decoder packages for pydicom (for example pylibjpeg with its libjpeg and openjpeg plugins),
-  which decode in the sandboxed child like everything else; check them with pip-audit, and add
-  synthetic compressed test files of each kind.
 - **"Remember this device for 30 days" for two-factor sign-in** (owner's request, 2026-12-19):
   - After a correct authenticator or recovery code, an unticked checkbox lets the user trust this browser for 30 days:
     a signed, httpOnly, Secure, SameSite=Strict cookie; only a hash of it is stored server-side.

@@ -61,6 +61,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.UNREADABLE: (
         "The file could not be read. It may be damaged. Export it again and upload."
     ),
+    ErrorCode.COMPRESSED_UNREADABLE: (
+        "The compressed images of this series could not be read. They may be damaged. Export the "
+        "series again, uncompressed if possible."
+    ),
     ErrorCode.TIMEOUT: "Reading the file took too long. Try again, or upload a smaller series.",
     ErrorCode.WORKER_FAILED: "The scan could not be processed. Upload it again.",
     ErrorCode.EXPIRED: "The scan waited too long to be processed and was deleted. Upload it again.",
@@ -94,7 +98,8 @@ ERROR_MESSAGES: dict[str, str] = {
         "Multi-frame DICOM files are not supported yet. Export the series as single-frame files."
     ),
     ErrorCode.COMPRESSED_DICOM: (
-        "Compressed DICOM files are not supported yet. Export the series uncompressed."
+        "This series uses a kind of compression that is not supported. Export it uncompressed, or "
+        "as JPEG, JPEG-LS or JPEG 2000."
     ),
     ErrorCode.NOT_GRAYSCALE: "Colour DICOM images are not supported. Upload a greyscale MRI.",
     ErrorCode.UNSUPPORTED_SHAPE: "Only 2D images and 3D volumes are supported.",

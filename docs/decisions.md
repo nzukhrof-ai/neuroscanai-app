@@ -2825,3 +2825,15 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 **D225. Constraint names are built while a migration runs** (2026-12-26).
 - `0006_reports.py` called `op.f()` when the file was imported, so `alembic heads` and `alembic history` stopped with an error. The names are now made inside the
   migration, with the same result. A test lists heads and history, and checks the names of the two constraints after going down and up.
+
+**D226. Compressed DICOM is accepted** (owner's request, 2026-12-26; replaces that part of D63).
+- Accepted: JPEG baseline, JPEG lossless (both kinds), JPEG-LS (lossless and near-lossless) and JPEG 2000 (lossless and lossy). Everything else, for example RLE or
+  12-bit JPEG extended, is refused with "This series uses a kind of compression that is not supported. Export it uncompressed, or as JPEG, JPEG-LS or JPEG 2000."
+- Decoder: `imagecodecs` 2026.3.6 (BSD-3), approved by the owner instead of pylibjpeg, whose JPEG part is GPL. It was in the lock file already, through nnU-Net, so no
+  package was added. It decodes in the sandboxed child, one slice at a time.
+- A decoder reserves the memory that the compressed data asks for. So its size, bit depth and channels are read first and must match the DICOM header, and the voxel
+  limit is checked before each slice is decoded.
+- libjpeg returns a picture for damaged data without an error. A JPEG must therefore be complete and hold no stray marker. Damage inside the image data that keeps this
+  structure is not noticed, as in an uncompressed file. Broken files get "The compressed images of this series could not be read. ..."
+- Found on the way: pydicom unpacks a "deflated" DICOM file without a limit. Such a file now has the limits of a zip.
+- Tests compare each kind with its uncompressed twin: lossless exactly, lossy within 3% of the value range. GDCM reads the same made-up files with the same result.

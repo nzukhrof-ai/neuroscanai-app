@@ -127,7 +127,7 @@ def test_burned_in_text_warning(changes: dict[str, object], expected: bool) -> N
     [
         (synthetic.dicom_slice(modality="CT"), ErrorCode.NOT_MRI),
         (synthetic.dicom_slice(frames=3), ErrorCode.MULTIFRAME_DICOM),
-        (synthetic.dicom_slice(compressed=True), ErrorCode.COMPRESSED_DICOM),
+        (synthetic.dicom_slice(compressed=True), ErrorCode.COMPRESSED_UNREADABLE),
         (synthetic.dicom_slice(photometric="RGB"), ErrorCode.NOT_GRAYSCALE),
         (synthetic.dicom_slice(with_pixels=False), ErrorCode.NO_IMAGE_DATA),
         (synthetic.dicom_slice()[:-10], ErrorCode.UNREADABLE),  # pixel data cut short
