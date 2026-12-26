@@ -57,6 +57,30 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
     assert _schema_differences(engine) == []
 
 
+def test_heads_and_history_can_be_listed(alembic_config: Config) -> None:
+    """They import every migration outside a running one, where op.f() does not work (D225)."""
+    command.heads(alembic_config)
+    command.history(alembic_config)
+
+
+def test_the_checks_on_stored_files_keep_their_names(
+    alembic_config: Config, engine: Engine
+) -> None:
+    def names() -> set[str | None]:
+        return {check["name"] for check in inspect(engine).get_check_constraints("stored_files")}
+
+    wanted = {"ck_stored_files_file_kind", "ck_stored_files_sequence_matches_kind"}
+    try:
+        for revision in ("0006", "0005"):
+            command.downgrade(alembic_config, revision)
+            assert wanted <= names()
+        command.upgrade(alembic_config, "0006")
+        assert wanted <= names()
+    finally:
+        command.upgrade(alembic_config, "head")
+    assert wanted <= names()
+
+
 def test_existing_images_get_the_default_sequence(alembic_config: Config, engine: Engine) -> None:
     """Migration 0004 on a database that already holds files: images are labelled, masks not."""
     command.downgrade(alembic_config, "0003")

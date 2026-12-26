@@ -903,7 +903,7 @@ Notes:
   into `.env` for `POSTGRES_PASSWORD` and the password part of `DATABASE_URL`, never printed; then
   `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
   come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
-- Found while rotating: the `alembic heads` / `alembic history` crash, filed under "Separate fixes for later".
+- Found while rotating: the `alembic heads` / `alembic history` crash (fixed on 2026-12-26, D225).
 - B1 real-model test (2026-12-23): `RUN_REAL_LLM=1 pytest tests/test_rag_llm.py -k real` failed on this laptop because
   Ollama could not load llama3.1:8b: "unable to allocate CPU_REPACK buffer" of 3.4 GB with 3.1 GB of 15.8 GB free.
   The embedding call passed; the client turned the chat's HTTP 500 into "the local model replied with HTTP 500"
@@ -1382,11 +1382,7 @@ Changes to the design the SDS must describe (the SDS itself is written outside t
 
 Small known bugs outside the current step; each gets its own commit when picked up (owner, 2026-12-23: not now).
 
-- `alembic heads` and `alembic history` fail with "NameError: Can't invoke function 'f', as the proxy object has not
-  yet been established": `backend/migrations/versions/0006_reports.py` line 21 calls `op.f()` at import time
-  (`KIND = op.f("ck_stored_files_file_kind")`). `upgrade` and `current` work. Fix: build the names inside
-  `upgrade()`/`downgrade()` with the same resulting constraint names; check heads, history, and downgrade base then
-  upgrade head on a fresh database.
+None at the moment.
 
 ## Later improvements (after the core system works)
 

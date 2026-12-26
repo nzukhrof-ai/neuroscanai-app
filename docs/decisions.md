@@ -2814,3 +2814,7 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 
 **D223. Grad-CAM is not part of the app** (owner's decision, 2026-12-24).
 - It is an analysis for the thesis only. The planned overlay and the shortcut test (M7 review, 2026-12-18) are dropped from the plan.
+
+**D225. Constraint names are built while a migration runs** (2026-12-26).
+- `0006_reports.py` called `op.f()` when the file was imported, so `alembic heads` and `alembic history` stopped with an error. The names are now made inside the
+  migration, with the same result. A test lists heads and history, and checks the names of the two constraints after going down and up.
