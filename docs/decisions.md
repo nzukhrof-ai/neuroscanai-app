@@ -2809,3 +2809,8 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 **D222. The 3D model in the audit log** (2026-12-25; extends D217).
 - `scan.model_3d_built` (size) and `scan.model_3d_failed` (a fixed reason). From `build-meshes` they are marked "command line".
 - A test reads the backend's list of events and fails when one has no plain name or no filter group on the admin page.
+
+## Owner's changes: approval, DICOM, series (2026-12-26)
+
+**D223. Grad-CAM is not part of the app** (owner's decision, 2026-12-24).
+- It is an analysis for the thesis only. The planned overlay and the shortcut test (M7 review, 2026-12-18) are dropped from the plan.

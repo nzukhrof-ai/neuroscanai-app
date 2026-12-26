@@ -664,10 +664,10 @@ After commit 5 (owner's decision, 2026-12-19; D130):
 ### Plan change: M8 after Phase 3 (owner, 2026-12-16)
 
 M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
-LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
+LLM, claim extractor and CGVM, so that it tests the finished system. The automatic CI checks stay on every commit.
 Order now: M7, Phase 3, M8.
 
-## Phase 3 — real models, RAG report, claim extractor, CGVM, Grad-CAM (in progress)
+## Phase 3 — real models, RAG report, claim extractor, CGVM (in progress)
 
 Step 1, the claim extractor. Goal in simple words: the checker reads each report sentence properly. It finds every claim
 (where, how big, whether it crosses the midline), knows when a sentence says "not" or "possibly" and to which words that
@@ -1348,11 +1348,6 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 - **Showing the real models' work** (owner, 2026-12-18):
-  - Grad-CAM "model attention" overlay on the result, labelled "Where the model looked, not the tumor outline", as its own
-    layer next to the outline (never in its colour, never called a segmentation). Off by default; the same window/level and opacity controls.
-  - A shortcut test for the classifier: on cases with a ground-truth mask, measure how much of the Grad-CAM attention falls
-    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Research page
-    with model, dataset, number of cases and date, like every other figure.
   - "Try a sample" buttons with public scans whose licence allows sharing them, for demos without own data. Each sample
     shows its source and licence. They are run like an upload, so the result is the model's, not a stored answer.
   - Benchmark cases (public datasets with a ground-truth mask): prediction, ground truth, and a split view to compare
