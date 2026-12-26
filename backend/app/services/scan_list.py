@@ -27,7 +27,12 @@ class StatusFilter(StrEnum):
 
 
 _STATUSES = {
-    StatusFilter.ACTIVE: (ScanStatus.AWAITING_FILES, ScanStatus.QUEUED, ScanStatus.PROCESSING),
+    StatusFilter.ACTIVE: (
+        ScanStatus.AWAITING_FILES,
+        ScanStatus.CHOOSING_SERIES,
+        ScanStatus.QUEUED,
+        ScanStatus.PROCESSING,
+    ),
     StatusFilter.DONE: (ScanStatus.DONE,),
     StatusFilter.FAILED: (ScanStatus.FAILED,),
     StatusFilter.REJECTED: (ScanStatus.REJECTED,),

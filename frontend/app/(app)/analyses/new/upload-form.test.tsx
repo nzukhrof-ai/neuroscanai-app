@@ -219,6 +219,7 @@ describe("3D study upload", () => {
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).",
       "You can drop one case folder: the T1C and T2 files are found by name.",
+      "Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The others are deleted.",
       "DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).",
       "Files are encrypted on arrival, and patient details are removed from them before analysis.",
     ]);
@@ -278,6 +279,37 @@ describe("3D study upload", () => {
     click("Upload study");
     await waitFor(() => expect(uploads).toHaveLength(1));
     expect((uploads[0]!.file as File).name).toBe("a-t1c.nii");
+  });
+
+  it("a whole examination is sent as one zip; its series are chosen later (D227)", async () => {
+    const { uploads, zips } = setup();
+    studyMode();
+    chooseCase([slice("SE1/a"), slice("SE1/b"), slice("SE2/a"), slice("SE2/b")]);
+    const whole = await screen.findByRole("region", { name: "Whole examination" });
+    expect(within(whole).getByText(/^4 files, /)).toBeDefined();
+    expect(screen.queryByRole("region", { name: "T2" })).toBeNull();
+    click("Upload study");
+    await waitFor(() => expect(zips).toHaveLength(1));
+    expect(screen.getByText("Preparing the files on this computer")).toBeDefined();
+    const zip = new Blob(["zip"]);
+    await act(async () => zips[0]!.resolve(zip));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect([uploads[0]!.path, uploads[0]!.file]).toEqual(["/scans/studies/examination", zip]);
+    expect(screen.getByText("Uploading the examination")).toBeDefined();
+    await act(async () => uploads[0]!.resolve(accepted("queued")));
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/analyses/${STUDY}`);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("choosing something else brings the two boxes back", async () => {
+    setup();
+    studyMode();
+    chooseCase([slice("SE1/a"), slice("SE1/b")]);
+    await screen.findByRole("region", { name: "Whole examination" });
+    click("Choose something else");
+    expect(screen.queryByRole("region", { name: "Whole examination" })).toBeNull();
+    expect(box("T2").getByRole("button", { name: "Choose files" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Upload study" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("a case folder without a T2 says so, and leaves nothing of another case", async () => {

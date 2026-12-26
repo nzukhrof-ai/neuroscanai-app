@@ -110,7 +110,13 @@ def _status_cell(shown: ShownCheck) -> Paragraph:
 
 def _header_table(fields: list[HeaderField]) -> Table:
     """Label and value side by side, one field a line, like the head of a radiology report."""
-    rows = [[_text(field.label, _LABEL), _text(field.value)] for field in fields]
+    rows = [
+        [
+            _text(f.label, _LABEL),
+            _text(f.value, _style(10, _MUTED)) if f.missing else _text(f.value),
+        ]
+        for f in fields
+    ]
     table = Table(rows, colWidths=[_LABEL_WIDTH, _WIDTH - _LABEL_WIDTH])
     table.setStyle(
         TableStyle(

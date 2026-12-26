@@ -49,12 +49,14 @@ Key screens
   grey and off at first. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
 - Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
   Clinical indication, Findings, Impression, Limitations, Disclaimer. No comparison, background or sources.
+  The patient rows are always there; a missing value reads "Not provided" in grey (D224).
   Each sentence has a small status label in words that fit the claim (D201): Location verified,
   Matches the measured volume, Location contradicted, Cannot verify, or a plain dash for no claim.
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
-- Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF.
+- Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF. Without the patient's name and ID,
+  "Approve report" says what is missing and offers "Edit patient details" (D224).
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
   draft, safety filter, location and size check, final report. Steps are named by what they do. No model or tool name ever appears on a clinical page.
 - Report trail page (D218): the same trail as its own sidebar page, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
@@ -68,6 +70,8 @@ Key screens
 
 Copy
 - Plain clinical language. Short. No marketing tone.
+- Choosing series (D227): one row per series with its middle slice (80 px), description, modality, images and date. A "T1C" and a "T2" button per row; the chosen
+  one is blue. A series that cannot be used has no buttons and says why. Below: what is chosen, then "Continue with these series". The page says that the others are deleted.
 - Errors say what happened and what to do ("File is larger than 500 MB. Upload a smaller series.").
 - Empty states: one line of text and one action button, no illustration.
 

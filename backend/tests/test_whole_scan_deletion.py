@@ -66,7 +66,7 @@ def scan_with_everything(client: TestClient, db: Session, store: FileStore, user
     process_report(db, store, record.one().id, writer=llm_writer(model))
     db.expire_all()
 
-    saved = client.put(f"{url}/patient-details", json={"name": PATIENT})
+    saved = client.put(f"{url}/patient-details", json={"name": PATIENT, "patient_id": "TEST-0001"})
     assert saved.status_code == 200, saved.text
 
     def version() -> str:

@@ -57,6 +57,30 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
     assert _schema_differences(engine) == []
 
 
+def test_heads_and_history_can_be_listed(alembic_config: Config) -> None:
+    """They import every migration outside a running one, where op.f() does not work (D225)."""
+    command.heads(alembic_config)
+    command.history(alembic_config)
+
+
+def test_the_checks_on_stored_files_keep_their_names(
+    alembic_config: Config, engine: Engine
+) -> None:
+    def names() -> set[str | None]:
+        return {check["name"] for check in inspect(engine).get_check_constraints("stored_files")}
+
+    wanted = {"ck_stored_files_file_kind", "ck_stored_files_sequence_matches_kind"}
+    try:
+        for revision in ("0006", "0005"):
+            command.downgrade(alembic_config, revision)
+            assert wanted <= names()
+        command.upgrade(alembic_config, "0006")
+        assert wanted <= names()
+    finally:
+        command.upgrade(alembic_config, "head")
+    assert wanted <= names()
+
+
 def test_existing_images_get_the_default_sequence(alembic_config: Config, engine: Engine) -> None:
     """Migration 0004 on a database that already holds files: images are labelled, masks not."""
     command.downgrade(alembic_config, "0003")
@@ -137,6 +161,69 @@ def test_reports_can_be_undone_when_some_are_stored(alembic_config: Config, engi
                 text("SELECT kind FROM stored_files WHERE scan_id = :scan"), {"scan": scan_id}
             ).all()
         assert kinds == ["mask"]
+    finally:
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+
+
+def test_a_waiting_choice_of_series_can_be_undone(alembic_config: Config, engine: Engine) -> None:
+    """Migration 0015 down: a study waiting for the choice stops, and its raw files go with their
+    keys; the T1C of a study that waits for its T2 stays."""
+    user_id, choosing, waiting = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, role, consented_at) "
+                    "VALUES (:id, 'series@example.com', 'clinician', now())"
+                ),
+                {"id": user_id},
+            )
+            for scan_id, status in ((choosing, "choosing_series"), (waiting, "awaiting_files")):
+                conn.execute(
+                    text(
+                        "INSERT INTO scans (id, owner_id, status, upload_format, upload_bytes, "
+                        "study_3d) VALUES (:id, :owner, :status, 'dicom_zip', 1, true)"
+                    ),
+                    {"id": scan_id, "owner": user_id, "status": status},
+                )
+            for scan_id, kind, sequence, number in (
+                (choosing, "quarantine", None, 1),
+                (choosing, "quarantine", None, 2),
+                (choosing, "quarantine", "t2", None),
+                (choosing, "series_list", None, None),
+                (waiting, "quarantine", "t1c", None),
+            ):
+                conn.execute(
+                    text(
+                        "INSERT INTO stored_files (id, owner_id, scan_id, kind, sequence, "
+                        "series_number, wrapped_key, plaintext_bytes) "
+                        "VALUES (:id, :owner, :scan, :kind, :sequence, :number, 'k', 1)"
+                    ),
+                    {
+                        "id": uuid.uuid4(),
+                        "owner": user_id,
+                        "scan": scan_id,
+                        "kind": kind,
+                        "sequence": sequence,
+                        "number": number,
+                    },
+                )
+        command.downgrade(alembic_config, "0014")
+        with engine.connect() as conn:
+            owner = {"owner": user_id}
+            files = conn.scalars(
+                text("SELECT scan_id FROM stored_files WHERE owner_id = :owner"), owner
+            ).all()
+            states = conn.execute(
+                text("SELECT id, status, error_code FROM scans WHERE owner_id = :owner"), owner
+            ).all()
+        assert files == [waiting]
+        assert {tuple(row) for row in states} == {
+            (choosing, "failed", "interrupted"),
+            (waiting, "awaiting_files", None),
+        }
     finally:
         command.upgrade(alembic_config, "head")
         with engine.begin() as conn:

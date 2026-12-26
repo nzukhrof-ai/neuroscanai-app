@@ -29,6 +29,7 @@ from app.reports.type_words import type_warning
 from app.reports.wording import shown_check
 from app.schemas.scans import checks_disagree, runner_up, stored_card
 from app.services.audit import AuditEvent, record_event
+from app.services.patient_details import PatientVault, identifies_patient
 from app.services.reports import (
     ReportNotFoundError,
     ReportNotReadyError,
@@ -60,6 +61,10 @@ class SentenceNotFoundError(Exception):
 
 class ReportChangedError(Exception):
     """The report is no longer what the page showed: edited, or its patient details changed."""
+
+
+class PatientNotIdentifiedError(Exception):
+    """The patient's name or ID is missing, so the report cannot be approved (D224)."""
 
 
 class NothingChangedError(Exception):
@@ -228,6 +233,7 @@ def approve(
     db: Session,
     store: FileStore,
     vault: ReviewVault,
+    patients: PatientVault,
     limiter: RateLimiter,
     *,
     user: User,
@@ -235,7 +241,9 @@ def approve(
     name: str,
     version: str,
 ) -> None:
-    """Approves exactly what the page showed (`version`). Approving again changes nothing."""
+    """Approves exactly what the page showed (`version`). Approving again changes nothing. The
+    patient's name and ID must be there; the lock on the scan keeps them from being removed
+    meanwhile (D224)."""
     permissions.require(user, Action.REVIEW_REPORT)
     limiter.hit(APPROVALS_PER_USER, str(user.id))
     opened = _open(db, store, vault, user, scan_id)
@@ -243,6 +251,9 @@ def approve(
     if active_approval(db, user, opened.record.id) is not None:
         db.rollback()
         return
+    if not identifies_patient(db, patients, user, scan_id):
+        db.rollback()
+        raise PatientNotIdentifiedError
     approval_id, edits = uuid.uuid4(), len(opened.review.edits)
     wrapped, sealed = vault.seal(approval_id, ApprovalText(name=name))
     db.add(

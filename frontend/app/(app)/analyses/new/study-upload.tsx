@@ -10,7 +10,7 @@ import { useSession } from "@/lib/session/session-provider";
 import { droppedFiles, hasFolder } from "@/lib/upload/dropped-files";
 import { formatBytes } from "@/lib/upload/formats";
 import { namesInFolder, type Choice } from "@/lib/upload/selection";
-import { useStudyUpload, type Sequence, type Slot, type StudyRun } from "@/lib/upload/use-study-upload";
+import { useStudyUpload, type Part, type Sequence, type Slot, type StudyRun } from "@/lib/upload/use-study-upload";
 import type { Zipper } from "@/lib/upload/zip-in-background";
 
 import { Chosen, DropZone } from "./drop-zone";
@@ -20,17 +20,21 @@ const NAMES: Record<Sequence, { short: string; title: string }> = {
   t1c: { short: "T1C", title: "T1C (T1 with contrast)" },
   t2: { short: "T2", title: "T2" },
 };
+const partName = (part: Part) => (part === "whole" ? "examination" : NAMES[part].short);
 const WAIT_MINUTES = 30; // backend STUDY_WAIT
 
 function stepText(run: StudyRun, cancelled: boolean): string {
   if (run.step === "preparing" || run.step === "sending") {
+    if (run.which === "whole") {
+      return run.step === "preparing" ? "Preparing the files on this computer" : "Uploading the examination";
+    }
     const step = run.which === "t1c" ? "Step 1 of 2" : "Step 2 of 2";
     const name = NAMES[run.which].short;
     return run.step === "preparing"
       ? `${step}: preparing the ${name} files on this computer`
       : `${step}: uploading the ${name}`;
   }
-  if (run.step === "finishing") return `${NAMES[run.which].short} sent. Waiting for the server to confirm it.`;
+  if (run.step === "finishing") return `${run.which === "whole" ? "Examination" : partName(run.which)} sent. Waiting for the server to confirm it.`;
   return cancelled ? "Upload cancelled." : "";
 }
 
@@ -107,19 +111,34 @@ function SlotPanel({
   );
 }
 
-/** The folder of one examination. The files in it are found by name and shown in the two boxes. */
+/**
+ * The folder or zip of one examination. Files found by name are shown in the two boxes; from DICOM
+ * files without such names, the T1C and the T2 are picked after the upload (D227).
+ */
 function CaseFolder({ busy, onFiles }: { busy: boolean; onFiles: (files: readonly File[]) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
   function onPicked(event: ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
     event.target.value = ""; // so the same folder can be chosen again
     if (picked.length > 0) onFiles(picked);
   }
   return (
-    <div>
+    <div className="flex flex-wrap gap-2">
       <Button variant="secondary" onClick={() => input.current?.click()} disabled={busy}>
         Choose case folder
       </Button>
+      <Button variant="secondary" onClick={() => zipInput.current?.click()} disabled={busy}>
+        Choose examination .zip
+      </Button>
+      <input
+        ref={zipInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        aria-label="Examination zip"
+        onChange={onPicked}
+      />
       <input ref={input} type="file" webkitdirectory="" hidden aria-label="Case folder" onChange={onPicked} />
     </div>
   );
@@ -135,14 +154,17 @@ export function StudyUpload({
   onUploaded,
 }: UploadParts & { zipper?: Zipper }) {
   const { client } = useSession();
-  const { slots, run, waitingId, choose, pick, chooseCase, send, cancel, clear } = useStudyUpload(client, zipper);
+  const { slots, whole, run, waitingId, choose, pick, chooseCase, send, cancel, clear, clearWhole } = useStudyUpload(
+    client,
+    zipper,
+  );
 
   const busy = run.step === "preparing" || run.step === "sending" || run.step === "finishing";
-  const ready = slots.t1c.selection !== null && slots.t2.selection !== null;
+  const ready = whole !== null || (slots.t1c.selection !== null && slots.t2.selection !== null);
   useEffect(() => onBusy(busy), [busy, onBusy]);
   // The T1C says who the patient is; the server checks that the T2 belongs to the same one.
-  const t1c = slots.t1c.selection;
-  useEffect(() => onFile(t1c), [t1c, onFile]);
+  const patientFile = whole ?? slots.t1c.selection;
+  useEffect(() => onFile(patientFile), [patientFile, onFile]);
 
   // A folder dropped beside the boxes is a case folder. A drop on a box is for
   // that box alone. Single files beside the boxes are ignored, because nothing says which box they are for.
@@ -174,28 +196,48 @@ export function StudyUpload({
     <>
       <CaseFolder busy={blocked} onFiles={(files) => void chooseCase(files)} />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <SlotPanel
-          which="t1c"
-          slot={slots.t1c}
-          busy={blocked}
-          onFiles={(files) => void choose("t1c", files)}
-          onPick={(file) => void pick("t1c", file)}
-          onClear={() => clear("t1c")}
-        />
-        <SlotPanel
-          which="t2"
-          slot={slots.t2}
-          busy={blocked}
-          onFiles={(files) => void choose("t2", files)}
-          onPick={(file) => void pick("t2", file)}
-          onClear={() => clear("t2")}
-        />
-      </div>
+      {whole ? (
+        <section
+          aria-label="Whole examination"
+          className="grid gap-3 rounded-md border border-border bg-surface p-4"
+        >
+          <h2 className="text-sm font-medium text-text">Whole examination</h2>
+          <Chosen selection={whole} />
+          <p className="text-13 text-text">After the upload you pick the T1C and the T2 from a list of its series.</p>
+          <div>
+            <Button variant="secondary" onClick={clearWhole} disabled={blocked}>
+              Choose something else
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SlotPanel
+            which="t1c"
+            slot={slots.t1c}
+            busy={blocked}
+            onFiles={(files) => void choose("t1c", files)}
+            onPick={(file) => void pick("t1c", file)}
+            onClear={() => clear("t1c")}
+          />
+          <SlotPanel
+            which="t2"
+            slot={slots.t2}
+            busy={blocked}
+            onFiles={(files) => void choose("t2", files)}
+            onPick={(file) => void pick("t2", file)}
+            onClear={() => clear("t2")}
+          />
+        </div>
+      )}
 
       <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
         <li>Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).</li>
         <li>You can drop one case folder: the T1C and T2 files are found by name.</li>
+        <li>
+          Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The
+          others are deleted.
+        </li>
         <li>DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).</li>
         <li>Files are encrypted on arrival, and patient details are removed from them before analysis.</li>
       </ul>
@@ -231,7 +273,7 @@ export function StudyUpload({
         <div className="grid gap-2 rounded-md border border-border bg-surface p-4">
           <Progress
             value={run.total > 0 ? run.done / run.total : 0}
-            label={`${run.step === "preparing" ? "Preparing" : "Uploading"} the ${NAMES[run.which].short}`}
+            label={`${run.step === "preparing" ? "Preparing" : "Uploading"} the ${partName(run.which)}`}
           />
           <p className="text-13 text-muted">
             {formatBytes(run.done)} of {formatBytes(run.total)}

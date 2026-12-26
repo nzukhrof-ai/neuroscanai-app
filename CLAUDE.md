@@ -16,7 +16,7 @@ Team: Zukhrof Naveed (ML, Scrum Master), Sana Shahzad (backend, LLM/RAG), Ayesha
 
 ## Current state
 M0 to M7 are built, and of Phase 3 the real 2D and 3D models, the RAG report with the local LLM, the claim extractor and the real report
-check: they run in the app. Not built: Grad-CAM. What is done and what is next: `docs/progress.md`.
+check: they run in the app. What is done and what is next: `docs/progress.md`.
 The mocks stay behind the same interfaces for the tests; no upload goes to them. The mock writer's fixed sentences are also the
 report when the language model is not available.
 
@@ -88,7 +88,7 @@ Patient details (name, ID, age, ...) are never on the facts card and no AI step 
 - M5 Upload page and results viewer (2D image + 3D slice viewer with mask overlay).
 - M6 Report page with per-sentence verification status (mock), PDF export with disclaimer.
 - M7 History, delete my data, export my data, audit log, admin page, Research page (model evaluations), Report trail page.
-Then Phase 3: real models, RAG + Ollama report, claim extractor, real CGVM, Grad-CAM (see docs/progress.md).
+Then Phase 3: real models, RAG + Ollama report, claim extractor, real CGVM (see docs/progress.md).
 - M8 (after Phase 3, so it tests the finished system) Security testing and hardening (see SECURITY.md),
   performance, documentation. The automatic CI checks still run on every commit before that.
 

@@ -19,7 +19,7 @@ from app.schemas.scans import t2_warning
 
 NOT_RECORDED = "Not recorded"
 NOT_PROVIDED = "Not provided"
-UNREADABLE = "Could not be read"  # stored, but damaged: never shown as "not recorded"
+UNREADABLE = "Could not be read"  # stored, but damaged: never shown as "not provided"
 
 SPECIALIST_LINE = "Specialist review recommended."  # the owner's words, always the last line
 # The app's earlier closing sentences (app/reports/mock.py, llm_writer.py). They say the same as the
@@ -43,6 +43,7 @@ _T1C = "post-contrast T1 (T1C)"
 class HeaderField(BaseModel):
     label: str
     value: str
+    missing: bool = False  # nothing was entered: shown in grey, never as an empty row (D224)
 
 
 class SentencePlace(BaseModel):
@@ -123,8 +124,10 @@ def _age(years: int | None) -> str | None:
 
 
 def _header(
-    patient: PatientDetails, missing: str, finished_at: datetime | None, zone: tzinfo
+    patient: PatientDetails, unreadable: bool, finished_at: datetime | None, zone: tzinfo
 ) -> list[HeaderField]:
+    """Every row is always there, also without a value (D224)."""
+    empty = UNREADABLE if unreadable else NOT_PROVIDED
     day = patient.exam_date
     fields: list[tuple[str, str | None]] = [
         ("Patient name", patient.name),
@@ -137,7 +140,10 @@ def _header(
     ]
     written = moment_text(finished_at, zone) if finished_at else NOT_RECORDED
     return [
-        *(HeaderField(label=label, value=value or missing) for label, value in fields),
+        *(
+            HeaderField(label=label, value=value or empty, missing=not value and not unreadable)
+            for label, value in fields
+        ),
         HeaderField(label="Report date", value=written),
     ]
 
@@ -173,10 +179,9 @@ def report_document(
     """`patient` comes in only here, when the report is shown: writing and checking it never have
     it (D207)."""
     patient = patient or PatientDetails()
-    missing = UNREADABLE if patient_unreadable else NOT_RECORDED
     closing = ShownSentence(text=SPECIALIST_LINE, check=None)
     return ReportDocument(
-        header=_header(patient, missing, finished_at, zone),
+        header=_header(patient, patient_unreadable, finished_at, zone),
         examination=examination(scan),
         technique=technique(scan),
         indication=patient.indication or (UNREADABLE if patient_unreadable else NOT_PROVIDED),

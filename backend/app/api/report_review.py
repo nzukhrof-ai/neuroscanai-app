@@ -10,6 +10,7 @@ from app.api.deps import (
     DbDep,
     FileStoreDep,
     LimiterDep,
+    PatientVaultDep,
     ReviewVaultDep,
 )
 from app.api.quiet import quiet_route
@@ -28,6 +29,7 @@ CHANGED = "The report changed in another window. Reload the page."
 NO_SENTENCE = "There is no such sentence in this report."
 NOTHING_CHANGED = "The sentence was not changed."
 LAST_SENTENCE = "Findings and impression each keep at least one sentence."
+NO_PATIENT = "Add the patient's name and ID before approving."  # the owner's words (D224)
 NOT_A_SENTENCE = "This sentence holds a number that cannot be read. Check it and try again."
 
 router = APIRouter(
@@ -126,16 +128,18 @@ def approve_report(
     db: DbDep,
     store: FileStoreDep,
     reviews: ReviewVaultDep,
+    patients: PatientVaultDep,
     limiter: LimiterDep,
 ) -> None:
-    """Approve the report as it reads now. An edit, or a change of the patient details, removes the
-    approval again."""
+    """Approve the report as it reads now. Refused while the patient's name or ID is missing (D224).
+    An edit, or a change of the patient details, removes the approval again."""
     try:
         with report_errors(scan_id):
             service.approve(
                 db,
                 store,
                 reviews,
+                patients,
                 limiter,
                 user=current.user,
                 scan_id=scan_id,
@@ -144,3 +148,5 @@ def approve_report(
             )
     except service.ReportChangedError:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=CHANGED) from None
+    except service.PatientNotIdentifiedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_PATIENT) from None

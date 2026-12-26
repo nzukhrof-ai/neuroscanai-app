@@ -11,12 +11,14 @@ import zipfile
 import zlib
 from collections.abc import Sequence
 
+import imagecodecs
 import nibabel as nib
 import numpy as np
 import numpy.typing as npt
 import pydicom
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+from pydicom import uid
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.encaps import encapsulate
 from pydicom.uid import UID, ExplicitVRLittleEndian, JPEGBaseline8Bit, MRImageStorage
@@ -67,6 +69,9 @@ def dicom_slice(
     study_uid: str = STUDY_UID,
     frame_uid: str | None = FRAME_UID,
     value_offset: int = 0,
+    description: str | None = None,
+    series_date: str | None = None,
+    origin: tuple[float, float] = (-10.0, -20.0),
 ) -> bytes:
     """One DICOM file. Pixel values are 100 + 10 * index (+ value_offset), with 999 at row 0,
     column 0."""
@@ -93,6 +98,11 @@ def dicom_slice(
     ds.AccessionNumber = "ACC-98765"
     ds.StudyDescription = "BRAIN TUMOUR STUDY"
     ds.ImageType = list(image_type)
+    if description is not None:
+        ds.SpecificCharacterSet = "ISO_IR 192"
+        ds.SeriesDescription = description
+    if series_date is not None:
+        ds.SeriesDate = series_date
     if burned_in is not None:
         ds.BurnedInAnnotation = burned_in
     block = ds.private_block(0x0011, "SYNTHPRIV", create=True)
@@ -100,7 +110,7 @@ def dicom_slice(
 
     if geometry:
         ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
-        ds.ImagePositionPatient = [-10.0, -20.0, float(index * 2.0 if z is None else z)]
+        ds.ImagePositionPatient = [*origin, float(index * 2.0 if z is None else z)]
         ds.PixelSpacing = [0.9, 1.1]
         ds.SliceThickness = 2.0
     ds.Rows, ds.Columns = rows, columns
@@ -128,6 +138,45 @@ def dicom_slice(
                 ds.NumberOfFrames = frames
             ds.PixelData = np.tile(pixels, (count, 1)).astype(np.uint16).tobytes()
 
+    out = io.BytesIO()
+    pydicom.dcmwrite(out, ds, enforce_file_format=True)
+    return out.getvalue()
+
+
+def encode_pixels(syntax: str, pixels: npt.NDArray[np.generic], bits: int) -> bytes:
+    """One image as the given transfer syntax holds it, by another program part than the one that
+    reads it where there is one (tests/test_compressed_dicom.py checks these with GDCM too)."""
+    if syntax == uid.JPEGBaseline8Bit:
+        out = imagecodecs.jpeg8_encode(pixels.astype(np.uint8), level=98)
+    elif syntax in (uid.JPEGLossless, uid.JPEGLosslessSV1):
+        predictor = 1 if syntax == uid.JPEGLosslessSV1 else 4
+        pixels = pixels.astype(np.uint8 if bits <= 8 else np.uint16)
+        out = imagecodecs.jpeg8_encode(
+            pixels, lossless=True, predictor=predictor, bitspersample=bits
+        )
+    elif syntax in (uid.JPEGLSLossless, uid.JPEGLSNearLossless):
+        out = imagecodecs.jpegls_encode(pixels, level=0 if syntax == uid.JPEGLSLossless else 2)
+    else:
+        lossless = syntax == uid.JPEG2000Lossless
+        out = imagecodecs.jpeg2k_encode(
+            pixels, level=0 if lossless else 80, codecformat="j2k", reversible=lossless
+        )
+    return bytes(out)
+
+
+def compressed_twin(
+    blob: bytes, syntax: str, *, data: bytes | None = None, bits: int = 16
+) -> bytes:
+    """The same DICOM file with its pixels compressed; every tag stays. `data`: put this in place
+    of the compressed image. JPEG baseline holds 8 bits, so the values must fit."""
+    ds = pydicom.dcmread(io.BytesIO(blob))
+    if data is None:
+        data = encode_pixels(syntax, ds.pixel_array, bits)
+    if syntax == uid.JPEGBaseline8Bit:
+        ds.BitsAllocated, ds.BitsStored, ds.HighBit = 8, 8, 7
+    ds.file_meta.TransferSyntaxUID = UID(syntax)
+    ds.PixelData = encapsulate([data])
+    ds["PixelData"].VR = "OB"
     out = io.BytesIO()
     pydicom.dcmwrite(out, ds, enforce_file_format=True)
     return out.getvalue()

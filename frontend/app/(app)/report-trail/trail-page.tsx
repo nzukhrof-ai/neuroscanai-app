@@ -116,6 +116,8 @@ function Selected({ client, id }: { client: ApiClient; id: string }) {
     below = <Problem text={scan.error ?? "The analysis stopped."} />;
   } else if (scan.status === "awaiting_files") {
     below = <p className="text-13 text-muted">The analysis starts when the T2 has been uploaded.</p>;
+  } else if (scan.status === "choosing_series") {
+    below = <p className="text-13 text-muted">Open the analysis and choose the T1C and T2 series to continue.</p>;
   }
   return (
     <>

@@ -42,6 +42,7 @@ export function reviewOf(changes: Partial<ReportReview> = {}): ReportReview {
     approved: false,
     changed: 0,
     can_review: true,
+    needs_patient_details: true,
     version: "0.0",
     suggested_name: null,
     removed: [],
@@ -65,9 +66,10 @@ function sectionsOf({ report, shown }: ScanReport): ReportSections | null {
     header: [
       ...["Patient name", "Patient ID", "Age", "Sex", "Referring doctor", "Exam date"].map((label) => ({
         label,
-        value: "Not recorded",
+        value: "Not provided",
+        missing: true,
       })),
-      { label: "Report date", value: "15 December 2026, 10:01 (UTC)" },
+      { label: "Report date", value: "15 December 2026, 10:01 (UTC)", missing: false },
     ],
     examination: "MRI brain, 3D: post-contrast T1 (T1C) and T2",
     technique: [
@@ -383,6 +385,11 @@ export function withPatient(report: ScanReport, details: PatientDetails | null):
     "Referring doctor": details.referring_doctor,
     "Exam date": day ? day.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" }) : null,
   };
-  const header = report.document.header.map(({ label, value }) => ({ label, value: values[label] ?? value }));
-  return { ...report, document: { ...report.document, header, indication: details.indication ?? "Not provided" } };
+  const header = report.document.header.map(({ label, value, missing }) => ({
+    label,
+    value: values[label] ?? value,
+    missing: missing && !values[label],
+  }));
+  const review = report.review && { ...report.review, needs_patient_details: !details.name || !details.patient_id };
+  return { ...report, review, document: { ...report.document, header, indication: details.indication ?? "Not provided" } };
 }

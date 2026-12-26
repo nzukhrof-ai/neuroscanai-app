@@ -78,6 +78,18 @@ def canonical(volume: Volume) -> tuple[FloatArray, npt.NDArray[np.float64]]:
     return np.asarray(turned.dataobj, dtype=np.float32), np.asarray(turned.affine, np.float64)
 
 
+def canonical_grid(
+    shape: tuple[int, int, int], affine: npt.NDArray[np.float64]
+) -> tuple[tuple[int, int, int], npt.NDArray[np.float64]]:
+    """The shape and affine that `canonical` gives, without the voxels."""
+    turn = nib.io_orientation(check_affine(affine))
+    turned = [0, 0, 0]
+    for axis, (to, _) in enumerate(turn):
+        turned[int(to)] = shape[axis]
+    new_affine = affine @ nib.orientations.inv_ornt_aff(turn, shape)
+    return (turned[0], turned[1], turned[2]), np.asarray(new_affine, np.float64)
+
+
 def nifti_gz(
     data: npt.NDArray[np.generic], affine: npt.NDArray[np.float64], *, orientation_known: bool
 ) -> bytes:

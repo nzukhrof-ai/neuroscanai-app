@@ -95,6 +95,19 @@ def details_to_show(
     return details
 
 
+def identifies_patient(db: Session, vault: PatientVault, user: User, scan_id: uuid.UUID) -> bool:
+    """Whether a report about this scan may be approved: name and patient ID are there (D224).
+    Damaged details do not count. Nothing is shown, so nothing is audited."""
+    record = _record(db, user, scan_id)
+    if record is None:
+        return False
+    try:
+        return vault.open(record).identifies_patient()
+    except DecryptionError:
+        logger.error("scan %s: the patient details failed their check", scan_id)
+        return False
+
+
 def patient_ids(
     db: Session, vault: PatientVault, user: User, scan_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, str]:

@@ -39,6 +39,7 @@ const FORMATS: Record<Scan["upload_format"], string> = {
 /** For a scan without a result, in lists. */
 export const STATUS_NAMES: Record<Scan["status"], string> = {
   awaiting_files: "Waiting for the T2",
+  choosing_series: "Choose series",
   queued: "Waiting",
   processing: "Being analysed",
   done: "Analysed",

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.report_review import (
     CHANGED,
     LAST_SENTENCE,
+    NO_PATIENT,
     NO_SENTENCE,
     NOT_A_SENTENCE,
     NOTHING_CHANGED,
@@ -50,6 +51,7 @@ from tests.test_reports_api import (  # noqa: F401
 )
 
 NAME = "Dr. Example Reviewer"
+PATIENT = {"name": "Test Patient 001", "patient_id": "TEST-0001"}
 WRONG_SIDE = "The tumor is in the right frontal lobe."
 
 
@@ -84,6 +86,12 @@ def edit(api: TestClient, scan: Scan, new: str | None, **more: object):  # type:
 def approve(api: TestClient, scan: Scan, version: str | None = None):  # type: ignore[no-untyped-def]
     version = version or report(api, scan)["review"]["version"]
     return api.post(f"/scans/{scan.id}/report/approval", json={"name": NAME, "version": version})
+
+
+def identify(api: TestClient, scan: Scan, **details: object) -> None:
+    """Without a name and a patient ID a report cannot be approved (D224)."""
+    response = api.put(f"/scans/{scan.id}/patient-details", json=details or PATIENT)
+    assert response.status_code == 200, response.text
 
 
 def review_events(db: Session) -> list[tuple[str, dict[str, object]]]:
@@ -306,6 +314,7 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
 
     new = "The tumor lies in the left frontal lobe."
     edit(client, scan, new)
+    identify(client, scan)
     assert approve(client, scan).status_code == 204
     assert approve(client, scan).status_code == 204  # again: nothing more happens
     body = report(client, scan)
@@ -344,7 +353,7 @@ def test_changed_patient_details_remove_the_approval(
 ) -> None:
     scan = reported(client, db, store, user)
     old = report(client, scan)["review"]["version"]
-    details = {"name": "Test Patient 001"}
+    details = PATIENT
     url = f"/scans/{scan.id}/patient-details"
     assert client.put(url, json=details).status_code == 200
     # The page still shows the old header, so it cannot be approved from there.
@@ -352,12 +361,63 @@ def test_changed_patient_details_remove_the_approval(
     assert approve(client, scan).status_code == 204
     assert client.put(url, json=details).status_code == 200  # nothing changed
     assert report(client, scan)["review"]["approved"] is True
-    assert client.put(url, json={"name": "Test Patient 002"}).status_code == 200
+    assert client.put(url, json={**PATIENT, "name": "Test Patient 002"}).status_code == 200
     assert report(client, scan)["review"]["approved"] is False
     assert review_events(db)[-1][1]["because"] == "patient_details"
     assert approve(client, scan).status_code == 204
     assert client.delete(url).status_code == 204
     assert report(client, scan)["review"]["approved"] is False
+
+
+def test_a_report_without_the_patients_name_and_id_is_not_approved(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    """Refused by the server, whatever the page does (D224). The draft PDF stays available."""
+    scan = reported(client, db, store, user)
+    url = f"/scans/{scan.id}/patient-details"
+
+    def refused() -> None:
+        assert report(client, scan)["review"]["needs_patient_details"] is True
+        response = approve(client, scan)
+        assert (response.status_code, response.json()["detail"]) == (409, NO_PATIENT)
+        assert db.scalars(select(ReportApprovalRecord)).all() == []
+
+    refused()
+    assert all(NOT_REVIEWED in page for page in pdf_text(client, scan))
+    for incomplete in ({"name": "Test Patient 001"}, {"patient_id": "TEST-0001", "age": 54}):
+        identify(client, scan, **incomplete)
+        refused()
+    identify(client, scan)
+    db.execute(text("UPDATE patient_details SET sealed = 'damaged'"))
+    db.commit()
+    refused()
+    assert review_events(db) == []
+
+    identify(client, scan)  # age and sex stay optional
+    assert report(client, scan)["review"]["needs_patient_details"] is False
+    assert approve(client, scan).status_code == 204
+    assert client.delete(url).status_code == 204
+    refused_again = approve(client, scan)
+    assert refused_again.json()["detail"] == NO_PATIENT
+
+
+def test_a_report_approved_before_the_rule_stays_approved(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+) -> None:
+    scan = reported(client, db, store, user)
+    identify(client, scan)
+    assert approve(client, scan).status_code == 204
+    # As stored before D224: approved, and nobody had entered who the patient is.
+    db.execute(text("DELETE FROM patient_details"))
+    db.commit()
+    body = report(client, scan)["review"]
+    assert (body["approved"], body["needs_patient_details"]) == (True, True)
 
 
 # ---------------------------------------------------------------- the trail
@@ -450,7 +510,8 @@ def test_edits_and_approvals_are_exported_counted_and_deleted(
     edit(client, scan, "The outline is smooth.")
     edit(client, scan, WRONG_SIDE, confirm=True)
     edit(client, scan, None, index=1)
-    approve(client, scan)
+    identify(client, scan)
+    assert approve(client, scan).status_code == 204
 
     printed: list[str] = []
     status = run(

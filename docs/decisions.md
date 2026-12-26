@@ -2809,3 +2809,43 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 **D222. The 3D model in the audit log** (2026-12-25; extends D217).
 - `scan.model_3d_built` (size) and `scan.model_3d_failed` (a fixed reason). From `build-meshes` they are marked "command line".
 - A test reads the backend's list of events and fails when one has no plain name or no filter group on the admin page.
+
+## Owner's changes: approval, DICOM, series (2026-12-26)
+
+**D223. Grad-CAM is not part of the app** (owner's decision, 2026-12-24).
+- It is an analysis for the thesis only. The planned overlay and the shortcut test (M7 review, 2026-12-18) are dropped from the plan.
+
+**D224. Every report says who the patient is before it is approved** (owner's decision, 2026-12-26; extends D207, D210 and D213).
+- The patient rows of the header are always there, on the page and the PDF. A row without a value says "Not provided" in grey. It replaces "Not recorded" in these rows only.
+- The row carries a flag for this, so the same words typed by hand are shown as a value. Damaged details still say "Could not be read".
+- Patient details stay optional at upload. "Approve report" needs the name and the patient ID; age and sex stay optional.
+- The server refuses the approval (409), with the scan locked, so the details cannot be removed at the same moment. Damaged details count as missing.
+- The draft PDF can still be downloaded. A report approved before this rule stays approved.
+
+**D225. Constraint names are built while a migration runs** (2026-12-26).
+- `0006_reports.py` called `op.f()` when the file was imported, so `alembic heads` and `alembic history` stopped with an error. The names are now made inside the
+  migration, with the same result. A test lists heads and history, and checks the names of the two constraints after going down and up.
+
+**D226. Compressed DICOM is accepted** (owner's request, 2026-12-26; replaces that part of D63).
+- Accepted: JPEG baseline, JPEG lossless (both kinds), JPEG-LS (lossless and near-lossless) and JPEG 2000 (lossless and lossy). Everything else, for example RLE or
+  12-bit JPEG extended, is refused with "This series uses a kind of compression that is not supported. Export it uncompressed, or as JPEG, JPEG-LS or JPEG 2000."
+- Decoder: `imagecodecs` 2026.3.6 (BSD-3), approved by the owner instead of pylibjpeg, whose JPEG part is GPL. It was in the lock file already, through nnU-Net, so no
+  package was added. It decodes in the sandboxed child, one slice at a time.
+- A decoder reserves the memory that the compressed data asks for. So its size, bit depth and channels are read first and must match the DICOM header, and the voxel
+  limit is checked before each slice is decoded.
+- libjpeg returns a picture for damaged data without an error. A JPEG must therefore be complete and hold no stray marker. Damage inside the image data that keeps this
+  structure is not noticed, as in an uncompressed file. Broken files get "The compressed images of this series could not be read. ..."
+- Found on the way: pydicom unpacks a "deflated" DICOM file without a limit. Such a file now has the limits of a zip.
+- Tests compare each kind with its uncompressed twin: lossless exactly, lossy within 3% of the value range. GDCM reads the same made-up files with the same result.
+
+**D227. The user picks the series when an upload holds several** (owner's request, 2026-12-26; replaces "one series at a time").
+- After the upload the page of the scan lists the series: description, modality, number of images, date and a small middle slice. The user picks the T1C, the T2 or both. The
+  study then goes on with these only, by the same way as before.
+- One upload can hold the whole examination (a case folder whose folder names do not say T1C and T2, or one zip). The two boxes stay. A file with one series is never asked about.
+- The sandboxed child reads the headers first, then writes each usable series to its own zip. Reading a 440 MB made-up examination took 9 seconds and at most 1.3 GB of its 3 GB.
+- The choice deletes the other series at once. Without a choice everything is deleted 45 minutes after the upload, so that a late choice still has time in the queue before the hour is over.
+- A pair that cannot be analysed together (other grid, patient or examination, or the same series twice) is refused before anything is deleted, so another can be picked. The worker
+  checks the chosen files again.
+- A series that is not MRI, has one image, or has uneven slices is listed with the reason, but cannot be picked.
+- A description that names the patient is hidden completely, not cut: a cut one could leave half a name. A name that is in none of the patient tags of the file cannot be recognised.
+- The T2 stays required (D193). Migration 0015: status `choosing_series`, file kind `series_list`, `stored_files.series_number`.

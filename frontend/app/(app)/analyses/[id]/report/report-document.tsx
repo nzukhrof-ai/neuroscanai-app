@@ -92,10 +92,10 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
   return (
     <article aria-label="Report" className="grid gap-6 rounded-md border border-border bg-surface p-5 sm:p-8">
       <dl className="grid gap-x-6 gap-y-1.5 border-y border-border py-3 text-sm sm:grid-cols-[9rem_minmax(0,1fr)]">
-        {document.header.map(({ label, value }) => (
+        {document.header.map(({ label, value, missing }) => (
           <Fragment key={label}>
             <dt className="text-muted">{label}</dt>
-            <dd className="mb-1 min-w-0 break-words text-text sm:mb-0">{value}</dd>
+            <dd className={cn("mb-1 min-w-0 break-words sm:mb-0", missing ? "text-subtle" : "text-text")}>{value}</dd>
           </Fragment>
         ))}
       </dl>

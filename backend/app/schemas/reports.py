@@ -98,6 +98,7 @@ class ReviewOut(BaseModel):
     approved: bool
     changed: int  # sentences that no longer read as the AI wrote them
     can_review: bool  # may open the trail, edit and approve
+    needs_patient_details: bool  # no name or no patient ID: it cannot be approved yet (D224)
     version: str  # sent back with an edit or an approval
     suggested_name: str | None  # the name on this user's last approval
     removed: list[RemovedSentence]
@@ -178,12 +179,15 @@ def review_status(review: Review, zone: tzinfo) -> str:
     return f"Reviewed and approved by {review.approval.name} on {at}"
 
 
-def _review_out(review: Review, sentences: list[CurrentSentence], zone: tzinfo) -> ReviewOut:
+def _review_out(
+    review: Review, sentences: list[CurrentSentence], zone: tzinfo, *, identified: bool
+) -> ReviewOut:
     return ReviewOut(
         status=review_status(review, zone),
         approved=review.approval is not None,
         changed=sum(s.changed for s in sentences),
         can_review=review.can_review,
+        needs_patient_details=not identified,
         version=review.version,
         suggested_name=review.suggested_name,
         removed=[
@@ -244,7 +248,12 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         out.checker = ModelOut(name=content.checker, mock=checker_is_mock(content.checker))
         out.shown = _shown(content)
         sentences = current_sentences(content, opened.review.edits)
-        out.review = _review_out(opened.review, sentences, zone)
+        out.review = _review_out(
+            opened.review,
+            sentences,
+            zone,
+            identified=opened.patient is not None and opened.patient.identifies_patient(),
+        )
         out.document = report_document(
             scan,
             sentences=sentences,

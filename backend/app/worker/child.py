@@ -3,6 +3,7 @@
     python -m app.worker.child <upload format> <analyzer>                   one upload
     python -m app.worker.child study <T1C format> <T2 format> <analyzer>    a 3D study (D177)
     python -m app.worker.child study <T1C format> none <analyzer>           without a T2 (D181)
+    python -m app.worker.child series <format> <one-time key>               which series (D227)
 
 Reads the plaintext from stdin (a study: both files, app.worker.protocol.pack_inputs), cleans it,
 and writes the result (app/worker/protocol.py) to stdout. `<analyzer>` is the one for 3D volumes.
@@ -17,6 +18,9 @@ and writes the result (app/worker/protocol.py) to stdout. `<analyzer>` is the on
   With a stand-in analyzer that runs here (the mock, in tests), the clean T1C and T2, the finding
   and, when a tumor was found, the mask are sent back.
 
+- `series`: which series an upload of a 3D study holds, from the headers; and, when there are
+  several, each usable one as its own zip with a small picture (app.worker.parsing.series).
+
 It is given nothing else: no database, no keys, no secrets in its environment, no network use.
 If a damaged or hostile file ever took over a parser, there would be nothing here to steal.
 The parent (app/worker/sandbox.py) adds a time limit and, on Linux, a memory limit; both cover
@@ -25,7 +29,9 @@ the analysis too.
 Errors are reported only as fixed codes. Nothing from the file, and no traceback, is ever printed.
 """
 
+import re
 import sys
+from typing import BinaryIO
 
 import numpy as np
 
@@ -35,10 +41,18 @@ from app.inference.registry import ANALYZERS, REAL_3D_ANALYZER, get_analyzer
 from app.models import InputType, UploadFormat
 from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.clean import ImageFormat, clean_study, clean_upload
+from app.worker.parsing.series import list_series
 from app.worker.parsing.volume import nifti_gz
-from app.worker.protocol import ChildReport, ProtocolError, encode, unpack_inputs
+from app.worker.protocol import (
+    ChildReport,
+    ProtocolError,
+    encode,
+    encode_header,
+    unpack_inputs,
+)
 
 STUDY = "study"
+SERIES = "series"
 NO_T2 = "none"  # in place of the T2's format
 
 
@@ -162,6 +176,25 @@ def run_study(
     return encode(report, files)
 
 
+def run_series(upload_format: UploadFormat, key: bytes, data: bytes, out: BinaryIO) -> None:
+    """Written file by file: the files together may be as large as the upload."""
+    try:
+        series, files = list_series(upload_format, data, key)
+        header = encode_header(ChildReport(ok=True, series=tuple(series)), files)
+    except ParseError as exc:
+        out.write(_failed(exc.code))
+        return
+    except MemoryError:
+        out.write(_failed(ErrorCode.TOO_LARGE_TO_PROCESS))
+        return
+    except Exception:
+        out.write(_failed(ErrorCode.UNREADABLE))
+        return
+    out.write(header)
+    for content in files.values():
+        out.write(content)
+
+
 def _formats(names: list[str]) -> list[UploadFormat] | None:
     try:
         return [UploadFormat(name) for name in names]
@@ -171,6 +204,14 @@ def _formats(names: list[str]) -> list[UploadFormat] | None:
 
 def main() -> int:
     args = sys.argv[1:]
+    if len(args) == 3 and args[0] == SERIES:
+        listed = _formats(args[1:2])
+        if listed is None or not re.fullmatch(r"[0-9a-f]{64}", args[2]):
+            return 2
+        data = sys.stdin.buffer.read()
+        run_series(listed[0], bytes.fromhex(args[2]), data, sys.stdout.buffer)
+        sys.stdout.buffer.flush()
+        return 0
     if not args or (args[-1] not in ANALYZERS and args[-1] != REAL_3D_ANALYZER):
         return 2
     analyzer = None if args[-1] == REAL_3D_ANALYZER else get_analyzer(args[-1])

@@ -10,11 +10,14 @@ institution, private tags and every other UID stay behind, because the output is
 built from the pixels and geometry (volume.nifti_gz). This is stricter than the DICOM PS3.15
 Basic Profile.
 
-Supported: single-frame, uncompressed, greyscale MR images; one file (2D) or one series (3D).
+Supported: single-frame, greyscale MR images; one file (2D) or one series (3D). Uncompressed, or
+JPEG baseline, JPEG lossless, JPEG-LS and JPEG 2000 (dicom_pixels.py, D226): the same rules apply to
+the decoded pixels.
 """
 
 import dataclasses
 import io
+import zlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -25,6 +28,7 @@ from pydicom.errors import InvalidDicomError
 
 from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
+from app.worker.parsing.dicom_pixels import SUPPORTED, check_deflated, decode_pixels
 from app.worker.parsing.volume import FloatArray, SeriesIdentity, Volume, check_shape
 
 # Secondary Capture image storage classes: screenshots and scanned films, often with burned-in text.
@@ -43,15 +47,21 @@ _SPACING_TOLERANCE = 0.1  # slices may differ from the usual gap by at most 10 %
 
 
 @dataclass(frozen=True)
-class _Slice:
-    pixels: FloatArray  # rows x columns
-    series: str
-    patient: str
-    study: str
-    frame: str
+class Place:
+    """The size of one slice and where it lies."""
+
+    rows: int
+    columns: int
     position: npt.NDArray[np.float64] | None
     orientation: npt.NDArray[np.float64] | None  # row direction (3), column direction (3)
     spacing: tuple[float, float] | None  # between rows, between columns (mm)
+
+
+@dataclass(frozen=True)
+class _Slice:
+    pixels: FloatArray  # rows x columns
+    identity: SeriesIdentity
+    place: Place
     thickness: float | None
     burned_in: bool
 
@@ -64,7 +74,27 @@ def _floats(value: object, count: int) -> npt.NDArray[np.float64] | None:
     return array if array.shape == (count,) and np.all(np.isfinite(array)) else None
 
 
-def _burned_in(ds: Dataset) -> bool:
+def identity_of(ds: Dataset) -> SeriesIdentity:
+    return SeriesIdentity(
+        patient=str(ds.get("PatientID", "") or "").strip(),
+        study=str(ds.get("StudyInstanceUID", "") or "").strip(),
+        series=str(ds.get("SeriesInstanceUID", "") or "").strip(),
+        frame=str(ds.get("FrameOfReferenceUID", "") or "").strip(),
+    )
+
+
+def place_of(ds: Dataset, rows: int, columns: int) -> Place:
+    spacing = _floats(ds.get("PixelSpacing"), 2)
+    return Place(
+        rows=rows,
+        columns=columns,
+        position=_floats(ds.get("ImagePositionPatient"), 3),
+        orientation=_floats(ds.get("ImageOrientationPatient"), 6),
+        spacing=(float(spacing[0]), float(spacing[1])) if spacing is not None else None,
+    )
+
+
+def burned_in(ds: Dataset) -> bool:
     if str(ds.get("BurnedInAnnotation", "")).strip().upper() == "YES":
         return True
     if str(ds.get("SOPClassUID", "")) in _SECONDARY_CAPTURE:
@@ -74,18 +104,34 @@ def _burned_in(ds: Dataset) -> bool:
     return any("SCREEN" in str(v).upper() for v in values)
 
 
-def _read_slice(blob: bytes) -> _Slice | None:
-    """One file, or None if it holds no image (for example a DICOMDIR)."""
+def read_file(blob: bytes, *, header_only: bool = False) -> Dataset:
     try:
-        ds = pydicom.dcmread(io.BytesIO(blob), force=False)
-    except (InvalidDicomError, EOFError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        check_deflated(blob)
+        return pydicom.dcmread(io.BytesIO(blob), force=False, stop_before_pixels=header_only)
+    except ParseError:
+        raise
+    except (
+        InvalidDicomError,
+        EOFError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        zlib.error,
+    ) as exc:
         raise ParseError(ErrorCode.UNREADABLE) from exc
-    if "PixelData" not in ds:
-        return None
+
+
+def check_header(ds: Dataset) -> tuple[int, int]:
+    """Rows and columns of an image that is accepted by what its tags say. Reads no pixels."""
     if str(ds.get("Modality", "")).strip().upper() != "MR":
         raise ParseError(ErrorCode.NOT_MRI)
     transfer_syntax = getattr(getattr(ds, "file_meta", None), "TransferSyntaxUID", None)
-    if transfer_syntax is not None and transfer_syntax.is_compressed:
+    if (
+        transfer_syntax is not None
+        and transfer_syntax.is_compressed
+        and transfer_syntax not in SUPPORTED
+    ):
         raise ParseError(ErrorCode.COMPRESSED_DICOM)
     if int(ds.get("NumberOfFrames", 1) or 1) > 1:
         raise ParseError(ErrorCode.MULTIFRAME_DICOM)
@@ -97,9 +143,28 @@ def _read_slice(blob: bytes) -> _Slice | None:
         raise ParseError(ErrorCode.UNREADABLE)
     if max(rows, columns) > limits.MAX_VOLUME_SIDE:
         raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
+    return rows, columns
+
+
+def read_slice(blob: bytes, voxels_left: int) -> _Slice | None:
+    """One file, or None if it holds no image (for example a DICOMDIR). `voxels_left`: what the
+    volume may still grow by, checked before the pixels are decoded."""
+    ds = read_file(blob)
+    if "PixelData" not in ds:
+        return None
+    rows, columns = check_header(ds)
+    transfer_syntax = getattr(getattr(ds, "file_meta", None), "TransferSyntaxUID", None)
+    compressed = transfer_syntax is not None and transfer_syntax.is_compressed
+    photometric = str(ds.get("PhotometricInterpretation", "")).strip().upper()
+    if rows * columns > voxels_left:
+        raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
 
     try:
-        raw = ds.pixel_array
+        raw = (
+            decode_pixels(ds, str(transfer_syntax), rows, columns) if compressed else ds.pixel_array
+        )
+    except (ParseError, MemoryError):
+        raise
     except Exception as exc:  # damaged or truncated pixel data
         raise ParseError(ErrorCode.UNREADABLE) from exc
     if raw.shape != (rows, columns):
@@ -110,19 +175,13 @@ def _read_slice(blob: bytes) -> _Slice | None:
     if photometric == "MONOCHROME1":  # low values are white: turn round to the usual way
         pixels = pixels.max() - pixels
 
-    spacing = _floats(ds.get("PixelSpacing"), 2)
     thickness = _floats([ds.get("SliceThickness")], 1) if "SliceThickness" in ds else None
     return _Slice(
         pixels=pixels,
-        series=str(ds.get("SeriesInstanceUID", "")),
-        patient=str(ds.get("PatientID", "") or "").strip(),
-        study=str(ds.get("StudyInstanceUID", "") or "").strip(),
-        frame=str(ds.get("FrameOfReferenceUID", "") or "").strip(),
-        position=_floats(ds.get("ImagePositionPatient"), 3),
-        orientation=_floats(ds.get("ImageOrientationPatient"), 6),
-        spacing=(float(spacing[0]), float(spacing[1])) if spacing is not None else None,
+        identity=identity_of(ds),
+        place=place_of(ds, rows, columns),
         thickness=float(thickness[0]) if thickness is not None else None,
-        burned_in=_burned_in(ds),
+        burned_in=burned_in(ds),
     )
 
 
@@ -145,15 +204,10 @@ def _affine(
 
 def _single(slice_: _Slice) -> Volume:
     data = slice_.pixels.T[:, :, np.newaxis]  # (columns, rows, 1)
+    place = slice_.place
     assumed = False
-    if (
-        slice_.orientation is not None
-        and slice_.spacing is not None
-        and slice_.position is not None
-    ):
-        affine = _affine(
-            slice_.orientation, slice_.spacing, slice_.thickness or 1.0, slice_.position
-        )
+    if place.orientation is not None and place.spacing is not None and place.position is not None:
+        affine = _affine(place.orientation, place.spacing, slice_.thickness or 1.0, place.position)
     else:
         # No geometry: 1 mm pixels, treated as a plain axial slice, so a viewer shows the picture
         # the way it was stored and not turned by 180 degrees. Marked as assumed (D122).
@@ -167,32 +221,41 @@ def _single(slice_: _Slice) -> Volume:
     )
 
 
-def _series(slices: list[_Slice]) -> Volume:
-    first = slices[0]
+def stack(places: list[Place]) -> tuple[list[int], npt.NDArray[np.float64]]:
+    """How slices form one volume: their order, and the affine of the (columns, rows, slices)
+    volume. Refuses missing, duplicated or uneven slices. Uses the headers alone."""
+    first = places[0]
     if first.orientation is None or first.spacing is None:
         raise ParseError(ErrorCode.IRREGULAR_SLICES)
-    for s in slices:
+    normal = np.cross(first.orientation[:3], first.orientation[3:])
+    distances: list[float] = []
+    for p in places:
         if (
-            s.position is None
-            or s.orientation is None
-            or s.spacing is None
-            or s.pixels.shape != first.pixels.shape
-            or not np.allclose(s.orientation, first.orientation, atol=1e-4)
-            or not np.allclose(s.spacing, first.spacing, atol=1e-4)
+            p.position is None
+            or p.orientation is None
+            or p.spacing is None
+            or (p.rows, p.columns) != (first.rows, first.columns)
+            or not np.allclose(p.orientation, first.orientation, atol=1e-4)
+            or not np.allclose(p.spacing, first.spacing, atol=1e-4)
         ):
             raise ParseError(ErrorCode.IRREGULAR_SLICES)
+        distances.append(float(np.dot(normal, p.position)))
 
-    normal = np.cross(first.orientation[:3], first.orientation[3:])
-    ordered = sorted(slices, key=lambda s: float(np.dot(normal, s.position)))  # type: ignore[arg-type]
-    distances = np.array([float(np.dot(normal, s.position)) for s in ordered])  # type: ignore[arg-type]
-    gaps = np.diff(distances)
+    order = sorted(range(len(places)), key=distances.__getitem__)
+    gaps = np.diff([distances[i] for i in order])
     step = float(np.median(gaps))
     if step < 1e-3 or np.any(np.abs(gaps - step) > _SPACING_TOLERANCE * step):
         raise ParseError(ErrorCode.IRREGULAR_SLICES)  # duplicates, missing or uneven slices
+    check_shape((first.columns, first.rows, len(places)))
+    origin = places[order[0]].position
+    if origin is None:  # checked above
+        raise ParseError(ErrorCode.IRREGULAR_SLICES)
+    return order, _affine(first.orientation, first.spacing, step, origin)
 
-    check_shape((first.pixels.shape[1], first.pixels.shape[0], len(ordered)))
-    data = np.stack([s.pixels.T for s in ordered], axis=-1)  # (columns, rows, slices)
-    affine = _affine(first.orientation, first.spacing, step, ordered[0].position)  # type: ignore[arg-type]
+
+def _series(slices: list[_Slice]) -> Volume:
+    order, affine = stack([s.place for s in slices])
+    data = np.stack([slices[i].pixels.T for i in order], axis=-1)  # (columns, rows, slices)
     return Volume(
         data=np.ascontiguousarray(data, dtype=np.float32),
         affine=affine,
@@ -202,25 +265,17 @@ def _series(slices: list[_Slice]) -> Volume:
 
 def volume_from_dicom(files: list[bytes]) -> Volume:
     slices: list[_Slice] = []
-    voxels = 0
+    voxels_left = limits.MAX_VOLUME_VOXELS
     for blob in files:
-        slice_ = _read_slice(blob)
+        slice_ = read_slice(blob, voxels_left)
         if slice_ is None:
             continue
-        voxels += slice_.pixels.size
-        if voxels > limits.MAX_VOLUME_VOXELS:  # stop early, before decoding every file
-            raise ParseError(ErrorCode.VOLUME_TOO_LARGE)
+        voxels_left -= slice_.pixels.size
         slices.append(slice_)
     if not slices:
         raise ParseError(ErrorCode.NO_IMAGE_DATA)
-    if len({s.series for s in slices}) > 1:
-        raise ParseError(ErrorCode.MULTIPLE_SERIES)
     # One series records one patient, study and coordinate system; anything else is not one series.
-    if any(len({getattr(s, name) for s in slices}) > 1 for name in ("patient", "study", "frame")):
+    if len({s.identity for s in slices}) > 1:
         raise ParseError(ErrorCode.MULTIPLE_SERIES)
     volume = _single(slices[0]) if len(slices) == 1 else _series(slices)
-    first = slices[0]
-    identity = SeriesIdentity(
-        patient=first.patient, study=first.study, series=first.series, frame=first.frame
-    )
-    return dataclasses.replace(volume, identity=identity)
+    return dataclasses.replace(volume, identity=slices[0].identity)

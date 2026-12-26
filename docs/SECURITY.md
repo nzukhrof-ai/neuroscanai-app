@@ -57,6 +57,16 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Parsing happens in the worker with time and memory limits, never in the web process.
 - DICOM de-identification (DICOM PS3.15 Basic Profile) before anything is stored: names, IDs, dates, institution removed.
   Burned-in text warning shown if the image type commonly has it.
+- Compressed DICOM (D226): JPEG baseline, JPEG lossless, JPEG-LS and JPEG 2000 only, decoded in the same sandboxed child with its time and
+  memory limits. The size written inside the compressed data is read first and must match the DICOM header, which was checked against the
+  size limits, so a small file cannot unpack to a huge image. A "deflated" DICOM file has the unpacked size and ratio limits of a zip.
+  De-identification and the burned-in text warning are the same as for uncompressed files. The warning reads the DICOM tags, not the pixels.
+- An upload with several series (D227): the user picks the T1C and the T2 from a list, and all other series are deleted with their keys in the
+  same transaction. Without a choice everything is deleted 45 minutes after the upload. Until then each usable series is an encrypted raw file in quarantine;
+  the others are not kept. The list (encrypted too) holds the description, modality, number of images and date of each series, and a small
+  picture of the middle slice made from the pixels only. A description that holds the patient's name, an ID, the birth date or the accession
+  number is left out. Patient, study and series identifiers are only compared, as hashes with a random key that is used once and not stored.
+  All limits above stay, and an upload may hold at most 50 series. The audit log has counts only.
 - EXIF and metadata stripped from PNG/JPEG.
 
 ## 9. Encryption
@@ -85,7 +95,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - LLM runs locally (Ollama). No scan data, report or prompt leaves the server. No analytics trackers.
 
 ### Patient details entered by the clinician (D207 to D210)
-- What: patient name, patient ID, age, sex, referring doctor, clinical indication, exam date. All optional. Never a date of birth.
+- What: patient name, patient ID, age, sex, referring doctor, clinical indication, exam date. All optional at upload; name and ID are needed to approve the report. Never a date of birth.
 - Where: only in the table `patient_details`, encrypted (section 9). Not in the scan file, facts card, stored report, logs or file names.
 - Who sees them: only the clinician who uploaded the scan. Admins do not; another user's request answers 404.
 - Where they are shown: in the header and Clinical indication of the report and its PDF, added when it is opened; in the form that changes them;
@@ -99,6 +109,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ### Report edits and approvals (D212, D213)
 - Who: only the owner of the scan, with a verified email and the clinician role. Researchers and admins read a report of their own, nothing more.
 - Edits are only ever added. The AI's own text is never changed, and each edit keeps the old and new sentence, both statuses and the warnings that were shown.
+- The server refuses an approval while the patient's name or ID is missing or cannot be read (D224). It opens the details for this in memory only.
 - The typed name on an approval is not proof of identity; the account behind it is in the audit log.
 - A damaged edit blocks the report instead of showing the AI's sentence as if nobody had changed it.
 - No AI step reads them. Deleted with the scan or the account; in the owner's data export.

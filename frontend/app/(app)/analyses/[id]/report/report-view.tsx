@@ -211,6 +211,10 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
             setApproving(false);
             void reload();
           }}
+          onEditPatient={() => {
+            setApproving(false);
+            setEditing(true);
+          }}
         />
       ) : null}
       <EditPatientDialog

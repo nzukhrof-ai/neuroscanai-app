@@ -3,10 +3,11 @@
 import json
 import math
 import uuid
-from datetime import datetime
+from datetime import date as Date  # noqa: N812  # a field below is called "date"
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.inference.contract import FactsCard, TumorLabel
 from app.inference.real2d.presence import Presence
@@ -22,6 +23,7 @@ from app.models import (
     T2State,
     UploadFormat,
 )
+from app.services.series import SeriesList
 from app.worker.errors import ErrorCode
 
 # CLAUDE.md: on every result and report.
@@ -54,12 +56,17 @@ CHECKS_DISAGREE_HEADLINE = "Checks disagree: possible abnormal area. Specialist 
 TEST_BANNER = "Test version — report checking is simulated"
 T2_NOTICE = "T2 is empty or missing; the outline may be less accurate."  # the owner's words, D181
 STUDY_WAIT_MINUTES = 30  # app/worker/sweep.py STUDY_WAIT
+SERIES_WAIT_MINUTES = 45  # app/worker/sweep.py SERIES_WAIT
 
 # Fixed error codes set by the worker (app/worker/errors.py) and what the user is told. Nothing
 # from the file itself is ever shown. A test checks every code has a text.
 ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.UNREADABLE: (
         "The file could not be read. It may be damaged. Export it again and upload."
+    ),
+    ErrorCode.COMPRESSED_UNREADABLE: (
+        "The compressed images of this series could not be read. They may be damaged. Export the "
+        "series again, uncompressed if possible."
     ),
     ErrorCode.TIMEOUT: "Reading the file took too long. Try again, or upload a smaller series.",
     ErrorCode.WORKER_FAILED: "The scan could not be processed. Upload it again.",
@@ -69,6 +76,10 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.STUDY_INCOMPLETE: (
         f"The T2 file did not arrive within {STUDY_WAIT_MINUTES} minutes of the T1C, so the "
         "3D study was deleted. Start the 3D study again with both files."
+    ),
+    ErrorCode.SERIES_NOT_CHOSEN: (
+        f"No series was chosen within {SERIES_WAIT_MINUTES} minutes of the upload, so the upload "
+        "was deleted. Upload the study again."
     ),
     ErrorCode.MODEL_UNAVAILABLE: (
         "The analysis model is not available on this server. Ask the administrator to check the "
@@ -94,7 +105,8 @@ ERROR_MESSAGES: dict[str, str] = {
         "Multi-frame DICOM files are not supported yet. Export the series as single-frame files."
     ),
     ErrorCode.COMPRESSED_DICOM: (
-        "Compressed DICOM files are not supported yet. Export the series uncompressed."
+        "This series uses a kind of compression that is not supported. Export it uncompressed, or "
+        "as JPEG, JPEG-LS or JPEG 2000."
     ),
     ErrorCode.NOT_GRAYSCALE: "Colour DICOM images are not supported. Upload a greyscale MRI.",
     ErrorCode.UNSUPPORTED_SHAPE: "Only 2D images and 3D volumes are supported.",
@@ -113,6 +125,13 @@ ERROR_MESSAGES: dict[str, str] = {
     ErrorCode.NEEDS_T2: (
         "This is a 3D scan. A 3D analysis needs the T1C and the T2 of the same examination. "
         "Start a 3D study and upload both files."
+    ),
+    ErrorCode.NO_USABLE_SERIES: (
+        "The upload does not hold the series a 3D study needs: an MRI T1C and T2, each with "
+        "complete, evenly spaced slices. Upload the T1C and T2 of one examination."
+    ),
+    ErrorCode.TOO_MANY_SERIES: (
+        "The upload holds more than 50 series. Upload one examination, or only its T1C and T2."
     ),
     ErrorCode.STUDY_NOT_3D: (
         "One of the files is a 2D image. A 3D study needs two 3D volumes: the T1C and the T2."
@@ -574,3 +593,62 @@ def progress_text(scan: Scan) -> str | None:
     if scan.status is not ScanStatus.PROCESSING or scan.progress_step is None:
         return None
     return PROGRESS_TEXT.get(scan.progress_step)
+
+
+# Why a series on the list cannot be chosen (D227).
+SERIES_PROBLEMS: dict[str, str] = {
+    ErrorCode.NOT_MRI: "Not an MRI series",
+    ErrorCode.STUDY_NOT_3D: "Only one image, not a 3D series",
+    ErrorCode.IRREGULAR_SLICES: "Slices are missing, duplicated or unevenly spaced",
+    ErrorCode.MULTIFRAME_DICOM: "Multi-frame DICOM is not supported",
+    ErrorCode.COMPRESSED_DICOM: "This kind of compression is not supported",
+    ErrorCode.NOT_GRAYSCALE: "Colour images are not supported",
+    ErrorCode.VOLUME_TOO_LARGE: "Too large",
+}
+SERIES_UNREADABLE = "The images could not be read"
+
+
+class SeriesOut(BaseModel):
+    number: int
+    description: str | None  # null when there is none, or when it could name the patient
+    modality: str | None
+    images: int
+    date: Date | None
+    roles: list[MriSequence]  # what it can be chosen as; empty when it cannot be chosen
+    problem: str | None  # why not
+    has_preview: bool
+
+
+class SeriesListOut(BaseModel):
+    choose: list[MriSequence]  # one series is needed for each
+    series: list[SeriesOut]
+    expires_at: datetime  # then the upload is deleted
+
+
+class SeriesChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    t1c: int | None = Field(default=None, ge=1)
+    t2: int | None = Field(default=None, ge=1)
+
+
+def series_list_out(scan: Scan, listed: SeriesList) -> SeriesListOut:
+    return SeriesListOut(
+        choose=listed.roles,
+        series=[
+            SeriesOut(
+                number=one.info.number,
+                description=one.info.description,
+                modality=one.info.modality,
+                images=one.info.images,
+                date=Date.fromisoformat(one.info.date) if one.info.date else None,
+                roles=list(one.roles) if one.info.problem is None else [],
+                problem=SERIES_PROBLEMS.get(one.info.problem, SERIES_UNREADABLE)
+                if one.info.problem
+                else None,
+                has_preview=one.preview is not None,
+            )
+            for one in listed.series
+        ],
+        expires_at=scan.created_at + timedelta(minutes=SERIES_WAIT_MINUTES),
+    )

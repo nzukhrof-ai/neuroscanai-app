@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## M0 — repository setup (done, on main)
 
@@ -664,10 +664,10 @@ After commit 5 (owner's decision, 2026-12-19; D130):
 ### Plan change: M8 after Phase 3 (owner, 2026-12-16)
 
 M8 (final security testing, performance and documentation) moves to after the Phase 3 integration of the real models, RAG and
-LLM, claim extractor, CGVM and Grad-CAM, so that it tests the finished system. The automatic CI checks stay on every commit.
+LLM, claim extractor and CGVM, so that it tests the finished system. The automatic CI checks stay on every commit.
 Order now: M7, Phase 3, M8.
 
-## Phase 3 — real models, RAG report, claim extractor, CGVM, Grad-CAM (in progress)
+## Phase 3 — real models, RAG report, claim extractor, CGVM (in progress)
 
 Step 1, the claim extractor. Goal in simple words: the checker reads each report sentence properly. It finds every claim
 (where, how big, whether it crosses the midline), knows when a sentence says "not" or "possibly" and to which words that
@@ -903,7 +903,7 @@ Notes:
   into `.env` for `POSTGRES_PASSWORD` and the password part of `DATABASE_URL`, never printed; then
   `docker compose down -v` (the dev database was empty; the Redis and Caddy volumes went too, Caddy's certificates
   come from `certs/`), `docker compose up -d`, `uv run alembic upgrade head` (at 0008). The app connects.
-- Found while rotating: the `alembic heads` / `alembic history` crash, filed under "Separate fixes for later".
+- Found while rotating: the `alembic heads` / `alembic history` crash (fixed on 2026-12-26, D225).
 - B1 real-model test (2026-12-23): `RUN_REAL_LLM=1 pytest tests/test_rag_llm.py -k real` failed on this laptop because
   Ollama could not load llama3.1:8b: "unable to allocate CPU_REPACK buffer" of 3.4 GB with 3.1 GB of 15.8 GB free.
   The embedding call passed; the client turned the chat's HTTP 500 into "the local model replied with HTTP 500"
@@ -1282,6 +1282,18 @@ Built on branch `m7-finish`, no pull request yet. Decisions D218 to D222.
 Before using it: `uv run alembic upgrade head` (0014), then restart the API, the worker and the frontend.
 Next: M8 (security testing, performance, documentation).
 
+## Owner's changes: approval, DICOM, series (2026-12-26)
+
+Built on branch `fixes-approval-dicom-series`, no pull request yet. Decisions D223 to D227.
+
+1. [x] **Patient rows** always in the report header, "Not provided" in grey; approval needs the name and the ID, checked on the server.
+2. [x] **`alembic heads` and `alembic history`** work again.
+3. [x] **Compressed DICOM**: JPEG, JPEG lossless, JPEG-LS and JPEG 2000.
+4. [x] **Series picker** for an upload with several series; the others are deleted with the choice.
+
+Tested with made-up files only. Before the open house, try one real compressed series and one hospital CD, on this computer and never in the repository.
+Before using it: `uv sync`, `uv run alembic upgrade head` (0015), then restart the API, the worker and the frontend.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -1348,11 +1360,6 @@ Agreed during M1; each must be met (and tested) in the milestone named.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report
   format is accepted as it is. Measure how long a report takes, and run a second worker if it holds up scans (D110).
 - **Showing the real models' work** (owner, 2026-12-18):
-  - Grad-CAM "model attention" overlay on the result, labelled "Where the model looked, not the tumor outline", as its own
-    layer next to the outline (never in its colour, never called a segmentation). Off by default; the same window/level and opacity controls.
-  - A shortcut test for the classifier: on cases with a ground-truth mask, measure how much of the Grad-CAM attention falls
-    inside the mask versus outside the brain (borders, burned-in text, scanner marks). Reported on the Research page
-    with model, dataset, number of cases and date, like every other figure.
   - "Try a sample" buttons with public scans whose licence allows sharing them, for demos without own data. Each sample
     shows its source and licence. They are run like an upload, so the result is the model's, not a stored answer.
   - Benchmark cases (public datasets with a ground-truth mask): prediction, ground truth, and a split view to compare
@@ -1387,11 +1394,7 @@ Changes to the design the SDS must describe (the SDS itself is written outside t
 
 Small known bugs outside the current step; each gets its own commit when picked up (owner, 2026-12-23: not now).
 
-- `alembic heads` and `alembic history` fail with "NameError: Can't invoke function 'f', as the proxy object has not
-  yet been established": `backend/migrations/versions/0006_reports.py` line 21 calls `op.f()` at import time
-  (`KIND = op.f("ck_stored_files_file_kind")`). `upgrade` and `current` work. Fix: build the names inside
-  `upgrade()`/`downgrade()` with the same resulting constraint names; check heads, history, and downgrade base then
-  upgrade head on a fresh database.
+None at the moment.
 
 ## Later improvements (after the core system works)
 
@@ -1432,15 +1435,6 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
   outside the database, so that deleting the newest entries, or rewriting all later ones after a change, is noticed too (D126). Left out of M7 because security is frozen.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
-- **Series picker** (owner's answer, 2026-12-15): when a folder or zip holds several series, as
-  hospital CDs often do, let the user choose one. Today such an upload is refused with "The zip
-  holds more than one series. Upload one series at a time."
-- **Compressed DICOM, before the open house** (owner's request, 2026-12-14): accept the JPEG
-  (baseline and lossless), JPEG-LS and JPEG 2000 transfer syntaxes. Real hospital scans are often
-  compressed; today they are refused with "Compressed DICOM files are not supported yet" (D63).
-  Needs decoder packages for pydicom (for example pylibjpeg with its libjpeg and openjpeg plugins),
-  which decode in the sandboxed child like everything else; check them with pip-audit, and add
-  synthetic compressed test files of each kind.
 - **"Remember this device for 30 days" for two-factor sign-in** (owner's request, 2026-12-19):
   - After a correct authenticator or recovery code, an unticked checkbox lets the user trust this browser for 30 days:
     a signed, httpOnly, Secure, SameSite=Strict cookie; only a hash of it is stored server-side.

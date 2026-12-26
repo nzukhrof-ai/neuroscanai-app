@@ -77,6 +77,10 @@ class PatientDetails(BaseModel):
         """The names of the fields that hold something, for the audit log."""
         return [name for name in type(self).model_fields if getattr(self, name) is not None]
 
+    def identifies_patient(self) -> bool:
+        """Name and patient ID, which an approved report must carry (D224)."""
+        return self.name is not None and self.patient_id is not None
+
     def changed_from(self, other: "PatientDetails") -> list[str]:
         return [
             name for name in type(self).model_fields if getattr(self, name) != getattr(other, name)

@@ -229,6 +229,26 @@ export async function inspectCase(
   return { t1c: find("t1c"), t2: find("t2") };
 }
 
+/**
+ * For a case folder or one zip: the T1C and the T2 when their names say which they are. DICOM files
+ * whose names do not are sent as one examination, and the user picks from the list the server makes
+ * of its series (D227).
+ */
+export async function inspectExamination(
+  files: readonly File[],
+  signal?: AbortSignal,
+): Promise<{ whole: Selection } | Record<Sequence, Found>> {
+  const { dicom, volumes } = await sortFiles(files, signal);
+  const [only] = volumes;
+  if (volumes.length === 1 && dicom.length === 0 && only!.format === "dicom_zip") {
+    return { whole: oneFile(only!.file, only!.format, files.length - 1) };
+  }
+  const found = await inspectCase(files, signal);
+  const settled = found.t1c.selection !== null && found.t2.selection !== null;
+  if (settled || volumes.length > 0 || dicom.length < 2) return found;
+  return { whole: seriesOf(dicom, files.length - dicom.length) };
+}
+
 /** How the files of a list are told apart: their place in the folder, without the folder's own name. */
 export function namesInFolder(files: readonly File[]): string[] {
   const top = commonTop(files);

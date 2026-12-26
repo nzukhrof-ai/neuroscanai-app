@@ -18,15 +18,17 @@ down_revision: str | None = "0005"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-KIND = op.f("ck_stored_files_file_kind")
-SEQUENCE = op.f("ck_stored_files_sequence_matches_kind")
-
 
 def _replace_checks(kinds: str, sequence_rule: str) -> None:
-    op.drop_constraint(KIND, "stored_files")
-    op.create_check_constraint(KIND, "stored_files", f"kind IN ({kinds})")
-    op.drop_constraint(SEQUENCE, "stored_files")
-    op.create_check_constraint(SEQUENCE, "stored_files", sequence_rule)
+    # op.f() works only while a migration runs, not when this file is imported (D225).
+    kind, sequence = (
+        op.f("ck_stored_files_file_kind"),
+        op.f("ck_stored_files_sequence_matches_kind"),
+    )
+    op.drop_constraint(kind, "stored_files")
+    op.create_check_constraint(kind, "stored_files", f"kind IN ({kinds})")
+    op.drop_constraint(sequence, "stored_files")
+    op.create_check_constraint(sequence, "stored_files", sequence_rule)
 
 
 def upgrade() -> None:

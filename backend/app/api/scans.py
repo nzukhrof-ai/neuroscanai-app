@@ -3,6 +3,10 @@
 A 3D study (T1C + T2, D177) is uploaded in two requests: POST /scans/studies with the T1C starts it
 (status awaiting_files), PUT /scans/{id}/sequences/t2 with the T2 completes and queues it.
 
+A whole examination (POST /scans/studies/examination, D227) is one zip that holds both. When an
+upload holds several series the study waits (status choosing_series): GET /scans/{id}/series lists
+them, POST /scans/{id}/series says which is the T1C, the T2 or both.
+
 POST /scans takes the file itself as the request body (Content-Type: application/octet-stream),
 not a multipart form: a form upload is spooled by the framework to a plaintext temp file, while
 the raw body can be encrypted chunk by chunk as it arrives (D50). The file name is never sent
@@ -54,17 +58,22 @@ from app.schemas.scans import (
     ScanOut,
     ScanSummaryOut,
     ScanUploadedOut,
+    SeriesChoiceIn,
+    SeriesListOut,
     checks_disagree,
     scan_out,
+    series_list_out,
     stored_card,
 )
 from app.services import patient_details as patient_service
 from app.services import reports as report_service
 from app.services import scan_list, uploads
 from app.services import scans as scan_service
+from app.services import series as series_service
 from app.services.paging import BadCursorError
 from app.services.scan_list import ScanRow, StatusFilter
-from app.services.storage import FileStore
+from app.services.series import ChoiceRefusal, ChoiceRefusedError
+from app.services.storage import FileStore, FileTooLargeError
 from app.services.uploads import MB, Refusal, UploadRefusedError
 
 logger = logging.getLogger(__name__)
@@ -83,6 +92,30 @@ WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octe
 BAD_LENGTH = "The Content-Length header is not a valid number."
 UPLOAD_CUT_OFF = "The upload was cancelled or the connection was lost."
 STUDY_NOT_FOUND = "3D study not found."
+NO_PREVIEW = "There is no picture for this series."
+CHOICE_REFUSED: dict[ChoiceRefusal, tuple[int, str]] = {
+    ChoiceRefusal.NOT_CHOOSING: (
+        status.HTTP_409_CONFLICT,
+        "This study is not waiting for a choice of series.",
+    ),
+    ChoiceRefusal.NOT_ON_THE_LIST: (
+        status.HTTP_400_BAD_REQUEST,
+        "Choose one series from the list for each sequence that is asked for.",
+    ),
+    ChoiceRefusal.SAME_SERIES: (
+        status.HTTP_409_CONFLICT,
+        "The T1C and the T2 are the same series. Choose two different ones.",
+    ),
+    ChoiceRefusal.DIFFERENT_EXAMINATION: (
+        status.HTTP_409_CONFLICT,
+        "These two series are from different patients or examinations. "
+        "Choose a T1C and T2 from the same examination.",
+    ),
+    ChoiceRefusal.DIFFERENT_GRID: (  # the owner's words
+        status.HTTP_409_CONFLICT,
+        "These two series are on different grids. Choose a T1C and T2 from the same examination.",
+    ),
+}
 
 
 def _refusal_text(reason: Refusal) -> tuple[int, str]:
@@ -120,6 +153,11 @@ def _refusal_text(reason: Refusal) -> tuple[int, str]:
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             "A 3D study takes NIfTI files (.nii or .nii.gz) or DICOM series. "
             "Upload a PNG or JPEG image as a 2D analysis.",
+        )
+    if reason is Refusal.NOT_AN_EXAMINATION:
+        return (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "A whole examination is a .zip of its DICOM files. Upload NIfTI files as T1C and T2.",
         )
     if reason is Refusal.NOT_WAITING:
         return (
@@ -275,6 +313,37 @@ async def start_study(
         return accepted
     response.headers["Location"] = f"/scans/{accepted.scan_id}"
     return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.AWAITING_FILES)
+
+
+@router.post(
+    "/studies/examination",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={400: {}, 403: {}, 413: {}, 415: {}, 429: {}},
+)
+async def start_examination(
+    request: Request,
+    response: Response,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    redis: RedisDep,
+    store: FileStoreDep,
+    ip: ClientIpDep,
+) -> ScanUploadedOut | JSONResponse:
+    """A 3D study from one zip with the DICOM files of a whole examination. Its series are listed
+    next, and the T1C and the T2 are chosen from the list (D227)."""
+
+    def receive(chunks: Iterator[bytes], declared: int | None) -> uploads.Accepted:
+        return uploads.start_examination(
+            db, store, redis, user=current.user, chunks=chunks, declared_bytes=declared
+        )
+
+    accepted = await _upload(request, current, db, limiter, ip, receive)
+    if isinstance(accepted, JSONResponse):
+        return accepted
+    response.headers["Location"] = f"/scans/{accepted.scan_id}"
+    return ScanUploadedOut(scan_id=accepted.scan_id, status=ScanStatus.QUEUED)
 
 
 @router.put(
@@ -439,6 +508,97 @@ def get_scan(scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep) -> ScanO
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=SCAN_NOT_FOUND) from None
     analysis = scan_service.latest_analysis(db, scan)
     return scan_out(scan, analysis, report_service.report_of(db, analysis))
+
+
+def _series_problem(scan_id: uuid.UUID, exc: Exception) -> JSONResponse:
+    if isinstance(exc, scan_service.ScanNotFoundError):
+        return _refuse(status.HTTP_404_NOT_FOUND, SCAN_NOT_FOUND)
+    if isinstance(exc, ChoiceRefusedError):
+        return _refuse(*CHOICE_REFUSED[exc.reason])
+    logger.error("scan %s: the list of its series is missing or failed its check", scan_id)
+    return _refuse(status.HTTP_500_INTERNAL_SERVER_ERROR, FILE_UNREADABLE)
+
+
+_SERIES_ERRORS = (
+    scan_service.ScanNotFoundError,
+    ChoiceRefusedError,
+    DecryptionError,
+    FileTooLargeError,
+    OSError,
+)
+
+
+@router.get(
+    "/{scan_id}/series",
+    response_model=SeriesListOut,
+    responses={403: {}, 404: {}, 409: {}, 500: {}},
+)
+def list_series(
+    scan_id: uuid.UUID, current: CurrentSessionDep, db: DbDep, store: FileStoreDep
+) -> SeriesListOut | JSONResponse:
+    """The series in the upload of one of your own studies, while it waits for your choice."""
+    try:
+        scan, listed = series_service.list_own_series(db, store, user=current.user, scan_id=scan_id)
+    except _SERIES_ERRORS as exc:
+        return _series_problem(scan_id, exc)
+    return series_list_out(scan, listed)
+
+
+@router.get(
+    "/{scan_id}/series/{number}/preview",
+    response_class=Response,
+    responses={403: {}, 404: {}, 409: {}, 500: {}},
+)
+def get_series_preview(
+    scan_id: uuid.UUID,
+    number: int,
+    current: CurrentSessionDep,
+    db: DbDep,
+    store: FileStoreDep,
+) -> Response:
+    """The middle slice of a series as a small PNG, made from its pixels only."""
+    try:
+        picture = series_service.own_preview(
+            db, store, user=current.user, scan_id=scan_id, number=number
+        )
+    except series_service.PreviewNotFoundError:
+        return _refuse(status.HTTP_404_NOT_FOUND, NO_PREVIEW)
+    except _SERIES_ERRORS as exc:
+        return _series_problem(scan_id, exc)
+    return Response(
+        picture, media_type=scan_service.PNG, headers={"Content-Disposition": "attachment"}
+    )
+
+
+@router.post(
+    "/{scan_id}/series",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ScanUploadedOut,
+    responses={400: {}, 403: {}, 404: {}, 409: {}, 500: {}},
+)
+def choose_series(
+    scan_id: uuid.UUID,
+    choice: SeriesChoiceIn,
+    current: CurrentSessionDep,
+    db: DbDep,
+    redis: RedisDep,
+    store: FileStoreDep,
+) -> ScanUploadedOut | JSONResponse:
+    """Continue with these series. All others are deleted at once. A pair that cannot be analysed
+    together is refused before anything is deleted."""
+    picked = {MriSequence.T1C: choice.t1c, MriSequence.T2: choice.t2}
+    try:
+        series_service.choose(
+            db,
+            store,
+            redis,
+            user=current.user,
+            scan_id=scan_id,
+            chosen={role: number for role, number in picked.items() if number is not None},
+        )
+    except _SERIES_ERRORS as exc:
+        return _series_problem(scan_id, exc)
+    return ScanUploadedOut(scan_id=scan_id, status=ScanStatus.QUEUED)
 
 
 @router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, responses={403: {}, 404: {}})

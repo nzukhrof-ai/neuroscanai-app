@@ -128,7 +128,8 @@ export function EditPatientDialog({ open, ...props }: Props & { open: boolean })
         <DialogHeader>
           <DialogTitle>Edit patient details</DialogTitle>
           <DialogDescription>
-            Shown at the top of the report and its PDF. All fields are optional; an empty one is shown as not recorded.
+            Shown at the top of the report and its PDF. An empty field is shown as not provided. A report can be approved only
+            with the patient&apos;s name and ID.
           </DialogDescription>
         </DialogHeader>
         <EditForm {...props} />

@@ -7,6 +7,8 @@
    A 3D study whose T2 has not arrived after STUDY_WAIT is given up the same way (study
    incomplete, D177). The T1C is in quarantine from its upload, and the hour counts from then, so
    the wait for the T2 is shorter than the hour: a completed study still has time in the queue.
+   A study for which nobody chose a series within SERIES_WAIT is given up too (D227), with every
+   series of its upload. Also counted from the upload, and shorter than the hour.
 3. A scan queued for more than RESEND_AFTER and not in the Redis queue: its job was lost (Redis
    restart, or the push failed after the upload, D60). It is queued again.
 4. Files on disk older than ORPHAN_MIN_AGE that have no database row (a crash or rollback after the
@@ -41,6 +43,7 @@ RESEND_AFTER = timedelta(minutes=2)
 STALE_AFTER = timedelta(minutes=10)  # well above the 3-minute limit for one child process
 QUARANTINE_MAX_AGE = timedelta(hours=1)
 STUDY_WAIT = timedelta(minutes=30)  # for the T2 of a 3D study, counted from the T1C's upload
+SERIES_WAIT = timedelta(minutes=45)  # for the choice of a series, counted from the first upload
 ORPHAN_MIN_AGE = timedelta(hours=1)
 
 
@@ -49,6 +52,7 @@ class SweepReport:
     interrupted: int = 0
     expired: int = 0
     studies_incomplete: int = 0
+    series_not_chosen: int = 0
     requeued: int = 0
     orphans_removed: int = 0
     reports_interrupted: int = 0
@@ -179,6 +183,16 @@ def sweep(
     )
     report.studies_incomplete = _give_up(
         db, store, incomplete, ScanStatus.AWAITING_FILES, ErrorCode.STUDY_INCOMPLETE
+    )
+    undecided = list(
+        db.scalars(
+            select(Scan.id).where(
+                Scan.status == ScanStatus.CHOOSING_SERIES, Scan.created_at < now - SERIES_WAIT
+            )
+        )
+    )
+    report.series_not_chosen = _give_up(
+        db, store, undecided, ScanStatus.CHOOSING_SERIES, ErrorCode.SERIES_NOT_CHOSEN
     )
     report.requeued = _requeue(db, redis, now)
     _sweep_reports(db, redis, now, report)

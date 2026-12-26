@@ -12,6 +12,7 @@ dependencies = [
     "email-validator>=2.2",
     "fastapi>=0.160",
     "httpx2>=2.18",
+    "imagecodecs>=2026.3.6",
     "joserfc>=1.8",
     "monai>=1.5",
     "nibabel>=5.5.0",
@@ -122,6 +123,11 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 # nnunetv2 ships no type information; used only in app/inference/real3d (D172).
 module = ["nnunetv2", "nnunetv2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# imagecodecs ships no usable type information; only its JPEG decoders are used (D226).
+module = ["imagecodecs"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

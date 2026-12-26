@@ -16,6 +16,10 @@ voxels, "t1c_voxels" and "t2_voxels" (float32, C order, in the closest RAS+ orie
 their shape and grid (`volume_shape`, `affine`), and the worker's 3D inference process analyses
 them.
 
+For an upload that may hold several series (D227) the child sends `series`, what the list shows of
+each, and, when there are several, the files of each usable one as its own zip ("series_<n>") and a
+small picture of its middle slice ("preview_<n>").
+
 The parent treats the child's output as untrusted: the header size is capped, the report is checked
 by a strict model (unknown fields refused; the analyzer's finding is validated in pydantic's strict
 JSON mode, so "true" is not a boolean and "0.9" is not a number), only expected file names are
@@ -23,7 +27,9 @@ accepted, and the lengths must add up exactly. JSON only; nothing is unpickled.
 """
 
 import json
+import re
 import struct
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -31,11 +37,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.inference.contract import Finding
 from app.models import InputType
 from app.worker.errors import ErrorCode
-from app.worker.limits import MAX_VOLUME_SIDE
+from app.worker.limits import MAX_SERIES, MAX_VOLUME_SIDE, MAX_ZIP_ENTRIES
 from app.worker.parsing.clean import ImageFormat
 
 MAX_HEADER_BYTES = 64 * 1024
 FILE_NAMES = frozenset({"image", "image_t2", "mask", "picture", "t1c_voxels", "t2_voxels"})
+_SERIES_FILE = re.compile(r"(?:series|preview)_[1-9][0-9]?")
 MAX_PICTURE_SIDE = 8192  # the largest 2D image accepted (limits.MAX_IMAGE_SIDE)
 PictureSide = Annotated[int, Field(ge=1, le=MAX_PICTURE_SIDE)]
 VolumeSide = Annotated[int, Field(ge=1, le=MAX_VOLUME_SIDE)]
@@ -44,6 +51,31 @@ FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 class ProtocolError(Exception):
     """The child's output is malformed."""
+
+
+Key = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class SeriesInfo(BaseModel):
+    """One series of an upload, for the list the user chooses from (D227). The description is left
+    out when it holds something that names the patient."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    number: int = Field(ge=1, le=MAX_SERIES)
+    description: str | None = Field(default=None, max_length=64)
+    modality: str | None = Field(default=None, pattern=r"^[A-Z0-9]{1,16}$")
+    images: int = Field(ge=1, le=MAX_ZIP_ENTRIES)
+    date: str | None = Field(default=None, pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    problem: ErrorCode | None = None  # why it cannot be chosen
+    # To compare two series: patient, study and series identifier, each hashed with a random key
+    # that is used once and never stored. Null when the files do not record it.
+    patient_key: Key | None = None
+    study_key: Key | None = None
+    series_key: Key | None = None
+    # The grid in the closest RAS+ orientation; null when it is not known.
+    shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None
+    affine: tuple[FiniteFloat, ...] | None = Field(default=None, min_length=16, max_length=16)
 
 
 class ChildReport(BaseModel):
@@ -69,6 +101,7 @@ class ChildReport(BaseModel):
     # 4, row by row) of the clean image, on which the mask lies too; also set for a 2D image.
     volume_shape: tuple[VolumeSide, VolumeSide, VolumeSide] | None = None
     affine: tuple[FiniteFloat, ...] | None = Field(default=None, min_length=16, max_length=16)
+    series: tuple[SeriesInfo, ...] | None = Field(default=None, max_length=MAX_SERIES)
 
 
 def pack_inputs(files: list[bytes]) -> bytes:
@@ -94,6 +127,11 @@ def unpack_inputs(blob: bytes, count: int) -> list[bytes]:
 
 
 def encode(report: ChildReport, files: dict[str, bytes]) -> bytes:
+    return encode_header(report, files) + b"".join(files.values())
+
+
+def encode_header(report: ChildReport, files: Mapping[str, bytes | memoryview]) -> bytes:
+    """Everything before the files' bytes, for a child that writes them one by one."""
     header = json.dumps(
         {
             "report": report.model_dump(mode="json"),
@@ -101,7 +139,7 @@ def encode(report: ChildReport, files: dict[str, bytes]) -> bytes:
         },
         separators=(",", ":"),
     ).encode("utf-8")
-    return struct.pack(">I", len(header)) + header + b"".join(files.values())
+    return struct.pack(">I", len(header)) + header
 
 
 def decode(blob: bytes) -> tuple[ChildReport, dict[str, bytes]]:
@@ -127,7 +165,8 @@ def decode(blob: bytes) -> tuple[ChildReport, dict[str, bytes]]:
         if (
             not isinstance(item, list)
             or len(item) != 2
-            or item[0] not in FILE_NAMES
+            or not isinstance(item[0], str)
+            or not (item[0] in FILE_NAMES or _SERIES_FILE.fullmatch(item[0]))
             or item[0] in files
             or not isinstance(item[1], int)
             or isinstance(item[1], bool)
