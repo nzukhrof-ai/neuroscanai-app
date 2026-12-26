@@ -54,10 +54,12 @@ test("a whole examination: one upload, then the T1C and the T2 from a list", asy
   await expect(page.getByRole("heading", { level: 1, name: "Choose series" })).toHaveCount(0);
   expect(api.seriesChosen).toEqual({ t1c: 3, t2: 4 });
   await expect(page.getByRole("button", { name: "Write report" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^T1C, Axial slice .*, with the outline of the tumor core/ })).toBeVisible();
 });
 
 test("the zip of an examination goes the same way, and the keyboard is enough", async ({ page, api }, info) => {
-  api.signIn().useSeries(preview());
+  // The choice finishes the scan, and its page then asks for the image and the outline: the fake needs both.
+  api.signIn().use3dStudy({ dims: [...HEAD.dims], spacing: [...HEAD.spacing] }).useSeries(preview());
   const slices = Object.fromEntries([0, 1, 2].map((i) => [`IM${i}`, new Uint8Array(dicomSlice(i))]));
   const file = info.outputPath("examination.zip");
   writeFileSync(file, zipSync(slices));
@@ -72,6 +74,7 @@ test("the zip of an examination goes the same way, and the keyboard is enough", 
     await page.keyboard.press("Enter");
   }
   await expect.poll(() => api.seriesChosen).toEqual({ t1c: 2, t2: 4 });
+  await expect(page.getByRole("img", { name: /^T1C, Axial slice .*, with the outline of the tumor core/ })).toBeVisible();
 });
 
 test("a study that waits for the choice can be deleted", async ({ page, api }) => {
