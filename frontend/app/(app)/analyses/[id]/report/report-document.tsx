@@ -90,7 +90,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
   const { document } = data;
   if (!document) return null;
   return (
-    <article aria-label="Report" className="grid gap-6 rounded-md border border-border bg-surface p-5 sm:p-8">
+    <article aria-label="Report" className="grid gap-6 rounded-lg border border-border bg-surface p-5 sm:p-8">
       <dl className="grid gap-x-6 gap-y-1.5 border-y border-border py-3 text-sm sm:grid-cols-[9rem_minmax(0,1fr)]">
         {document.header.map(({ label, value, missing }) => (
           <Fragment key={label}>

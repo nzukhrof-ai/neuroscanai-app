@@ -5,7 +5,6 @@ import { useEffect, useRef, type ChangeEvent } from "react";
 import { LeaveWarning } from "@/components/leave-warning";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { useSession } from "@/lib/session/session-provider";
 import { droppedFiles, hasFolder } from "@/lib/upload/dropped-files";
 import { formatBytes } from "@/lib/upload/formats";
@@ -13,7 +12,8 @@ import { namesInFolder, type Choice } from "@/lib/upload/selection";
 import { useStudyUpload, type Part, type Sequence, type Slot, type StudyRun } from "@/lib/upload/use-study-upload";
 import type { Zipper } from "@/lib/upload/zip-in-background";
 
-import { Chosen, DropZone } from "./drop-zone";
+import { AnalyseBar } from "./analyse-bar";
+import { Chosen, chosenLine, DropZone } from "./drop-zone";
 import type { UploadParts } from "./upload-form";
 
 const NAMES: Record<Sequence, { short: string; title: string }> = {
@@ -77,23 +77,23 @@ function SlotPanel({
   const name = NAMES[which];
   return (
     <section aria-label={name.title} data-box={which} className="grid content-start gap-2">
-      <h2 className="text-sm font-medium text-text">{name.title}</h2>
+      <h3 className="text-13 font-medium text-text">{name.title}</h3>
       {slot.problem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">{slot.problem}</AlertDescription>
         </Alert>
       ) : null}
       {slot.selection ? (
-        <div className="grid gap-3 rounded-md border border-border bg-surface p-4">
+        <div className="grid gap-3 rounded-lg border border-border bg-surface p-4">
           <Chosen selection={slot.selection} />
           <div>
-            <Button variant="secondary" onClick={onClear} disabled={busy}>
-              Choose another {name.short}
+            <Button variant="secondary" onClick={onClear} disabled={busy} aria-label={`Change file: ${name.short}`}>
+              Change file
             </Button>
           </div>
         </div>
       ) : slot.choice ? (
-        <div className="grid gap-3 rounded-md border border-border bg-surface p-4">
+        <div className="grid gap-3 rounded-lg border border-border bg-surface p-4">
           <p role="status" className="text-13 text-text">
             {slot.choice.message}
           </p>
@@ -148,8 +148,10 @@ function CaseFolder({ busy, onFiles }: { busy: boolean; onFiles: (files: readonl
 export function StudyUpload({
   zipper,
   details,
+  outcome,
   canSend,
   onBusy,
+  onReady,
   onFile,
   onUploaded,
 }: UploadParts & { zipper?: Zipper }) {
@@ -162,6 +164,7 @@ export function StudyUpload({
   const busy = run.step === "preparing" || run.step === "sending" || run.step === "finishing";
   const ready = whole !== null || (slots.t1c.selection !== null && slots.t2.selection !== null);
   useEffect(() => onBusy(busy), [busy, onBusy]);
+  useEffect(() => onReady(ready), [ready, onReady]);
   // The T1C says who the patient is; the server checks that the T2 belongs to the same one.
   const patientFile = whole ?? slots.t1c.selection;
   useEffect(() => onFile(patientFile), [patientFile, onFile]);
@@ -192,99 +195,111 @@ export function StudyUpload({
   const idle = run.step === "idle" ? run : null;
   const status = stepText(run, idle?.cancelled ?? false);
 
+  const chosen = whole
+    ? `Whole examination: ${chosenLine(whole)}`
+    : (["t1c", "t2"] as const)
+        .flatMap((which) => {
+          const { selection } = slots[which];
+          return selection ? [`${NAMES[which].short}: ${chosenLine(selection)}`] : [];
+        })
+        .join("; ") || null;
+  const moving = run.step === "preparing" || run.step === "sending" ? run : null;
+
   return (
     <>
-      <CaseFolder busy={blocked} onFiles={(files) => void chooseCase(files)} />
+      <div className="grid max-w-3xl gap-3">
+        <h2 className="text-sm font-medium text-text">Upload</h2>
+        <CaseFolder busy={blocked} onFiles={(files) => void chooseCase(files)} />
 
-      {whole ? (
-        <section
-          aria-label="Whole examination"
-          className="grid gap-3 rounded-md border border-border bg-surface p-4"
-        >
-          <h2 className="text-sm font-medium text-text">Whole examination</h2>
-          <Chosen selection={whole} />
-          <p className="text-13 text-text">After the upload you pick the T1C and the T2 from a list of its series.</p>
-          <div>
-            <Button variant="secondary" onClick={clearWhole} disabled={blocked}>
-              Choose something else
-            </Button>
+        {whole ? (
+          <section
+            aria-label="Whole examination"
+            className="grid gap-3 rounded-lg border border-border bg-surface p-4"
+          >
+            <h3 className="text-13 font-medium text-text">Whole examination</h3>
+            <Chosen selection={whole} />
+            <p className="text-13 text-text">After the upload you pick the T1C and the T2 from a list of its series.</p>
+            <div>
+              <Button variant="secondary" onClick={clearWhole} disabled={blocked}>
+                Change file
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SlotPanel
+              which="t1c"
+              slot={slots.t1c}
+              busy={blocked}
+              onFiles={(files) => void choose("t1c", files)}
+              onPick={(file) => void pick("t1c", file)}
+              onClear={() => clear("t1c")}
+            />
+            <SlotPanel
+              which="t2"
+              slot={slots.t2}
+              busy={blocked}
+              onFiles={(files) => void choose("t2", files)}
+              onPick={(file) => void pick("t2", file)}
+              onClear={() => clear("t2")}
+            />
           </div>
-        </section>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <SlotPanel
-            which="t1c"
-            slot={slots.t1c}
-            busy={blocked}
-            onFiles={(files) => void choose("t1c", files)}
-            onPick={(file) => void pick("t1c", file)}
-            onClear={() => clear("t1c")}
-          />
-          <SlotPanel
-            which="t2"
-            slot={slots.t2}
-            busy={blocked}
-            onFiles={(files) => void choose("t2", files)}
-            onPick={(file) => void pick("t2", file)}
-            onClear={() => clear("t2")}
-          />
-        </div>
-      )}
+        )}
 
-      <ul className="grid list-disc gap-1 pl-5 text-13 text-muted">
-        <li>Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).</li>
-        <li>You can drop one case folder: the T1C and T2 files are found by name.</li>
-        <li>
-          Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The
-          others are deleted.
-        </li>
-        <li>DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).</li>
-        <li>Files are encrypted on arrival, and patient details are removed from them before analysis.</li>
-      </ul>
+        <ul aria-label="What to upload" className="grid list-disc gap-1 pl-5 text-13 text-muted">
+          <li>Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).</li>
+          <li>You can drop one case folder: the T1C and T2 files are found by name.</li>
+          <li>
+            Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The
+            others are deleted.
+          </li>
+          <li>DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).</li>
+          <li>Files are encrypted on arrival, and patient details are removed from them before analysis.</li>
+          <li>Nothing is uploaded until you press &ldquo;Analyse scan&rdquo;.</li>
+        </ul>
+      </div>
 
-      {details}
+      <div className="max-w-3xl">{details}</div>
 
-      {idle?.problem ? (
-        <Alert tone="error">
-          <AlertDescription className="text-text">{idle.problem}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {waitingId && !busy && run.step !== "done" ? (
-        <p className="text-13 text-text">
-          The T1C has arrived. The study waits {WAIT_MINUTES} minutes from its upload for the T2; sending again sends
-          only the T2.
-        </p>
-      ) : null}
-
-      {!busy && run.step !== "done" ? (
-        <div>
-          <Button onClick={() => (canSend() ? void send() : undefined)} disabled={!ready}>
-            {waitingId ? "Upload T2 again" : "Upload study"}
-          </Button>
-        </div>
-      ) : null}
-
-      <p role="status" className="text-13 text-text empty:sr-only">
-        {status}
-      </p>
-
-      {run.step === "preparing" || run.step === "sending" ? (
-        <div className="grid gap-2 rounded-md border border-border bg-surface p-4">
-          <Progress
-            value={run.total > 0 ? run.done / run.total : 0}
-            label={`${run.step === "preparing" ? "Preparing" : "Uploading"} the ${partName(run.which)}`}
-          />
-          <p className="text-13 text-muted">
-            {formatBytes(run.done)} of {formatBytes(run.total)}
-          </p>
-          <div>
+      <AnalyseBar
+        chosen={chosen}
+        messages={
+          <>
+            {idle?.problem ? (
+              <Alert tone="error">
+                <AlertDescription className="text-text">{idle.problem}</AlertDescription>
+              </Alert>
+            ) : null}
+            {waitingId && !blocked ? (
+              <p className="text-13 text-text">
+                The T1C has arrived. The study waits {WAIT_MINUTES} minutes from its upload for the T2; sending again
+                sends only the T2.
+              </p>
+            ) : null}
+          </>
+        }
+        status={status}
+        progress={
+          moving
+            ? {
+                label: `${moving.step === "preparing" ? "Preparing" : "Uploading"} the ${partName(moving.which)}`,
+                done: moving.done,
+                total: moving.total,
+              }
+            : null
+        }
+      >
+        {outcome ??
+          (moving ? (
             <Button variant="secondary" onClick={cancel}>
               Cancel upload
             </Button>
-          </div>
-        </div>
-      ) : null}
+          ) : blocked ? null : (
+            <Button size="lg" onClick={() => (canSend() ? void send() : undefined)} disabled={!ready}>
+              {waitingId ? "Upload T2 again" : "Analyse scan"}
+            </Button>
+          ))}
+      </AnalyseBar>
 
       {busy ? (
         <LeaveWarning

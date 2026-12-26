@@ -84,17 +84,21 @@ export function FactsPanel({
       <p className="border-t border-border bg-surface-muted px-4 py-3 text-13 font-medium text-text">{disclaimer}</p>
 
       {location.length > 0 ? (
-        <dl className="border-t border-border">
-          {location.map(({ term, value }) => (
-            <div
-              key={term}
-              className="flex min-h-10 items-center justify-between gap-4 border-b border-border px-4 py-2 text-13 last:border-b-0"
-            >
-              <dt className="text-muted">{term}</dt>
-              <dd className="text-right text-text">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="border-t border-border">
+          {/* Not "verified": that is the word of the report check. These are measurements. */}
+          <h3 className="px-4 pt-3 text-13 font-medium text-text">Measured from the outline</h3>
+          <dl>
+            {location.map(({ term, value }) => (
+              <div
+                key={term}
+                className="flex min-h-10 items-center justify-between gap-4 border-b border-border px-4 py-2 text-13 last:border-b-0"
+              >
+                <dt className="text-muted">{term}</dt>
+                <dd className="text-right text-text">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       ) : null}
       {facts.tumor_present && facts.input_type === "2d_image" ? (
         <p className="border-t border-border px-4 py-3 text-13 text-muted">

@@ -10,7 +10,16 @@ import { cn } from "@/lib/utils";
 
 const files = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "file" : "files"}`;
 
-/** What was chosen. File names are only shown here, on the user's own screen. */
+/** The same in one line, for the bar at the bottom of the page. */
+export function chosenLine(selection: Selection): string {
+  const what =
+    selection.kind === "series"
+      ? `${selection.folder ? `${selection.folder}, ` : ""}${files(selection.files.length)}`
+      : selection.file.name;
+  return `${what}, ${formatBytes(selection.bytes)}`;
+}
+
+/** What was chosen. File names are only shown on this page, on the user's own screen. */
 export function Chosen({ selection }: { selection: Selection }) {
   const series = selection.kind === "series";
   return (
@@ -81,7 +90,7 @@ export function DropZone({
       }}
       onDrop={onDrop}
       className={cn(
-        "grid justify-items-center gap-3 rounded-md border border-dashed border-border-strong bg-surface px-4 py-10",
+        "grid justify-items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-4 py-10",
         over && "border-accent bg-surface-hover",
         className,
       )}

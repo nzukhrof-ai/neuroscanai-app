@@ -226,7 +226,7 @@ export function ReviewPanel({ client, id, data, onChanged, onDone }: Props) {
   const first = all.filter(isDoubtful);
   const others = all.filter((sentence) => !isDoubtful(sentence));
   return (
-    <section aria-labelledby="review-title" className="grid gap-6 rounded-md border border-border bg-surface p-5 sm:p-8">
+    <section aria-labelledby="review-title" className="grid gap-6 rounded-lg border border-border bg-surface p-5 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-[60ch]">
           <h2 id="review-title" className="text-base font-medium text-text">

@@ -36,7 +36,7 @@ test.describe("after Google", () => {
 
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Link and sign in" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
     expect(api.count("POST /auth/google/link")).toBe(2);
   });
 
@@ -50,7 +50,7 @@ test.describe("after Google", () => {
     await expect(page).toHaveURL(/\/sign-in\/code$/);
     await page.getByLabel("Code").fill(APP_CODE);
     await page.getByRole("button", { name: "Verify" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   });
 
   test("finish sign-up: consent and role, then the dashboard", async ({ page, api }) => {
@@ -68,7 +68,7 @@ test.describe("after Google", () => {
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Create account" }).click();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
     const account = page.getByRole("region", { name: "Account" });
     await expect(account.getByText("Researcher", { exact: true })).toBeVisible();
     await expect(account.getByText("None, signs in with Google")).toBeVisible();

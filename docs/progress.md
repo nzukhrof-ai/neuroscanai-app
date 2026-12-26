@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## M0 — repository setup (done, on main)
 
@@ -1284,7 +1284,7 @@ Next: M8 (security testing, performance, documentation).
 
 ## Owner's changes: approval, DICOM, series (2026-12-26)
 
-Built on branch `fixes-approval-dicom-series`, no pull request yet. Decisions D223 to D227.
+Built on branch `fixes-approval-dicom-series`, on main since pull request #34. Decisions D223 to D227.
 
 1. [x] **Patient rows** always in the report header, "Not provided" in grey; approval needs the name and the ID, checked on the server.
 2. [x] **`alembic heads` and `alembic history`** work again.
@@ -1293,6 +1293,16 @@ Built on branch `fixes-approval-dicom-series`, no pull request yet. Decisions D2
 
 Tested with made-up files only. Before the open house, try one real compressed series and one hospital CD, on this computer and never in the repository.
 Before using it: `uv sync`, `uv run alembic upgrade head` (0015), then restart the API, the worker and the frontend.
+
+## New look and easier flow (2026-12-27, branch `ui-navy-flow`)
+
+In simple words: the app looks calmer and each page has one clear next step. Nothing was removed; decisions D228 and D229.
+- Theme: new tokens for light and dark, navy sidebar, title and main action in the top bar, tags for tumor types.
+- New analysis: one page with a step bar and a pinned "Analyse scan" bar. Then live steps, the report by itself, and the result.
+- Moved: Research to the bottom of the sidebar; report links from the dashboard rows to History only; "New analysis" and "Delete scan" to the bottom of the result page.
+- New tests: contrast of all colour pairs in both modes, one primary button per page, nothing sent before "Analyse scan", the automatic report (done, refused, failed, reload,
+  "View result now").
+- Backend, API, PDF and security headers: unchanged.
 
 ## Requirements for later milestones
 

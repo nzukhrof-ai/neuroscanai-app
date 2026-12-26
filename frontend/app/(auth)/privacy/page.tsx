@@ -29,7 +29,7 @@ function List({ items }: { items: ReactNode[] }) {
 
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto grid w-full max-w-160 gap-6 rounded-md border border-border bg-surface p-8">
+    <article className="mx-auto grid w-full max-w-160 gap-6 rounded-lg border border-border bg-surface p-8">
       <header>
         <h1 className="text-xl font-semibold text-text">Privacy notice</h1>
         <p className="mt-1 text-13 text-subtle">Last updated {UPDATED}</p>

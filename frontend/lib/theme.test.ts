@@ -58,9 +58,10 @@ describe("design tokens", () => {
     expect(block(":root:not([data-theme])")).toBe(chosen);
   });
 
-  it("uses the clinical blue accent and the DESIGN.md border colour", () => {
-    expect(block(":root")).toContain("--accent: #1f5fbf;");
-    expect(block(":root")).toContain("--border: #e5e7eb;");
+  it("uses the accent, border and sidebar colours of DESIGN.md", () => {
+    expect(block(":root")).toContain("--accent: #1d4ed8;");
+    expect(block(":root")).toContain("--border: #e5e9f0;");
+    expect(block(":root")).toContain("--sidebar: #0b1730;");
     expect(css).toContain("--color-viewer: #0b0d10;");
   });
 });

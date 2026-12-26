@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { niftiGz } from "@/e2e/support/synthetic-images";
 import type { FactsCard, Scan } from "@/lib/api/scans";
+import { isReportWanted, wantReport } from "@/lib/results/auto-report";
 import { classificationLine, elapsedText, percent } from "@/lib/results/texts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
@@ -142,6 +143,107 @@ describe("the report button", () => {
     const link = await screen.findByRole("link", { name: "Open report" });
     expect(link.getAttribute("href")).toBe(`/analyses/${ID}/report`);
     expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();
+  });
+});
+
+describe("a scan that comes from New analysis (D229)", () => {
+  const WRITE = `POST /scans/${ID}/report`;
+  const REPORT = `GET /scans/${ID}/report?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`;
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const steps = () => within(screen.getByRole("list", { name: "Steps" })).getAllByRole("listitem").map((item) => item.textContent);
+  const result = () => screen.queryByRole("region", { name: "Result" });
+  const accept: Handler = () => ({ status: 202, data: { status: "queued" } });
+  /** Only what the page needs from a report that is not finished. */
+  const report = (changes: object) => ({ scan_id: ID, status: "queued", step: null, error: null, ...changes });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T10:00:07Z") });
+    sessionStorage.clear();
+    wantReport(ID);
+  });
+
+  it("shows its steps, asks for the report once, follows it, and then opens the result", async () => {
+    let current = waiting("processing");
+    let written: object = report({});
+    const { sent } = open({ [CALL]: () => current, ...FILES, [WRITE]: accept, [REPORT]: () => written });
+    await tick(0);
+    expect(steps().map((step) => /MRI check|Outline|Tumor type|Report|Claim check/.exec(step!)?.[0])).toEqual([
+      "MRI check", "Outline", "Tumor type", "Report", "Claim check",
+    ]);
+    expect(sent(WRITE)).toHaveLength(0); // not before the analysis is finished
+
+    current = scan({ report: null });
+    await tick(2000);
+    expect(sent(WRITE)).toHaveLength(1);
+    expect(result()).toBeNull();
+    written = report({ status: "processing", step: "checking" });
+    await tick(2000);
+    expect(screen.getByText("Analysis finished. Writing the report")).toBeDefined();
+    expect(screen.getAllByRole("status").map((line) => line.textContent)).toContain("Now: Claim check");
+
+    written = report({ status: "done" });
+    current = scan({ report: "done" });
+    await tick(4000);
+    expect(result()).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Open report" })).toBeDefined();
+    expect(sent(WRITE)).toHaveLength(1);
+    expect(isReportWanted(ID)).toBe(false);
+  });
+
+  it("View result now goes on; the report is still being written", async () => {
+    let current = scan();
+    open({ [CALL]: () => current, ...FILES, [WRITE]: accept, [REPORT]: () => report({}) });
+    await tick(0);
+    await tick(0);
+    current = scan({ report: "queued" });
+    fireEvent.click(screen.getByRole("button", { name: "View result now" }));
+    await tick(0);
+    expect(result()).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Open report" })).toBeDefined();
+  });
+
+  it.each([
+    ["is refused", refuse(503, "Try again shortly."), () => scan(), "The report was not written. Try again shortly."],
+    ["fails", accept, () => scan({ report: "failed" }), "The report was not written. The report took too long."],
+  ])("when the report %s, the result opens, says why and offers Write report", async (_, answer, later, message) => {
+    let current = scan();
+    const { sent } = open({
+      [CALL]: () => current,
+      ...FILES,
+      [WRITE]: (body) => {
+        current = later();
+        return answer(body);
+      },
+      [REPORT]: () => report({ status: "failed", error: "The report took too long." }),
+    });
+    await tick(0);
+    await tick(2000);
+    expect(result()).not.toBeNull();
+    expect(screen.getByText(message)).toBeDefined();
+    expect(screen.getByRole("button", { name: "Write report" })).toBeDefined();
+    await tick(60_000);
+    expect(sent(WRITE)).toHaveLength(1); // never again by itself
+  });
+
+  it("after a reload it follows the report that was asked for, without asking again", async () => {
+    const { sent } = open({ [CALL]: () => scan({ report: "processing" }), ...FILES, [REPORT]: () => report({ status: "processing", step: "writing" }) });
+    await tick(0);
+    await tick(0);
+    expect(screen.getByText("Analysis finished. Writing the report")).toBeDefined();
+    expect(sent(WRITE)).toHaveLength(0);
+  });
+
+  it("a scan that is not accepted gets no report; one opened from History never does by itself", async () => {
+    const refused = open({ [CALL]: () => scan({ status: "rejected", error: "Not a brain MRI.", facts: null, analyzer: null }) });
+    await tick(0);
+    expect(screen.getByRole("heading", { name: "Scan not accepted" })).toBeDefined();
+    expect(refused.sent(WRITE)).toHaveLength(0);
+    expect(isReportWanted(ID)).toBe(false);
+    cleanup();
+    const seen = open({ [CALL]: () => scan(), ...FILES });
+    await tick(0);
+    expect(result()).not.toBeNull();
+    expect(seen.sent(WRITE)).toHaveLength(0);
   });
 });
 

@@ -3,6 +3,7 @@
 import { ImageOff } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { PageMessage } from "@/components/page-message";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -148,10 +149,10 @@ export function SeriesPicker({
 
   const until = new Date(list.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return (
-    <div className="grid max-w-160 gap-4">
+    <div className="grid max-w-3xl gap-4">
+      <PageHeader title="Choose series" />
       <div>
-        <h1 className="text-xl font-semibold text-text">Choose series</h1>
-        <p className="mt-2 text-sm text-text">
+        <p className="text-sm text-text">
           This upload holds {list.series.length} series. Pick the {wanted} to analyse.
         </p>
         <p className="mt-1 text-13 text-muted">
@@ -164,7 +165,7 @@ export function SeriesPicker({
         {list.series.map((series) => (
           <li
             key={series.number}
-            className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface p-3"
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-3"
           >
             <Preview client={client} id={id} series={series} />
             <div className="min-w-40 flex-1">

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPage from "@/app/(app)/admin/page";
-import { Dashboard } from "@/app/(app)/dashboard";
+import { Dashboard, greeting } from "@/app/(app)/dashboard";
 import { madeUpHistory } from "@/e2e/support/fake-api";
 import type { User } from "@/lib/api/auth";
 import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
@@ -102,17 +102,21 @@ describe("app frame", () => {
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
   });
 
-  it("marks the current page in the sidebar and the breadcrumb", async () => {
+  it("marks the current page in the sidebar; only a nested page has a breadcrumb", async () => {
     pathname = "/history";
     await renderShell(CLINICIAN);
     const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
     expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
     expect(within(nav).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
 
-    // A sidebar page shows only its own name (owner's review).
+    // A sidebar page has its title in the top bar, so a breadcrumb would only repeat it (D228).
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+    cleanup();
+    pathname = "/analyses/00000000-0000-4000-8000-0000000000aa/report";
+    await renderShell(CLINICIAN);
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(crumbs).queryAllByRole("link")).toHaveLength(0);
-    expect(within(crumbs).getByText("History").getAttribute("aria-current")).toBe("page");
+    expect(within(crumbs).getAllByRole("link").map((link) => link.textContent)).toEqual(["History", "Analysis result"]);
+    expect(within(crumbs).getByText("Report").getAttribute("aria-current")).toBe("page");
   });
 
   it("has a skip link to the page content", async () => {
@@ -166,9 +170,15 @@ describe("account menu", () => {
 });
 
 describe("pages", () => {
+  it("greets by the time of day, without a name (D228)", () => {
+    expect([5, 11, 12, 17, 18, 4].map(greeting)).toEqual([
+      "Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening",
+    ]);
+  });
+
   it("dashboard shows the account and the empty analyses list with one action", async () => {
     await renderShell(CLINICIAN, <Dashboard />);
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
+    expect(screen.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeDefined();
     const recent = screen.getByRole("region", { name: "Recent analyses" });
     expect(await within(recent).findByText("No analyses yet.")).toBeDefined();
     expect(within(recent).getByRole("link", { name: "New analysis" }).getAttribute("href")).toBe(
@@ -185,6 +195,15 @@ describe("pages", () => {
     const table = await screen.findByRole("table", { name: "Recent analyses" });
     expect(within(table).getAllByRole("row")).toHaveLength(4);
     expect(within(table).queryByRole("button")).toBeNull(); // deleting belongs to the history
+    // One way out of each row, to its result; the report links are in the history (D228).
+    for (const [index, row] of within(table).getAllByRole("row").slice(1).entries()) {
+      const links = within(row).getAllByRole("link");
+      expect(links.map((link) => link.getAttribute("href"))).toEqual([`/analyses/${history[index]!.id}`]);
+      expect(links[0]!.textContent).toMatch(/^Open/);
+    }
+    expect(screen.getByRole("link", { name: "View all in History" }).getAttribute("href")).toBe("/history");
+    const actions = screen.getByRole("region", { name: "Quick actions" });
+    expect(within(actions).getAllByRole("link").map((link) => link.textContent)).toEqual(["New analysis", "History"]);
     const uncertain = await screen.findByRole("link", { name: "Uncertain results 2" });
     expect(uncertain.getAttribute("href")).toBe("/history?uncertain=true");
     expect(screen.getByRole("link", { name: "Analyses this month 7" })).toBeDefined();
@@ -194,8 +213,8 @@ describe("pages", () => {
     expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]); // local time
   });
 
-  it("links to the Research page at the bottom, for researchers and admins only (D219)", async () => {
-    const link = () => screen.queryByRole("link", { name: /^For researchers: model evaluations and benchmarks/ });
+  it("links to the Research page at the bottom of the sidebar, for researchers and admins only (D219, D228)", async () => {
+    const link = () => screen.queryByRole("link", { name: "Research" });
     await renderShell(CLINICIAN, <Dashboard />);
     expect(screen.getByRole("region", { name: "Account" })).toBeDefined();
     expect(link()).toBeNull();

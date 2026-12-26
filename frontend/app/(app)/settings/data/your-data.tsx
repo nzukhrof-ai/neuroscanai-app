@@ -3,6 +3,7 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
 import { OwnerDialog, type OwnerQuestion } from "@/components/auth/owner-dialog";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -66,7 +67,7 @@ export function YourData() {
 
   return (
     <div className="grid max-w-3xl gap-6">
-      <h1 className="text-xl font-semibold text-text">Your data</h1>
+      <PageHeader title="Your data" />
       <Panel title="Download your data">
         <div className="grid justify-items-start gap-4 p-4 text-sm text-text">
           <div className="grid gap-2">

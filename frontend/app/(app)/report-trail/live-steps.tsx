@@ -12,16 +12,21 @@ const WORDS: Record<StepState, string> = {
 };
 const ICONS = { waiting: Circle, running: Loader2, done: Check, skipped: Minus, stopped: X };
 
-/** The steps so far. Every state is a word too, never only a colour or an icon. */
-export function LiveSteps({ steps }: { steps: TrailStep[] }) {
+/**
+ * The steps so far. Every state is a word too, never only a colour or an icon. Without `announce` the
+ * page around it tells screen readers what runs now.
+ */
+export function LiveSteps({ steps, announce = true }: { steps: TrailStep[]; announce?: boolean }) {
   if (steps.length === 0) return null;
   const running = steps.find((step) => step.state === "running");
   return (
     <>
-      <p role="status" className="sr-only">
-        {running ? `Now: ${running.name}` : ""}
-      </p>
-      <ol aria-label="Steps" className="rounded-md border border-border bg-surface">
+      {announce ? (
+        <p role="status" className="sr-only">
+          {running ? `Now: ${running.name}` : ""}
+        </p>
+      ) : null}
+      <ol aria-label="Steps" className="rounded-lg border border-border bg-surface">
         {steps.map(({ name, state, note }, index) => {
           const Icon = ICONS[state];
           const quiet = state === "waiting" || state === "skipped";

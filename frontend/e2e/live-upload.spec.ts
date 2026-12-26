@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { analyseStudy, chooseCase, newSignedInAccount, signedInSharedAccount, STUDY_TIMEOUT } from "./support/live";
+import { analyseStudy, chooseCase, newSignedInAccount, signedInSharedAccount, STUDY_TIMEOUT, viewResult } from "./support/live";
 import { writeCaseFolder } from "./support/synthetic-dicom";
 import { greyPng, headPixels, headStudy, headVolume, niftiGz } from "./support/synthetic-images";
 
@@ -47,7 +47,7 @@ test("a case folder is uploaded, cancelled, uploaded again and read by the worke
   const percent = async () => Number(await bar.getAttribute("aria-valuenow"));
 
   // Cancel part of the way.
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   await expect.poll(async () => ((await bar.isVisible()) ? percent() : 0), { timeout: 60_000 }).toBeGreaterThan(20);
   await page.getByRole("button", { name: "Cancel upload" }).click();
   await expect(page.getByText("Upload cancelled.")).toBeVisible();
@@ -56,7 +56,7 @@ test("a case folder is uploaded, cancelled, uploaded again and read by the worke
   const accepted = page.waitForResponse((r) => r.url().endsWith("/scans/studies") && r.status() === 202, {
     timeout: 120_000,
   });
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   const seen = new Set<number>();
   await expect
     .poll(
@@ -145,7 +145,7 @@ test("a picture without contrast is rejected; another account cannot open the sc
   await page.goto("/analyses/new");
   const buffer = greyPng(new Uint8Array(64 * 64), 64, 64);
   await page.getByLabel("Scan file").setInputFiles({ name: "blank.png", mimeType: "", buffer });
-  await page.getByRole("button", { name: "Upload scan" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("We could not confirm this is a brain MRI.", { exact: false })).toBeVisible();
   const { pathname } = new URL(page.url());
@@ -179,10 +179,9 @@ test("a 2D image from upload to viewer: a PNG", async ({ page }) => {
   await page.goto("/analyses/new");
   const buffer = greyPng(headPixels(size), size, size);
   await page.getByLabel("Scan file").setInputFiles({ name: "head.png", mimeType: "", buffer });
-  await page.getByRole("button", { name: "Upload scan" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
   // The real gatekeeper may or may not take a drawn head for a brain MRI. The page shows it either way (D156).
-  const ended = page.getByRole("heading", { level: 1, name: /^(Analysis result|Scan not accepted)$/ });
-  await expect(ended).toBeVisible({ timeout: 120_000 });
+  await viewResult(page, 120_000);
   await expect(page.getByTestId("image-layer")).toBeVisible();
 
   const greys = await page.getByTestId("image-layer").evaluate((canvas) => {

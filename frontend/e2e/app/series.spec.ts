@@ -29,7 +29,7 @@ test("a whole examination: one upload, then the T1C and the T2 from a list", asy
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
   await page.getByLabel("Case folder").setInputFiles(writeDisc(info.outputPath("disc")));
   await expect(page.getByRole("region", { name: "Whole examination" }).getByText(/^8 files, /)).toBeVisible();
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Choose series" })).toBeVisible();
   expect(api.count("POST /scans/studies/examination")).toBe(1);
@@ -53,7 +53,7 @@ test("a whole examination: one upload, then the T1C and the T2 from a list", asy
   await go.click();
   await expect(page.getByRole("heading", { level: 1, name: "Choose series" })).toHaveCount(0);
   expect(api.seriesChosen).toEqual({ t1c: 3, t2: 4 });
-  await expect(page.getByRole("button", { name: "Write report" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open report" })).toBeVisible(); // written by itself (D229)
   await expect(page.getByRole("img", { name: /^T1C, Axial slice .*, with the outline of the tumor core/ })).toBeVisible();
 });
 
@@ -67,7 +67,7 @@ test("the zip of an examination goes the same way, and the keyboard is enough", 
   await page.getByRole("radio", { name: "3D study (T1C + T2)" }).click();
   await page.getByLabel("Examination zip").setInputFiles(file);
   await expect(page.getByRole("region", { name: "Whole examination" }).getByText("examination.zip")).toBeVisible();
-  await page.getByRole("button", { name: "Upload study" }).click();
+  await page.getByRole("button", { name: "Analyse scan" }).click();
 
   for (const name of ["Use AX T1 PRE as T1C", "Use AX T2 FSE as T2", "Continue with these series"]) {
     await page.getByRole("button", { name }).focus();

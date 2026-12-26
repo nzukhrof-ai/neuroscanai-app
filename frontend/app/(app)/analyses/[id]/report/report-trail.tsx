@@ -228,7 +228,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
     <Accordion.Root
       type="multiple"
       defaultValue={["facts"]}
-      className="rounded-md border border-border bg-surface"
+      className="rounded-lg border border-border bg-surface"
       aria-label="Report trail"
       role="region"
     >

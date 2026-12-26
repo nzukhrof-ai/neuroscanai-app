@@ -2,6 +2,7 @@
 // (D75): results pages arrive in M5 as /analyses/<id>.
 
 import {
+  ChartColumn,
   FilePlus2,
   History,
   LayoutDashboard,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 
 import type { User } from "@/lib/api/auth";
-import { canOpenAdmin, canOpenReportTrail } from "@/lib/session/access";
+import { canOpenAdmin, canOpenReportTrail, canOpenResearch } from "@/lib/session/access";
 
 export interface NavItem {
   label: string;
@@ -20,9 +21,11 @@ export interface NavItem {
   icon: LucideIcon;
   /** Who sees it; everyone when left out. */
   shownTo?: (user: Pick<User, "role"> | null) => boolean;
-  /** Below a line, after the other items. */
-  apart?: boolean;
+  /** "apart": below a line, after the other items. "bottom": at the bottom of the sidebar. */
+  place?: "apart" | "bottom";
 }
+
+export const RESEARCH = "/research";
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -30,13 +33,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "History", href: "/history", icon: History },
   { label: "Report trail", href: "/report-trail", icon: ListChecks, shownTo: canOpenReportTrail },
   { label: "Settings", href: "/settings", icon: Settings },
-  { label: "Admin", href: "/admin", icon: ShieldCheck, shownTo: canOpenAdmin, apart: true },
+  { label: "Admin", href: "/admin", icon: ShieldCheck, shownTo: canOpenAdmin, place: "apart" },
+  { label: "Research", href: RESEARCH, icon: ChartColumn, shownTo: canOpenResearch, place: "bottom" },
 ];
 
-/** Not in the sidebar: opened from a link on the dashboard (D219). */
-export const RESEARCH = "/research";
-
-const DASHBOARD = NAV_ITEMS[0]!;
 const HISTORY = NAV_ITEMS.find((item) => item.href === "/history")!;
 
 const REPORT_PAGE = /^(\/analyses\/(?!new\/)[^/]+)\/report$/;
@@ -77,7 +77,6 @@ export function breadcrumbFor(
   pathname: string,
   subpages: Readonly<Record<string, string>> = SUBPAGES,
 ): Crumb[] {
-  if (pathname === RESEARCH) return [{ label: DASHBOARD.label, href: DASHBOARD.href }, { label: "Research" }];
   const history = { label: HISTORY.label, href: HISTORY.href };
   if (RESULT_PAGE.test(pathname)) return [history, { label: "Analysis result" }];
   const result = REPORT_PAGE.exec(pathname)?.[1];
