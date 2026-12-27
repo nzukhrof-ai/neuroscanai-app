@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { greyPng, headPixels } from "../support/synthetic-images";
+import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
 import { reportOf } from "../support/synthetic-report";
 import { SCAN_ID } from "../support/fake-api";
 import { expect, test } from "./fixtures";
@@ -77,6 +77,8 @@ test("Choose series: the choice is beside the list, and after it on a phone", as
 for (const picture of ["loads", "fails", "never answers"] as const) {
   test(`a running analysis is complete when the picture of the brain ${picture}`, async ({ page, api, consoleErrors }) => {
     api.signIn();
+    api.scanImage = scan.buffer;
+    api.scanMask = pngMask(tumorPixels(64), 64, 64);
     api.reportToCome = reportOf({ status: "processing", step: "writing", report: null, checks: null });
     let asked = 0;
     await page.route(/brain-turn/, async (route) => {
