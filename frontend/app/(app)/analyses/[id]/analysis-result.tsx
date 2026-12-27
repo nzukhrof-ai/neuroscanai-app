@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Ban, Loader2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -511,17 +511,10 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
 function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
   return (
     <div className="grid gap-4">
-      <PageHeader title="Scan not accepted" actions={<NewAnalysisButton primary />} />
+      <PageHeader title="Scan not accepted" large />
       <TestBanner text={scan.test_banner} />
-      <p className="text-13 text-muted">{scanSummary(scan)}</p>
-      <Alert tone="error">
-        <AlertDescription className="text-text">{scan.error}</AlertDescription>
-      </Alert>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-4">
-          <Viewer client={client} scan={scan} />
-        </div>
-        <div className="grid gap-3 text-13">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <StoppedCard client={client} scan={scan} reason={scan.error}>
           {scan.refusal === "not_brain_mri" ? (
             <p className="text-muted">
               About 1 in 125 real brain MRIs is not confirmed. If this is a brain MRI, a specialist should review the
@@ -531,10 +524,43 @@ function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
           <p className="text-muted">There is no result for this scan.</p>
           <TestModelNotice scan={scan} />
           <p className="text-text">{scan.disclaimer}</p>
+        </StoppedCard>
+        <div className="grid min-w-0 gap-4">
+          <Viewer client={client} scan={scan} />
         </div>
       </div>
-      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-        <DeleteButton client={client} scan={scan} />
+    </div>
+  );
+}
+
+/** Why there is no result, and what to do next (D233). The page's title says which of the two it is. */
+function StoppedCard({ client, scan, reason, children }: {
+  client: ApiClient;
+  scan: Scan;
+  reason: string | null;
+  children: ReactNode;
+}) {
+  const Icon = scan.status === "rejected" ? Ban : TriangleAlert;
+  return (
+    <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-surface p-6.5 text-sm sm:flex-row sm:gap-4.5">
+      <span
+        aria-hidden="true"
+        className="flex size-13 shrink-0 items-center justify-center rounded-full bg-error-bg text-error"
+      >
+        <Icon className="size-6" />
+      </span>
+      <div className="grid min-w-0 flex-1 gap-3.5">
+        <p className="text-muted sm:flex sm:min-h-13 sm:items-center">{scanSummary(scan)}</p>
+        <Alert tone="error">
+          <AlertDescription className="text-sm text-text">{reason}</AlertDescription>
+        </Alert>
+        {children}
+        <div className="flex flex-wrap gap-2.5 pt-1">
+          <Button asChild size="xl">
+            <Link href="/analyses/new">New analysis</Link>
+          </Button>
+          <DeleteButton client={client} scan={scan} large />
+        </div>
       </div>
     </div>
   );
@@ -544,21 +570,18 @@ function Stopped({ client, scan }: { client: ApiClient; scan: Scan }) {
   const rejected = scan.status === "rejected";
   if (rejected && scan.refusal) return <Refused client={client} scan={scan} />;
   return (
-    <PageMessage title={rejected ? "Scan not accepted" : "Analysis failed"}>
-      <p className="text-13 text-muted">{scanSummary(scan)}</p>
-      <Alert tone="error" className="w-full">
-        <AlertDescription className="text-text">
-          {scan.error ?? "The scan could not be processed. Check the file and upload it again."}
-        </AlertDescription>
-      </Alert>
-      <p className="text-13 text-muted">There is no result for this scan.</p>
-      <TestModelNotice scan={scan} />
-      {scan.facts ? <p className="text-13 text-text">{scan.disclaimer}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <NewAnalysisButton primary />
-        <DeleteButton client={client} scan={scan} />
-      </div>
-    </PageMessage>
+    <div className="max-w-3xl">
+      <PageHeader title={rejected ? "Scan not accepted" : "Analysis failed"} large />
+      <StoppedCard
+        client={client}
+        scan={scan}
+        reason={scan.error ?? "The scan could not be processed. Check the file and upload it again."}
+      >
+        <p className="text-muted">There is no result for this scan.</p>
+        <TestModelNotice scan={scan} />
+        {scan.facts ? <p className="text-text">{scan.disclaimer}</p> : null}
+      </StoppedCard>
+    </div>
   );
 }
 
