@@ -34,6 +34,8 @@ class User(Base):
     # Random UUID, never 1, 2, 3 (SECURITY.md section 5).
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320))
+    # Optional, set in Settings (D231). Shown to its owner only; without it the email is shown.
+    full_name: Mapped[str | None] = mapped_column(String(120))
     # None for accounts created through Sign in with Google; a password reset can add one.
     password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(
