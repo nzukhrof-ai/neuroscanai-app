@@ -39,11 +39,12 @@ function fakeClient(user: User, fail: Partial<Record<string, ApiError>> = {}) {
       const failure = fail[call];
       if (failure) throw failure;
       if (path === "/auth/me") return { status: 200, data: user as T } as ApiResponse<T>;
-      if (path === "/scans?limit=5") {
-        return { status: 200, data: { scans: history, total: history.length, next: null } as T };
+      if (path === "/scans/dashboard") {
+        const patient = { name: null, patient_id: null, unreadable: false };
+        return { status: 200, data: { recent: history.map((scan) => ({ scan, patient })), latest_3d: null } as T };
       }
       if (path.startsWith("/scans/summary?since=")) {
-        return { status: 200, data: { analysed_since: 7, active: 1, uncertain: 2 } as T };
+        return { status: 200, data: { analysed_since: 7, active: 1, uncertain: 2, to_review: 3, approved: 4 } as T };
       }
       return { status: 204, data: undefined as T };
     },
@@ -154,6 +155,7 @@ describe("app frame", () => {
     await renderShell({ ...CLINICIAN, full_name: "Dr. Example" });
     const button = screen.getByRole("button", { name: "Account menu" });
     expect(within(button).getByText("Dr. Example")).toBeDefined();
+    expect(within(button).getByText("DE")).toBeDefined();
     expect(within(button).queryByText("clinician@example.com")).toBeNull();
     const menu = await openAccountMenu();
     expect(within(menu).getByText("Dr. Example")).toBeDefined();
@@ -243,8 +245,9 @@ describe("pages", () => {
       expect(links[0]!.textContent).toMatch(/^Open/);
     }
     expect(screen.getByRole("link", { name: "View all in History" }).getAttribute("href")).toBe("/history");
-    const actions = screen.getByRole("region", { name: "Quick actions" });
-    expect(within(actions).getAllByRole("link").map((link) => link.textContent)).toEqual(["New analysis", "History"]);
+    // Each request for these rows that shows a patient is audited, so there is only one (D231).
+    expect(calls.filter((call) => call === "GET /scans/dashboard")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "New analysis" }).length).toBeGreaterThanOrEqual(2); // menu and page
     const uncertain = await screen.findByRole("link", { name: "Uncertain results 2" });
     expect(uncertain.getAttribute("href")).toBe("/history?uncertain=true");
     expect(screen.getByRole("link", { name: "Analyses this month 7" })).toBeDefined();

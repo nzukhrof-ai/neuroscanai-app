@@ -28,6 +28,13 @@ function problemText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 }
 
+/** "Dr. Example" -> "DE" */
+function initials(name: string): string {
+  const words = name.split(" ").filter((word) => /^\p{L}/u.test(word));
+  const letters = words.length > 1 ? [words[0], words.at(-1)] : words;
+  return letters.map((word) => [...word!][0]!.toUpperCase()).join("");
+}
+
 /**
  * The account menu in the top bar: who is signed in, theme, sign out, sign out of all devices.
  * Signing out of all devices asks first, because it also ends sessions on other computers.
@@ -70,7 +77,13 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
             aria-label="Account menu"
           >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-border">
-              <CircleUser className="text-muted" aria-hidden="true" />
+              {user.full_name && initials(user.full_name) ? (
+                <span className="text-xs font-semibold" aria-hidden="true">
+                  {initials(user.full_name)}
+                </span>
+              ) : (
+                <CircleUser className="text-muted" aria-hidden="true" />
+              )}
             </span>
             {/* A phone has no room for it; the open menu always shows the address. */}
             <span className="hidden min-w-0 text-left sm:block">
