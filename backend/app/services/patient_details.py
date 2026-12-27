@@ -10,7 +10,7 @@ worker has no PatientVault and never calls this module.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Literal
 
 from sqlalchemy import select
@@ -34,7 +34,7 @@ CHANGES_PER_USER = Limit("patient-details-user", 120, 60 * 60)
 _WRAP_LABEL = b"neuroscanai patient-key-wrap v1"
 _DETAILS_LABEL = b"neuroscanai patient-details v1"
 
-ShownIn = Literal["report", "pdf", "history", "form", "export"]
+ShownIn = Literal["report", "pdf", "history", "dashboard", "form", "export"]
 
 
 class PatientVault:
@@ -129,6 +129,31 @@ def patient_ids(
             found[record.scan_id] = details.patient_id
     if found:
         _viewed(db, user, "history", scans=len(found))
+        db.commit()
+    return found
+
+
+def for_dashboard(
+    db: Session, vault: PatientVault, user: User, scan_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, PatientDetails | None]:
+    """For the dashboard (D231), of the user's own scans; None for damaged details. The caller
+    passes on only what the page shows. One audit entry for the whole page, when it shows any.
+    Commits."""
+    records = db.scalars(
+        select(PatientDetailsRecord).where(
+            PatientDetailsRecord.owner_id == user.id, PatientDetailsRecord.scan_id.in_(scan_ids)
+        )
+    )
+    found: dict[uuid.UUID, PatientDetails | None] = {}
+    for record in records:
+        try:
+            found[record.scan_id] = vault.open(record)
+        except DecryptionError:  # one damaged entry must not hide the whole page
+            logger.error("scan %s: the patient details failed their check", record.scan_id)
+            found[record.scan_id] = None
+    shown = sum(1 for d in found.values() if d and (d.name or d.patient_id))
+    if shown:
+        _viewed(db, user, "dashboard", scans=shown)
         db.commit()
     return found
 

@@ -1,7 +1,8 @@
 """Who the patient is, as the clinician typed it (D207, D210). Every field is optional.
 
-Kept apart from everything the AI works with: only the report header, its PDF, the History list and
-the owner's export ever get these values. Never put them in a log, an audit entry or an error text.
+Kept apart from everything the AI works with: only the report header, its PDF, the History list, the
+dashboard and the owner's export ever get these values. Never put them in a log, an audit entry or
+an error text.
 """
 
 import unicodedata

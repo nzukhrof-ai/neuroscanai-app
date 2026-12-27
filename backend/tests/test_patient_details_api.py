@@ -17,16 +17,19 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.api.scans import SCAN_NOT_FOUND
+from app.core.config import Settings
 from app.core.crypto import DecryptionError
 from app.core.rate_limit import Limit
 from app.core.time import utcnow
-from app.models import PatientDetailsRecord, Scan, ScanStatus, User
+from app.inference.contract import FactsCard
+from app.models import InputType, PatientDetailsRecord, Scan, ScanStatus, User, UserRole
 from app.schemas.patient_details import FIELD_ERRORS, NOT_VALID, PatientDetails
 from app.services import patient_details as service
 from app.services.patient_details import PatientVault
 from app.services.storage import FileStore
 from tests.conftest import ApiFactory
-from tests.helpers import PASSWORD, audit_events
+from tests.helpers import PASSWORD, audit_events, turn_on_2fa
+from tests.test_reports import card
 from tests.test_reports_api import MASTER, ask_and_write, finished_scan, sign_in
 
 DETAILS: dict[str, Any] = {
@@ -215,6 +218,7 @@ def test_another_users_scan_is_not_found(
     ):
         assert (answer.status_code, answer.json()) == (404, {"detail": SCAN_NOT_FOUND})
     assert "TEST-0001" not in other.get("/scans?patient_ids=true").text
+    assert other.get("/scans/dashboard").json() == {"recent": [], "latest_3d": None}
     assert len(records(db)) == 1
 
 
@@ -349,7 +353,7 @@ def test_history_gets_the_patient_id_only_when_it_asks(
 ) -> None:  # D208
     finished_scan(db, store, user)  # one without details
     save(client, scan)
-    plain = client.get("/scans")  # the dashboard
+    plain = client.get("/scans")
     assert "TEST-0001" not in plain.text and "Test Patient" not in plain.text
     assert len(patient_events(db)) == 1  # added
     asked = client.get("/scans?patient_ids=true")
@@ -358,6 +362,118 @@ def test_history_gets_the_patient_id_only_when_it_asks(
     assert "Test Patient" not in asked.text  # never the name
     assert patient_events(db)[1:] == [("viewed", {"shown_in": "history", "scans": 1})]
     assert "TEST-0001" not in client.get(f"/scans/{scan.id}").text  # nor on the result page
+
+
+def dashboard(client: TestClient) -> dict[str, Any]:
+    answer = client.get("/scans/dashboard")
+    assert answer.status_code == 200, answer.text
+    body: dict[str, Any] = answer.json()
+    return body
+
+
+SHOWN = {"name": "Test Patient 001", "patient_id": "TEST-0001", "unreadable": False}
+NOTHING = {"name": None, "patient_id": None, "unreadable": False}
+
+
+def test_the_dashboard_shows_name_and_id_to_the_owner_with_one_audit_entry(
+    client: TestClient, db: Session, store: FileStore, user: User, scan: Scan
+) -> None:  # D231, which replaces D208 for the dashboard
+    without = finished_scan(db, store, user)
+    save(client, scan)
+    body = dashboard(client)
+    assert {row["scan"]["id"]: row["patient"] for row in body["recent"]} == {
+        str(scan.id): SHOWN,
+        str(without.id): NOTHING,
+    }
+    # Name and ID only: the rest stays in the report and the form.
+    others = [v for v in VALUES if v not in ("Test Patient 001", "TEST-0001")]
+    assert not any(value in json.dumps(body, ensure_ascii=False) for value in others)
+    assert patient_events(db)[1:] == [("viewed", {"shown_in": "dashboard", "scans": 1})]
+    assert audit_events(db)[-1].actor_user_id == user.id
+    log = json.dumps([[e.event_type, e.details] for e in audit_events(db)])
+    assert not any(value in log for value in VALUES)
+
+
+def test_a_dashboard_without_name_and_id_is_not_audited(
+    client: TestClient, db: Session, scan: Scan
+) -> None:
+    client.put(url(scan), json={"age": 45})
+    assert dashboard(client)["recent"][0]["patient"] == NOTHING
+    assert [name for name, _ in patient_events(db)] == ["added"]
+
+
+@pytest.mark.parametrize("role", [UserRole.CLINICIAN, UserRole.ADMIN])
+def test_the_dashboard_never_shows_them_to_another_user_or_an_admin(
+    client: TestClient,
+    make_api: ApiFactory,
+    db: Session,
+    settings: Settings,
+    store: FileStore,
+    scan: Scan,
+    role: UserRole,
+) -> None:
+    save(client, scan)
+    other = make_api(storage_dir=store.root)
+    account = sign_in(other, db, "other@example.com")
+    if role is UserRole.ADMIN:
+        turn_on_2fa(db, settings, account)
+        account.role = role
+        db.commit()
+    own = finished_scan(db, store, account)
+    body = dashboard(other)
+    assert [row["scan"]["id"] for row in body["recent"]] == [str(own.id)]
+    assert body["recent"][0]["patient"] == NOTHING
+    assert str(scan.id) not in json.dumps(body)
+    assert not any(value in json.dumps(body, ensure_ascii=False) for value in VALUES)
+    assert [name for name, _ in patient_events(db)] == ["added"]
+
+
+def test_a_damaged_entry_says_so_and_the_rest_of_the_dashboard_stays(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    scan: Scan,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    save(client, scan)
+    damage(db)
+    fine = finished_scan(db, store, user)
+    save(client, fine)
+    patients = {row["scan"]["id"]: row["patient"] for row in dashboard(client)["recent"]}
+    assert patients[str(scan.id)] == NOTHING | {"unreadable": True}
+    assert patients[str(fine.id)] == SHOWN
+    assert patient_events(db)[-1] == ("viewed", {"shown_in": "dashboard", "scans": 1})
+    assert str(scan.id) in caplog.text and not any(value in caplog.text for value in VALUES)
+
+
+def test_the_latest_3d_scan_is_there_when_it_is_older_than_the_newest_five(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    assert dashboard(client) == {"recent": [], "latest_3d": None}
+    now = utcnow()
+
+    def add(facts: FactsCard, days: int) -> Scan:
+        made = finished_scan(db, store, user, facts)
+        made.created_at = now - timedelta(days=days)
+        db.commit()
+        return made
+
+    flat = [add(card(input_type=InputType.IMAGE_2D), day) for day in range(5)]
+    assert dashboard(client)["latest_3d"] is None
+    add(card(), 9)
+    study = add(card(), 8)
+    failed = add(card(), 6)  # newer, but not finished
+    failed.status, failed.error_code = ScanStatus.FAILED, "unreadable"
+    db.commit()
+    save(client, study)
+    save(client, flat[0])
+    body = dashboard(client)
+    assert [row["scan"]["id"] for row in body["recent"]] == [str(s.id) for s in flat]
+    latest = body["latest_3d"]
+    assert latest["patient"] == SHOWN
+    assert latest["scan"] == client.get(f"/scans/{study.id}").json()
+    assert patient_events(db)[-1] == ("viewed", {"shown_in": "dashboard", "scans": 2})
 
 
 # ---------------------------------------------------------------- export and deletion

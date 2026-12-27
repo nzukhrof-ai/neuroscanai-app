@@ -498,6 +498,33 @@ class ScanSummaryOut(BaseModel):
     analysed_since: int
     active: int
     uncertain: int
+    # Finished reports without and with a valid approval (D231).
+    to_review: int
+    approved: int
+
+
+class PatientShownOut(BaseModel):
+    """What the dashboard shows of the patient (D231)."""
+
+    name: str | None = None
+    patient_id: str | None = None
+    # The stored details are damaged: the page says so instead of "Not provided".
+    unreadable: bool = False
+
+
+class DashboardRowOut(BaseModel):
+    scan: ScanListItem
+    patient: PatientShownOut
+
+
+class DashboardScanOut(BaseModel):
+    scan: ScanOut
+    patient: PatientShownOut
+
+
+class DashboardOut(BaseModel):
+    recent: list[DashboardRowOut]
+    latest_3d: DashboardScanOut | None  # the newest finished one, also when it is not in `recent`
 
 
 def error_message(code: str | None) -> str | None:

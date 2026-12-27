@@ -49,9 +49,14 @@ from app.core.rate_limit import RateLimiter
 from app.inference.contract import TumorLabel
 from app.inference.registry import ANALYZER_FOR, is_mock
 from app.models import DEFAULT_SEQUENCE, FileKind, InputType, MriSequence, ScanStatus
+from app.schemas.patient_details import PatientDetails
 from app.schemas.scans import (
     AnalyzerOut,
     AnalyzersOut,
+    DashboardOut,
+    DashboardRowOut,
+    DashboardScanOut,
+    PatientShownOut,
     ResultOut,
     ScanListItem,
     ScanListOut,
@@ -82,6 +87,7 @@ router = APIRouter(prefix="/scans", tags=["scans"])
 
 UPLOAD_CONTENT_TYPE = "application/octet-stream"
 SCAN_NOT_FOUND = "Scan not found."
+DASHBOARD_ROWS = 5
 BAD_CURSOR = "This page of the list is not valid. Load the list again."
 NO_IMAGE = "There is no image for this scan."
 NO_T2 = "There is no T2 image for this scan."
@@ -494,7 +500,44 @@ def get_summary(current: CurrentSessionDep, db: DbDep, since: AwareDatetime) -> 
     server cannot know. Declared before /{scan_id}, like /analyzer."""
     counts = scan_list.count_own_scans(db, current.user, since=since)
     return ScanSummaryOut(
-        analysed_since=counts.analysed_since, active=counts.active, uncertain=counts.uncertain
+        analysed_since=counts.analysed_since,
+        active=counts.active,
+        uncertain=counts.uncertain,
+        to_review=counts.to_review,
+        approved=counts.approved,
+    )
+
+
+def _patient_shown(
+    found: dict[uuid.UUID, PatientDetails | None], scan_id: uuid.UUID
+) -> PatientShownOut:
+    if scan_id not in found:
+        return PatientShownOut()
+    details = found[scan_id]
+    if details is None:
+        return PatientShownOut(unreadable=True)
+    return PatientShownOut(name=details.name, patient_id=details.patient_id)
+
+
+@router.get("/dashboard", response_model=DashboardOut, responses={403: {}})
+def get_dashboard(current: CurrentSessionDep, db: DbDep, vault: PatientVaultDep) -> DashboardOut:
+    """Your newest scans and your newest finished 3D scan, with patient name and ID. One request, so
+    that a page that shows any of them writes one audit entry (D231). Declared before /{scan_id},
+    like /summary."""
+    rows = scan_list.list_own_scans(db, current.user, limit=DASHBOARD_ROWS).rows
+    recent = [_list_item(row) for row in rows]
+    latest: ScanOut | None = None
+    scan = scan_list.latest_finished_3d(db, current.user)
+    if scan is not None:
+        analysis = scan_service.latest_analysis(db, scan)
+        latest = scan_out(scan, analysis, report_service.report_of(db, analysis))
+    shown = {item.id for item in recent} | ({latest.id} if latest else set())
+    found = patient_service.for_dashboard(db, vault, current.user, shown)
+    return DashboardOut(
+        recent=[DashboardRowOut(scan=i, patient=_patient_shown(found, i.id)) for i in recent],
+        latest_3d=DashboardScanOut(scan=latest, patient=_patient_shown(found, latest.id))
+        if latest
+        else None,
     )
 
 
