@@ -11,7 +11,7 @@ Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHu
 - Other corners than those under "Shape and depth" (D230).
 - Centred marketing hero sections with gradient text inside the app.
 - An icon next to every heading. Decorative illustrations.
-- The dashboard has three agreed exceptions (D231; the brain card also beside a running analysis, D233): the brain illustration, soft gradients on its dark blue cards and the confidence bar, and larger type.
+- The dashboard has three agreed exceptions (D231; the brain card also beside a running analysis, D233, and beside the pages before sign-in, D235): the brain illustration, soft gradients on its dark blue cards and the confidence bar, and larger type.
 - Exclamation marks, hype words ("powerful", "seamless", "revolutionary", "magic").
 - Title Case On Every Label.
 
@@ -22,6 +22,7 @@ Typography
   On the dashboard also 17 (card titles), 22 (result, name), 38 (counts) and 46 (greeting, 36 on a phone), with weight 600 (D231).
   New analysis and the pages after it, up to the result: page title 34 (24 on a phone), card titles 17, main buttons 44px high (D233).
   The result, the report and the Report trail have the same; the tumor type on the result page is 28 (D234).
+  History and Settings have the same too. Before sign-in: card title 28, slogan 26, fields 46px high (D235).
 - Sentence case for all labels and buttons ("Analyse scan", not "Analyse Scan").
 
 Colour
@@ -32,6 +33,7 @@ Colour
   Also for the current step, the spinner and the upload's progress bar of a new analysis (D233); a finished step is green with a tick. Never for a status or a result:
   the confidence bar is blue in both modes, also for "No tumor found"; an uncertain one has the uncertain colour (D234). The live steps and the number of step 5 on the Report trail have the accent. The text on orange is dark (#190B05): white has too little contrast.
 - One primary (filled) button on each page: the next thing to do. All others are outlined. A dialog may have its own.
+  Exception: Settings has two, "Turn on" and "Download my data", because its cards are separate tasks (D235).
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
 - The dates in History are links in the text colour with a quiet underline, not in the accent (D230).
@@ -47,7 +49,7 @@ Shape and depth
 - Cards have that border and no shadow.
 - Shadows only on floating things: menus, popovers, dialogs, toasts.
 - Tables: no outer box border, single 1px row dividers, left-aligned text, right-aligned numbers,
-  compact rows (40px), sticky header on light grey.
+  compact rows (40px; 63px in History, D235), sticky header on light grey.
 
 Layout
 - App shell: a sticky top bar with the product name on the left, the centred menu (Dashboard, New analysis, History, Report trail for clinicians, Settings; then Admin for admins;
@@ -74,7 +76,13 @@ Key screens
   without waiting for the report. The turning brain on the left, the running card and the steps on the right, both ending level (D233); on a narrow screen the brain comes last.
   The brain is decoration: the page is complete without its picture. The patient's name is not shown here.
 - Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A refused 2D image stays visible beside it.
-- Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
+- Before sign-in (D235): the brain illustration with the slogan on the left, the form in a card on the right, the disclaimer at the bottom; below 1000px only the form.
+  The brain turns on Sign in and Create account, with its Pause button; the other pages have a still picture. The form and the still picture come first, the turning
+  file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
+  Google button keeps Google's own look. The privacy notice stays one text column.
+- History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
+- Settings (D235): all sections on one page. Left: Your name, Two-factor authentication, Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
+  column below 1024px. The older addresses (/settings/profile, /settings/security, /settings/data) open it with the keyboard focus on their card. Theme is the same choice as in the account menu.
 - Results (D234): viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence as a row of small bars with its number, then "Measured from the outline": hemisphere, regions, volume), the notices, and a
   "Next step" card with "Open report" or "Write report" (primary). Both sides end level; the picture takes the extra height. On a phone they stand one below the other.

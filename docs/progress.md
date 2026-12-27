@@ -1336,6 +1336,17 @@ In simple words: the result, the report and the Report trail have the new look. 
 - [x] Report trail: six numbered cards, the slice beside the opened sentence.
 - [x] The owner's yes (Zukhrof, 2026-12-27) to the key image loading by itself: more "file viewed" entries in the audit log, and it counts towards 300 files an hour (D234).
 
+## History, Settings and the pages before sign-in, part 5 (2026-12-27, branch `ui/history-settings-auth`)
+
+In simple words: the last pages have the new look. **The redesign, parts 1 to 5, is complete.** Decision D235.
+- [x] History: large title, one card with the count at its top right, taller rows.
+- [x] Settings: every section on one page, with a Theme card; the older addresses lead to their card.
+- [x] Sign in, Create account and the other signed-out pages: the brain beside the form; it turns on the first two.
+- [x] Report: the usual space above a coloured first sentence.
+- [x] The owner's yes (Zukhrof, 2026-12-27) to the new slogan and to the shorter sentence in the privacy notice.
+- Admin and Research were looked at beside the new pages: nothing is broken. They keep the smaller title and older cards.
+- The pictures in `docs/screenshots` still show the old look.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
