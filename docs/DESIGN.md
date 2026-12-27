@@ -11,7 +11,7 @@ Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHu
 - Other corners than those under "Shape and depth" (D230).
 - Centred marketing hero sections with gradient text inside the app.
 - An icon next to every heading. Decorative illustrations.
-- The dashboard has three agreed exceptions (D231): the brain illustration, soft gradients on its dark blue cards and the confidence bar, and larger type.
+- The dashboard has three agreed exceptions (D231; the brain card also beside a running analysis, D233): the brain illustration, soft gradients on its dark blue cards and the confidence bar, and larger type.
 - Exclamation marks, hype words ("powerful", "seamless", "revolutionary", "magic").
 - Title Case On Every Label.
 
@@ -20,6 +20,7 @@ Typography
 - Font: Inter (or IBM Plex Sans). Numbers use tabular figures.
 - Sizes: 12, 13, 14 (body), 16, 20, 24. Weights 400 and 500, 600 only for page titles.
   On the dashboard also 17 (card titles), 22 (result, name), 38 (counts) and 46 (greeting, 36 on a phone), with weight 600 (D231).
+  New analysis and the pages after it, up to the result: page title 34 (24 on a phone), card titles 17, main buttons 44px high (D233).
 - Sentence case for all labels and buttons ("Analyse scan", not "Analyse Scan").
 
 Colour
@@ -27,7 +28,8 @@ Colour
 - Light: white surfaces on a pale blue page (#ECF1FA), dark blue text (#13203F). Dark: near-black page (#0C0D0F), grey surfaces (#17181B), no blue tint (D230).
 - Top menu: the bar has the page's colour, only the menu group has its own. Light: white with a border, the active item #2456BE with white text. Dark: #17181B, the active item #F3F4F5 with #111214 text.
 - One accent colour for each mode: blue (#2456BE) in light, orange (#F26B3A, links #FF9A70) in dark. Only for the main action, links, focus and selected controls.
-  Never for a status or for progress: a running step, a progress bar and the confidence bar are blue (info) in both modes. The text on orange is dark (#190B05): white has too little contrast.
+  Also for the current step, the spinner and the upload's progress bar of a new analysis (D233); a finished step is green with a tick. Never for a status or a result:
+  the confidence bar and the running step on the Report trail page are blue (info) in both modes. The text on orange is dark (#190B05): white has too little contrast.
 - One primary (filled) button on each page: the next thing to do. All others are outlined. A dialog may have its own.
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
@@ -64,8 +66,12 @@ Key screens
   - Account: four boxes with icons: email, role, password, two-factor authentication.
 - New analysis (D228): one page with a step bar: Scan type, Upload, Patient details, Analyse. A chosen file is shown with its name, size and "Change file".
   A bar pinned to the bottom of the page shows the chosen file and "Analyse scan". Nothing is uploaded before that button is pressed.
+  Two cards side by side from 1024px (D233): scan type with upload, and patient details. The bar is rounded, dark blue in light; during the upload it has the progress, the
+  amount and "Cancel upload" in one row. Messages stand above that row, inside the bar.
 - A running analysis (D229): live steps on the same page (MRI check, Outline, Tumor type, Report, Claim check), then the result by itself. "View result now" goes on
-  without waiting for the report.
+  without waiting for the report. The turning brain on the left, the running card and the steps on the right, both ending level (D233); on a narrow screen the brain comes last.
+  The brain is decoration: the page is complete without its picture. The patient's name is not shown here.
+- Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A refused 2D image stays visible beside it.
 - Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, then "Measured from the outline": hemisphere, regions, volume), and a "Next step" card.
@@ -96,7 +102,8 @@ Key screens
 Copy
 - Plain clinical language. Short. No marketing tone.
 - Choosing series (D227): one row per series with its middle slice (80 px), description, modality, images and date. A "T1C" and a "T2" button per row; the chosen
-  one is filled with the accent. A series that cannot be used has no buttons and says why. Below: what is chosen, then "Continue with these series". The page says that the others are deleted.
+  one is filled with the accent. A series that cannot be used has no buttons and says why. Beside the list, or after it on a narrow screen, the card "Your choice": what is chosen, that the
+  others are deleted, "Continue with these series" and "Delete scan" (D233).
 - Errors say what happened and what to do ("File is larger than 500 MB. Upload a smaller series.").
 - Empty states: one line of text and one action button, no illustration.
 

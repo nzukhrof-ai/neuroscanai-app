@@ -4,6 +4,8 @@ import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { cn } from "@/lib/utils";
+
 import brain from "./brain-turn.webp";
 
 // An illustration, the same for every patient (credits: brain_credits.txt). One picture holds all 72
@@ -44,7 +46,7 @@ const isReduced = () => window.matchMedia?.(REDUCED).matches ?? false;
  * Turns by itself until it is paused, dragged with the pointer or moved with the arrow keys. For people
  * who asked for reduced motion it stands still until they press the button themselves.
  */
-export function TurningBrain({ controls }: { controls: HTMLElement | null }) {
+export function TurningBrain({ controls, className }: { controls: HTMLElement | null; className?: string }) {
   const reduced = useSyncExternalStore(watchReduced, isReduced, () => true);
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [frame, setFrame] = useState(0);
@@ -97,7 +99,7 @@ export function TurningBrain({ controls }: { controls: HTMLElement | null }) {
   return (
     <>
       {controls ? createPortal(button, controls) : null}
-      <div className="stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full">
+      <div className={cn("stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full", className)}>
         <svg
           aria-hidden="true"
           viewBox="0 0 400 400"

@@ -114,6 +114,27 @@
   --stage-ring: #223c70;
   --stage-arc: #6fa0ff;
 
+  /* New analysis and the pages after it (D233): steps, quiet buttons, the chosen option */
+  --step-done: #e0f2e6;
+  --step-idle: #dce5f5;
+  --control-text: var(--text);
+  --control: #f3f7fe;
+  --control-hover: #e4edfc;
+  --control-border: #b9ccf0;
+  --selected: #e9f0fc;
+  /* The bar at the bottom of New analysis */
+  --send: #13234a;
+  --send-text: #ffffff;
+  --send-muted: #c3d0ea;
+  --send-accent: #2f67da;
+  --send-accent-hover: #2456be;
+  --send-on-accent: #ffffff;
+  --send-control: #263c70;
+  --send-control-hover: #304a86;
+  --send-track: #34497f;
+  --send-fill: #6fa0ff;
+  --send-focus: #ffffff;
+
   --shadow-float: 0 4px 16px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
 }
 
@@ -195,6 +216,23 @@
   --stage-well: #101113;
   --stage-ring: #1f2125;
   --stage-arc: #f26b3a;
+  --step-done: #183526;
+  --step-idle: #2a2d32;
+  --control: #2a2d32;
+  --control-hover: #3a3e45;
+  --control-border: #2a2d32;
+  --selected: #2b1c15;
+  --send: #212327;
+  --send-text: #f3f4f5;
+  --send-muted: #b4b8bf;
+  --send-accent: #f26b3a;
+  --send-accent-hover: #f57f53;
+  --send-on-accent: #190b05;
+  --send-control: #2a2d32;
+  --send-control-hover: #3a3e45;
+  --send-track: #303338;
+  --send-fill: #f26b3a;
+  --send-focus: #ff9a70;
   --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
@@ -276,6 +314,23 @@
     --stage-well: #101113;
     --stage-ring: #1f2125;
     --stage-arc: #f26b3a;
+    --step-done: #183526;
+    --step-idle: #2a2d32;
+    --control: #2a2d32;
+    --control-hover: #3a3e45;
+    --control-border: #2a2d32;
+    --selected: #2b1c15;
+    --send: #212327;
+    --send-text: #f3f4f5;
+    --send-muted: #b4b8bf;
+    --send-accent: #f26b3a;
+    --send-accent-hover: #f57f53;
+    --send-on-accent: #190b05;
+    --send-control: #2a2d32;
+    --send-control-hover: #3a3e45;
+    --send-track: #303338;
+    --send-fill: #f26b3a;
+    --send-focus: #ff9a70;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }
@@ -350,7 +405,10 @@
   --text-xl--line-height: 28px;
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
-  /* Dashboard only (D231) */
+  /* The page title of New analysis and the pages after it (D233) */
+  --text-headline: 34px;
+  --text-headline--line-height: 40px;
+  /* Dashboard (D231); the card titles also on New analysis and the pages after it */
   --text-title: 17px;
   --text-title--line-height: 24px;
   --text-name: 22px;
@@ -443,6 +501,24 @@
   --color-stage-well: var(--stage-well);
   --color-stage-ring: var(--stage-ring);
   --color-stage-arc: var(--stage-arc);
+  --color-step-done: var(--step-done);
+  --color-step-idle: var(--step-idle);
+  --color-control: var(--control);
+  --color-control-text: var(--control-text);
+  --color-control-hover: var(--control-hover);
+  --color-control-border: var(--control-border);
+  --color-selected: var(--selected);
+  --color-send: var(--send);
+  --color-send-text: var(--send-text);
+  --color-send-muted: var(--send-muted);
+  --color-send-accent: var(--send-accent);
+  --color-send-accent-hover: var(--send-accent-hover);
+  --color-send-on-accent: var(--send-on-accent);
+  --color-send-control: var(--send-control);
+  --color-send-control-hover: var(--send-control-hover);
+  --color-send-track: var(--send-track);
+  --color-send-fill: var(--send-fill);
+  --color-send-focus: var(--send-focus);
   --color-viewer: #0b0d10;
   --color-tumor: #22d3ee; /* the outline, MASK_COLOUR in lib/viewer/render.ts */
   --color-edema: #facc15; /* EDEMA_COLOUR, same file */
@@ -502,6 +578,17 @@
   }
   .stage {
     background: radial-gradient(circle at 50% 46%, var(--stage-from) 0, var(--stage) 38%, var(--stage-to) 85%);
+  }
+  /* Buttons and focus rings inside the bar at the bottom take its colours. */
+  .send-bar {
+    --accent: var(--send-accent);
+    --accent-hover: var(--send-accent-hover);
+    --on-accent: var(--send-on-accent);
+    --control: var(--send-control);
+    --control-text: var(--send-text);
+    --control-hover: var(--send-control-hover);
+    --control-border: var(--send-control);
+    --focus: var(--send-focus);
   }
   .stage-ring {
     background: radial-gradient(circle, var(--stage-well) 0 59%, var(--stage-ring) 60%, transparent 100%);

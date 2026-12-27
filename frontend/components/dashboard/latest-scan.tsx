@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 import { patientLine } from "./patient-text";
 import { RealSlice, type ShownPlane } from "./real-slice";
-import { BrainThumbnail, TurningBrain } from "./turning-brain";
+import { BrainThumbnail, TurningBrain } from "@/components/illustration/turning-brain";
 
 const CONTROL =
   "inline-flex h-11 items-center justify-center rounded-button bg-stage-control px-5.5 font-medium text-stage-text hover:bg-stage-control-hover";

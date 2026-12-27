@@ -10,7 +10,7 @@ import type { DashboardState } from "@/lib/results/use-dashboard";
 import { DoctorCard } from "./doctor-card";
 import { LatestScan } from "./latest-scan";
 import { RecentAnalyses } from "./recent-analyses";
-import { FRAME_MS, FRAMES } from "./turning-brain";
+import { FRAME_MS, FRAMES } from "@/components/illustration/turning-brain";
 
 const PATIENT: PatientShown = { name: "Test Patient 0027", patient_id: "TEST-0027", unreadable: false };
 const EMPTY: PatientShown = { name: null, patient_id: null, unreadable: false };

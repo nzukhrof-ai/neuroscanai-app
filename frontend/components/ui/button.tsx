@@ -13,6 +13,9 @@ const buttonVariants = cva(
       variant: {
         primary: "border-transparent bg-accent text-on-accent hover:bg-accent-hover",
         secondary: "border-border-strong/60 bg-surface text-text hover:bg-surface-hover",
+        // On New analysis and the pages after it (D233)
+        soft: "border-control-border bg-control text-control-text hover:bg-control-hover",
+        "soft-danger": "border-transparent bg-error-bg text-error hover:border-error-border",
         ghost: "border-transparent bg-transparent text-text hover:bg-surface-hover",
         danger: "border-border bg-surface text-error hover:bg-error-bg",
         link: "h-auto border-transparent p-0 text-accent-text underline-offset-4 hover:underline",
@@ -21,6 +24,7 @@ const buttonVariants = cva(
         sm: "h-7 px-2.5 text-13",
         md: "h-8 px-3 text-sm",
         lg: "h-9 px-4 text-sm",
+        xl: "h-11 px-4.5 text-sm",
         icon: "size-8 p-0",
       },
     },

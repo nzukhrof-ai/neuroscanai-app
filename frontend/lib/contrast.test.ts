@@ -54,6 +54,13 @@ const TEXT: [string, string[]][] = [
   ["stage-text", ["stage-from", "stage", "stage-to", "stage-control", "stage-control-hover"]],
   ["stage-muted", ["stage-from", "stage", "stage-to"]],
   ["stage-uncertain", ["stage-from", "stage", "stage-to"]],
+  // New analysis and the pages after it (D233)
+  ["verified", ["step-done"]],
+  ["text-muted", ["step-idle", "selected"]],
+  ["text", ["control", "control-hover", "selected"]],
+  ["send-text", ["send", "send-control", "send-control-hover"]],
+  ["send-muted", ["send"]],
+  ["send-on-accent", ["send-accent", "send-accent-hover"]],
   ["number-active", ["surface"]],
   ["number-uncertain", ["surface"]],
 ];
@@ -63,6 +70,10 @@ const MARKS: [string, string[]][] = [
   ["focus", ["nav", "nav-hover"]],
   ["nav-active", ["nav"]],
   ["accent", ["surface"]],
+  ["accent", ["page", "surface-muted", "selected"]], // the current step, spinners, the chosen option
+  ["border-strong", ["surface-muted"]],
+  ["send-fill", ["send-track", "send"]],
+  ["send-focus", ["send"]],
   ["bar-focus", ["bar", "bar-button"]],
   ["on-badge", ["badge-blue", "badge-green", "badge-purple", "badge-brown"]],
   ["stage-focus", ["stage-from", "stage", "stage-to"]],

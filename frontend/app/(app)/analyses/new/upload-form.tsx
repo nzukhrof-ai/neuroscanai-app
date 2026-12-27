@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { SectionCard } from "@/components/analysis/section-card";
 import { StepBar } from "@/components/analysis/step-bar";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { LeaveWarning } from "@/components/leave-warning";
@@ -10,7 +11,6 @@ import { PatientFields } from "@/components/patient/patient-fields";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Panel } from "@/components/ui/panel";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ApiError, problemText } from "@/lib/api/errors";
 import { scansApi } from "@/lib/api/scans";
@@ -39,8 +39,8 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
 
 /** What the 2D and the 3D upload share with the page around them. */
 export interface UploadParts {
-  /** The patient details form, shown under the files. */
-  details: ReactNode;
+  /** Where the bar goes: at the bottom of the page, after the patient details. */
+  barPlace: HTMLElement | null;
   /** After the upload, in place of the button. */
   outcome: ReactNode;
   /** Whether the form can be sent; if not, it says why. */
@@ -68,6 +68,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const page = useRef<HTMLDivElement>(null);
+  const [barPlace, setBarPlace] = useState<HTMLElement | null>(null);
   const [after, setAfter] = useState<After>({ step: "nothing" });
   const patient = usePatientForm();
   const { form, fileChanged, check, showProblems } = patient;
@@ -129,7 +130,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
   let outcome: ReactNode = null;
   if (after.step === "saving" || after.step === "opening") {
     outcome = (
-      <p role="status" className="text-13 text-text">
+      <p role="status" className="text-sm text-send-text">
         {after.step === "saving" ? "Scan uploaded. Saving the patient details." : "Scan uploaded. Opening its page."}
       </p>
     );
@@ -142,93 +143,99 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
           </AlertDescription>
         </Alert>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => open(after.scanId)}>
+          <Button variant="soft" size="xl" onClick={() => open(after.scanId)}>
             Continue without
           </Button>
-          <Button onClick={() => (canSend() ? void save(after.scanId) : undefined)}>Try again</Button>
+          <Button size="xl" onClick={() => (canSend() ? void save(after.scanId) : undefined)}>Try again</Button>
         </div>
       </>
     );
   }
 
   const parts: UploadParts = {
+    barPlace,
     outcome,
     canSend,
     onBusy: setBusy,
     onReady: setReady,
     onFile: fileChanged,
     onUploaded,
-    details: (
-      <Panel title="Patient details (optional now)">
-        <div className="grid gap-3 p-4">
-          <p className="text-13 text-muted">
-            For the top of the report. The patient&apos;s name and ID are needed before the report can be approved; you can
-            also add them later. Stored encrypted, apart from the scan, and shown only to you. The AI never gets them.
-          </p>
-          <div role="status" className="grid gap-3 empty:hidden">
-            {filledIn ? (
-              <Alert tone="info">
-                <AlertDescription className="text-text">
-                  Filled in from the DICOM file: {filledIn}. Check them before you upload.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {patient.checkAgain ? (
-              <Alert tone="warning">
-                <AlertDescription className="text-text">
-                  You changed the scan. Check that these patient details belong to it.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-          <PatientFields form={form} problems={patient.problems} disabled={locked} onChange={patient.change} />
-        </div>
-      </Panel>
-    ),
   };
+
+  const details = (
+    <SectionCard title="Patient details (optional now)">
+      <div className="mt-2 grid gap-4 [&_input]:h-11.5 [&_select]:h-11.5 dark:[&_:is(input,select,textarea)]:bg-page">
+        <p className="text-sm text-muted">
+          For the top of the report. The patient&apos;s name and ID are needed before the report can be approved; you can
+          also add them later. Stored encrypted, apart from the scan, and shown only to you. The AI never gets them.
+        </p>
+        <div role="status" className="grid gap-3 empty:hidden">
+          {filledIn ? (
+            <Alert tone="info">
+              <AlertDescription className="text-text">
+                Filled in from the DICOM file: {filledIn}. Check them before you upload.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {patient.checkAgain ? (
+            <Alert tone="warning">
+              <AlertDescription className="text-text">
+                You changed the scan. Check that these patient details belong to it.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+        <PatientFields form={form} problems={patient.problems} disabled={locked} onChange={patient.change} />
+      </div>
+    </SectionCard>
+  );
 
   return (
     <div ref={page} className="flex flex-1 flex-col gap-6">
-      <PageHeader title="New analysis" />
+      <PageHeader title="New analysis" large />
       <StepBar current={busy || after.step !== "nothing" ? "Analyse" : ready ? "Patient details" : "Upload"} />
 
-      <div className="grid max-w-3xl gap-3">
-        <h2 id="scan-type" className="text-sm font-medium text-text">
-          Scan type
-        </h2>
-        {/* Switching is blocked during an upload: it would stop it. */}
-        <RadioGroup
-          aria-labelledby="scan-type"
-          value={mode}
-          onValueChange={(value) => {
-            setMode(value as Mode);
-            fileChanged(null);
-          }}
-          disabled={busy || after.step !== "nothing"}
-          className="gap-3 sm:grid-cols-2"
-        >
-          {MODES.map((option) => (
-            <div
-              key={option.value}
-              className="relative flex gap-2.5 rounded-lg border border-border bg-surface p-4 has-data-[state=checked]:border-accent has-data-[state=checked]:bg-surface-muted"
-            >
-              <RadioGroupItem value={option.value} id={`mode-${option.value}`} className="relative z-10 mt-0.5" />
-              <div>
-                {/* The label covers the whole card, so a click anywhere on it chooses it. */}
-                <Label
-                  htmlFor={`mode-${option.value}`}
-                  className="text-sm font-medium text-text after:absolute after:inset-0 after:cursor-pointer"
-                >
-                  {option.label}
-                </Label>
-                <p className="mt-0.5 text-13 text-muted">{option.hint}</p>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="min-w-0 rounded-lg border border-border bg-surface p-5.5">
+          <h2 id="scan-type" className="text-title font-semibold text-text">
+            Scan type
+          </h2>
+          {/* Switching is blocked during an upload: it would stop it. */}
+          <RadioGroup
+            aria-labelledby="scan-type"
+            value={mode}
+            onValueChange={(value) => {
+              setMode(value as Mode);
+              fileChanged(null);
+            }}
+            disabled={busy || after.step !== "nothing"}
+            className="mt-3.5 mb-6 gap-3 sm:grid-cols-2"
+          >
+            {MODES.map((option) => (
+              <div
+                key={option.value}
+                className="relative flex gap-3 rounded-lg border border-transparent bg-surface-muted p-4.5 has-data-[state=checked]:border-accent has-data-[state=checked]:bg-selected"
+              >
+                <RadioGroupItem value={option.value} id={`mode-${option.value}`} className="relative z-10 mt-0.5" />
+                <div>
+                  {/* The label covers the whole card, so a click anywhere on it chooses it. */}
+                  <Label
+                    htmlFor={`mode-${option.value}`}
+                    className="text-sm font-semibold text-text after:absolute after:inset-0 after:cursor-pointer"
+                  >
+                    {option.label}
+                  </Label>
+                  <p className="mt-0.5 text-sm text-muted">{option.hint}</p>
+                </div>
               </div>
-            </div>
-          ))}
-        </RadioGroup>
+            ))}
+          </RadioGroup>
+          {mode === "image" ? <ImageUpload {...parts} /> : <StudyUpload zipper={zipper} {...parts} />}
+        </div>
+        {details}
       </div>
-
-      {mode === "image" ? <ImageUpload {...parts} /> : <StudyUpload zipper={zipper} {...parts} />}
+      {/* The bar comes after both cards, also for the Tab key; the upload fills it from inside its card. */}
+      <div ref={setBarPlace} className="contents" />
 
       {after.step === "saving" || after.step === "failed" ? (
         <LeaveWarning
@@ -243,7 +250,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
 }
 
 /** One 2D image, PNG or JPEG (D192). DICOM and NIfTI are pointed to the 3D study (D171). */
-function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUploaded }: UploadParts) {
+function ImageUpload({ barPlace, outcome, canSend, onBusy, onReady, onFile, onUploaded }: UploadParts) {
   const { client } = useSession();
   const { state, choose, send, cancel, clear } = useUpload(client);
 
@@ -268,8 +275,8 @@ function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUpl
 
   return (
     <>
-      <div className="grid max-w-3xl gap-3">
-        <h2 className="text-sm font-medium text-text">Upload</h2>
+      <div className="grid gap-3.5">
+        <h2 className="text-title font-semibold text-text">Upload</h2>
         {state.step === "empty" && state.problem ? (
           <Alert tone="error">
             <AlertDescription className="text-text">{state.problem}</AlertDescription>
@@ -285,7 +292,7 @@ function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUpl
               checking={state.step === "checking"}
               onFiles={(files) => void choose(files)}
             />
-            <ul aria-label="What to upload" className="grid list-disc gap-1 pl-5 text-13 text-muted">
+            <ul aria-label="What to upload" className="grid list-disc gap-1 pl-4.5 text-13 text-muted">
               <li>One PNG or JPEG image, up to 20 MB.</li>
               <li>Files are encrypted on arrival.</li>
               <li>Nothing is uploaded until you press &ldquo;Analyse scan&rdquo;.</li>
@@ -294,10 +301,10 @@ function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUpl
         ) : null}
 
         {selection ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border-strong p-4.5">
             <Chosen selection={selection} />
             {ready ? (
-              <Button variant="secondary" onClick={clear}>
+              <Button variant="soft" size="xl" onClick={clear}>
                 Change file
               </Button>
             ) : null}
@@ -305,9 +312,8 @@ function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUpl
         ) : null}
       </div>
 
-      <div className="max-w-3xl">{details}</div>
-
       <AnalyseBar
+        place={barPlace}
         chosen={selection ? chosenLine(selection) : uploaded ? "Uploaded" : null}
         messages={
           state.step === "ready" && state.problem ? (
@@ -329,12 +335,12 @@ function ImageUpload({ details, outcome, canSend, onBusy, onReady, onFile, onUpl
       >
         {outcome ??
           (state.step === "sending" ? (
-            <Button variant="secondary" onClick={() => cancel(state.selection)}>
+            <Button variant="soft" size="xl" onClick={() => cancel(state.selection)}>
               Cancel upload
             </Button>
           ) : busy || uploaded ? null : (
             <Button
-              size="lg"
+              size="xl"
               disabled={!ready}
               onClick={() => (state.step === "ready" && canSend() ? void send(state.selection) : undefined)}
             >

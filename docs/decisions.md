@@ -2911,3 +2911,14 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
 - The name comes from that scan's patient details. Only for the user who uploaded the scan, only for the latest 3D scan, never in the table. Without a value there is no line; damaged details say
   "Could not be read".
 - It counts as shown in the page's one audit entry, also when the patient has no name and no ID.
+
+**D233. New analysis and the pages up to the result** (Sana's design, 2026-12-27; the accent colour below approved by Zukhrof, the owner, on 2026-12-27). Presentation only: no feature, text, API or security change.
+- **Approved by the owner:** the current step, the spinner and the upload's progress bar use the accent (orange in dark), and finished steps are green. This is Sana's choice and replaces that one
+  point of D230. The confidence bar and the Report trail page keep the info blue.
+- Two cards side by side on New analysis, the choice beside the list of series, the turning brain beside a running analysis, one card on the two pages without a result.
+- Different from the pictures: the patient's name is not on the progress page, because it was never approved for it. The bar keeps its longer text ("Step 1 of 2: uploading the T1C") and the
+  chosen files during an upload. "Scan not accepted" and "Analysis failed" are the page's title only, so that a screen reader does not say them twice.
+- On a narrow screen what runs now comes before the brain, because the brain is only decoration. Its picture is a background: slow or missing, the steps, texts and buttons still show (tested).
+- The turning brain moved to `components/illustration`, because two pages use it now. The dashboard is unchanged.
+- The space kept free above the pinned bar follows the bar's real height, so a message in it cannot hide the field that has the focus.
+- The result page keeps its smaller title until part 4.

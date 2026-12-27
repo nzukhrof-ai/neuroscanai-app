@@ -9,31 +9,30 @@ export type AnalysisStep = (typeof STEPS)[number];
 export function StepBar({ current }: { current: AnalysisStep }) {
   const now = STEPS.indexOf(current);
   return (
-    <ol aria-label="Steps of a new analysis" className="flex items-center gap-2 text-13">
+    <ol aria-label="Steps of a new analysis" className="flex flex-wrap items-center gap-x-3 gap-y-3 text-sm sm:gap-x-9">
       {STEPS.map((name, index) => {
         const done = index < now;
         return (
           <li
             key={name}
             aria-current={index === now ? "step" : undefined}
-            className={cn("flex items-center gap-2", index > 0 && "flex-1 sm:flex-initial")}
+            className="flex items-center gap-2.5"
           >
-            {index > 0 ? <span aria-hidden="true" className="h-px flex-1 bg-border-strong sm:w-8 sm:flex-none" /> : null}
             <span
               aria-hidden="true"
               className={cn(
-                "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
+                "flex size-8 shrink-0 items-center justify-center rounded-full font-semibold",
                 index === now
-                  ? "border-info bg-info text-surface"
+                  ? "bg-accent text-on-accent"
                   : done
-                    ? "border-info-border bg-info-bg text-info"
-                    : "border-border-strong bg-surface text-muted",
+                    ? "bg-step-done text-verified"
+                    : "bg-step-idle text-muted",
               )}
             >
-              {done ? <Check className="size-3.5" /> : index + 1}
+              {done ? <Check className="size-4" /> : index + 1}
             </span>
             {/* On a phone only the current step has room for its name; screen readers get all of them. */}
-            <span className={cn(index === now ? "font-medium text-text" : "text-muted max-sm:sr-only")}>{name}</span>
+            <span className={cn(index === now ? "font-semibold text-text" : "text-muted max-sm:sr-only")}>{name}</span>
             {done ? <span className="sr-only">, done</span> : null}
           </li>
         );

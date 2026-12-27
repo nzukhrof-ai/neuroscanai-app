@@ -3,6 +3,7 @@
 import { ImageOff } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { SectionCard } from "@/components/analysis/section-card";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { PageMessage } from "@/components/page-message";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/lib/api/client";
 import { problemText } from "@/lib/api/errors";
 import { scansApi, type SeriesItem, type SeriesList, type StudySequence } from "@/lib/api/scans";
+import { cn } from "@/lib/utils";
 
 const NAMES: Record<StudySequence, string> = { t1c: "T1C", t2: "T2" };
 type Choice = Partial<Record<StudySequence, number>>;
@@ -62,7 +64,7 @@ function Preview({ client, id, series }: { client: ApiClient; id: string; series
 
 /**
  * The upload holds several series: the user picks the T1C, the T2 or both (D227). The server deletes
- * the others with the choice. `onChosen` is called when the study goes on; `children` go beside the
+ * the others with the choice. `onChosen` is called when the study goes on; `children` go under the
  * button.
  */
 export function SeriesPicker({
@@ -149,79 +151,85 @@ export function SeriesPicker({
 
   const until = new Date(list.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return (
-    <div className="grid max-w-3xl gap-4">
-      <PageHeader title="Choose series" />
-      <div>
-        <p className="text-sm text-text">
-          This upload holds {list.series.length} series. Pick the {wanted} to analyse.
-        </p>
-        <p className="mt-1 text-13 text-muted">
-          The other series are deleted as soon as you continue. Without a choice, the whole upload is deleted at{" "}
-          {until}.
-        </p>
+    <>
+      <PageHeader
+        title="Choose series"
+        large
+        note={`This upload holds ${list.series.length} series. Pick the ${wanted} to analyse.`}
+      />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21.25rem]">
+        <ul aria-label="Series" className="grid min-w-0 gap-2.5">
+          {list.series.map((series) => (
+            <li
+              key={series.number}
+              className="flex flex-wrap items-center gap-x-4.5 gap-y-3 rounded-lg border border-border bg-surface p-3.5 sm:pr-5"
+            >
+              <Preview client={client} id={id} series={series} />
+              <div className="min-w-40 flex-1">
+                <p className="text-[15px] font-semibold break-words text-text">{titleOf(series)}</p>
+                <p className="mt-0.5 text-sm text-muted">{factsOf(series)}</p>
+                {series.problem ? (
+                  <p className="mt-0.5 text-sm text-text">Cannot be analysed: {series.problem}</p>
+                ) : null}
+              </div>
+              <div className="flex gap-2">
+                {list.choose
+                  .filter((role) => series.roles.includes(role))
+                  .map((role) => {
+                    const on = choice[role] === series.number;
+                    return (
+                      <Button
+                        key={role}
+                        size="xl"
+                        variant={on ? "primary" : "soft"}
+                        aria-pressed={on}
+                        aria-label={`Use ${titleOf(series)} as ${NAMES[role]}`}
+                        disabled={busy}
+                        onClick={() => pick(role, series.number)}
+                      >
+                        {NAMES[role]}
+                      </Button>
+                    );
+                  })}
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {/* Beside a long list it stays in view; on a narrow screen it comes after the list. */}
+        <SectionCard title="Your choice" className="lg:sticky lg:top-[calc(var(--bar-height)+8px)]">
+          <dl role="status" className="mt-3.5 grid gap-2.5">
+            {list.choose.map((role) => {
+              const series = chosen(role);
+              return (
+                <div key={role} className="rounded-md bg-surface-muted px-4 py-3">
+                  <dt className="text-13 text-muted">{NAMES[role]}</dt>
+                  <dd className={cn("text-sm break-words", series ? "font-semibold text-text" : "text-muted")}>
+                    {series ? titleOf(series) : "Not chosen yet"}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          <p className="my-4.5 text-sm text-muted">
+            The other series are deleted as soon as you continue. Without a choice, the whole upload is deleted at{" "}
+            {until}.
+          </p>
+
+          {problem ? (
+            <Alert tone="error" className="mb-4">
+              <AlertDescription className="text-text">{problem}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div className="grid gap-2.5">
+            <Button size="xl" onClick={() => void send()} disabled={!complete} loading={busy}>
+              Continue with {list.choose.length === 1 ? "this series" : "these series"}
+            </Button>
+            {children}
+          </div>
+        </SectionCard>
       </div>
-
-      <ul aria-label="Series" className="grid gap-2">
-        {list.series.map((series) => (
-          <li
-            key={series.number}
-            className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-3"
-          >
-            <Preview client={client} id={id} series={series} />
-            <div className="min-w-40 flex-1">
-              <p className="text-sm font-medium break-words text-text">{titleOf(series)}</p>
-              <p className="mt-0.5 text-13 text-muted">{factsOf(series)}</p>
-              {series.problem ? (
-                <p className="mt-0.5 text-13 text-text">Cannot be analysed: {series.problem}</p>
-              ) : null}
-            </div>
-            <div className="flex gap-2">
-              {list.choose
-                .filter((role) => series.roles.includes(role))
-                .map((role) => {
-                  const on = choice[role] === series.number;
-                  return (
-                    <Button
-                      key={role}
-                      variant={on ? "primary" : "secondary"}
-                      aria-pressed={on}
-                      aria-label={`Use ${titleOf(series)} as ${NAMES[role]}`}
-                      disabled={busy}
-                      onClick={() => pick(role, series.number)}
-                    >
-                      {NAMES[role]}
-                    </Button>
-                  );
-                })}
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <dl role="status" className="grid gap-1 text-13">
-        {list.choose.map((role) => {
-          const series = chosen(role);
-          return (
-            <div key={role} className="flex gap-2">
-              <dt className="w-10 shrink-0 text-muted">{NAMES[role]}</dt>
-              <dd className="min-w-0 break-words text-text">{series ? titleOf(series) : "Not chosen yet"}</dd>
-            </div>
-          );
-        })}
-      </dl>
-
-      {problem ? (
-        <Alert tone="error">
-          <AlertDescription className="text-text">{problem}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => void send()} disabled={!complete} loading={busy}>
-          Continue with {list.choose.length === 1 ? "this series" : "these series"}
-        </Button>
-        {children}
-      </div>
-    </div>
+    </>
   );
 }
