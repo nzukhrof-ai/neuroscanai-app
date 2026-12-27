@@ -20,34 +20,49 @@ function watchWidth(changed: () => void) {
 const isBeside = () => window.matchMedia?.(BESIDE).matches ?? false;
 
 /**
- * True once the turning picture (906 KB) is here. It is asked for only when `wanted`, and only after
- * everything else on the page has loaded. Slow or failed: it stays false, and the still picture stays.
+ * The turning picture (906 KB) as an address in memory, once it is here; null before. It is asked for only
+ * when `wanted`, and only after everything else on the page has loaded. Slow, failed or broken: it stays
+ * null, and the still picture stays. Kept in memory, so the file is asked for once, whatever the cache does.
  */
-function useTurningPicture(wanted: boolean): boolean {
-  const [ready, setReady] = useState(false);
+function useTurningPicture(wanted: boolean): string | null {
+  const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
-    if (!wanted || ready) return;
-    let picture: HTMLImageElement | null = null;
-    const load = () => {
-      picture = new Image();
-      picture.onload = () => setReady(true);
-      picture.src = TURNING_PICTURE;
+    if (!wanted || address) return;
+    const stop = new AbortController();
+    const load = async () => {
+      let url: string | null = null;
+      try {
+        const answer = await fetch(TURNING_PICTURE, { signal: stop.signal });
+        if (!answer.ok) return;
+        url = URL.createObjectURL(await answer.blob());
+        const picture = new Image();
+        picture.src = url;
+        await picture.decode(); // throws when it is not a picture
+        if (stop.signal.aborted) throw new Error("no longer wanted");
+        setAddress(url);
+      } catch {
+        if (url) URL.revokeObjectURL(url);
+      }
     };
-    if (document.readyState === "complete") load();
-    else window.addEventListener("load", load, { once: true });
+    const start = () => void load();
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
     return () => {
-      window.removeEventListener("load", load);
-      if (picture) picture.onload = null;
+      window.removeEventListener("load", start);
+      stop.abort();
     };
-  }, [wanted, ready]);
-  return ready;
+  }, [wanted, address]);
+  useEffect(() => () => {
+    if (address) URL.revokeObjectURL(address);
+  }, [address]);
+  return address;
 }
 
 /** The left side of the pages before sign-in: the brain illustration and the slogan. Decoration only. */
 export function AuthPicture({ className }: { className?: string }) {
   const beside = useSyncExternalStore(watchWidth, isBeside, () => false);
   const wanted = TURNING_PAGES.includes(usePathname()) && beside;
-  const turning = useTurningPicture(wanted) && wanted;
+  const turning = useTurningPicture(wanted);
   const [controls, setControls] = useState<HTMLElement | null>(null);
   return (
     <aside
@@ -58,8 +73,8 @@ export function AuthPicture({ className }: { className?: string }) {
       )}
     >
       <div ref={setControls} className="absolute top-4 right-4 z-10" />
-      {turning ? (
-        <TurningBrain controls={controls} className="max-w-100" caption={null} />
+      {wanted && turning ? (
+        <TurningBrain picture={turning} controls={controls} className="max-w-100" caption={null} />
       ) : (
         <div className={cn(BRAIN_RING, "max-w-100")}>
           {/* "lazy": a phone, where this side is not shown, does not load it. */}

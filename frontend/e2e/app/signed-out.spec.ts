@@ -33,7 +33,10 @@ async function signIn(page: Page, email: string) {
   await expect(page.getByRole("heading", { level: 1, name: /^Good / })).toBeVisible();
 }
 
-test.beforeEach(({ allow401 }) => allow401()); // signed out
+test.beforeEach(({ api, allow401 }) => {
+  void api; // answers "who is signed in?" in every test: without it that is a 404
+  allow401(); // nobody is signed in
+});
 
 test("the form and the still picture come first, the brain turns when its file is here", async ({ page }) => {
   let release!: () => void;

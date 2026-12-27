@@ -24,11 +24,11 @@ export const FRAME_MS = 110;
 /** So many pixels of dragging turn it by one frame. */
 const DRAG_PIXELS = 6;
 
-function frameStyle(frame: number) {
+function frameStyle(frame: number, picture: string = brain.src) {
   const column = frame % COLUMNS;
   const row = Math.floor(frame / COLUMNS);
   return {
-    backgroundImage: `url("${brain.src}")`,
+    backgroundImage: `url("${picture}")`,
     backgroundSize: `${COLUMNS * 100}% ${ROWS * 100}%`,
     backgroundPosition: `${(column * 100) / (COLUMNS - 1)}% ${(row * 100) / (ROWS - 1)}%`,
   };
@@ -55,11 +55,14 @@ export function TurningBrain({
   controls,
   className,
   caption = "Illustration, not this patient's scan",
+  picture,
 }: {
   controls: HTMLElement | null;
   className?: string;
   /** null where there is no patient (the pages before sign-in). */
   caption?: string | null;
+  /** The address of the file, where the page has loaded it itself. */
+  picture?: string;
 }) {
   const reduced = useSyncExternalStore(watchReduced, isReduced, () => true);
   const [chosen, setChosen] = useState<boolean | null>(null);
@@ -143,7 +146,7 @@ export function TurningBrain({
           onPointerCancel={letGo}
           onKeyDown={onKeyDown}
           className="aspect-square w-[84%] cursor-grab touch-pan-y rounded-full select-none active:cursor-grabbing"
-          style={frameStyle(frame)}
+          style={frameStyle(frame, picture)}
         />
       </div>
       {caption ? <p className="text-center text-13 text-stage-muted">{caption}</p> : null}
