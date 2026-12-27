@@ -2888,7 +2888,7 @@ feature, text, API or security change. The dashboard's new content is a later pa
 - The dates in History are links in the normal text colour with a thin grey underline, stronger on hover and focus (Sana, 2026-12-27). Orange dates beside amber and red results
   looked like warnings. The underline is always there, because a failed or rejected scan has no other link in its row. The same in light.
 
-**D231. New dashboard, with patient name and ID** (Sana's design; design and "patient name and ID on the dashboard" approved by Zukhrof, the owner, on 2026-12-27; replaces D208
+**D231. New dashboard, with patient name and ID** (Sana's design; design and "patient name and ID on the dashboard" approved by Zukhrof, the owner, on 2026-12-27, who approved "Referred by" (D232) the same day; replaces D208
 for the dashboard only, and the dashboard's look of D228). History still shows the ID only, never the name.
 - Name and ID go only to the user who uploaded the scan. Admins and other users never get them. Without a value the page says "Not provided"; damaged details say "Could not be read", and
   the other rows stay as they are.
@@ -2906,7 +2906,7 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
 - The pituitary tag is purple in light, also in History. In dark it stays grey.
 - No AI step, prompt, facts card or worker gets the patient's or the user's name; `tests/test_patient_privacy.py` passes unchanged.
 
-**D232. Referring doctor on the dashboard** (part of Sana's design, 2026-12-27; **still needs a clear yes from Zukhrof**, so it is a commit of its own that can be reverted).
+**D232. Referring doctor on the dashboard** (part of Sana's design; approved by Zukhrof, the owner, on 2026-12-27).
 - The user's card has a line "Referred by (latest 3D scan): <name>". The label names the scan, because the line stands beside the user's own name.
 - The name comes from that scan's patient details. Only for the user who uploaded the scan, only for the latest 3D scan, never in the table. Without a value there is no line; damaged details say
   "Could not be read".
