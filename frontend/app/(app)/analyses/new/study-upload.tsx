@@ -76,36 +76,36 @@ function SlotPanel({
 }) {
   const name = NAMES[which];
   return (
-    <section aria-label={name.title} data-box={which} className="grid content-start gap-2">
-      <h3 className="text-13 font-medium text-text">{name.title}</h3>
+    <section aria-label={name.title} data-box={which} className="grid min-w-0 content-start gap-2 rounded-lg border border-dashed border-border-strong p-4.5">
+      <h3 className="text-sm text-muted">{name.title}</h3>
       {slot.problem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">{slot.problem}</AlertDescription>
         </Alert>
       ) : null}
       {slot.selection ? (
-        <div className="grid gap-3 rounded-lg border border-border bg-surface p-4">
+        <div className="grid gap-3.5">
           <Chosen selection={slot.selection} />
           <div>
-            <Button variant="secondary" onClick={onClear} disabled={busy} aria-label={`Change file: ${name.short}`}>
+            <Button variant="soft" size="xl" onClick={onClear} disabled={busy} aria-label={`Change file: ${name.short}`}>
               Change file
             </Button>
           </div>
         </div>
       ) : slot.choice ? (
-        <div className="grid gap-3 rounded-lg border border-border bg-surface p-4">
+        <div className="grid gap-3">
           <p role="status" className="text-13 text-text">
             {slot.choice.message}
           </p>
           <PickList name={name.short} choice={slot.choice} onPick={onPick} />
           <div>
-            <Button variant="secondary" onClick={onClear}>
+            <Button variant="soft" size="xl" onClick={onClear}>
               Choose something else
             </Button>
           </div>
         </div>
       ) : (
-        <DropZone name={name.short} checking={slot.checking} onFiles={onFiles} className="py-8" />
+        <DropZone name={name.short} checking={slot.checking} onFiles={onFiles} className="border-transparent px-0 py-4" />
       )}
     </section>
   );
@@ -125,10 +125,10 @@ function CaseFolder({ busy, onFiles }: { busy: boolean; onFiles: (files: readonl
   }
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" onClick={() => input.current?.click()} disabled={busy}>
+      <Button variant="soft" size="xl" onClick={() => input.current?.click()} disabled={busy}>
         Choose case folder
       </Button>
-      <Button variant="secondary" onClick={() => zipInput.current?.click()} disabled={busy}>
+      <Button variant="soft" size="xl" onClick={() => zipInput.current?.click()} disabled={busy}>
         Choose examination .zip
       </Button>
       <input
@@ -147,7 +147,7 @@ function CaseFolder({ busy, onFiles }: { busy: boolean; onFiles: (files: readonl
 /** A 3D study: the T1C and the T2 of one examination, sent one after the other (D177). */
 export function StudyUpload({
   zipper,
-  details,
+  barPlace,
   outcome,
   canSend,
   onBusy,
@@ -207,26 +207,28 @@ export function StudyUpload({
 
   return (
     <>
-      <div className="grid max-w-3xl gap-3">
-        <h2 className="text-sm font-medium text-text">Upload</h2>
-        <CaseFolder busy={blocked} onFiles={(files) => void chooseCase(files)} />
+      <div className="grid gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <h2 className="text-title font-semibold text-text">Upload</h2>
+          <CaseFolder busy={blocked} onFiles={(files) => void chooseCase(files)} />
+        </div>
 
         {whole ? (
           <section
             aria-label="Whole examination"
-            className="grid gap-3 rounded-lg border border-border bg-surface p-4"
+            className="grid gap-3 rounded-lg border border-dashed border-border-strong p-4.5"
           >
-            <h3 className="text-13 font-medium text-text">Whole examination</h3>
+            <h3 className="text-sm text-muted">Whole examination</h3>
             <Chosen selection={whole} />
             <p className="text-13 text-text">After the upload you pick the T1C and the T2 from a list of its series.</p>
             <div>
-              <Button variant="secondary" onClick={clearWhole} disabled={blocked}>
+              <Button variant="soft" size="xl" onClick={clearWhole} disabled={blocked}>
                 Change file
               </Button>
             </div>
           </section>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <SlotPanel
               which="t1c"
               slot={slots.t1c}
@@ -246,7 +248,7 @@ export function StudyUpload({
           </div>
         )}
 
-        <ul aria-label="What to upload" className="grid list-disc gap-1 pl-5 text-13 text-muted">
+        <ul aria-label="What to upload" className="grid list-disc gap-1 pl-4.5 text-13 text-muted">
           <li>Upload the T1C and T2 of the same examination, preprocessed (BraTS-style NIfTI or DICOM series).</li>
           <li>You can drop one case folder: the T1C and T2 files are found by name.</li>
           <li>
@@ -259,9 +261,8 @@ export function StudyUpload({
         </ul>
       </div>
 
-      <div className="max-w-3xl">{details}</div>
-
       <AnalyseBar
+        place={barPlace}
         chosen={chosen}
         messages={
           <>
@@ -271,7 +272,7 @@ export function StudyUpload({
               </Alert>
             ) : null}
             {waitingId && !blocked ? (
-              <p className="text-13 text-text">
+              <p className="text-sm text-send-text">
                 The T1C has arrived. The study waits {WAIT_MINUTES} minutes from its upload for the T2; sending again
                 sends only the T2.
               </p>
@@ -291,11 +292,11 @@ export function StudyUpload({
       >
         {outcome ??
           (moving ? (
-            <Button variant="secondary" onClick={cancel}>
+            <Button variant="soft" size="xl" onClick={cancel}>
               Cancel upload
             </Button>
           ) : blocked ? null : (
-            <Button size="lg" onClick={() => (canSend() ? void send() : undefined)} disabled={!ready}>
+            <Button size="xl" onClick={() => (canSend() ? void send() : undefined)} disabled={!ready}>
               {waitingId ? "Upload T2 again" : "Analyse scan"}
             </Button>
           ))}

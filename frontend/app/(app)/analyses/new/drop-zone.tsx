@@ -24,11 +24,11 @@ export function Chosen({ selection }: { selection: Selection }) {
   const series = selection.kind === "series";
   return (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium text-text">{series ? "DICOM series" : selection.file.name}</p>
+      <p className="truncate text-sm font-semibold text-text">{series ? "DICOM series" : selection.file.name}</p>
       {series && selection.folder ? (
-        <p className="mt-0.5 truncate text-13 text-text">Folder: {selection.folder}</p>
+        <p className="mt-0.5 truncate text-sm text-text">Folder: {selection.folder}</p>
       ) : null}
-      <p className="mt-0.5 text-13 text-muted">
+      <p className="mt-0.5 text-sm text-muted">
         {series ? files(selection.files.length) : formatLabel(selection.format)}, {formatBytes(selection.bytes)}
       </p>
       {selection.skipped > 0 ? (
@@ -91,8 +91,8 @@ export function DropZone({
       onDrop={onDrop}
       className={cn(
         "grid justify-items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-4 py-10",
-        over && "border-accent bg-surface-hover",
         className,
+        over && "border-accent bg-surface-hover",
       )}
     >
       <p role="status" className="text-sm text-text">
@@ -103,11 +103,11 @@ export function DropZone({
             : "Drag files or a folder here"}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button variant="secondary" onClick={() => fileInput.current?.click()}>
+        <Button variant="soft" size="xl" onClick={() => fileInput.current?.click()}>
           {oneImage ? "Choose file" : "Choose files"}
         </Button>
         {oneImage ? null : (
-          <Button variant="secondary" onClick={() => folderInput.current?.click()}>
+          <Button variant="soft" size="xl" onClick={() => folderInput.current?.click()}>
             Choose folder
           </Button>
         )}

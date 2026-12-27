@@ -14,7 +14,7 @@ const buttonVariants = cva(
         primary: "border-transparent bg-accent text-on-accent hover:bg-accent-hover",
         secondary: "border-border-strong/60 bg-surface text-text hover:bg-surface-hover",
         // On New analysis and the pages after it (D233)
-        soft: "border-control-border bg-control text-text hover:bg-control-hover",
+        soft: "border-control-border bg-control text-control-text hover:bg-control-hover",
         "soft-danger": "border-transparent bg-error-bg text-error hover:border-error-border",
         ghost: "border-transparent bg-transparent text-text hover:bg-surface-hover",
         danger: "border-border bg-surface text-error hover:bg-error-bg",

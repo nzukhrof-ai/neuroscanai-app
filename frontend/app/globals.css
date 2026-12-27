@@ -117,6 +117,7 @@
   /* New analysis and the pages after it (D233): steps, quiet buttons, the chosen option */
   --step-done: #e0f2e6;
   --step-idle: #dce5f5;
+  --control-text: var(--text);
   --control: #f3f7fe;
   --control-hover: #e4edfc;
   --control-border: #b9ccf0;
@@ -503,6 +504,7 @@
   --color-step-done: var(--step-done);
   --color-step-idle: var(--step-idle);
   --color-control: var(--control);
+  --color-control-text: var(--control-text);
   --color-control-hover: var(--control-hover);
   --color-control-border: var(--control-border);
   --color-selected: var(--selected);
@@ -583,6 +585,7 @@
     --accent-hover: var(--send-accent-hover);
     --on-accent: var(--send-on-accent);
     --control: var(--send-control);
+    --control-text: var(--send-text);
     --control-hover: var(--send-control-hover);
     --control-border: var(--send-control);
     --focus: var(--send-focus);
