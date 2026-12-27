@@ -28,12 +28,13 @@ export function AnalyseBar({
   children: ReactNode;
 }) {
   const bar = useRef<HTMLElement>(null);
-  // The bar grows with its messages. What the Tab key brings into view must stay above it.
+  // The bar grows with its messages. What the Tab key brings into view must stay above it, with room for
+  // the rest of a text box: the browser only brings the line with the cursor into view.
   useEffect(() => {
     if (!place || !bar.current || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement;
     const observer = new ResizeObserver(([entry]) => {
-      root.style.setProperty("--clear-bottom", `${Math.ceil(entry!.target.getBoundingClientRect().height) + 16}px`);
+      root.style.setProperty("--clear-bottom", `${Math.ceil(entry!.target.getBoundingClientRect().height) + 52}px`);
     });
     observer.observe(bar.current);
     return () => {
