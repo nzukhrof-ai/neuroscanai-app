@@ -1325,7 +1325,7 @@ Before using it: `uv run alembic upgrade head` (0016), then restart the API and 
 
 In simple words: the pages from choosing a file to the result have the new look. Decision D233.
 - [x] New analysis with two cards and the rounded bar; Choose series; Analysis in progress with the turning brain; Scan not accepted and Analysis failed.
-- [ ] The owner's yes to the accent for the current step, the spinner and the upload's progress bar (D233).
+- [x] The owner's yes to the accent for the current step, the spinner and the upload's progress bar (D233, 2026-12-27).
 - [ ] Part 4: the result page.
 
 ## Requirements for later milestones

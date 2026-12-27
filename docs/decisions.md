@@ -2912,9 +2912,9 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
   "Could not be read".
 - It counts as shown in the page's one audit entry, also when the patient has no name and no ID.
 
-**D233. New analysis and the pages up to the result** (Sana's design, 2026-12-27). Presentation only: no feature, text, API or security change.
-- **Waits for the owner's yes:** the current step, the spinner and the upload's progress bar use the accent (orange in dark), and finished steps are green. This is Sana's choice and replaces that one
-  point of D230, which Zukhrof had approved. The confidence bar and the Report trail page keep the info blue.
+**D233. New analysis and the pages up to the result** (Sana's design, 2026-12-27; the accent colour below approved by Zukhrof, the owner, on 2026-12-27). Presentation only: no feature, text, API or security change.
+- **Approved by the owner:** the current step, the spinner and the upload's progress bar use the accent (orange in dark), and finished steps are green. This is Sana's choice and replaces that one
+  point of D230. The confidence bar and the Report trail page keep the info blue.
 - Two cards side by side on New analysis, the choice beside the list of series, the turning brain beside a running analysis, one card on the two pages without a result.
 - Different from the pictures: the patient's name is not on the progress page, because it was never approved for it. The bar keeps its longer text ("Step 1 of 2: uploading the T1C") and the
   chosen files during an upload. "Scan not accepted" and "Analysis failed" are the page's title only, so that a screen reader does not say them twice.
