@@ -2941,3 +2941,6 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
   result page does. On a phone the report comes before the key image.
 - In step 5 of the trail the reason of a doubtful sentence now stands under it, as in the report. The API already sent it.
 - On a light page the viewer's frame is dark blue. Its colours are computed in the contrast test like all others.
+- Tests changed for the layout, none weaker: the colour of the viewer's frame (`results.spec.ts`; the picture area is still checked to be black), the viewer's accent
+  (`theme.test.ts`), where the note on the marks stands (`report-view.test.tsx`), the name "Open report" (`trail-page.test.tsx`), and the made-up scan in `frame.spec.ts`, which now
+  has its image and outline because the report page loads them.
