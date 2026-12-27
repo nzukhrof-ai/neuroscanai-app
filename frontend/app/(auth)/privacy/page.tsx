@@ -47,6 +47,7 @@ export default function PrivacyPage() {
         <List
           items={[
             "Your email address and the role you chose (clinician or researcher).",
+            "Your full name, only if you enter it in Settings. Only you see it.",
             "Your password, only as a one-way hash that cannot be turned back into the password.",
             "Two-factor settings: the authenticator secret, encrypted, and your recovery codes as one-way hashes.",
             "If you sign in with Google: your Google account number and the email address Google gives us.",
@@ -80,7 +81,7 @@ export default function PrivacyPage() {
         <p>
           These details are stored encrypted, apart from the scan, and only you can see them. No
           part of the AI gets them: they are added to the report when you open or download it. The
-          patient ID is also shown in your History. You can change or empty them on the report page,
+          patient ID is also shown in your History, the name and the ID on your dashboard. You can change or empty them on the report page,
           and they are deleted with the scan.
         </p>
         <p>

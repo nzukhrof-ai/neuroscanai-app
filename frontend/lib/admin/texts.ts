@@ -35,6 +35,7 @@ const EVENT_NAMES: Record<string, string> = {
   "auth.recovery_code_used": "Recovery code used",
   "auth.google_linked": "Google account linked",
   "account.data_exported": "Own data downloaded",
+  "account.name_changed": "Full name changed",
   "account.deleted": "Account deleted",
   "scan.uploaded": "Scan uploaded",
   "scan.study_without_t2": "3D study started without a T2",

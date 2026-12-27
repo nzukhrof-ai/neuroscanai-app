@@ -11,6 +11,7 @@ Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHu
 - Other corners than those under "Shape and depth" (D230).
 - Centred marketing hero sections with gradient text inside the app.
 - An icon next to every heading. Decorative illustrations.
+- The dashboard has three agreed exceptions (D231): the brain illustration, soft gradients on its dark blue cards and the confidence bar, and larger type.
 - Exclamation marks, hype words ("powerful", "seamless", "revolutionary", "magic").
 - Title Case On Every Label.
 
@@ -18,6 +19,7 @@ Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHu
 Typography
 - Font: Inter (or IBM Plex Sans). Numbers use tabular figures.
 - Sizes: 12, 13, 14 (body), 16, 20, 24. Weights 400 and 500, 600 only for page titles.
+  On the dashboard also 17 (card titles), 22 (result, name), 38 (counts) and 46 (greeting, 36 on a phone), with weight 600 (D231).
 - Sentence case for all labels and buttons ("Analyse scan", not "Analyse Scan").
 
 Colour
@@ -30,7 +32,7 @@ Colour
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
 - The dates in History are links in the text colour with a quiet underline, not in the accent (D230).
-- Tumor type in tables is a small tag: glioma red, meningioma blue, pituitary grey, no tumor green. "Checks disagree" and "Type not determined" are
+- Tumor type in tables is a small tag: glioma red, meningioma blue, pituitary purple (grey in dark), no tumor green. "Checks disagree" and "Type not determined" are
   amber, never the colour of a tumor type. Status in tables is coloured text. The word always says it too.
 - Tumor outline, in the slices and in the 3D view: tumor core cyan (#22D3EE), edema yellow (#FACC15). Used for nothing else.
 - Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software. On a light page its controls keep a blue accent and the light mode's corners.
@@ -45,7 +47,7 @@ Shape and depth
 
 Layout
 - App shell: a sticky top bar with the product name on the left, the centred menu (Dashboard, New analysis, History, Report trail for clinicians, Settings; then Admin for admins;
-  Research for researchers and admins) and the account menu with the email and role on the right. The menu is always one line; below 1024px a button opens it as a panel.
+  Research for researchers and admins) and the account menu with the full name (or the email, if there is none) and role on the right. The open menu always has the email. The menu is always one line; below 1024px a button opens it as a panel.
 - Under the bar, scrolling with the page: the page title on the left, the page's main action on the right. Only nested pages have a breadcrumb, as a
   small line above the title; on phone width it shows only the current page name.
 - A sticky bar never covers a heading or field that a jump or the Tab key brings into view. Tables fit at 1264px without a scroll bar.
@@ -53,8 +55,13 @@ Layout
 - Icons: lucide, 16px, only where they help (navigation, actions). Same stroke width everywhere.
 
 Key screens
-- Dashboard (D228): titled "Good morning", "Good afternoon" or "Good evening", without a name. Three number cards with a 3px coloured top edge (blue, sky, amber for
-  Uncertain). Below: recent analyses, each row with one "Open" button, and "View all in History". Beside them: Quick actions (New analysis, History) and Account.
+- Dashboard (D231): titled "Good morning", "Good afternoon" or "Good evening", without a name, with History and New analysis under it. Beside it three counts, which lead to the
+  filtered History; the marks under a count repeat its number. Two columns from 1200px, one below.
+  - Latest 3D scan: a turning brain with a Pause button and always "Illustration, not this patient's scan". Buttons with icons load the patient's own axial and sagittal slice.
+    The High/Low bar is titled "Model confidence". Below: result, confidence, volume, "Open result". Uncertain and "Checks disagree" have the same words as everywhere.
+  - Recent analyses: patient name with the ID under it, scan, result, confidence, report, one "Open" button. Light has a dark blue title bar (#13234A). On a phone the table scrolls in its box.
+  - The user: a grey figure (no photos), full name, "Referred by (latest 3D scan)" if known (D232), role, analyses this month, and for clinicians the reports to review and approved.
+  - Account: four boxes with icons: email, role, password, two-factor authentication.
 - New analysis (D228): one page with a step bar: Scan type, Upload, Patient details, Analyse. A chosen file is shown with its name, size and "Change file".
   A bar pinned to the bottom of the page shows the chosen file and "Analyse scan". Nothing is uploaded before that button is pressed.
 - A running analysis (D229): live steps on the same page (MRI check, Outline, Tumor type, Report, Claim check), then the result by itself. "View result now" goes on
@@ -83,7 +90,7 @@ Key screens
   Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in light blue.
 - Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway".
 - Patient details (D207): one form of seven optional fields, on the upload page and in "Edit patient details" on the
-  report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only, the Dashboard nothing (D208).
+  report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only (D208), the Dashboard name and ID (D231).
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
 
 Copy

@@ -105,7 +105,11 @@ No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared)
 theft and ends the session.
 
 ### `GET /auth/me`
-200 `{"id", "email", "role", "two_factor_enabled", "has_password"}` or 401.
+200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password"}` or 401. `full_name` is null until the user enters one.
+
+### `PUT /auth/me/name`
+Body: `{"full_name": "Dr. Example"}`; null or an empty text removes it. Up to 120 characters. 200 with the same answer as `GET /auth/me`; 422 if it cannot be
+used, without repeating the value; 429 after 60 changes an hour. In the audit log as `account.name_changed`, without the name (D231).
 
 ### Confirming the owner (D123)
 Some calls must not be possible with a stolen session alone. Their body has `password` (left out for accounts without one,
@@ -378,8 +382,17 @@ With `?patient_ids=true` (the History page only) each scan also has `"patient_id
 A page that shows at least one writes one audit entry (`patient.details_viewed`, D208). Without it `patient_id` is null and nothing is audited.
 
 ### `GET /scans/summary?since=<time with zone>`
-`{"analysed_since": 7, "active": 1, "uncertain": 2}`: your scans analysed since that time, running now, and
-uncertain (of all time). The page sends the start of the month where the user is.
+`{"analysed_since": 7, "active": 1, "uncertain": 2, "to_review": 3, "approved": 4}`: your scans analysed since that time, running now, and
+uncertain (of all time); your finished reports without and with a valid approval (of all time). The page sends the start of the month where the user is.
+
+### `GET /scans/dashboard`
+Your newest five scans and your newest finished 3D scan, which can be older than those five (D231).
+```json
+{"recent": [{"scan": {}, "patient": {"name": "Test Patient 001", "patient_id": "TEST-0001", "unreadable": false}}],
+ "latest_3d": {"scan": {}, "patient": {"name": null, "patient_id": null, "unreadable": false, "referring_doctor": "Dr. Sample"}}}
+```
+`recent[].scan` is a row as in `GET /scans`, `latest_3d.scan` is the same as `GET /scans/{id}`; `latest_3d` is null without one. `unreadable` is true when the stored
+details are damaged. An answer with at least one name, ID or referring doctor writes one audit entry (`patient.details_viewed`, `{"shown_in": "dashboard", "scans": 2}`), so ask once per page.
 
 ### `DELETE /scans/{id}`
 Deletes one of your own scans for good, in any state: image, outline, result, report, patient details and keys (204). There is no

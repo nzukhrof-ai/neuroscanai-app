@@ -8,6 +8,11 @@ export const metadata: Metadata = { title: "Settings" };
 
 const SECTIONS = [
   {
+    href: "/settings/profile",
+    label: "Profile",
+    text: "Your full name.",
+  },
+  {
     href: "/settings/security",
     label: "Security",
     text: "Two-factor authentication, recovery codes, signing out of all devices.",

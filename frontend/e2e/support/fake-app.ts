@@ -315,15 +315,16 @@ export class FakeApp {
 
   async install(context: BrowserContext): Promise<void> {
     const { owner } = this;
-    const account = (n: number, email: string, role: FakeUser["role"]) =>
+    const account = (n: number, email: string, role: FakeUser["role"], full_name: string | null = null) =>
       this.accounts.set(email, {
         id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         email,
+        full_name,
         role,
         two_factor_enabled: role === "admin", // required for admins (SECURITY.md section 2)
         has_password: true,
       });
-    account(1, CLINICIAN, "clinician");
+    account(1, CLINICIAN, "clinician", "Dr. Example");
     account(2, RESEARCHER, "researcher");
     account(3, ADMIN, "admin");
     owner.signIn(this.accounts.get(CLINICIAN));
@@ -339,7 +340,7 @@ export class FakeApp {
       const result = await this.add(id, CLINICIAN, row.make(), created);
       if (row.patient) {
         const number = String(ROWS - i).padStart(4, "0");
-        this.patients.set(id, { ...TEST_DETAILS, name: `Test Patient ${number}`, patient_id: `TEST-${number}` });
+        this.patients.set(id, { ...TEST_DETAILS, name: `Test Patient ${number}`, patient_id: `TEST-${number}`, referring_doctor: "Dr. Sample" });
       }
       if (row.report) result.api.report = result.api.reportToCome;
       if (row.report === "approved") {
@@ -431,6 +432,13 @@ export class FakeApp {
     owner.history = mine
       .map((result) => this.row(result))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    owner.approvedReports = mine.filter(({ api }) => api.report?.review?.approved).length;
+    const latest = owner.history.find((scan) => scan.input_type === "3d_volume" && scan.status === "done");
+    const its = mine.find((one) => one.id === latest?.id);
+    owner.latest3d =
+      latest && its
+        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: { ...owner.patientShown(latest), referring_doctor: this.patients.get(its.id)?.referring_doctor ?? null } }
+        : null;
 
     if (/^POST \/scans(\/studies(\/examination)?)?$/.test(call)) return this.upload(route, path);
 

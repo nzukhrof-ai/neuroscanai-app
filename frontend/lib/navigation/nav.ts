@@ -64,6 +64,7 @@ export interface Crumb {
 export const SUBPAGES: Readonly<Record<string, string>> = {
   "/admin/audit": "Audit log",
   "/settings/data": "Your data",
+  "/settings/profile": "Profile",
   "/settings/security": "Security",
 };
 

@@ -6,6 +6,7 @@ const TONES = {
   red: "border-error-border bg-error-bg text-error",
   blue: "border-info-border bg-info-bg text-info",
   grey: "border-unverifiable-border bg-unverifiable-bg text-unverifiable",
+  purple: "border-pituitary-border bg-pituitary-bg text-pituitary",
   green: "border-verified-border bg-verified-bg text-verified",
   amber: "border-uncertain-border bg-uncertain-bg text-uncertain",
 } as const;

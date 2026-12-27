@@ -40,12 +40,13 @@ from app.schemas.review import FIELD_ERRORS
 from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
 from app.services.storage import FileStore
 from app.worker.report_job import process_report
-from tests.conftest import Outbox
+from tests.conftest import ApiFactory, Outbox
 from tests.helpers import PASSWORD, add_user, audit_events
 from tests.test_reports import card, disagree_card
 from tests.test_reports_api import (  # noqa: F401
     client,
     finished_scan,
+    sign_in,
     store,
     user,
 )
@@ -540,3 +541,33 @@ def test_edits_and_approvals_are_exported_counted_and_deleted(
     db.expire_all()
     assert db.scalars(select(ReportEditRecord)).all() == []
     assert db.scalars(select(ReportApprovalRecord)).all() == []
+
+
+def test_the_summary_counts_reports_to_review_and_approved(
+    client: TestClient, make_api: ApiFactory, db: Session, store: FileStore, user: User
+) -> None:  # D231
+    def counts() -> tuple[int, int]:
+        body = client.get("/scans/summary?since=2026-01-01T00:00:00Z").json()
+        return body["to_review"], body["approved"]
+
+    finished_scan(db, store, user)  # no report
+    assert counts() == (0, 0)
+    asked = finished_scan(db, store, user)
+    assert client.post(f"/scans/{asked.id}/report").status_code == 202  # not written yet
+    assert counts() == (0, 0)
+    scan, second = reported(client, db, store, user), reported(client, db, store, user)
+    assert counts() == (2, 0)
+    identify(client, scan)
+    assert approve(client, scan).status_code == 204
+    assert counts() == (1, 1)
+    identify(client, scan, **PATIENT, age=45)  # ends the approval, whose row stays
+    assert counts() == (2, 0)
+    assert approve(client, scan).status_code == 204  # a second row for the same report
+    assert counts() == (1, 1)
+
+    other = make_api(storage_dir=store.root)
+    sign_in(other, db, "other@example.com")
+    theirs = other.get("/scans/summary?since=2026-01-01T00:00:00Z").json()
+    assert (theirs["to_review"], theirs["approved"]) == (0, 0)
+    assert client.delete(f"/scans/{second.id}").status_code == 204
+    assert counts() == (0, 1)

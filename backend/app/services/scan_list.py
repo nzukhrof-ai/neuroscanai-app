@@ -7,13 +7,22 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TypeVarTuple
 
-from sqlalchemy import ColumnElement, ScalarSelect, Select, func, select, tuple_
+from sqlalchemy import ColumnElement, ScalarSelect, Select, exists, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core import permissions
 from app.core.permissions import Action
 from app.inference.contract import TumorLabel
-from app.models import Analysis, ReportRecord, ReportStatus, Scan, ScanStatus, User
+from app.models import (
+    Analysis,
+    InputType,
+    ReportApprovalRecord,
+    ReportRecord,
+    ReportStatus,
+    Scan,
+    ScanStatus,
+    User,
+)
 from app.services.paging import decode_cursor, encode_cursor
 
 Columns = TypeVarTuple("Columns")
@@ -58,6 +67,8 @@ class ScanCounts:
     analysed_since: int
     active: int
     uncertain: int
+    to_review: int
+    approved: int
 
 
 def _newest_analysis_id() -> ScalarSelect[uuid.UUID]:
@@ -78,6 +89,14 @@ def _with_result(query: Select[*Columns]) -> Select[*Columns]:
 def _is_uncertain() -> ColumnElement[bool]:
     uncertain: ColumnElement[bool] = Analysis.facts["tumor_type"]["uncertain"].as_boolean()
     return uncertain.is_(True)
+
+
+def _is_approved() -> ColumnElement[bool]:
+    """An edit or changed patient details end an approval by setting removed_at (D213)."""
+    return exists().where(
+        ReportApprovalRecord.report_id == ReportRecord.id,
+        ReportApprovalRecord.removed_at.is_(None),
+    )
 
 
 def list_own_scans(
@@ -121,13 +140,35 @@ def list_own_scans(
 def count_own_scans(db: Session, user: User, *, since: datetime) -> ScanCounts:
     permissions.require(user, Action.VIEW_SCAN)
     done = Scan.status == ScanStatus.DONE
+    written = ReportRecord.status == ReportStatus.DONE
     row = db.execute(
         _with_result(
             select(
                 func.count().filter(done, Scan.created_at >= since),
                 func.count().filter(Scan.status.in_(_STATUSES[StatusFilter.ACTIVE])),
                 func.count().filter(done, _is_uncertain()),
+                func.count().filter(done, written, ~_is_approved()),
+                func.count().filter(done, written, _is_approved()),
             )
-        ).where(Scan.owner_id == user.id)
+        )
+        .outerjoin(ReportRecord, ReportRecord.analysis_id == Analysis.id)
+        .where(Scan.owner_id == user.id)
     ).one()
-    return ScanCounts(analysed_since=row[0], active=row[1], uncertain=row[2])
+    return ScanCounts(
+        analysed_since=row[0], active=row[1], uncertain=row[2], to_review=row[3], approved=row[4]
+    )
+
+
+def latest_finished_3d(db: Session, user: User) -> Scan | None:
+    """The newest upload in the order of the list, not the one that was finished last."""
+    permissions.require(user, Action.VIEW_SCAN)
+    return db.scalar(
+        select(Scan)
+        .where(
+            Scan.owner_id == user.id,
+            Scan.status == ScanStatus.DONE,
+            Scan.input_type == InputType.VOLUME_3D,
+        )
+        .order_by(Scan.created_at.desc(), Scan.id.desc())
+        .limit(1)
+    )

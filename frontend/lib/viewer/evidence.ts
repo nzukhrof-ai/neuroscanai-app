@@ -77,6 +77,6 @@ export function evidencePicture(evidence: Evidence, labels: readonly number[]): 
   return { width, height, pixelRatio, pixels, index, count: volume.dims[2], inside };
 }
 
-function blend(pixels: Uint8ClampedArray, i: number, colour: readonly [number, number, number], alpha: number): void {
+export function blend(pixels: Uint8ClampedArray, i: number, colour: readonly [number, number, number], alpha: number): void {
   for (let c = 0; c < 3; c += 1) pixels[i * 4 + c] = pixels[i * 4 + c]! * (1 - alpha) + colour[c]! * alpha;
 }

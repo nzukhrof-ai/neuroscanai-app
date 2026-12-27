@@ -64,6 +64,7 @@ UNKNOWN_EMAIL_MEMORY_SECONDS = 24 * 60 * 60
 # Account emails (confirm, already exists) per address: at most 3 an hour, applied silently, so
 # nobody can use the register or resend form to flood someone's inbox.
 ACCOUNT_MAIL_PER_EMAIL = Limit("account-mail", 3, 60 * 60)
+NAME_CHANGES_PER_USER = Limit("full-name-user", 60, 60 * 60)
 
 
 # ------------------------------------------------------------------ helpers
@@ -418,3 +419,13 @@ def attempt_login(
     record_event(db, AuditEvent.LOGIN_SUCCEEDED, actor_user_id=user.id, details={"ip": ip})
     db.commit()
     return LoginResult(LoginOutcome.SUCCESS, user_id=user.id)
+
+
+def set_full_name(db: Session, limiter: RateLimiter, *, user: User, full_name: str | None) -> None:
+    """Saving the same name again changes nothing. The log says that it changed, never the name."""
+    limiter.hit(NAME_CHANGES_PER_USER, str(user.id))
+    if user.full_name == full_name:
+        return
+    user.full_name = full_name
+    record_event(db, AuditEvent.NAME_CHANGED, actor_user_id=user.id)
+    db.commit()

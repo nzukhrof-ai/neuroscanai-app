@@ -1,11 +1,13 @@
 """Request and response bodies for /auth. Unknown fields are refused (SECURITY.md section 6)."""
 
+import unicodedata
 import uuid
 from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     EmailStr,
     Field,
@@ -81,10 +83,39 @@ class UserOut(BaseModel):
 
     id: uuid.UUID
     email: str
+    full_name: str | None
     role: UserRole
     two_factor_enabled: bool = Field(validation_alias="has_totp")
     # False for accounts created with Google; the settings page offers "set a password" (reset).
     has_password: bool
+
+
+# What a refused name says. Fixed texts, so an error never repeats what was typed.
+NAME_ERRORS = {"full_name": "Use at most 120 characters, letters and signs only."}
+NAME_NOT_VALID = "This name is not valid."
+
+
+def _one_line(value: object) -> object:
+    """Without outer or double spaces; an empty box is the same as no name."""
+    if not isinstance(value, str):
+        return value
+    return " ".join(unicodedata.normalize("NFC", value).split()) or None
+
+
+def _printable(value: str | None) -> str | None:
+    if value is not None and not value.isprintable():
+        raise ValueError("characters that cannot be shown")
+    return value
+
+
+class FullNameIn(StrictModel):
+    """Null or an empty text removes the name."""
+
+    full_name: Annotated[
+        Annotated[str, Field(max_length=120)] | None,
+        BeforeValidator(_one_line),
+        AfterValidator(_printable),
+    ]
 
 
 class GooglePendingOut(BaseModel):

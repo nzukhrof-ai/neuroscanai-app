@@ -99,12 +99,17 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Where: only in the table `patient_details`, encrypted (section 9). Not in the scan file, facts card, stored report, logs or file names.
 - Who sees them: only the clinician who uploaded the scan. Admins do not; another user's request answers 404.
 - Where they are shown: in the header and Clinical indication of the report and its PDF, added when it is opened; in the form that changes them;
-  the patient ID in History; in the owner's data export, labelled as identifying a person. Never on the Dashboard.
+  the patient ID in History; name and ID on the Dashboard of the user who uploaded the scan (D231), and the referring doctor of the latest 3D scan (D232); in the owner's data export, labelled as identifying a person.
+  Each loaded page of History or the Dashboard that shows any writes one audit entry.
 - Pre-filling: the browser reads the tags of the first DICOM slice and fills in the form for the clinician to check. Nothing is sent by that. The
   details go to the server on their own, after the scan was accepted. An error reply names the field and never repeats a value.
 - Deleted with the scan, with the account, or on their own by emptying the form.
 - The uploaded DICOM file still holds its own tags until it is processed: it waits encrypted, only the sandboxed reader opens it (it compares
   the patient ID of T1C and T2 in memory, D177), and it is deleted after that. No AI step gets it.
+
+### Full name of the user (D231)
+- Optional, up to 120 characters, typed by the user and not checked. Shown to the user only: top bar, dashboard, profile page. In the data export; deleted with the account.
+- The audit log records that it changed (`account.name_changed`), never the name. No AI step gets it.
 
 ### Report edits and approvals (D212, D213)
 - Who: only the owner of the scan, with a verified email and the clinician role. Researchers and admins read a report of their own, nothing more.

@@ -35,6 +35,7 @@ def test_right_password_signs_in(api: TestClient, db: Session) -> None:
     assert response.json() == {
         "id": str(user.id),
         "email": user.email,
+        "full_name": None,
         "role": "clinician",
         "two_factor_enabled": False,
         "has_password": True,

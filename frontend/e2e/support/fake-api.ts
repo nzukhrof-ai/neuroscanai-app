@@ -5,6 +5,8 @@ import type { Evaluations } from "../../lib/api/evaluations";
 import type {
   AnalyzerInfo,
   PatientDetails,
+  LatestPatient,
+  PatientShown,
   ReportTrail,
   ScanListItem,
   ScanReport,
@@ -195,6 +197,7 @@ export function madeUpLog(accounts: AdminUser[]): AuditEntry[] {
 export interface FakeUser {
   id: string;
   email: string;
+  full_name: string | null;
   role: "clinician" | "researcher" | "admin";
   two_factor_enabled: boolean;
   has_password: boolean;
@@ -212,6 +215,7 @@ export class FakeApi {
   user: FakeUser = {
     id: "00000000-0000-4000-8000-000000000001",
     email: "clinician@example.com",
+    full_name: null,
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
@@ -239,6 +243,10 @@ export class FakeApi {
   seriesChosen: unknown = null;
   /** GET /scans: the user's history, newest first. */
   history: ScanListItem[] = [];
+  /** GET /scans/dashboard: scans whose patient details are damaged, and the latest 3D scan (null: none). */
+  damagedPatients = new Set<string>();
+  latest3d: { scan: unknown; patient: LatestPatient } | null = null;
+  approvedReports = 0;
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
   trail: ReportTrail = trailOf();
@@ -510,6 +518,13 @@ export class FakeApi {
     return true;
   }
 
+  /** A made-up name that fits the ID of the row. */
+  patientShown({ id, patient_id }: ScanListItem): PatientShown {
+    if (this.damagedPatients.has(id)) return { name: null, patient_id: null, unreadable: true };
+    const name = patient_id ? `Test Patient ${patient_id.replace("TEST-", "")}` : null;
+    return { name, patient_id: patient_id ?? null, unreadable: false };
+  }
+
   /** GET /scans with its filters and pages (docs/api.md). */
   private list(params: URLSearchParams): Reply {
     const status = params.get("status");
@@ -644,11 +659,34 @@ export class FakeApi {
             active: this.history.filter((scan) => ["awaiting_files", "choosing_series", "queued", "processing"].includes(scan.status))
               .length,
             uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
+            to_review: this.history.filter((scan) => scan.report === "done").length - this.approvedReports,
+            approved: this.approvedReports,
+          })
+        );
+
+      case "GET /scans/dashboard":
+        return (
+          this.session() ??
+          json(200, {
+            recent: this.history
+              .slice(0, 5)
+              .map((scan) => ({ scan: { ...scan, patient_id: null }, patient: this.patientShown(scan) })),
+            latest_3d: this.latest3d,
           })
         );
 
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
+
+      case "PUT /auth/me/name": {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["full_name"]);
+        if ("status" in body) return body as Reply;
+        const full_name = String(body.full_name ?? "").replace(/\s+/g, " ").trim() || null;
+        this.user = { ...this.user, full_name };
+        return json(200, this.user);
+      }
 
       case "POST /auth/me/export":
         return this.session() ?? this.owner(this.body(request, ["password", "code"])) ?? { status: 200, file: this.dataZip };

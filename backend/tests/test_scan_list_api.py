@@ -129,6 +129,7 @@ def test_the_list_is_newest_first_and_only_your_own(client: TestClient, db: Sess
 def test_signed_out_gets_nothing(client: TestClient) -> None:
     assert client.get("/scans").status_code == 401
     assert client.get("/scans/summary", params={"since": "2026-12-01T00:00:00Z"}).status_code == 401
+    assert client.get("/scans/dashboard").status_code == 401
     assert client.delete(f"/scans/{uuid.uuid4()}").status_code == 401
 
 
@@ -208,7 +209,13 @@ def test_summary(client: TestClient, db: Session) -> None:
     add_scan(db, user, ScanStatus.QUEUED)
     since = (utcnow() - timedelta(days=10)).isoformat()
     response = client.get("/scans/summary", params={"since": since})
-    assert response.json() == {"analysed_since": 1, "active": 1, "uncertain": 1}
+    assert response.json() == {
+        "analysed_since": 1,
+        "active": 1,
+        "uncertain": 1,
+        "to_review": 0,
+        "approved": 0,
+    }
     assert client.get("/scans/summary").status_code == 422
     assert client.get("/scans/summary?since=2026-12-01T00:00:00").status_code == 422  # no zone
 
