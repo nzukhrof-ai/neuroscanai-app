@@ -117,7 +117,9 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
 test("the viewer stays dark on a light page", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(PAGE);
-  await expect(page.getByRole("region", { name: "Image viewer" })).toHaveCSS("background-color", "rgb(11, 13, 16)");
+  // The frame is dark blue on a light page (D234), the picture itself stays black.
+  await expect(page.getByRole("region", { name: "Image viewer" })).toHaveCSS("background-color", "rgb(19, 35, 74)");
+  await expect(page.getByTestId("viewport").locator("..")).toHaveCSS("background-color", "rgb(11, 13, 16)");
   await expect(page.getByRole("region", { name: "Result" })).toHaveCSS("background-color", "rgb(255, 255, 255)");
 });
 

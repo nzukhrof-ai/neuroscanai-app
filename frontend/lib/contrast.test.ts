@@ -61,6 +61,10 @@ const TEXT: [string, string[]][] = [
   ["send-text", ["send", "send-control", "send-control-hover"]],
   ["send-muted", ["send"]],
   ["send-on-accent", ["send-accent", "send-accent-hover"]],
+  // The result, the report and the trail (D234)
+  ["text-muted", ["segment"]],
+  ["text", ["segment"]],
+  ["segment-on-text", ["segment-on"]],
   ["number-active", ["surface"]],
   ["number-uncertain", ["surface"]],
 ];
@@ -72,6 +76,7 @@ const MARKS: [string, string[]][] = [
   ["accent", ["surface"]],
   ["accent", ["page", "surface-muted", "selected"]], // the current step, spinners, the chosen option
   ["border-strong", ["surface-muted"]],
+  ["segment-on", ["segment"]], // the chosen tab
   ["send-fill", ["send-track", "send"]],
   ["send-focus", ["send"]],
   ["bar-focus", ["bar", "bar-button"]],

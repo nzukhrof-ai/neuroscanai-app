@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImageViewer } from "@/components/viewer/image-viewer";
 import { ModelViewer, type ModelLegend } from "@/components/viewer/model-viewer";
 import { SliceViewer } from "@/components/viewer/slice-viewer";
-import { ViewerMessage } from "@/components/viewer/viewer-frame";
+import { ViewerFrame, ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
 import { ApiError, problemText } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
@@ -44,19 +44,19 @@ const SLOW_STUDY_AFTER_MS = 20 * 60 * 1000;
 
 function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
   return (
-    <Button asChild variant={primary ? "primary" : "secondary"}>
+    <Button asChild variant={primary ? "primary" : "soft"} size={primary ? "md" : "xl"}>
       <Link href="/analyses/new">New analysis</Link>
     </Button>
   );
 }
 
 /** Asks first, then goes to the history: the page of a deleted scan has nothing left to show. */
-function DeleteButton({ client, scan, large = false }: { client: ApiClient; scan: Scan; large?: boolean }) {
+function DeleteButton({ client, scan }: { client: ApiClient; scan: Scan }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button variant={large ? "soft-danger" : "danger"} size={large ? "xl" : "md"} onClick={() => setAsking(true)}>
+      <Button variant="soft-danger" size="xl" onClick={() => setAsking(true)}>
         Delete scan
       </Button>
       <DeleteScanDialog
@@ -79,21 +79,21 @@ function ReportButton({ client, scan }: { client: ApiClient; scan: Scan }) {
   const { busy, problem, write } = useWriteReport(client, scan.id, () => router.push(page));
   if (scan.report !== null && scan.report !== "failed") {
     return (
-      <Button asChild>
+      <Button asChild size="xl">
         <Link href={page}>Open report</Link>
       </Button>
     );
   }
   return (
     <>
-      <Button onClick={write} loading={busy}>
-        Write report
-      </Button>
       {problem ? (
-        <Alert tone="error" className="order-last w-full md:absolute md:top-16 md:right-6 md:w-96 md:shadow-float">
+        <Alert tone="error">
           <AlertDescription className="text-text">The report was not started. {problem}</AlertDescription>
         </Alert>
       ) : null}
+      <Button size="xl" onClick={write} loading={busy}>
+        Write report
+      </Button>
     </>
   );
 }
@@ -394,21 +394,25 @@ function Views({ client, scan }: { client: ApiClient; scan: Scan }) {
     [scans, id],
   );
   if (scan.input_type !== "3d_volume" || !scan.facts?.mask_file) return <Viewer client={client} scan={scan} />;
-  const content = "grid min-w-0 gap-4 data-[state=inactive]:hidden";
+  const content = "mt-0 flex min-w-0 flex-1 flex-col gap-3.5 data-[state=inactive]:hidden";
   return (
-    <Tabs defaultValue="slices" onValueChange={(tab) => tab === "model" && setOpened(true)}>
-      <TabsList aria-label="Views">
-        <TabsTrigger value="slices">Slices</TabsTrigger>
-        <TabsTrigger value="model">3D view</TabsTrigger>
-      </TabsList>
-      <TabsContent value="slices" forceMount className={content}>
-        <Viewer client={client} scan={scan} />
-      </TabsContent>
-      <TabsContent value="model" forceMount className={content}>
-        {opened ? (
-          <ModelViewer load={load} oriented={scan.orientation_warning === null} legend={modelLegend(scan)} />
-        ) : null}
-      </TabsContent>
+    <Tabs asChild defaultValue="slices" onValueChange={(tab) => tab === "model" && setOpened(true)}>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ViewerFrame>
+          <TabsList aria-label="Views" className="z-10 xl:absolute xl:top-5.5 xl:left-5.5">
+            <TabsTrigger value="slices">Slices</TabsTrigger>
+            <TabsTrigger value="model">3D view</TabsTrigger>
+          </TabsList>
+          <TabsContent value="slices" forceMount className={content}>
+            <Viewer client={client} scan={scan} />
+          </TabsContent>
+          <TabsContent value="model" forceMount className={content}>
+            {opened ? (
+              <ModelViewer load={load} oriented={scan.orientation_warning === null} legend={modelLegend(scan)} />
+            ) : null}
+          </TabsContent>
+        </ViewerFrame>
+      </div>
     </Tabs>
   );
 }
@@ -420,19 +424,21 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
     <div className="grid gap-4">
       <PageHeader
         title="Analysis result"
+        large
+        note={scanSummary(scan)}
         actions={
           <>
             {canOpenReportTrail(user) ? (
-              <Button asChild variant="secondary">
+              <Button asChild variant="soft" size="xl">
                 <Link href={`/report-trail?analysis=${scan.id}`}>Report trail</Link>
               </Button>
             ) : null}
-            <ReportButton client={client} scan={scan} />
+            <NewAnalysisButton />
+            <DeleteButton client={client} scan={scan} />
           </>
         }
       />
       <TestBanner text={scan.test_banner} />
-      <p className="text-13 text-muted">{scanSummary(scan)}</p>
       {reportProblem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">The report was not written. {reportProblem}</AlertDescription>
@@ -457,8 +463,9 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
         </Alert>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-4">
+      {/* Both sides end level: the picture and the last card take the height that is left. */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24.375rem]">
+        <div className="flex min-w-0 flex-col gap-4">
           <Views client={client} scan={scan} />
           {noOutline ? (
             <p className="text-13 text-text" data-testid="no-outline">
@@ -466,7 +473,7 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
             </p>
           ) : null}
         </div>
-        <div className="grid gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {scan.facts ? (
             <FactsPanel
               facts={scan.facts}
@@ -478,7 +485,6 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
               disagree={scan.checks_disagree ?? null}
             />
           ) : null}
-          <NextStep report={scan.report} approves={canOpenReportTrail(user)} />
           <TestModelNotice scan={scan} />
           {scan.study?.match_warning ? (
             <Alert tone="info">
@@ -492,11 +498,10 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
               <AlertDescription className="text-text">{scan.burned_in_text_warning}</AlertDescription>
             </Alert>
           ) : null}
+          <NextStep report={scan.report} approves={canOpenReportTrail(user)}>
+            <ReportButton client={client} scan={scan} />
+          </NextStep>
         </div>
-      </div>
-      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-        <NewAnalysisButton />
-        <DeleteButton client={client} scan={scan} />
       </div>
     </div>
   );
@@ -525,7 +530,7 @@ function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
           <TestModelNotice scan={scan} />
           <p className="text-text">{scan.disclaimer}</p>
         </StoppedCard>
-        <div className="grid min-w-0 gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <Viewer client={client} scan={scan} />
         </div>
       </div>
@@ -559,7 +564,7 @@ function StoppedCard({ client, scan, reason, children }: {
           <Button asChild size="xl">
             <Link href="/analyses/new">New analysis</Link>
           </Button>
-          <DeleteButton client={client} scan={scan} large />
+          <DeleteButton client={client} scan={scan} />
         </div>
       </div>
     </div>
@@ -652,7 +657,7 @@ export function AnalysisResult({ id }: { id: string }) {
   } else if (state.value.status === "choosing_series") {
     content = (
       <SeriesPicker client={client} id={id} onChosen={retry}>
-        <DeleteButton client={client} scan={state.value} large />
+        <DeleteButton client={client} scan={state.value} />
       </SeriesPicker>
     );
   } else if (isRunning(state.value)) {

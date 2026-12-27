@@ -1,4 +1,5 @@
-import { Panel } from "@/components/ui/panel";
+import { useId } from "react";
+
 import type { ChecksDisagree, FactsCard } from "@/lib/api/scans";
 import { locationFacts, percent, TUMOR_NAMES } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
@@ -26,32 +27,42 @@ export function FactsPanel({
   /** The two checks disagree: this is the headline, and no confidence is shown (D191). */
   disagree?: ChecksDisagree | null;
 }) {
+  const id = useId();
   const type = facts.tumor_type;
   if (!type) return null;
   const confidence = type.confidence === null ? null : percent(type.confidence);
   const location = locationFacts(facts, volumes, outlineArea);
 
   return (
-    <Panel title="Result">
-      <div className="grid gap-3 p-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <p className="text-xl font-medium text-text" data-testid="tumor-type">
+    <section aria-labelledby={id} className="min-w-0 rounded-lg border border-border bg-surface p-5.5 text-sm">
+      <div className="grid gap-3.5">
+        <div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 id={id} className="text-muted">
+              Result
+            </h2>
+            {/* The line below says it when there is one. */}
+            {type.uncertain && (disagree || !classification) ? <p className="font-medium text-uncertain">Uncertain</p> : null}
+          </div>
+          {/* A sentence as the headline is set smaller than a type. */}
+          <p
+            className={cn("mt-0.5 font-semibold text-text", disagree ? "text-xl" : "text-result")}
+            data-testid="tumor-type"
+          >
             {disagree ? disagree.headline : TUMOR_NAMES[type.label]}
           </p>
-          {/* The line below says it when there is one. */}
-          {type.uncertain && (disagree || !classification) ? <p className="text-13 font-medium text-uncertain">Uncertain</p> : null}
         </div>
         {disagree ? (
-          <p className="text-13 text-text" data-testid="resembles">
+          <p className="text-text" data-testid="resembles">
             {disagree.resembles}
           </p>
         ) : confidence === null ? (
-          <p className="text-13 text-text">There is no type and no confidence for this result.</p>
+          <p className="text-text">There is no type and no confidence for this result.</p>
         ) : (
-        <div className="grid gap-1.5">
-          <div className="flex justify-between text-13">
+        <div className="grid gap-2">
+          <div className="flex justify-between">
             <span className="text-muted">Model confidence</span>
-            <span className="font-medium text-text">{confidence}%</span>
+            <span className="font-semibold text-text">{confidence}%</span>
           </div>
           <div
             role="meter"
@@ -60,53 +71,53 @@ export function FactsPanel({
             aria-valuemax={100}
             aria-valuenow={confidence}
             aria-valuetext={`${confidence}%${type.uncertain ? ", uncertain" : ""}`}
-            className="h-1.5 overflow-hidden rounded-sm bg-border"
+            className="ticks relative h-4 overflow-hidden text-tick-off"
           >
             <div
-              className={cn("h-full", type.uncertain ? "bg-uncertain" : "bg-info")}
+              // Blue for every type, also without a tumor: orange looks like "uncertain", green like "all clear" (D234).
+              className={cn("ticks h-4", type.uncertain ? "text-tick-uncertain" : "text-tick-active")}
               style={{ width: `${confidence}%` }}
             />
           </div>
         </div>
         )}
         {classification && !disagree ? (
-          <p className="text-13 text-text" data-testid="classification">
+          <p className="text-text" data-testid="classification">
             {classification}
           </p>
         ) : null}
         {facts.tumor_present ? null : (
-          <p className="text-13 text-muted">
+          <p className="text-text">
             The model found no tumor in this scan, so there is no outline, location or volume. It can miss one.
           </p>
         )}
+        <p className="rounded-md bg-surface-muted px-4 py-3 font-medium text-text">{disclaimer}</p>
       </div>
 
-      <p className="border-t border-border bg-surface-muted px-4 py-3 text-13 font-medium text-text">{disclaimer}</p>
-
       {location.length > 0 ? (
-        <div className="border-t border-border">
+        <div className="mt-5">
           {/* Not "verified": that is the word of the report check. These are measurements. */}
-          <h3 className="px-4 pt-3 text-13 font-medium text-text">Measured from the outline</h3>
+          <h3 className="mb-2.5 font-semibold text-text">Measured from the outline</h3>
           <dl>
             {location.map(({ term, value }) => (
               <div
                 key={term}
-                className="flex min-h-10 items-center justify-between gap-4 border-b border-border px-4 py-2 text-13 last:border-b-0"
+                className="flex min-h-11 items-center justify-between gap-4 border-t border-border py-2"
               >
                 <dt className="text-muted">{term}</dt>
-                <dd className="text-right text-text">{value}</dd>
+                <dd className="text-right font-medium text-text">{value}</dd>
               </div>
             ))}
           </dl>
         </div>
       ) : null}
       {facts.tumor_present && facts.input_type === "2d_image" ? (
-        <p className="border-t border-border px-4 py-3 text-13 text-muted">
+        <p className="border-t border-border pt-3 text-13 text-muted">
           Location and volume need a 3D scan. A single 2D image cannot confirm them.
         </p>
       ) : facts.tumor_present && orientationWarning ? (
-        <p className="border-t border-border px-4 py-3 text-13 text-muted">{orientationWarning}</p>
+        <p className="border-t border-border pt-3 text-13 text-muted">{orientationWarning}</p>
       ) : null}
-    </Panel>
+    </section>
   );
 }

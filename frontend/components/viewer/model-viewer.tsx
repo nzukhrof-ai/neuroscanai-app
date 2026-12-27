@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { ScanMesh } from "@/lib/viewer/mesh";
 import type { Letter, LetterPlaces, ModelScene } from "@/lib/viewer/scene";
 
-import { VIEWPORT_HEIGHT, ViewerFrame, ViewerMessage } from "./viewer-frame";
+import { useBesideTabs, VIEWPORT, ViewerFrame, ViewerMessage } from "./viewer-frame";
 
 const ZOOM_STEP = 1.25;
 const TURN_STEP = Math.PI / 12; // 15 degrees a key press
@@ -112,6 +112,7 @@ function Model({
   oriented: boolean;
   legend: ModelLegend[];
 }) {
+  const besideTabs = useBesideTabs();
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ModelScene | null>(null);
   const letters = useRef<Partial<Record<Letter, HTMLSpanElement | null>>>({});
@@ -173,21 +174,21 @@ function Model({
   }
   return (
     <ViewerFrame>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", besideTabs && "xl:min-h-12.5 xl:justify-end")}>
         <div role="group" aria-label="Zoom" className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" aria-label="Zoom out" onClick={() => scene.current?.zoom(1 / ZOOM_STEP)}>
+          <Button size="xl" variant="ghost" className="px-3" aria-label="Zoom out" onClick={() => scene.current?.zoom(1 / ZOOM_STEP)}>
             <ZoomOut aria-hidden="true" />
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Zoom in" onClick={() => scene.current?.zoom(ZOOM_STEP)}>
+          <Button size="xl" variant="ghost" className="px-3" aria-label="Zoom in" onClick={() => scene.current?.zoom(ZOOM_STEP)}>
             <ZoomIn aria-hidden="true" />
           </Button>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => scene.current?.reset()}>
+        <Button size="xl" variant="ghost" className="font-normal text-muted" onClick={() => scene.current?.reset()}>
           <RotateCcw aria-hidden="true" />
           Reset view
         </Button>
         {mesh.outlineKind ? (
-          <div className="ml-auto flex items-center gap-2 text-13">
+          <div className="flex items-center gap-2 text-13">
             <Checkbox
               id={toggle}
               checked={outline}
@@ -207,10 +208,7 @@ function Model({
         role="group"
         aria-label="3D model of the tumor. The arrow keys turn it, plus and minus zoom, 0 resets the view."
         onKeyDown={onKeyDown}
-        className={cn(
-          "relative overflow-hidden select-none focus-visible:-outline-offset-2",
-          VIEWPORT_HEIGHT,
-        )}
+        className={cn(VIEWPORT, "select-none focus-visible:-outline-offset-2")}
       >
         <canvas
           ref={canvas}
@@ -236,7 +234,7 @@ function Model({
         ) : null}
       </div>
 
-      <ul aria-label="Legend" className="flex flex-wrap gap-x-6 gap-y-1 border-t border-border px-4 py-3 text-13">
+      <ul aria-label="Legend" className="flex flex-wrap gap-x-6 gap-y-1 text-13">
         {legend.map(({ name, colour, ml }) => (
           <li key={name} className="flex items-center gap-1.5">
             {colour ? <span aria-hidden="true" className={cn("size-2.5 rounded-xs", colour)} /> : null}
@@ -245,7 +243,7 @@ function Model({
           </li>
         ))}
       </ul>
-      <p className="border-t border-border px-4 py-2 text-xs text-muted">
+      <p className="text-13 text-subtle">
         {oriented
           ? "Drag to turn, wheel or pinch to zoom. Opens as seen from the feet, like the axial slices: the patient's left is on the right. A front, P back, S head, I feet."
           : "Drag to turn, wheel or pinch to zoom. Directions are not marked: this file does not record its orientation."}
