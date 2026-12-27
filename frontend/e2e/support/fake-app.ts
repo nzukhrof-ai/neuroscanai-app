@@ -31,6 +31,13 @@ interface Result {
 export const CLINICIAN = "clinician@example.com";
 export const RESEARCHER = "researcher@example.com";
 export const ADMIN = "admin@example.com";
+/** Signed up with Google, so without a password: Settings asks for a new sign-in first. */
+export const GOOGLE_ONLY = "google@example.com";
+/** Addresses that sign-in answers in a special way. */
+export const UNCONFIRMED = "unconfirmed@example.com";
+export const LOCKED = "locked@example.com";
+/** In an email link: every other token is accepted. */
+export const EXPIRED_TOKEN = "expired-link".padEnd(43, "x");
 
 const UNCERTAIN = "Uncertain \u2014 specialist review recommended";
 const CLOSING = "Review by a qualified specialist is required.";
@@ -379,6 +386,10 @@ export class FakeApp {
   private results: Result[] = [];
   private answerOwner!: Handler;
   private queue: Promise<void> = Promise.resolve();
+  /** For the account without a password: whether it signed in again after it was asked to. */
+  private fresh: "old" | "asked" | "new" = "old";
+  /** Sign in with Google leads to an existing account and to a new one in turn. */
+  private googleTurn = 0;
 
   async install(context: BrowserContext): Promise<void> {
     const { owner } = this;
@@ -394,6 +405,8 @@ export class FakeApp {
     account(1, CLINICIAN, "clinician", "Dr. Example");
     account(2, RESEARCHER, "researcher");
     account(3, ADMIN, "admin");
+    account(4, GOOGLE_ONLY, "clinician");
+    this.accounts.get(GOOGLE_ONLY)!.has_password = false;
     owner.signIn(this.accounts.get(CLINICIAN));
     owner.accounts = madeUpAccounts();
     owner.log = madeUpLog(owner.accounts);
@@ -521,9 +534,50 @@ export class FakeApp {
     return this.askOwner(route, call);
   }
 
+  /** What FakeApi does not know: new accounts, email links, and refusals before and after sign-in. */
+  private async account(route: Route, call: string): Promise<Answer | null> {
+    const reply = (status: number, body: object, headers = {}): Answer => ({
+      status, headers, contentType: "application/json", body: JSON.stringify(body),
+    });
+    const sent = () => (route.request().postDataJSON() ?? {}) as { email?: string; token?: string };
+    switch (call) {
+      case "POST /auth/register":
+      case "POST /auth/resend-verification":
+      case "POST /auth/password-reset/request":
+        return reply(202, { message: "Check your email. If the address can be used, we sent a link to it." });
+      case "POST /auth/verify-email":
+      case "POST /auth/password-reset/confirm":
+        return sent().token === EXPIRED_TOKEN
+          ? reply(400, { detail: "This link is invalid or has expired. Ask for a new one." })
+          : reply(200, { message: "Done." });
+      case "POST /auth/login": {
+        const { email } = sent();
+        if (email === UNCONFIRMED) {
+          return reply(403, { detail: "Confirm your email address before signing in. You can ask for a new link." });
+        }
+        if (email === LOCKED) {
+          await new Promise((resolve) => setTimeout(resolve, 5000)); // long enough for "Still checking"
+          return reply(429, { detail: "Too many failed sign-ins. The account is locked." }, { "Retry-After": "1800" });
+        }
+        if (this.fresh === "asked") this.fresh = "new";
+        return null;
+      }
+      case "POST /auth/2fa/setup":
+      case "POST /auth/me/export":
+      case "POST /auth/me/delete":
+        if (!this.owner.signedIn || this.owner.user.has_password || this.fresh === "new") return null;
+        this.fresh = "asked";
+        return reply(403, { detail: "For your security, sign in again before you do this." });
+      default:
+        return null;
+    }
+  }
+
   /** The session, the accounts and the lists. */
   private async askOwner(route: Route, call: string): Promise<Answer> {
     const { owner } = this;
+    const special = await this.account(route, call);
+    if (special) return special;
     // Each refresh gives a new token here, as in the real API: only reusing an old one ends a session.
     if (call === "POST /auth/refresh" && owner.signedIn) owner.expireAccessToken();
     if (call === "POST /auth/login") {
@@ -535,7 +589,11 @@ export class FakeApp {
     if (call === "GET /auth/google/start") {
       const user = this.accounts.get(CLINICIAN);
       if (user) owner.user = user;
-      owner.googlePending = user ? { kind: "link", email: user.email } : null;
+      const known = this.googleTurn++ % 2 === 0;
+      owner.googlePending = known
+        ? user ? { kind: "link", email: user.email } : null
+        : { kind: "sign_up", email: "new.person@example.com" };
+      owner.googleLandsOn = known ? "/sign-in/google/link" : "/sign-up/google";
     }
     const before = owner.history.map(({ id }) => id);
     const answer = await ask(this.answerOwner, route, null);
