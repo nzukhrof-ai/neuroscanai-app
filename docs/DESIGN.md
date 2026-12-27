@@ -8,7 +8,7 @@ Reference feel: hospital imaging viewers (PACS), Linear, Stripe Dashboard, GitHu
 - Italic text for emphasis.
 - Gradients, glows, glassmorphism, neon, purple-to-blue "AI" colours, sparkle icons.
 - Double borders, borders plus heavy shadow, cards inside cards, a shadow on every box.
-- Huge rounded corners and pill shapes everywhere.
+- Other corners than those under "Shape and depth" (D230).
 - Centred marketing hero sections with gradient text inside the app.
 - An icon next to every heading. Decorative illustrations.
 - Exclamation marks, hype words ("powerful", "seamless", "revolutionary", "magic").
@@ -22,29 +22,33 @@ Typography
 
 Colour
 - Every colour is a token in `frontend/app/globals.css`, for light and dark (D228). Exceptions: the tumor outline and the Google button, whose colours are fixed.
-- Neutral grey scale (slate) for text, borders and backgrounds. White surfaces on a light grey page (#F3F5F9).
-- Sidebar: navy (#0B1730) in both modes, links #A9B4C8, the active item #1E3A6E with white text.
-- One accent colour: blue (#1D4ED8; #2563EB in dark mode), used for primary buttons, links and focus.
+- Light: white surfaces on a pale blue page (#ECF1FA), dark blue text (#13203F). Dark: near-black page (#0C0D0F), grey surfaces (#17181B), no blue tint (D230).
+- Top menu: the bar has the page's colour, only the menu group has its own. Light: white with a border, the active item #2456BE with white text. Dark: #17181B, the active item #F3F4F5 with #111214 text.
+- One accent colour for each mode: blue (#2456BE) in light, orange (#F26B3A, links #FF9A70) in dark. Only for the main action, links, focus and selected controls.
+  Never for a status or for progress: a running step, a progress bar and the confidence bar are blue (info) in both modes. The text on orange is dark (#190B05): white has too little contrast.
 - One primary (filled) button on each page: the next thing to do. All others are outlined. A dialog may have its own.
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
+- The dates in History are links in the text colour with a quiet underline, not in the accent (D230).
 - Tumor type in tables is a small tag: glioma red, meningioma blue, pituitary grey, no tumor green. "Checks disagree" and "Type not determined" are
   amber, never the colour of a tumor type. Status in tables is coloured text. The word always says it too.
 - Tumor outline, in the slices and in the 3D view: tumor core cyan (#22D3EE), edema yellow (#FACC15). Used for nothing else.
-- Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software.
+- Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software. On a light page its controls keep a blue accent and the light mode's corners.
 
 Shape and depth
-- Borders: 1px, light grey (#E5E9F0). Radius: 10px for cards, 6px for buttons and fields, 4px for small controls.
-- Cards are white with that border and no shadow.
+- Borders: 1px (#D3DDF0 light, #2A2D32 dark). Corners follow the mode (tokens `--shape-*`): light 12px cards and menu, 8px buttons and fields, 6px tags;
+  dark 20px cards, pill buttons, tags and menu, 12px fields. Small controls 4px in both. The Google button keeps Google's own corners.
+- Cards have that border and no shadow.
 - Shadows only on floating things: menus, popovers, dialogs, toasts.
 - Tables: no outer box border, single 1px row dividers, left-aligned text, right-aligned numbers,
   compact rows (40px), sticky header on light grey.
 
 Layout
-- App shell: left sidebar (Dashboard, New analysis, History, Report trail for clinicians, Settings; Admin for admins;
-  Research at the bottom for researchers and admins). The sidebar runs the full height of the page.
-- White top bar: the page title on the left, then the page's main action and the user menu on the right. Only nested pages have a breadcrumb, as a
+- App shell: a sticky top bar with the product name on the left, the centred menu (Dashboard, New analysis, History, Report trail for clinicians, Settings; then Admin for admins;
+  Research for researchers and admins) and the account menu with the email and role on the right. The menu is always one line; below 1024px a button opens it as a panel.
+- Under the bar, scrolling with the page: the page title on the left, the page's main action on the right. Only nested pages have a breadcrumb, as a
   small line above the title; on phone width it shows only the current page name.
+- A sticky bar never covers a heading or field that a jump or the Tab key brings into view. Tables fit at 1264px without a scroll bar.
 - 8px spacing grid. Max content width for forms ~640px. Data pages use full width.
 - Icons: lucide, 16px, only where they help (navigation, actions). Same stroke width everywhere.
 
@@ -58,7 +62,7 @@ Key screens
 - Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
 - Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence bar with number, then "Measured from the outline": hemisphere, regions, volume), and a "Next step" card.
-  In the top bar: "Open report" (primary) and "Report trail" (clinicians only). "New analysis" and "Delete scan" are at the bottom.
+  Beside the title: "Open report" (primary) and "Report trail" (clinicians only). "New analysis" and "Delete scan" are at the bottom.
 - 3D view (D217): a second tab beside the slices, only for 3D results with a tumor. The core is solid, the edema see-through, the head or brain outline faint
   grey and off at first. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
 - Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
@@ -73,10 +77,10 @@ Key screens
   "Approve report" says what is missing and offers "Edit patient details" (D224).
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
   draft, safety filter, location and size check, final report. Steps are named by what they do. No model or tool name ever appears on a clinical page.
-- Report trail page (D218): the same trail as its own sidebar page, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
+- Report trail page (D218): the same trail as its own page in the menu, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
   a word for its state (Waiting, Running, Done, Skipped, Stopped). A step that was not needed says why.
-- Research page (D219, D228): the last item of the sidebar, for researchers and admins only. The only page that names the models.
-  Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in the light accent blue.
+- Research page (D219, D228): the last item of the menu, for researchers and admins only. The only page that names the models.
+  Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in light blue.
 - Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway".
 - Patient details (D207): one form of seven optional fields, on the upload page and in "Edit patient details" on the
   report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only, the Dashboard nothing (D208).
@@ -85,7 +89,7 @@ Key screens
 Copy
 - Plain clinical language. Short. No marketing tone.
 - Choosing series (D227): one row per series with its middle slice (80 px), description, modality, images and date. A "T1C" and a "T2" button per row; the chosen
-  one is blue. A series that cannot be used has no buttons and says why. Below: what is chosen, then "Continue with these series". The page says that the others are deleted.
+  one is filled with the accent. A series that cannot be used has no buttons and says why. Below: what is chosen, then "Continue with these series". The page says that the others are deleted.
 - Errors say what happened and what to do ("File is larger than 500 MB. Upload a smaller series.").
 - Empty states: one line of text and one action button, no illustration.
 

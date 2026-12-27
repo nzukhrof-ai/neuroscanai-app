@@ -16,7 +16,7 @@ const PAGES = [
 ] as const;
 
 /**
- * The frame of the admin pages. The sidebar hides Admin from other roles; someone who types the
+ * The frame of the admin pages. The menu hides Admin from other roles; someone who types the
  * address gets one line instead. The API refuses them either way.
  */
 export function AdminContent({ title, children }: { title: string; children: ReactNode }) {

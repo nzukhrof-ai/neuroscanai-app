@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 /**
- * A titled section with one 1px border, 10px corners and no shadow (DESIGN.md), named by its heading for
+ * A titled section with one 1px border, the theme's card corners and no shadow (DESIGN.md), named by its heading for
  * screen readers. Used by the dashboard and the settings pages.
  */
 export function Panel({

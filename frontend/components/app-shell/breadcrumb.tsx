@@ -5,8 +5,8 @@ import { breadcrumbFor } from "@/lib/navigation/nav";
 import { cn } from "@/lib/utils";
 
 /**
- * Where a nested page is, as a small line above its title. A sidebar page has none: its title says
- * it already. Below 768px there is room for the current page's name only.
+ * Where a nested page is, as a small line above its title. A page of the menu has none: its title
+ * says it already. Below 768px there is room for the current page's name only.
  */
 export function Breadcrumb({ pathname }: { pathname: string }) {
   const crumbs = breadcrumbFor(pathname);

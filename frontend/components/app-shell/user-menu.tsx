@@ -62,10 +62,21 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="md" className="max-w-72 px-2 font-normal" aria-label="Account menu">
-            {/* The address has no room beside the title on a phone; the open menu shows it. */}
-            <CircleUser className="text-muted" aria-hidden="true" />
-            <span className="hidden truncate text-13 lg:inline">{user.email}</span>
+          <Button
+            variant="ghost"
+            className="h-11 min-w-0 max-w-full shrink px-2 font-normal"
+            aria-label="Account menu"
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-border">
+              <CircleUser className="text-muted" aria-hidden="true" />
+            </span>
+            {/* A phone has no room for the address; the open menu shows it whole. */}
+            <span className="hidden min-w-0 text-left sm:block">
+              <span className="block truncate text-13 leading-4 font-medium" title={user.email}>
+                {user.email}
+              </span>
+              <span className="block text-xs text-muted">{roleLabel(user.role)}</span>
+            </span>
             <ChevronDown className="text-muted" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
@@ -96,7 +107,7 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
       <SignOutEverywhereDialog open={confirmAll} onOpenChange={setConfirmAll} />
 
       {problem ? (
-        <div className="fixed top-16 right-4 z-40 w-80 shadow-float">
+        <div className="fixed top-20 right-4 z-40 w-80 shadow-float">
           <Alert tone="error">
             <AlertDescription className="text-text">Could not sign out. {problem}</AlertDescription>
           </Alert>

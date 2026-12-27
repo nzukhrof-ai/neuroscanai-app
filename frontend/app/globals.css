@@ -25,35 +25,34 @@
 :root {
   color-scheme: light;
 
-  /* Neutral (slate) */
-  --page: #f3f5f9;
+  /* Neutral, with a little blue */
+  --page: #ecf1fa;
   --surface: #ffffff;
-  --surface-muted: #f1f4f9; /* table headers, quiet boxes */
-  --surface-hover: #f6f8fc;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --text-subtle: #5b6b82;
-  --border: #e5e9f0;
-  --border-strong: #7f8da3; /* edges of fields: 3:1 on white (WCAG 1.4.11) */
+  --surface-muted: #e9f0fc; /* table headers, quiet boxes */
+  --surface-hover: #f3f7fe;
+  --text: #13203f;
+  --text-muted: #47546f;
+  --text-subtle: #53617e;
+  --border: #d3ddf0;
+  --border-strong: #7a89a8; /* edges of fields: 3:1 on the page too (WCAG 1.4.11) */
 
-  /* The sidebar is navy in both modes, so these are not repeated below. */
-  --sidebar: #0b1730;
-  --sidebar-text: #a9b4c8;
-  --sidebar-hover: #13244a;
-  --sidebar-active: #1e3a6e;
-  --sidebar-on-active: #ffffff;
-  --sidebar-border: #1d2c4e;
-  --sidebar-focus: #a9c4fb;
+  /* The top menu: the group and its active item */
+  --nav: #ffffff;
+  --nav-border: #d3ddf0;
+  --nav-text: #47546f;
+  --nav-hover: #e9f0fc;
+  --nav-active: #2456be;
+  --nav-on-active: #ffffff;
 
   /* The one accent */
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-text: #1d4ed8;
+  --accent: #2456be;
+  --accent-hover: #1d479f;
+  --accent-text: #2456be;
   --on-accent: #ffffff;
-  --focus: #1d4ed8;
+  --focus: #2456be;
 
   /* Status, always shown with a text label */
-  --verified: #15803d;
+  --verified: #147a3a;
   --verified-bg: #f0fdf4;
   --verified-border: #bbf7d0;
   --uncertain: #92580a;
@@ -70,7 +69,7 @@
   --info-border: #bfdbfe;
 
   /* The coloured top edge of the dashboard's number cards */
-  --edge-blue: #1d4ed8;
+  --edge-blue: #2456be;
   --edge-sky: #0284c7;
   --edge-amber: #d97706;
 
@@ -80,35 +79,41 @@
 /* The dark values appear twice (chosen, and followed from the system); a test keeps them equal. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --page: #0a1120;
-  --surface: #111a2b;
-  --surface-muted: #18233a;
-  --surface-hover: #1a2640;
-  --text: #e6eaf2;
-  --text-muted: #a9b4c8;
-  --text-subtle: #929fb6;
-  --border: #24314a;
-  --border-strong: #64759a;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-text: #82abf9;
-  --on-accent: #ffffff;
-  --focus: #82abf9;
+  --page: #0c0d0f;
+  --surface: #17181b;
+  --surface-muted: #212327;
+  --surface-hover: #1d1f22;
+  --text: #f3f4f5;
+  --text-muted: #b4b8bf;
+  --text-subtle: #a3a8b0;
+  --border: #2a2d32;
+  --border-strong: #6b7079;
+  --nav: #17181b;
+  --nav-border: #17181b;
+  --nav-text: #b4b8bf;
+  --nav-hover: #212327;
+  --nav-active: #f3f4f5;
+  --nav-on-active: #111214;
+  --accent: #f26b3a;
+  --accent-hover: #f57f53;
+  --accent-text: #ff9a70;
+  --on-accent: #190b05;
+  --focus: #ff9a70;
   --verified: #4ade80;
-  --verified-bg: #0f2a22;
-  --verified-border: #1d4f3c;
+  --verified-bg: #12281b;
+  --verified-border: #1f4d31;
   --uncertain: #fbbf24;
-  --uncertain-bg: #2b2413;
-  --uncertain-border: #5e4a16;
+  --uncertain-bg: #2a2211;
+  --uncertain-border: #5c4815;
   --error: #f98080;
-  --error-bg: #2f1820;
-  --error-border: #63303a;
-  --unverifiable: #a9b4c8;
-  --unverifiable-bg: #1b263c;
-  --unverifiable-border: #2f3d59;
+  --error-bg: #33191b;
+  --error-border: #653236;
+  --unverifiable: #b4b8bf;
+  --unverifiable-bg: #25272b;
+  --unverifiable-border: #3a3e45;
   --info: #82abf9;
-  --info-bg: #14244a;
-  --info-border: #29437c;
+  --info-bg: #16233f;
+  --info-border: #2b4478;
   --edge-blue: #3b82f6;
   --edge-sky: #38bdf8;
   --edge-amber: #f59e0b;
@@ -118,39 +123,99 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --page: #0a1120;
-    --surface: #111a2b;
-    --surface-muted: #18233a;
-    --surface-hover: #1a2640;
-    --text: #e6eaf2;
-    --text-muted: #a9b4c8;
-    --text-subtle: #929fb6;
-    --border: #24314a;
-    --border-strong: #64759a;
+    --page: #0c0d0f;
+    --surface: #17181b;
+    --surface-muted: #212327;
+    --surface-hover: #1d1f22;
+    --text: #f3f4f5;
+    --text-muted: #b4b8bf;
+    --text-subtle: #a3a8b0;
+    --border: #2a2d32;
+    --border-strong: #6b7079;
+    --nav: #17181b;
+    --nav-border: #17181b;
+    --nav-text: #b4b8bf;
+    --nav-hover: #212327;
+    --nav-active: #f3f4f5;
+    --nav-on-active: #111214;
+    --accent: #f26b3a;
+    --accent-hover: #f57f53;
+    --accent-text: #ff9a70;
+    --on-accent: #190b05;
+    --focus: #ff9a70;
+    --verified: #4ade80;
+    --verified-bg: #12281b;
+    --verified-border: #1f4d31;
+    --uncertain: #fbbf24;
+    --uncertain-bg: #2a2211;
+    --uncertain-border: #5c4815;
+    --error: #f98080;
+    --error-bg: #33191b;
+    --error-border: #653236;
+    --unverifiable: #b4b8bf;
+    --unverifiable-bg: #25272b;
+    --unverifiable-border: #3a3e45;
+    --info: #82abf9;
+    --info-bg: #16233f;
+    --info-border: #2b4478;
+    --edge-blue: #3b82f6;
+    --edge-sky: #38bdf8;
+    --edge-amber: #f59e0b;
+    --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+}
+
+/*
+ * A dark viewer on a light page keeps the blue of that page: orange belongs to dark mode only.
+ * Written twice for the same reason as the dark values.
+ */
+[data-theme="light"] [data-theme="dark"] {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #82abf9;
+  --on-accent: #ffffff;
+  --focus: #82abf9;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) [data-theme="dark"] {
     --accent: #2563eb;
     --accent-hover: #1d4ed8;
     --accent-text: #82abf9;
     --on-accent: #ffffff;
     --focus: #82abf9;
-    --verified: #4ade80;
-    --verified-bg: #0f2a22;
-    --verified-border: #1d4f3c;
-    --uncertain: #fbbf24;
-    --uncertain-bg: #2b2413;
-    --uncertain-border: #5e4a16;
-    --error: #f98080;
-    --error-bg: #2f1820;
-    --error-border: #63303a;
-    --unverifiable: #a9b4c8;
-    --unverifiable-bg: #1b263c;
-    --unverifiable-border: #2f3d59;
-    --info: #82abf9;
-    --info-bg: #14244a;
-    --info-border: #29437c;
-    --edge-blue: #3b82f6;
-    --edge-sky: #38bdf8;
-    --edge-amber: #f59e0b;
-    --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* Shapes belong to the page's theme, so they are set on the root only: the viewer takes them over. */
+:root {
+  --shape-card: 12px;
+  --shape-button: 8px;
+  --shape-field: 8px;
+  --shape-tag: 6px;
+  --shape-nav: 12px;
+
+  /* The sticky top bar. Tables and jumps stay clear of it. */
+  --bar-height: 56px;
+}
+@media (min-width: 64rem) {
+  :root {
+    --bar-height: 72px;
+  }
+}
+:root[data-theme="dark"] {
+  --shape-card: 20px;
+  --shape-button: 9999px;
+  --shape-field: 12px;
+  --shape-tag: 9999px;
+  --shape-nav: 9999px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --shape-card: 20px;
+    --shape-button: 9999px;
+    --shape-field: 12px;
+    --shape-tag: 9999px;
+    --shape-nav: 9999px;
   }
 }
 
@@ -171,10 +236,13 @@
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
 
-  /* 4px small controls, 6px buttons and fields, 10px cards */
+  /* Small controls 4px; cards, buttons, fields, tags and the menu by theme (above) */
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-md: var(--shape-field);
+  --radius-lg: var(--shape-card);
+  --radius-button: var(--shape-button);
+  --radius-tag: var(--shape-tag);
+  --radius-nav: var(--shape-nav);
 
   --color-page: var(--page);
   --color-surface: var(--surface);
@@ -205,12 +273,12 @@
   --color-info: var(--info);
   --color-info-bg: var(--info-bg);
   --color-info-border: var(--info-border);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-text: var(--sidebar-text);
-  --color-sidebar-hover: var(--sidebar-hover);
-  --color-sidebar-active: var(--sidebar-active);
-  --color-sidebar-on-active: var(--sidebar-on-active);
-  --color-sidebar-border: var(--sidebar-border);
+  --color-nav: var(--nav);
+  --color-nav-border: var(--nav-border);
+  --color-nav-text: var(--nav-text);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active: var(--nav-active);
+  --color-nav-on-active: var(--nav-on-active);
   --color-edge-blue: var(--edge-blue);
   --color-edge-sky: var(--edge-sky);
   --color-edge-amber: var(--edge-amber);
@@ -225,6 +293,18 @@
   html {
     background-color: var(--page);
     color: var(--text);
+    /* What a jump or the Tab key brings into view must not end up under the sticky bar or under
+       the sticky head of a table below it. */
+    --clear-top: calc(var(--bar-height) + 48px);
+    --clear-bottom: 0px;
+    scroll-padding: var(--clear-top) 0 var(--clear-bottom);
+  }
+  html:has([data-bottom-bar]) {
+    --clear-bottom: 128px;
+  }
+  /* What is in a sticky bar is in view already: without this, focusing it would scroll the page. */
+  :is([data-top-bar], [data-bottom-bar]) :is(a, button) {
+    scroll-margin: calc(-1 * var(--clear-top)) 0 calc(-1 * var(--clear-bottom));
   }
   body {
     font-family: var(--font-sans);
@@ -243,10 +323,6 @@
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
-  }
-  /* The blue ring would not show on navy. */
-  [data-sidebar] :focus-visible {
-    outline-color: var(--sidebar-focus);
   }
   ::selection {
     background-color: color-mix(in srgb, var(--accent) 25%, transparent);

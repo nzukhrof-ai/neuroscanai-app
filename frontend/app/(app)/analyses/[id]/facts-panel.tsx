@@ -63,7 +63,7 @@ export function FactsPanel({
             className="h-1.5 overflow-hidden rounded-sm bg-border"
           >
             <div
-              className={cn("h-full", type.uncertain ? "bg-uncertain" : "bg-accent")}
+              className={cn("h-full", type.uncertain ? "bg-uncertain" : "bg-info")}
               style={{ width: `${confidence}%` }}
             />
           </div>

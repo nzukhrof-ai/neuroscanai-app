@@ -1304,6 +1304,14 @@ In simple words: the app looks calmer and each page has one clear next step. Not
   "View result now").
 - Backend, API, PDF and security headers: unchanged.
 
+## New shell, part 1 (2026-12-27, branch `ui/new-shell`)
+
+In simple words: new colours and shapes on every page, and a menu at the top instead of the side. Decision D230.
+- Theme: blue accent in light, orange in dark; corners by mode; the viewer stays dark with a blue accent on a light page.
+- Top menu, centred, one line for every role from 1024px; below that a button opens it. Email and role on the account button.
+- New tests: menu on one line for each role, keyboard use, nothing covered by the sticky bars, every table at 1264px in both modes, contrast of the menu and the viewer.
+- Not yet: the dashboard's new content (part 2). The pictures in `docs/screenshots` still show the old look.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

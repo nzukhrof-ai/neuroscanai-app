@@ -25,6 +25,7 @@ export function AnalyseBar({
   return (
     <section
       aria-label="Analyse"
+      data-bottom-bar
       className="sticky bottom-0 z-20 -mx-6 mt-auto -mb-6 grid gap-3 border-t border-border bg-surface px-6 py-3"
     >
       <div className="grid gap-3 empty:hidden">{messages}</div>

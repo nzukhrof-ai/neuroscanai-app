@@ -1,4 +1,4 @@
-// The sidebar items and the breadcrumb, in one list. Page paths never start with an API prefix
+// The menu items and the breadcrumb, in one list. Page paths never start with an API prefix
 // (D75): results pages arrive in M5 as /analyses/<id>.
 
 import {
@@ -21,8 +21,6 @@ export interface NavItem {
   icon: LucideIcon;
   /** Who sees it; everyone when left out. */
   shownTo?: (user: Pick<User, "role"> | null) => boolean;
-  /** "apart": below a line, after the other items. "bottom": at the bottom of the sidebar. */
-  place?: "apart" | "bottom";
 }
 
 export const RESEARCH = "/research";
@@ -33,8 +31,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "History", href: "/history", icon: History },
   { label: "Report trail", href: "/report-trail", icon: ListChecks, shownTo: canOpenReportTrail },
   { label: "Settings", href: "/settings", icon: Settings },
-  { label: "Admin", href: "/admin", icon: ShieldCheck, shownTo: canOpenAdmin, place: "apart" },
-  { label: "Research", href: RESEARCH, icon: ChartColumn, shownTo: canOpenResearch, place: "bottom" },
+  { label: "Admin", href: "/admin", icon: ShieldCheck, shownTo: canOpenAdmin },
+  { label: "Research", href: RESEARCH, icon: ChartColumn, shownTo: canOpenResearch },
 ];
 
 const HISTORY = NAV_ITEMS.find((item) => item.href === "/history")!;
@@ -62,7 +60,7 @@ export interface Crumb {
   href?: string;
 }
 
-/** Names of pages below a sidebar item, by path. Later milestones add their nested pages here. */
+/** Names of pages below a menu item, by path. Later milestones add their nested pages here. */
 export const SUBPAGES: Readonly<Record<string, string>> = {
   "/admin/audit": "Audit log",
   "/settings/data": "Your data",
@@ -70,7 +68,7 @@ export const SUBPAGES: Readonly<Record<string, string>> = {
 };
 
 /**
- * A sidebar page shows only its own name ("History"). A page below one shows the trail
+ * A page of the menu shows only its own name ("History"). A page below one shows the trail
  * ("Settings / Security"), with the parent as a link (owner's review of commit 3).
  */
 export function breadcrumbFor(

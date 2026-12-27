@@ -10,6 +10,11 @@ import { cn } from "@/lib/utils";
 const HEAD = "bg-surface-muted px-4 py-2 text-left font-medium text-muted";
 const CELL = "h-10 px-4 py-1";
 
+/** Not in the accent: orange dates beside amber and red results would look like warnings (D230). */
+const DATE_LINK =
+  "font-medium text-text underline decoration-border-strong decoration-1 underline-offset-4 " +
+  "hover:decoration-text hover:decoration-2 focus-visible:decoration-text focus-visible:decoration-2";
+
 const TYPE_TONES: Record<TumorLabel, TagTone> = {
   glioma: "red",
   meningioma: "blue",
@@ -81,7 +86,7 @@ export function ScansTable({
   label: string;
   onDelete?: (scan: ScanListItem) => void;
 }) {
-  const head = cn(HEAD, onDelete && "sticky top-0 z-10 xl:top-14");
+  const head = cn(HEAD, onDelete && "sticky top-0 z-10 xl:top-(--bar-height)");
   return (
     // "relative" keeps the hidden screen-reader texts inside the box, or they would widen the page.
     // A box that scrolls sideways holds the sticky header back, so on wide screens it does not.
@@ -115,7 +120,7 @@ export function ScansTable({
             <tr key={scan.id} className="border-b border-border last:border-b-0 hover:bg-surface-hover">
               <td className={CELL}>
                 {onDelete ? (
-                  <Link href={`/analyses/${scan.id}`} className="font-medium text-accent-text hover:underline">
+                  <Link href={`/analyses/${scan.id}`} className={DATE_LINK}>
                     {whenText(scan.created_at)}
                   </Link>
                 ) : (

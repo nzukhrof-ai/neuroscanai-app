@@ -2872,3 +2872,18 @@ this only when it was fast enough. The fake scan now stays queued. The guard is 
 - The page must be open when the analysis ends. If it is not, the report starts when that page is next opened in the same tab, or with "Write report".
 - What the browser keeps for this: the scan's random id in `sessionStorage` of that tab, removed when the report is done. Nothing about the scan or the patient.
 - An analysis opened from History that was never sent from this tab gets no report by itself.
+
+**D230. New shell: top menu, new colours, shapes by mode** (Sana's design, approved by Zukhrof, 2026-12-27; replaces the look and the sidebar of D228). Presentation only: no
+feature, text, API or security change. The dashboard's new content is a later part.
+- A centred top menu instead of the navy sidebar; Admin and Research come last, for the same roles as before. The title and main action moved to a row under the bar, which scrolls
+  away with the page; before, they stayed in view.
+- The bar is painted in the page's own colour. It does not show, but without it the page's text would run through the logo and the account while scrolling.
+- Light has a blue accent, dark an orange one. Orange lies near amber and red, so it is only for the main action, links, focus and selected controls. Spinners, progress bars, the
+  confidence bar and the current step used the accent before; they use the info blue now.
+- Two of the design's light colours were a little below WCAG AA and are darker: `border-strong` #7A89A8 instead of #7D8CAB (2.98:1 on the page, 3:1 needed) and the verified green #147A3A
+  instead of #15803D (4.38:1 on quiet boxes, 4.5:1 needed).
+- The viewer is dark on a light page too. It keeps a blue accent there, and takes its corners from the page's mode.
+- The browser moves what gets the focus out from under the sticky bars (`scroll-padding`). The links in the bars are excepted, or focusing one would scroll the page.
+- Closing the menu panel gives the focus back to its button; the old drawer lost it.
+- The dates in History are links in the normal text colour with a thin grey underline, stronger on hover and focus (Sana, 2026-12-27). Orange dates beside amber and red results
+  looked like warnings. The underline is always there, because a failed or rejected scan has no other link in its row. The same in light.

@@ -52,16 +52,33 @@ describe("design tokens", () => {
       .join("\n");
   }
 
+  it("dark mode chosen and dark mode from the system use the same shapes", () => {
+    const shapes = [...css.matchAll(/(:root\S*) \{\s*(--shape-card: 20px;[^}]*)\}/g)];
+    expect(shapes.map(([, selector]) => selector)).toEqual([':root[data-theme="dark"]', ":root:not([data-theme])"]);
+    const [chosen, system] = shapes.map(([, , values]) => values!.replace(/\s+/g, " "));
+    expect(system).toBe(chosen);
+    expect(chosen).toContain("--shape-button: 9999px;");
+    expect(css).toMatch(/:root \{\s*--shape-card: 12px;\s*--shape-button: 8px;/);
+  });
+
+  it("a dark viewer on a light page has the same accent, chosen or from the system", () => {
+    const chosen = block('[data-theme="light"] [data-theme="dark"]');
+    expect(chosen).toContain("--accent: #2563eb;");
+    expect(block(':root:not([data-theme]) [data-theme="dark"]')).toBe(chosen);
+  });
+
   it("dark mode chosen and dark mode from the system use the same values", () => {
     const chosen = block('[data-theme="dark"]');
     expect(chosen).toContain("--page:");
     expect(block(":root:not([data-theme])")).toBe(chosen);
   });
 
-  it("uses the accent, border and sidebar colours of DESIGN.md", () => {
-    expect(block(":root")).toContain("--accent: #1d4ed8;");
-    expect(block(":root")).toContain("--border: #e5e9f0;");
-    expect(block(":root")).toContain("--sidebar: #0b1730;");
+  it("uses the accent, border and menu colours of DESIGN.md", () => {
+    expect(block(":root")).toContain("--accent: #2456be;");
+    expect(block(":root")).toContain("--border: #d3ddf0;");
+    expect(block(":root")).toContain("--nav-active: #2456be;");
+    expect(block('[data-theme="dark"]')).toContain("--accent: #f26b3a;");
+    expect(block('[data-theme="dark"]')).toContain("--nav-active: #f3f4f5;");
     expect(css).toContain("--color-viewer: #0b0d10;");
   });
 });

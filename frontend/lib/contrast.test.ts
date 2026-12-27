@@ -13,7 +13,10 @@ function tokens(selector: string): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6});/g)].map(([, name, value]) => [name, value]));
 }
 const light = tokens(":root");
-const MODES = { light, dark: { ...light, ...tokens('[data-theme="dark"]') } };
+const dark = { ...light, ...tokens('[data-theme="dark"]') };
+// The always dark viewer on a light page has the dark colours with a blue accent.
+const viewerOnLight = { ...dark, ...tokens('[data-theme="light"] [data-theme="dark"]') };
+const MODES = { light, dark, "viewer on a light page": viewerOnLight };
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((at) => {
@@ -39,13 +42,16 @@ const TEXT: [string, string[]][] = [
   ),
   ["text", ["verified-bg", "uncertain-bg", "error-bg", "unverifiable-bg", "info-bg"]],
   ["text-muted", ["info-bg"]],
-  ["sidebar-text", ["sidebar", "sidebar-hover"]],
-  ["sidebar-on-active", ["sidebar", "sidebar-hover", "sidebar-active"]],
+  ["nav-text", ["nav", "nav-hover"]],
+  ["text", ["nav-hover"]], // a menu item under the pointer
+  ["nav-on-active", ["nav-active"]],
+  ["surface", ["info"]], // the number of the current step
 ];
 const MARKS: [string, string[]][] = [
   ["border-strong", ["surface", "page"]],
   ["focus", GROUNDS],
-  ["sidebar-focus", ["sidebar", "sidebar-active"]],
+  ["focus", ["nav", "nav-hover"]],
+  ["nav-active", ["nav"]],
   ["accent", ["surface"]],
   ...["edge-blue", "edge-sky", "edge-amber"].map((edge): [string, string[]] => [edge, ["surface"]]),
 ];

@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border font-medium " +
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-button border font-medium " +
     "transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
@@ -18,7 +18,7 @@ const buttonVariants = cva(
         link: "h-auto border-transparent p-0 text-accent-text underline-offset-4 hover:underline",
       },
       size: {
-        sm: "h-7 rounded-sm px-2.5 text-13",
+        sm: "h-7 px-2.5 text-13",
         md: "h-8 px-3 text-sm",
         lg: "h-9 px-4 text-sm",
         icon: "size-8 p-0",
