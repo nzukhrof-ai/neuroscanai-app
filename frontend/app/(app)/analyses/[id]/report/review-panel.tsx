@@ -104,12 +104,12 @@ function Sentence({ sentence, ...props }: SentenceProps & { sentence: Editable }
   return (
     <li
       className={cn(
-        "grid gap-2 border-b border-border px-2 py-3",
-        check?.status === "contradicted" && "bg-error-bg",
-        check?.status === "cannot_verify" && "bg-unverifiable-bg",
+        "grid gap-2 border-b border-border px-3.5 py-3",
+        check?.status === "contradicted" && "rounded-md bg-error-bg",
+        check?.status === "cannot_verify" && "rounded-md bg-unverifiable-bg",
       )}
     >
-      <div className="grid gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,1fr)_12rem]">
+      <div className="grid gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,1fr)_12.5rem]">
         <div className="min-w-0">
           <p className="text-xs text-muted">{PART[place.section]}</p>
           <p className="text-sm break-words text-text">{text}</p>
@@ -179,7 +179,7 @@ function Sentence({ sentence, ...props }: SentenceProps & { sentence: Editable }
 function Removed({ text, ...props }: SentenceProps & { text: string }) {
   const { busy, problem, warnings, save } = useSaving(props);
   return (
-    <li className="grid gap-2 border-b border-border px-2 py-3">
+    <li className="grid gap-2 border-b border-border px-3.5 py-3">
       <p className="text-sm break-words text-muted">{text}</p>
       <div>
         <Button size="sm" variant="secondary" loading={busy} aria-label={`Put back: ${text}`} onClick={() => void save(text)}>
@@ -195,7 +195,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   const id = useId();
   return (
     <section aria-labelledby={id} className="grid gap-2">
-      <h3 id={id} className="text-sm font-medium text-text">
+      <h3 id={id} className="text-sm font-semibold text-text">
         {title}
       </h3>
       <ul className="border-t border-border">{children}</ul>
@@ -226,10 +226,10 @@ export function ReviewPanel({ client, id, data, onChanged, onDone }: Props) {
   const first = all.filter(isDoubtful);
   const others = all.filter((sentence) => !isDoubtful(sentence));
   return (
-    <section aria-labelledby="review-title" className="grid gap-6 rounded-lg border border-border bg-surface p-5 sm:p-8">
+    <section aria-labelledby="review-title" className="grid min-w-0 gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-[60ch]">
-          <h2 id="review-title" className="text-base font-medium text-text">
+          <h2 id="review-title" className="text-title font-semibold text-text">
             Review and edit
           </h2>
           <p className="mt-1 text-13 text-muted">
@@ -238,7 +238,7 @@ export function ReviewPanel({ client, id, data, onChanged, onDone }: Props) {
             {review.approved ? " A change removes the approval." : ""}
           </p>
         </div>
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="soft" size="xl" onClick={onDone}>
           Done
         </Button>
       </div>

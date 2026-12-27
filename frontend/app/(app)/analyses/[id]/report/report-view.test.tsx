@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { niftiGz } from "@/e2e/support/synthetic-images";
 import { olderReport, reportOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
 import { ApiError } from "@/lib/api/errors";
-import { DETAILS_UNREADABLE, NO_REPORT_DETAIL, type PatientDetails, type ScanReport } from "@/lib/api/scans";
+import { DETAILS_UNREADABLE, NO_REPORT_DETAIL, type FactsCard, type PatientDetails, type Scan, type ScanReport } from "@/lib/api/scans";
 import * as files from "@/lib/download";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
@@ -94,7 +95,21 @@ describe("a finished report", () => {
       expect(text.indexOf(notice!)).toBeLessThan(text.indexOf("Examination"));
     }
     expect(text).toContain(data.disclaimer);
-    expect(text).toContain(data.verified_note);
+    // What the marks mean is a card of its own beside the report (D234), with every word of the note.
+    const marks = screen.getByRole("region", { name: "What the marks mean" }).textContent!;
+    const at = data.verified_note.indexOf("A dash marks");
+    expect(at).toBeGreaterThan(0);
+    expect(marks).toContain(data.verified_note.slice(0, at).trim());
+    expect(marks).toContain(data.verified_note.slice(at));
+    expect(marks).toContain("Location contradictedThe outline shows something else.");
+    expect(marks).toContain("Cannot verifyThe outline cannot decide it.");
+  });
+
+  it("a note in other words is shown whole", async () => {
+    const note = "Green means that it matches.";
+    open({ [CALL]: () => reportOf({ verified_note: note }) });
+    await theReport();
+    expect(screen.getByRole("region", { name: "What the marks mean" }).textContent).toContain(note);
   });
 
   it("checks that disagree: the headline first, then what the outline resembles (D191)", async () => {
@@ -267,6 +282,97 @@ describe("before there is a report", () => {
     expect(await screen.findByText("The stored report could not be read.")).toBeDefined();
     const back = screen.getByRole("link", { name: "Back to the result" });
     expect(back.getAttribute("href")).toBe(`/analyses/${ID}`);
+  });
+});
+
+describe("the key image (D234)", () => {
+  const SCAN = `GET /scans/${ID}`;
+  const file = (bytes: Buffer) => new Uint8Array(bytes).buffer;
+  const DIMS = [3, 2, 4] as const;
+  const greys = file(niftiGz(Float32Array.from({ length: 24 }, (_, i) => i * 10), DIMS));
+  // One tumor voxel on the second slice, three on the third.
+  const outline = file(niftiGz(Uint8Array.from({ length: 24 }, (_, i) => (i === 7 || (i >= 12 && i < 15) ? 1 : 0)), DIMS));
+  const scan = (changes: Partial<Scan> = {}, facts: Partial<FactsCard> = {}) => ({
+    id: ID,
+    status: "done",
+    upload_format: "nifti_gz",
+    input_type: "3d_volume",
+    orientation_warning: null,
+    analyzer: { name: "made-up", mock: false },
+    facts: {
+      input_type: "3d_volume",
+      is_brain_mri: true,
+      tumor_present: true,
+      tumor_type: { label: "glioma", confidence: 0.93, uncertain: false },
+      hemisphere: "left",
+      regions: ["frontal lobe"],
+      volume_ml: 24.1,
+      mask_file: "masks/made-up.nii.gz",
+      ...facts,
+    },
+    ...changes,
+  });
+  const FILES = { [`${SCAN}/image`]: () => greys, [`${SCAN}/mask`]: () => outline };
+  const card = async () => within(await screen.findByRole("region", { name: "Key image" }));
+
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); // jsdom has no canvas
+  });
+
+  it("shows the slice with the largest outline and the measured values, and never asks for the trail", async () => {
+    const api = open({ [CALL]: () => reportOf(), [SCAN]: () => scan(), ...FILES });
+    const key = await card();
+    expect(await key.findByRole("img", { name: "Key image: Axial slice 3 of 4, with the tumor outline" })).toBeDefined();
+    expect(key.getByText("Axial slice 3 of 4. Cyan line: measured tumor.")).toBeDefined();
+    expect(key.queryByText(/blue area/i)).toBeNull();
+    for (const text of ["Left", "Frontal lobe", "24.1 ml", "R", "L"]) expect(key.getByText(text)).toBeDefined();
+    // A trail or a region map would be a second "report viewed" entry in the audit log.
+    expect(api.calls.filter(({ call }) => /trail|atlas/.test(call))).toEqual([]);
+    expect(api.sent(CALL)).toHaveLength(1);
+  });
+
+  it("marks no side when the file does not record its orientation", async () => {
+    const unknown = { hemisphere: "cannot_verify", regions: [] } as const;
+    open({ [CALL]: () => reportOf(), [SCAN]: () => scan({ orientation_warning: "Unknown." }, { ...unknown, regions: [] }), ...FILES });
+    const key = await card();
+    await key.findByRole("img");
+    expect(key.queryByText("R")).toBeNull();
+    expect(key.queryByText("L")).toBeNull();
+    expect(key.getAllByText("Cannot verify")).toHaveLength(2);
+  });
+
+  it("without a tumor: the middle slice, no outline, no values, and no mask is asked for", async () => {
+    const none = { tumor_present: false, hemisphere: null, regions: [], volume_ml: null, mask_file: null };
+    const api = open({ [CALL]: () => reportOf(), [SCAN]: () => scan({}, none), ...FILES });
+    const key = await card();
+    expect(await key.findByText("Axial slice 3 of 4. No tumor found, so there is no outline.")).toBeDefined();
+    expect(key.queryByRole("term")).toBeNull();
+    expect(api.sent(`${SCAN}/mask`)).toHaveLength(0);
+  });
+
+  it("when it fails, the report, its marks and every button stay, and it can be loaded again", async () => {
+    let broken = true;
+    const image = () => {
+      if (broken) throw new ApiError(500, "The stored file could not be read.");
+      return greys;
+    };
+    open({ [CALL]: () => reportOf(), [SCAN]: () => scan(), ...FILES, [`${SCAN}/image`]: image });
+    const key = await card();
+    expect(await key.findByText("The image could not be shown. The stored file could not be read.")).toBeDefined();
+    expect((await theReport()).textContent).toContain("Location verified");
+    for (const name of ["Approve report", "Download PDF", "Edit patient details", "Review and edit"]) {
+      expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(false);
+    }
+    broken = false;
+    fireEvent.click(key.getByRole("button", { name: "Try again" }));
+    expect(await key.findByRole("img")).toBeDefined();
+  });
+
+  it("a missing outline is said, not hidden", async () => {
+    open({ [CALL]: () => reportOf(), [SCAN]: () => scan(), ...FILES, [`${SCAN}/mask`]: refuse(500, "Damaged.") });
+    const key = await card();
+    expect(await key.findByText("The tumor outline is missing from this image. Damaged.")).toBeDefined();
+    expect(key.getByRole("img", { name: "Key image: Axial slice 3 of 4" })).toBeDefined();
   });
 });
 

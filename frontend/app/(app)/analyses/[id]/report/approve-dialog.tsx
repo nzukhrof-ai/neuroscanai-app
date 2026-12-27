@@ -42,11 +42,11 @@ function MissingPatient({ onClose, onEditPatient }: Pick<Props, "onClose" | "onE
       </Alert>
       <DialogFooter className="mt-1">
         <DialogClose asChild>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="soft" size="xl" onClick={onClose}>
             Cancel
           </Button>
         </DialogClose>
-        <Button onClick={onEditPatient}>Edit patient details</Button>
+        <Button size="xl" onClick={onEditPatient}>Edit patient details</Button>
       </DialogFooter>
     </div>
   );
@@ -108,11 +108,11 @@ function ApproveForm({ client, id, review, contradicted, onClose, onApproved, on
       />
       <DialogFooter className="mt-1">
         <DialogClose asChild>
-          <Button variant="secondary" disabled={saving} onClick={onClose}>
+          <Button variant="soft" size="xl" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" loading={saving}>
+        <Button type="submit" size="xl" loading={saving}>
           Approve
         </Button>
       </DialogFooter>
