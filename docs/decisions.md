@@ -2885,3 +2885,5 @@ feature, text, API or security change. The dashboard's new content is a later pa
 - The viewer is dark on a light page too. It keeps a blue accent there, and takes its corners from the page's mode.
 - The browser moves what gets the focus out from under the sticky bars (`scroll-padding`). The links in the bars are excepted, or focusing one would scroll the page.
 - Closing the menu panel gives the focus back to its button; the old drawer lost it.
+- The dates in History are links in the normal text colour with a thin grey underline, stronger on hover and focus (Sana, 2026-12-27). Orange dates beside amber and red results
+  looked like warnings. The underline is always there, because a failed or rejected scan has no other link in its row. The same in light.

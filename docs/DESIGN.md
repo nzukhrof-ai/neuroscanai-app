@@ -29,6 +29,7 @@ Colour
 - One primary (filled) button on each page: the next thing to do. All others are outlined. A dialog may have its own.
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
+- The dates in History are links in the text colour with a quiet underline, not in the accent (D230).
 - Tumor type in tables is a small tag: glioma red, meningioma blue, pituitary grey, no tumor green. "Checks disagree" and "Type not determined" are
   amber, never the colour of a tumor type. Status in tables is coloured text. The word always says it too.
 - Tumor outline, in the slices and in the 3D view: tumor core cyan (#22D3EE), edema yellow (#FACC15). Used for nothing else.
