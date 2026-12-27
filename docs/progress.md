@@ -1310,7 +1310,16 @@ In simple words: new colours and shapes on every page, and a menu at the top ins
 - Theme: blue accent in light, orange in dark; corners by mode; the viewer stays dark with a blue accent on a light page.
 - Top menu, centred, one line for every role from 1024px; below that a button opens it. Email and role on the account button.
 - New tests: menu on one line for each role, keyboard use, nothing covered by the sticky bars, every table at 1264px in both modes, contrast of the menu and the viewer.
-- Not yet: the dashboard's new content (part 2). The pictures in `docs/screenshots` still show the old look.
+- The pictures in `docs/screenshots` still show the old look.
+
+## New dashboard, part 2 (2026-12-27, branch `ui/dashboard`)
+
+In simple words: the dashboard shows the latest 3D scan, who the patient is, and how many reports wait for the user. Decision D231.
+1. [x] **Full name** of the account, optional: migration 0016, `PUT /auth/me/name`, Settings, Profile.
+2. [x] **`GET /scans/dashboard`**: newest five, latest finished 3D scan, patient name and ID for the owner only, one audit entry per page. Two more counts in the summary.
+3. [x] **The page**: turning brain, real slices on request, two-line table, the user's card, account boxes. Both modes, phone width, keyboard, reduced motion.
+
+Before using it: `uv run alembic upgrade head` (0016), then restart the API and the frontend. `npm run dev:fake` shows it without a backend.
 
 ## Requirements for later milestones
 

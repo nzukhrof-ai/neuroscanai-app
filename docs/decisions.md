@@ -2700,7 +2700,7 @@ D183 are shown, and the texts of D171, D177 and D192).
 - Damaged details do not block the report: those fields say "Could not be read". Saving them again repairs it.
 - The master key rotation script (D53, later) must also wrap the keys of this table again.
 
-**D208. History shows the patient ID, the Dashboard nothing** (owner's decision, 2026-12-25).
+**D208. History shows the patient ID, the Dashboard nothing** (owner's decision, 2026-12-25; replaced for the Dashboard by D231).
 - No name in any list. The Dashboard is the page most often open on a shared screen.
 - One "viewed" audit entry per loaded page of History that shows at least one ID, with the number of scans, not one entry per scan.
 
@@ -2887,3 +2887,21 @@ feature, text, API or security change. The dashboard's new content is a later pa
 - Closing the menu panel gives the focus back to its button; the old drawer lost it.
 - The dates in History are links in the normal text colour with a thin grey underline, stronger on hover and focus (Sana, 2026-12-27). Orange dates beside amber and red results
   looked like warnings. The underline is always there, because a failed or rejected scan has no other link in its row. The same in light.
+
+**D231. New dashboard, with patient name and ID** (Sana's design; design and "patient name and ID on the dashboard" approved by Zukhrof, the owner, on 2026-12-27; replaces D208
+for the dashboard only, and the dashboard's look of D228). History still shows the ID only, never the name.
+- Name and ID go only to the user who uploaded the scan. Admins and other users never get them. Without a value the page says "Not provided"; damaged details say "Could not be read", and
+  the other rows stay as they are.
+- All of it comes from one request, `GET /scans/dashboard`, so one loaded page writes one "viewed" audit entry with the number of scans. No entry when no name or ID is shown. Never a value.
+- What this costs: the dashboard is the page most often open on a shared screen. D208 kept names off it for that reason; the owner accepted this. Locking the screen matters more now.
+- "Latest 3D scan" is the newest finished one. The turning brain is a drawing, the same for everyone, and always says "Illustration, not this patient's scan". It is one picture with 72 views
+  made from `brain.glb` (credits beside it), so the page needs no 3D library. It can be paused, and stands still for people who asked for reduced motion.
+- The bar beside it is the model's confidence, never an "attention" map. Without a confidence value there is a short text instead of a bar.
+- The patient's real slices load only after a click on Axial or Sagittal: the files are large, and each view is audited. Until then the buttons have icons, not a sample slice, which could be
+  taken for this patient's.
+- An account has an optional full name (Settings, Profile; migration 0016). It is shown in the top bar and on the dashboard, is in the data export and is deleted with the account. The audit log
+  records that it changed, not the name. It is what the user typed, not a checked identity; approving a report still asks for a name of its own (D213). The greeting stays without a name.
+- "To review" and "Approved" count finished reports without and with a valid approval. Only clinicians see them, because only they can approve (D212).
+- The design says "Radiologist"; the page shows the account's real role instead, because nothing in the app knows the profession.
+- The pituitary tag is purple in light, also in History. In dark it stays grey.
+- No AI step, prompt, facts card or worker gets the patient's or the user's name; `tests/test_patient_privacy.py` passes unchanged.
