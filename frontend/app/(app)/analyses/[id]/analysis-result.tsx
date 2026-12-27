@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImageViewer } from "@/components/viewer/image-viewer";
 import { ModelViewer, type ModelLegend } from "@/components/viewer/model-viewer";
 import { SliceViewer } from "@/components/viewer/slice-viewer";
-import { ViewerFrame, ViewerMessage } from "@/components/viewer/viewer-frame";
+import { useBesideTabs, ViewerFrame, ViewerMessage } from "@/components/viewer/viewer-frame";
 import type { ApiClient } from "@/lib/api/client";
 import { ApiError, problemText } from "@/lib/api/errors";
 import { scansApi, type Scan } from "@/lib/api/scans";
@@ -299,6 +299,7 @@ function hasT2(scan: Scan): boolean {
 
 function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   const [state, retry] = useScanImage(client, scan);
+  const besideTabs = useBesideTabs();
   const scans = useMemo(() => scansApi(client), [client]);
   const { id } = scan;
   const loadT2 = useCallback(
@@ -334,7 +335,8 @@ function Viewer({ client, scan }: { client: ApiClient; scan: Scan }) {
   return (
     <>
       {state.maskProblem ? (
-        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+        // Under the tabs, which stand at the top left of the frame on a wide screen.
+        <Alert tone="error" className={cn("flex flex-wrap items-center justify-between gap-3", besideTabs && "xl:mt-16")}>
           <div>
             <AlertTitle>The tumor outline is missing from this image</AlertTitle>
             <AlertDescription className="text-text">{state.maskProblem}</AlertDescription>

@@ -60,6 +60,15 @@ test("a phone: one below the other, the report before the key image, nothing run
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
+test("the warning about a missing outline is not covered by the tabs", async ({ page, api, consoleErrors }) => {
+  api.scanMask = null;
+  await page.goto(RESULT);
+  const warning = page.getByRole("alert").filter({ hasText: "The tumor outline is missing from this image" });
+  await expect(warning).toBeVisible();
+  expect((await box(warning)).y).toBeGreaterThanOrEqual(await bottom(page.getByRole("tablist", { name: "Views" })));
+  consoleErrors.length = 0; // the browser logs the 404 of the outline
+});
+
 test("the confidence is blue, and in the uncertain colour when uncertain, never the accent", async ({ page, api }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   const bars = page.getByRole("meter", { name: "Model confidence" }).locator("> div");

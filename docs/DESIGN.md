@@ -21,6 +21,7 @@ Typography
 - Sizes: 12, 13, 14 (body), 16, 20, 24. Weights 400 and 500, 600 only for page titles.
   On the dashboard also 17 (card titles), 22 (result, name), 38 (counts) and 46 (greeting, 36 on a phone), with weight 600 (D231).
   New analysis and the pages after it, up to the result: page title 34 (24 on a phone), card titles 17, main buttons 44px high (D233).
+  The result, the report and the Report trail have the same; the tumor type on the result page is 28 (D234).
 - Sentence case for all labels and buttons ("Analyse scan", not "Analyse Scan").
 
 Colour
@@ -29,7 +30,7 @@ Colour
 - Top menu: the bar has the page's colour, only the menu group has its own. Light: white with a border, the active item #2456BE with white text. Dark: #17181B, the active item #F3F4F5 with #111214 text.
 - One accent colour for each mode: blue (#2456BE) in light, orange (#F26B3A, links #FF9A70) in dark. Only for the main action, links, focus and selected controls.
   Also for the current step, the spinner and the upload's progress bar of a new analysis (D233); a finished step is green with a tick. Never for a status or a result:
-  the confidence bar and the running step on the Report trail page are blue (info) in both modes. The text on orange is dark (#190B05): white has too little contrast.
+  the confidence bar is blue in both modes, also for "No tumor found"; an uncertain one has the uncertain colour (D234). The live steps and the number of step 5 on the Report trail have the accent. The text on orange is dark (#190B05): white has too little contrast.
 - One primary (filled) button on each page: the next thing to do. All others are outlined. A dialog may have its own.
 - Status colours only for meaning, always with a text label (never colour alone):
   verified = green, uncertain = amber, contradicted / error = red, cannot verify = grey. No location claim = a plain dash, no colour.
@@ -37,7 +38,8 @@ Colour
 - Tumor type in tables is a small tag: glioma red, meningioma blue, pituitary purple (grey in dark), no tumor green. "Checks disagree" and "Type not determined" are
   amber, never the colour of a tumor type. Status in tables is coloured text. The word always says it too.
 - Tumor outline, in the slices and in the 3D view: tumor core cyan (#22D3EE), edema yellow (#FACC15). Used for nothing else.
-- Dark mode supported. The image viewer is always dark (#0B0D10) like real radiology software. On a light page its controls keep a blue accent and the light mode's corners.
+- Dark mode supported. The picture in the viewer is always on black (#0B0D10) like real radiology software. The frame round it is dark blue (#13234A) on a light page, with a blue accent
+  and the light mode's corners, and #17181B in dark (D234). A group of choices (tabs, planes, sequences) is one rounded track with the chosen one filled.
 
 Shape and depth
 - Borders: 1px (#D3DDF0 light, #2A2D32 dark). Corners follow the mode (tokens `--shape-*`): light 12px cards and menu, 8px buttons and fields, 6px tags;
@@ -73,9 +75,10 @@ Key screens
   The brain is decoration: the page is complete without its picture. The patient's name is not shown here.
 - Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A refused 2D image stays visible beside it.
 - Sign in / register: simple centred form on a plain background, product name as text logo. Google button styled like Google's official guidelines.
-- Results: viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
-  facts panel on the right (type, confidence bar with number, then "Measured from the outline": hemisphere, regions, volume), and a "Next step" card.
-  Beside the title: "Open report" (primary) and "Report trail" (clinicians only). "New analysis" and "Delete scan" are at the bottom.
+- Results (D234): viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
+  facts panel on the right (type, confidence as a row of small bars with its number, then "Measured from the outline": hemisphere, regions, volume), the notices, and a
+  "Next step" card with "Open report" or "Write report" (primary). Both sides end level; the picture takes the extra height. On a phone they stand one below the other.
+  Beside the title: "Report trail" (clinicians only), "New analysis" and "Delete scan".
 - 3D view (D217): a second tab beside the slices, only for 3D results with a tumor. The core is solid, the edema see-through, the head or brain outline faint
   grey and off at first. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
 - Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
@@ -86,10 +89,12 @@ Key screens
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
+  Beside it (D234): "Key image", the slice where the outline is largest with its lines and the measured values, never a coloured region; and "What the marks mean", with the
+  API's own sentences. The key image loads after the report, and nothing waits for it. On a phone the report comes first.
 - Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF. Without the patient's name and ID,
   "Approve report" says what is missing and offers "Edit patient details" (D224).
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
-  draft, safety filter, location and size check, final report. Steps are named by what they do. No model or tool name ever appears on a clinical page.
+  draft, safety filter, location and size check, final report. Six cards with a number (D234); the slice of an opened sentence stands beside what was compared. Steps are named by what they do. No model or tool name ever appears on a clinical page.
 - Report trail page (D218): the same trail as its own page in the menu, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
   a word for its state (Waiting, Running, Done, Skipped, Stopped). A step that was not needed says why.
 - Research page (D219, D228): the last item of the menu, for researchers and admins only. The only page that names the models.
