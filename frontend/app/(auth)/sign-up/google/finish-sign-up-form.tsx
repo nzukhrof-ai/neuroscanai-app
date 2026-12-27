@@ -92,7 +92,7 @@ export function GoogleFinishSignUpForm() {
         ) : null}
         <RoleField value={role} onChange={setRole} />
         <ConsentField checked={consent} onChange={setConsent} error={consentError} />
-        <Button type="submit" size="lg" className="w-full" loading={busy} disabled={taken}>
+        <Button type="submit" size="xl" className="w-full" loading={busy} disabled={taken}>
           Create account
         </Button>
       </form>

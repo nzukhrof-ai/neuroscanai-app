@@ -95,7 +95,7 @@ export function GoogleLinkForm() {
           onChange={(event) => setPassword(event.target.value)}
           error={missing}
         />
-        <Button type="submit" size="lg" className="w-full" loading={busy}>
+        <Button type="submit" size="xl" className="w-full" loading={busy}>
           Link and sign in
         </Button>
         {slow ? (

@@ -11,6 +11,11 @@ import brain from "./brain-turn.webp";
 // An illustration, the same for every patient (credits: brain_credits.txt). One picture holds all 72
 // views, 5 degrees apart, in 9 columns and 8 rows; turning it moves the picture behind a window.
 
+/** The one file with all views, for a page that loads it itself before it shows the brain. */
+export const TURNING_PICTURE = brain.src;
+/** The ring round the brain, also for a still picture in its place. */
+export const BRAIN_RING = "stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full";
+
 const COLUMNS = 9;
 const ROWS = 8;
 export const FRAMES = COLUMNS * ROWS;
@@ -46,7 +51,16 @@ const isReduced = () => window.matchMedia?.(REDUCED).matches ?? false;
  * Turns by itself until it is paused, dragged with the pointer or moved with the arrow keys. For people
  * who asked for reduced motion it stands still until they press the button themselves.
  */
-export function TurningBrain({ controls, className }: { controls: HTMLElement | null; className?: string }) {
+export function TurningBrain({
+  controls,
+  className,
+  caption = "Illustration, not this patient's scan",
+}: {
+  controls: HTMLElement | null;
+  className?: string;
+  /** null where there is no patient (the pages before sign-in). */
+  caption?: string | null;
+}) {
   const reduced = useSyncExternalStore(watchReduced, isReduced, () => true);
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [frame, setFrame] = useState(0);
@@ -99,7 +113,7 @@ export function TurningBrain({ controls, className }: { controls: HTMLElement | 
   return (
     <>
       {controls ? createPortal(button, controls) : null}
-      <div className={cn("stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full", className)}>
+      <div className={cn(BRAIN_RING, className)}>
         <svg
           aria-hidden="true"
           viewBox="0 0 400 400"
@@ -132,7 +146,7 @@ export function TurningBrain({ controls, className }: { controls: HTMLElement | 
           style={frameStyle(frame)}
         />
       </div>
-      <p className="text-center text-13 text-stage-muted">Illustration, not this patient&apos;s scan</p>
+      {caption ? <p className="text-center text-13 text-stage-muted">{caption}</p> : null}
     </>
   );
 }

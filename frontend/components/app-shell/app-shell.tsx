@@ -7,6 +7,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { DISCLAIMER } from "@/lib/disclaimer";
 import type { Theme } from "@/lib/theme";
 import { ThemeChoiceProvider } from "@/lib/theme-choice";
 
@@ -15,8 +16,7 @@ import { MainNav } from "./main-nav";
 import { HeaderSlotsContext } from "./page-header";
 import { UserMenu } from "./user-menu";
 
-export const DISCLAIMER =
-  "Decision support only. Not a diagnosis. Review by a qualified specialist is required.";
+export { DISCLAIMER };
 
 /** Tailwind's "lg": from here on the menu stands in the bar, on one line for every role. */
 const WIDE = 1024;

@@ -80,7 +80,7 @@ export function CheckEmail() {
           onChange={(event) => setEmail(event.target.value)}
           error={missing}
         />
-        <Button type="submit" variant="secondary" className="w-full" loading={busy}>
+        <Button type="submit" variant="soft" size="xl" className="w-full" loading={busy}>
           Send a new link
         </Button>
       </form>

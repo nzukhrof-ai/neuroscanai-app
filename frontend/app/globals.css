@@ -459,6 +459,9 @@
   /* The type on the result page (D234) */
   --text-result: 28px;
   --text-result--line-height: 36px;
+  /* Beside the pages before sign-in (D235) */
+  --text-slogan: 26px;
+  --text-slogan--line-height: 33px;
   --text-count: 38px;
   --text-count--line-height: 46px;
   --text-greeting: 46px;

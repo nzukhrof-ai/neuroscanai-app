@@ -5,3 +5,4 @@ Cerebellum and brainstem: made from the ICBM 152 Nonlinear 2009 template, McConn
   Copyright (C) 1993-2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.
 Changes: smoothed, coloured by position (front blue to back orange), fine grooves added to the cerebellum by drawing.
 The colours have no medical meaning.
+brain-still.webp - the first of those pictures alone, for the pages before sign-in

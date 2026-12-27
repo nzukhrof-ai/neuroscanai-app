@@ -129,7 +129,7 @@ export default function PrivacyPage() {
 
       <Section title="Your choices">
         <p>
-          In Settings, under Your data, you can download a copy of your data, with your own sign-ins
+          In Settings, you can download a copy of your data, with your own sign-ins
           and password and two-factor changes from the security log, and delete your account with
           everything in it, permanently. In History you can delete a single scan with everything made
           from it. Your data is kept until you delete it; the security log is kept as described above.

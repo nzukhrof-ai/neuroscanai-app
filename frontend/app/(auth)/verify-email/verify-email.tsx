@@ -56,7 +56,7 @@ export function VerifyEmail() {
   if (state.kind === "done") {
     return (
       <AuthCard title="Email confirmed" description="Your email address is confirmed. You can sign in now.">
-        <Button asChild size="lg" className="w-full">
+        <Button asChild size="xl" className="w-full">
           <Link href="/sign-in">Sign in</Link>
         </Button>
       </AuthCard>
@@ -76,7 +76,7 @@ export function VerifyEmail() {
         <Alert tone="error">
           <AlertDescription className="text-text">{state.message}</AlertDescription>
         </Alert>
-        <Button asChild variant="secondary" className="w-full">
+        <Button asChild variant="soft" size="xl" className="w-full">
           <Link href="/check-email">Get a new link</Link>
         </Button>
       </div>

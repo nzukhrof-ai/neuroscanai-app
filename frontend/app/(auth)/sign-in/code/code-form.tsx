@@ -83,7 +83,7 @@ export function CodeForm() {
           disabled={ended}
           className="tracking-wider"
         />
-        <Button type="submit" size="lg" className="w-full" loading={busy} disabled={ended}>
+        <Button type="submit" size="xl" className="w-full" loading={busy} disabled={ended}>
           Verify
         </Button>
       </form>
