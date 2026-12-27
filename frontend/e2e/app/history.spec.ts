@@ -63,14 +63,16 @@ test("phone width: the table scrolls inside its box, the page does not", async (
   expect(await page.evaluate(tooWide)).toBe(0);
 });
 
-test("the patient ID is in the history and not on the dashboard (D208)", async ({ page, api }) => {
+test("name and ID are on the owner's dashboard, the history has the ID only (D208, D231)", async ({ page, api }) => {
   await page.goto("/history");
   await expect(page.getByRole("columnheader", { name: "Patient ID" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "TEST-0030" })).toBeVisible();
+  await expect(page.getByText("Test Patient")).toHaveCount(0);
   expect(api.queries[api.calls.indexOf("GET /scans")]).toContain("patient_ids=true");
   const before = api.calls.length;
   await page.goto("/");
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText("Patient ID")).toHaveCount(0);
-  expect(api.queries.slice(before).join()).not.toContain("patient_ids");
+  await expect(page.getByRole("rowheader", { name: "Test Patient 0030 TEST-0030" })).toBeVisible();
+  // One request for all of it, because each is an audit entry.
+  expect(api.calls.slice(before).filter((call) => call === "GET /scans/dashboard")).toHaveLength(1);
+  expect(api.calls.slice(before)).not.toContain("GET /scans");
 });

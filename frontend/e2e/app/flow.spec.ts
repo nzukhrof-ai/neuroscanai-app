@@ -48,7 +48,7 @@ test("one primary button on each page", async ({ page, api }) => {
 });
 
 test("the dashboard's table stays inside its card, and needs no scrolling on a desktop", async ({ page }) => {
-  for (const width of [390, 768, 1024, 1264, 1280, 1440, 1920]) {
+  for (const width of [390, 768, 1024, 1200, 1264, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     const table = page.getByRole("table", { name: "Recent analyses" });
@@ -62,7 +62,7 @@ test("the dashboard's table stays inside its card, and needs no scrolling on a d
     expect(box.clips, String(width)).toBe(true);
     const [header, first] = await Promise.all([0, 1].map((row) => table.getByRole("row").nth(row).locator("th, td").first().boundingBox()));
     expect(header!.y + header!.height, `header above the rows at ${width}`).toBeLessThanOrEqual(first!.y + 1);
-    if (width >= 1264) expect(box.scrolls, String(width)).toBe(false);
+    if (width >= 1200) expect(box.scrolls, String(width)).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });

@@ -1,0 +1,7 @@
+brain-turn.webp - 72 pictures of brain.glb, turned by 5 degrees each (9 columns, 8 rows, 480 px)
+brain.glb - 3D brain illustration for NeuroScanAI (not a patient's scan)
+Hemispheres: fsaverage5 average brain surface, FreeSurfer (surfer.nmr.mgh.harvard.edu), via nilearn. FreeSurfer licence.
+Cerebellum and brainstem: made from the ICBM 152 Nonlinear 2009 template, McConnell Brain Imaging Centre, McGill University, via nilearn.
+  Copyright (C) 1993-2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.
+Changes: smoothed, coloured by position (front blue to back orange), fine grooves added to the cerebellum by drawing.
+The colours have no medical meaning.
