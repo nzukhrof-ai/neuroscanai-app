@@ -315,15 +315,16 @@ export class FakeApp {
 
   async install(context: BrowserContext): Promise<void> {
     const { owner } = this;
-    const account = (n: number, email: string, role: FakeUser["role"]) =>
+    const account = (n: number, email: string, role: FakeUser["role"], full_name: string | null = null) =>
       this.accounts.set(email, {
         id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         email,
+        full_name,
         role,
         two_factor_enabled: role === "admin", // required for admins (SECURITY.md section 2)
         has_password: true,
       });
-    account(1, CLINICIAN, "clinician");
+    account(1, CLINICIAN, "clinician", "Dr. Example");
     account(2, RESEARCHER, "researcher");
     account(3, ADMIN, "admin");
     owner.signIn(this.accounts.get(CLINICIAN));

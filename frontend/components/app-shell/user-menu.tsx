@@ -19,6 +19,7 @@ import {
 import { ApiError } from "@/lib/api/errors";
 import { roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
+import { cn } from "@/lib/utils";
 import { applyTheme, parseTheme, type Theme } from "@/lib/theme";
 
 const THEME_LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -39,6 +40,7 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
   const [problem, setProblem] = useState<string | null>(null);
 
   if (!user) return null;
+  const shownName = user.full_name ?? user.email;
 
   const chooseTheme = (value: string) => {
     const next = parseTheme(value === "system" ? undefined : value);
@@ -70,10 +72,10 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-border">
               <CircleUser className="text-muted" aria-hidden="true" />
             </span>
-            {/* A phone has no room for the address; the open menu shows it whole. */}
+            {/* A phone has no room for it; the open menu always shows the address. */}
             <span className="hidden min-w-0 text-left sm:block">
-              <span className="block truncate text-13 leading-4 font-medium" title={user.email}>
-                {user.email}
+              <span className="block truncate text-13 leading-4 font-medium" title={shownName}>
+                {shownName}
               </span>
               <span className="block text-xs text-muted">{roleLabel(user.role)}</span>
             </span>
@@ -82,7 +84,10 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
           <div className="px-2 py-1.5">
-            <p className="truncate text-13 font-medium">{user.email}</p>
+            {user.full_name ? <p className="truncate text-13 font-medium">{user.full_name}</p> : null}
+            <p className={cn("truncate text-13", user.full_name ? "text-muted" : "font-medium")} title={user.email}>
+              {user.email}
+            </p>
             <p className="text-xs text-muted">{roleLabel(user.role)}</p>
           </div>
           <DropdownMenuSeparator />

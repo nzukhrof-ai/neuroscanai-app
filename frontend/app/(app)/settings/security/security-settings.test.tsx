@@ -26,6 +26,7 @@ function base(overrides: Partial<User> = {}): User {
   return {
     id: "u1",
     email: "clinician@example.com",
+    full_name: null,
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,

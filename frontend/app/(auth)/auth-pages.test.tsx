@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => 
 const USER: User = {
   id: "u1",
   email: "clinician@example.com",
+  full_name: null,
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,

@@ -21,6 +21,7 @@ vi.mock("next/navigation", () => ({
 const CLINICIAN: User = {
   id: "u1",
   email: "clinician@example.com",
+  full_name: null,
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
@@ -147,6 +148,16 @@ describe("app frame", () => {
     const button = screen.getByRole("button", { name: "Account menu" });
     expect(within(button).getByText("clinician@example.com")).toBeDefined();
     expect(within(button).getByText("Clinician")).toBeDefined();
+  });
+
+  it("shows the full name instead when there is one; the open menu always has the email (D231)", async () => {
+    await renderShell({ ...CLINICIAN, full_name: "Dr. Example" });
+    const button = screen.getByRole("button", { name: "Account menu" });
+    expect(within(button).getByText("Dr. Example")).toBeDefined();
+    expect(within(button).queryByText("clinician@example.com")).toBeNull();
+    const menu = await openAccountMenu();
+    expect(within(menu).getByText("Dr. Example")).toBeDefined();
+    expect(within(menu).getByText("clinician@example.com")).toBeDefined();
   });
 
   it("has a skip link to the page content", async () => {

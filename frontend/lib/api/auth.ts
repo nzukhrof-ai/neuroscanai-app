@@ -10,6 +10,8 @@ export type SelfServiceRole = Exclude<Role, "admin">;
 export interface User {
   id: string;
   email: string;
+  /** Optional, set in Settings (D231); without it the email address is shown. */
+  full_name: string | null;
   role: Role;
   two_factor_enabled: boolean;
   has_password: boolean;
@@ -130,6 +132,10 @@ export function authApi(client: ApiClient = apiClient()) {
           ...onlySession,
         })
       ).data,
+
+    /** An empty text removes the name. */
+    saveFullName: async (full_name: string) =>
+      (await call<User>("PUT", "/auth/me/name", { body: { full_name } })).data,
 
     /** The account with everything in it. There is no undo. */
     deleteAccount: async (proof: OwnerProof) => {

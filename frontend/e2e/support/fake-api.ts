@@ -195,6 +195,7 @@ export function madeUpLog(accounts: AdminUser[]): AuditEntry[] {
 export interface FakeUser {
   id: string;
   email: string;
+  full_name: string | null;
   role: "clinician" | "researcher" | "admin";
   two_factor_enabled: boolean;
   has_password: boolean;
@@ -212,6 +213,7 @@ export class FakeApi {
   user: FakeUser = {
     id: "00000000-0000-4000-8000-000000000001",
     email: "clinician@example.com",
+    full_name: null,
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
@@ -649,6 +651,16 @@ export class FakeApi {
 
       case "GET /auth/me":
         return this.session() ?? json(200, this.user);
+
+      case "PUT /auth/me/name": {
+        const refused = this.session();
+        if (refused) return refused;
+        const body = this.body(request, ["full_name"]);
+        if ("status" in body) return body as Reply;
+        const full_name = String(body.full_name ?? "").replace(/\s+/g, " ").trim() || null;
+        this.user = { ...this.user, full_name };
+        return json(200, this.user);
+      }
 
       case "POST /auth/me/export":
         return this.session() ?? this.owner(this.body(request, ["password", "code"])) ?? { status: 200, file: this.dataZip };
