@@ -30,10 +30,10 @@ describe("navigation", () => {
     expect(activeItem("/unknown")).toBeUndefined();
   });
 
-  it("shows only the page's own name for sidebar pages", () => {
+  it("shows only the page's own name for the pages of the menu", () => {
     expect(breadcrumbFor("/")).toEqual([{ label: "Dashboard" }]);
     expect(breadcrumbFor("/report-trail")).toEqual([{ label: "Report trail" }]);
-    // The Research page is a sidebar item since D228.
+    // The Research page is a menu item since D228.
     expect(breadcrumbFor("/research")).toEqual([{ label: "Research" }]);
     expect(breadcrumbFor("/analyses/new")).toEqual([{ label: "New analysis" }]);
     expect(breadcrumbFor("/analyses/00000000-0000-4000-8000-0000000000aa")).toEqual([

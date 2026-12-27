@@ -14,6 +14,6 @@ export type TagTone = keyof typeof TONES;
 /** A short word in a coloured box, in tables. The colour repeats what the word says. */
 export function Tag({ tone, children }: { tone: TagTone; children: ReactNode }) {
   return (
-    <span className={cn("inline-block rounded-sm border px-1.5 py-px text-xs font-medium", TONES[tone])}>{children}</span>
+    <span className={cn("inline-block rounded-tag border px-2 py-px text-xs font-medium", TONES[tone])}>{children}</span>
   );
 }

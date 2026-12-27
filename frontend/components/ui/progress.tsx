@@ -10,7 +10,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
       aria-valuenow={percent}
       className="h-1.5 overflow-hidden rounded-sm bg-border"
     >
-      <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
+      <div className="h-full bg-info" style={{ width: `${percent}%` }} />
     </div>
   );
 }

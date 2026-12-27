@@ -86,6 +86,8 @@ test("window and level, zoom, moving and the outline all work, by mouse and keyb
   const scrolled = await page.evaluate(() => window.scrollY);
   await page.mouse.wheel(0, -500);
   await expect(zoom).not.toHaveText("1\u00d7");
+  // A second step: the image moves only as far as it sticks out, and the viewer is wide (D230).
+  await page.mouse.wheel(0, -500);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
   const image = page.getByTestId("image-layer");

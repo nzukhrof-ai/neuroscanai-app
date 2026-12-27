@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 
 // The Research page (D219, D220) with made-up figures.
 
-test("a researcher opens it from the bottom of the sidebar", async ({ page, api }) => {
+test("a researcher opens it from the end of the menu", async ({ page, api }) => {
   api.signIn({ role: "researcher" });
   api.evaluations = madeUpEvaluations();
   await page.goto("/");

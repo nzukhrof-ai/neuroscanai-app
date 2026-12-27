@@ -4,8 +4,8 @@ import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * The places in the top bar that a page fills. `undefined`: the page is not inside the frame;
- * `null`: the frame is there, its top bar is not in the page yet.
+ * The places under the top bar that a page fills. `undefined`: the page is not inside the frame;
+ * `null`: the frame is there, its places are not in the page yet.
  */
 export interface HeaderSlots {
   title: HTMLElement | null;
@@ -14,8 +14,8 @@ export interface HeaderSlots {
 export const HeaderSlotsContext = createContext<HeaderSlots | undefined>(undefined);
 
 /**
- * The page's title and its main action. Written inside the page, shown in the white top bar
- * (DESIGN.md). Without the frame around it, both stand where they were written.
+ * The page's title and its main action. Written inside the page, shown in the row under the
+ * top bar (DESIGN.md). Without the frame around it, both stand where they were written.
  */
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   const slots = useContext(HeaderSlotsContext);

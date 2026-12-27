@@ -210,7 +210,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
           {MODES.map((option) => (
             <div
               key={option.value}
-              className="relative flex gap-2.5 rounded-lg border border-border bg-surface p-4 has-data-[state=checked]:border-accent has-data-[state=checked]:bg-info-bg"
+              className="relative flex gap-2.5 rounded-lg border border-border bg-surface p-4 has-data-[state=checked]:border-accent has-data-[state=checked]:bg-surface-muted"
             >
               <RadioGroupItem value={option.value} id={`mode-${option.value}`} className="relative z-10 mt-0.5" />
               <div>

@@ -81,7 +81,7 @@ export function ScansTable({
   label: string;
   onDelete?: (scan: ScanListItem) => void;
 }) {
-  const head = cn(HEAD, onDelete && "sticky top-0 z-10 xl:top-14");
+  const head = cn(HEAD, onDelete && "sticky top-0 z-10 xl:top-(--bar-height)");
   return (
     // "relative" keeps the hidden screen-reader texts inside the box, or they would widen the page.
     // A box that scrolls sideways holds the sticky header back, so on wide screens it does not.

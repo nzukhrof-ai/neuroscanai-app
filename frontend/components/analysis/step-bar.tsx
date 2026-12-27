@@ -24,7 +24,7 @@ export function StepBar({ current }: { current: AnalysisStep }) {
               className={cn(
                 "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
                 index === now
-                  ? "border-accent bg-accent text-on-accent"
+                  ? "border-info bg-info text-surface"
                   : done
                     ? "border-info-border bg-info-bg text-info"
                     : "border-border-strong bg-surface text-muted",

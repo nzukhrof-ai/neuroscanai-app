@@ -37,7 +37,7 @@ export function LiveSteps({ steps, announce = true }: { steps: TrailStep[]; anno
                 strokeWidth={1.75}
                 className={cn(
                   "size-4 shrink-0",
-                  state === "running" ? "text-accent motion-safe:animate-spin" : "text-muted",
+                  state === "running" ? "text-info motion-safe:animate-spin" : "text-muted",
                   state === "done" && "text-verified",
                   state === "stopped" && "text-error",
                 )}

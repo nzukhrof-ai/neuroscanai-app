@@ -4,7 +4,7 @@
 
 import type { SelfServiceRole, User } from "@/lib/api/auth";
 
-/** The Admin item in the sidebar and the Admin page. */
+/** The Admin item in the menu and the Admin page. */
 export function canOpenAdmin(user: Pick<User, "role"> | null): boolean {
   return user?.role === "admin";
 }

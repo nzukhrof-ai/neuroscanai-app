@@ -87,7 +87,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("app frame", () => {
-  it("shows the sidebar items without Admin for a clinician, the page and the disclaimer", async () => {
+  it("shows the menu items without Admin for a clinician, the page and the disclaimer", async () => {
     await renderShell(CLINICIAN);
     const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
@@ -102,14 +102,14 @@ describe("app frame", () => {
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
   });
 
-  it("marks the current page in the sidebar; only a nested page has a breadcrumb", async () => {
+  it("marks the current page in the menu; only a nested page has a breadcrumb", async () => {
     pathname = "/history";
     await renderShell(CLINICIAN);
     const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
     expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
     expect(within(nav).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
 
-    // A sidebar page has its title in the top bar, so a breadcrumb would only repeat it (D228).
+    // A page of the menu has its title under the top bar, so a breadcrumb would only repeat it (D228).
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
     cleanup();
     pathname = "/analyses/00000000-0000-4000-8000-0000000000aa/report";
@@ -117,6 +117,36 @@ describe("app frame", () => {
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getAllByRole("link").map((link) => link.textContent)).toEqual(["History", "Analysis result"]);
     expect(within(crumbs).getByText("Report").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("opens the menu as a panel from the menu button; a link or a wide window closes it", async () => {
+    await renderShell(ADMIN);
+    const button = screen.getByRole("button", { name: "Open navigation" });
+    const open = async () => {
+      fireEvent.click(button);
+      return screen.findByRole("dialog", { name: "Navigation" });
+    };
+    const links = within(await open()).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Dashboard", "New analysis", "History", "Settings", "Admin", "Research",
+    ]);
+    expect(links[0]!.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(links[2]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await open();
+    const width = window.innerWidth;
+    window.innerWidth = 1024;
+    fireEvent(window, new Event("resize"));
+    window.innerWidth = width;
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows the email and the role on the account button", async () => {
+    await renderShell(CLINICIAN);
+    const button = screen.getByRole("button", { name: "Account menu" });
+    expect(within(button).getByText("clinician@example.com")).toBeDefined();
+    expect(within(button).getByText("Clinician")).toBeDefined();
   });
 
   it("has a skip link to the page content", async () => {
@@ -213,7 +243,7 @@ describe("pages", () => {
     expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]); // local time
   });
 
-  it("links to the Research page at the bottom of the sidebar, for researchers and admins only (D219, D228)", async () => {
+  it("links to the Research page at the end of the menu, for researchers and admins only (D219, D228)", async () => {
     const link = () => screen.queryByRole("link", { name: "Research" });
     await renderShell(CLINICIAN, <Dashboard />);
     expect(screen.getByRole("region", { name: "Account" })).toBeDefined();
@@ -222,6 +252,8 @@ describe("pages", () => {
       cleanup();
       await renderShell(user, <Dashboard />);
       expect(link()?.getAttribute("href")).toBe("/research");
+      const items = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link");
+      expect(items.at(-1)).toBe(link());
     }
   });
 

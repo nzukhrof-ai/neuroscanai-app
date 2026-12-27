@@ -114,7 +114,7 @@ function RunningCard({ scan, text, steps, announce, children }: {
     <>
       <div className="grid w-full gap-2 rounded-lg border border-border bg-surface p-4">
         <div className="flex items-center gap-2">
-          <Loader2 className="size-4 shrink-0 text-accent motion-safe:animate-spin" aria-hidden="true" />
+          <Loader2 className="size-4 shrink-0 text-info motion-safe:animate-spin" aria-hidden="true" />
           <p className="text-sm font-medium text-text">{text}</p>
           {/* A timer is not read out every second; each step is announced by the page. */}
           <p role="timer" className="ml-auto text-13 text-muted">

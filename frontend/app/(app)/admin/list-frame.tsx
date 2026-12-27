@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-export const HEAD = "sticky top-0 z-10 bg-surface-muted px-4 py-2 text-left font-medium text-muted xl:top-14";
+export const HEAD = "sticky top-0 z-10 bg-surface-muted px-4 py-2 text-left font-medium text-muted xl:top-(--bar-height)";
 export const CELL = "h-10 px-4 py-1";
 
 /** The box around a table that grows with "Show more", and what stands there without rows. */
