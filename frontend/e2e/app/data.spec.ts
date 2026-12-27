@@ -7,9 +7,8 @@ test("settings lead to the download of your data", async ({ page, api, allow401 
   allow401(); // a wrong password, on purpose
   api.signIn();
   await page.goto("/settings");
-  await page.getByRole("link", { name: /^Your data/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your data" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Your data");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Download your data" })).toBeVisible();
 
   await page.getByRole("button", { name: "Download my data" }).click();
   const dialog = page.getByRole("dialog", { name: "Download your data" });

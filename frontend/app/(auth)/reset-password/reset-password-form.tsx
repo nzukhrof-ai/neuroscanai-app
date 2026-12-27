@@ -76,7 +76,7 @@ export function ResetPasswordForm() {
   if (done) {
     return (
       <AuthCard title="Password changed" description={done}>
-        <Button asChild size="lg" className="w-full">
+        <Button asChild size="xl" className="w-full">
           <Link href="/sign-in">Sign in</Link>
         </Button>
       </AuthCard>
@@ -97,7 +97,7 @@ export function ResetPasswordForm() {
           <Alert tone="error">
             <AlertDescription className="text-text">{linkProblem}</AlertDescription>
           </Alert>
-          <Button asChild variant="secondary" className="w-full">
+          <Button asChild variant="soft" size="xl" className="w-full">
             <Link href="/forgot-password">Ask for a new link</Link>
           </Button>
         </div>
@@ -126,7 +126,7 @@ export function ResetPasswordForm() {
           hint={<PasswordMeter strength={strength} />}
           disabled={!token}
         />
-        <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!token}>
+        <Button type="submit" size="xl" className="w-full" loading={busy} disabled={!token}>
           Change password
         </Button>
       </form>

@@ -33,8 +33,15 @@ Caddy are not needed: a fake API inside that browser window answers every call. 
   accepted. Older ones in the History: choosing series, an approved report, checks that disagree, a failed analysis, a
   study without T2, and more.
 - An upload is not read. A 2D image, a 3D study and a whole examination each lead to a ready-made result.
-- Not covered: creating an account, confirming an email address and resetting a password (the pages open, but sending
-  the form gives "Not found."). The PDF and the data export are dummy files that do not open.
+- Signed-out pages (sign out first): `/sign-in` also with `?reason=session_ended`, `?reason=account_deleted` or
+  `?error=google_cancelled`; `/sign-up`, `/forgot-password`, `/check-email`, `/verify-email`, `/reset-password`. The
+  terminal shows tokens for the email links. No email is sent and no account is created. `unconfirmed@example.com` is
+  told to confirm its address; `locked@example.com` shows "Still checking", then that it is locked.
+- "Sign in with Google" leads to an existing account the first time and to a new one the second time. Opened by itself,
+  `/sign-in/google/link` says that the step has ended.
+- Settings: the admin must keep two-factor on. `google@example.com` has no password of its own (sign in with the usual
+  one here), so Settings asks it to sign in again before a download, two-factor or deletion.
+- The PDF and the data export are dummy files that do not open.
 
 The data is made in `e2e/support/fake-app.ts`, the window is opened by `e2e/dev/fake.dev.ts` with
 `playwright.dev.config.ts`. CI and the other test configurations do not run it.

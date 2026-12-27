@@ -67,7 +67,7 @@ export function RecoveryCodes({
   }
 
   return (
-    <div className="grid gap-4 p-4">
+    <div className="mt-3.5 grid gap-4">
       <Alert tone="warning">
         <AlertTitle>Save your recovery codes</AlertTitle>
         <AlertDescription className="text-text">{notice}</AlertDescription>
@@ -83,10 +83,10 @@ export function RecoveryCodes({
       </ol>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" onClick={() => void copy()}>
+        <Button variant="soft" size="xl" onClick={() => void copy()}>
           Copy codes
         </Button>
-        <Button variant="secondary" onClick={download}>
+        <Button variant="soft" size="xl" onClick={download}>
           Download as text file
         </Button>
         <span role="status" className="text-13 text-muted">
@@ -106,7 +106,7 @@ export function RecoveryCodes({
         </Label>
       </div>
       <div>
-        <Button disabled={!saved} onClick={onDone}>
+        <Button size="xl" disabled={!saved} onClick={onDone}>
           Done
         </Button>
       </div>

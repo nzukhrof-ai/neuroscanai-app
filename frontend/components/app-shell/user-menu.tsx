@@ -20,9 +20,8 @@ import { ApiError } from "@/lib/api/errors";
 import { roleLabel } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 import { cn } from "@/lib/utils";
-import { applyTheme, parseTheme, type Theme } from "@/lib/theme";
-
-const THEME_LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
+import { parseTheme, THEMES } from "@/lib/theme";
+import { THEME_LABELS, useThemeChoice } from "@/lib/theme-choice";
 
 function problemText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -39,21 +38,15 @@ function initials(name: string): string {
  * The account menu in the top bar: who is signed in, theme, sign out, sign out of all devices.
  * Signing out of all devices asks first, because it also ends sessions on other computers.
  */
-export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
+export function UserMenu() {
   const { user, signOut } = useSession();
-  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const { theme, choose } = useThemeChoice();
   const [confirmAll, setConfirmAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   if (!user) return null;
   const shownName = user.full_name ?? user.email;
-
-  const chooseTheme = (value: string) => {
-    const next = parseTheme(value === "system" ? undefined : value);
-    setTheme(next);
-    applyTheme(next);
-  };
 
   const signOutHere = async () => {
     setBusy(true);
@@ -105,8 +98,8 @@ export function UserMenu({ initialTheme }: { initialTheme: Theme }) {
           </div>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Theme</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={theme} onValueChange={chooseTheme}>
-            {(Object.keys(THEME_LABELS) as Theme[]).map((value) => (
+          <DropdownMenuRadioGroup value={theme} onValueChange={(value) => choose(parseTheme(value))}>
+            {THEMES.map((value) => (
               <DropdownMenuRadioItem key={value} value={value}>
                 {THEME_LABELS[value]}
               </DropdownMenuRadioItem>

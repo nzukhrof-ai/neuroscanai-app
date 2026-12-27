@@ -7,6 +7,7 @@ import "./globals.css";
 import { StyleNonce } from "@/lib/security/style-nonce";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { parseTheme, THEME_COOKIE, themeAttribute } from "@/lib/theme";
+import { ThemeChoiceProvider } from "@/lib/theme-choice";
 
 export const metadata: Metadata = {
   title: { default: "NeuroScanAI", template: "%s - NeuroScanAI" },
@@ -21,7 +22,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" data-theme={themeAttribute(theme)}>
       <body className="min-h-dvh bg-page text-text">
         <StyleNonce />
-        <SessionProvider>{children}</SessionProvider>
+        {/* Held once for the whole visit, so the pages before and after sign-in cannot differ (D235). */}
+        <ThemeChoiceProvider initial={theme}>
+          <SessionProvider>{children}</SessionProvider>
+        </ThemeChoiceProvider>
       </body>
     </html>
   );

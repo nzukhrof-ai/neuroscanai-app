@@ -61,7 +61,7 @@ export function PasswordField(props: ComponentProps<typeof Field>) {
       <Field {...props} type={visible ? "text" : "password"} className="pr-10" />
       <button
         type="button"
-        className="absolute top-[28px] right-1 flex size-7 items-center justify-center rounded-sm text-muted hover:bg-surface-hover hover:text-text"
+        className="absolute top-[calc(10px+var(--field-height,36px)/2)] right-1 flex size-7 items-center justify-center rounded-sm text-muted hover:bg-surface-hover hover:text-text"
         aria-label={visible ? "Hide password" : "Show password"}
         aria-pressed={visible}
         onClick={() => setVisible((value) => !value)}

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * The narrow column every sign-in page uses: a bordered panel with a title, an optional line under
- * it and the body, then an optional line of links under the panel ("No account? Create one").
+ * What every page before sign-in has inside the one card of the layout: a large title, an optional line
+ * under it and the body, then an optional line of links ("No account? Create one").
  */
 export function AuthCard({
   title,
@@ -16,13 +16,11 @@ export function AuthCard({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto w-full max-w-sm">
-      <div className="rounded-lg border border-border bg-surface p-6">
-        <h1 className="text-xl font-semibold text-text">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
-        <div className="mt-6">{children}</div>
-      </div>
-      {footer ? <p className="mt-4 text-center text-13 text-muted">{footer}</p> : null}
+    <div>
+      <h1 className="text-result font-semibold text-text">{title}</h1>
+      {description ? <p className="mt-2 text-sm text-muted">{description}</p> : null}
+      <div className="mt-5">{children}</div>
+      {footer ? <p className="mt-5 text-center text-sm text-muted">{footer}</p> : null}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { fakeApi, type Handler } from "@/lib/testing/fake-client";
 
 import { CheckEmail } from "./check-email/check-email";
 import { ForgotPasswordForm } from "./forgot-password/forgot-password-form";
-import PrivacyPage from "./privacy/page";
+import PrivacyPage from "../(notice)/privacy/page";
 import { ResetPasswordForm } from "./reset-password/reset-password-form";
 import { CodeForm } from "./sign-in/code/code-form";
 import { codeStepPath, SignInForm } from "./sign-in/sign-in-form";

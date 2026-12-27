@@ -107,7 +107,7 @@ export function TwoFactorSetupFlow({
 
   if (!setup) {
     return (
-      <form noValidate onSubmit={(event) => void start(event)} className="grid max-w-sm gap-4 p-4">
+      <form noValidate onSubmit={(event) => void start(event)} className="mt-4.5 grid max-w-sm gap-4">
         {alert}
         {hasPassword ? (
           <PasswordField
@@ -125,10 +125,10 @@ export function TwoFactorSetupFlow({
           </p>
         )}
         <div className="flex gap-2">
-          <Button type="submit" loading={busy}>
+          <Button type="submit" size="xl" loading={busy}>
             Continue
           </Button>
-          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+          <Button variant="soft" size="xl" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
         </div>
@@ -137,10 +137,10 @@ export function TwoFactorSetupFlow({
   }
 
   return (
-    <div className="grid gap-5 p-4">
+    <div className="mt-4.5 grid gap-5">
       {alert}
       <section aria-labelledby="setup-scan" className="grid gap-3">
-        <h3 id="setup-scan" className="text-13 font-medium text-text">
+        <h3 id="setup-scan" className="text-sm font-medium text-text">
           1. Scan this QR code with your authenticator app
         </h3>
         <div className="flex flex-wrap items-start gap-6">
@@ -167,7 +167,7 @@ export function TwoFactorSetupFlow({
       </section>
 
       <section aria-labelledby="setup-code" className="grid gap-3">
-        <h3 id="setup-code" className="text-13 font-medium text-text">
+        <h3 id="setup-code" className="text-sm font-medium text-text">
           2. Enter the code the app shows
         </h3>
         <form noValidate onSubmit={(event) => void confirm(event)} className="grid max-w-xs gap-4">
@@ -184,10 +184,10 @@ export function TwoFactorSetupFlow({
             className="tracking-wider tabular-nums"
           />
           <div className="flex gap-2">
-            <Button type="submit" loading={busy}>
+            <Button type="submit" size="xl" loading={busy}>
               Turn on
             </Button>
-            <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            <Button variant="soft" size="xl" onClick={onCancel} disabled={busy}>
               Cancel
             </Button>
           </div>

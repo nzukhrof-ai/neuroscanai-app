@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 
-import { YourData } from "./your-data";
+import { SettingsView } from "../settings-view";
 
-export const metadata: Metadata = { title: "Your data" };
+export const metadata: Metadata = { title: "Settings" };
 
+/** An older address that other pages link to: the Settings page, at this card (D235). */
 export default function YourDataPage() {
-  return <YourData />;
+  return <SettingsView card="data" />;
 }

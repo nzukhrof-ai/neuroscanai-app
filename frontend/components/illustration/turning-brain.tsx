@@ -11,6 +11,11 @@ import brain from "./brain-turn.webp";
 // An illustration, the same for every patient (credits: brain_credits.txt). One picture holds all 72
 // views, 5 degrees apart, in 9 columns and 8 rows; turning it moves the picture behind a window.
 
+/** The one file with all views, for a page that loads it itself before it shows the brain. */
+export const TURNING_PICTURE = brain.src;
+/** The ring round the brain, also for a still picture in its place. */
+export const BRAIN_RING = "stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full";
+
 const COLUMNS = 9;
 const ROWS = 8;
 export const FRAMES = COLUMNS * ROWS;
@@ -19,11 +24,11 @@ export const FRAME_MS = 110;
 /** So many pixels of dragging turn it by one frame. */
 const DRAG_PIXELS = 6;
 
-function frameStyle(frame: number) {
+function frameStyle(frame: number, picture: string = brain.src) {
   const column = frame % COLUMNS;
   const row = Math.floor(frame / COLUMNS);
   return {
-    backgroundImage: `url("${brain.src}")`,
+    backgroundImage: `url("${picture}")`,
     backgroundSize: `${COLUMNS * 100}% ${ROWS * 100}%`,
     backgroundPosition: `${(column * 100) / (COLUMNS - 1)}% ${(row * 100) / (ROWS - 1)}%`,
   };
@@ -46,7 +51,19 @@ const isReduced = () => window.matchMedia?.(REDUCED).matches ?? false;
  * Turns by itself until it is paused, dragged with the pointer or moved with the arrow keys. For people
  * who asked for reduced motion it stands still until they press the button themselves.
  */
-export function TurningBrain({ controls, className }: { controls: HTMLElement | null; className?: string }) {
+export function TurningBrain({
+  controls,
+  className,
+  caption = "Illustration, not this patient's scan",
+  picture,
+}: {
+  controls: HTMLElement | null;
+  className?: string;
+  /** null where there is no patient (the pages before sign-in). */
+  caption?: string | null;
+  /** The address of the file, where the page has loaded it itself. */
+  picture?: string;
+}) {
   const reduced = useSyncExternalStore(watchReduced, isReduced, () => true);
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [frame, setFrame] = useState(0);
@@ -99,7 +116,7 @@ export function TurningBrain({ controls, className }: { controls: HTMLElement | 
   return (
     <>
       {controls ? createPortal(button, controls) : null}
-      <div className={cn("stage-ring relative flex aspect-square w-full max-w-78 items-center justify-center rounded-full", className)}>
+      <div className={cn(BRAIN_RING, className)}>
         <svg
           aria-hidden="true"
           viewBox="0 0 400 400"
@@ -129,10 +146,10 @@ export function TurningBrain({ controls, className }: { controls: HTMLElement | 
           onPointerCancel={letGo}
           onKeyDown={onKeyDown}
           className="aspect-square w-[84%] cursor-grab touch-pan-y rounded-full select-none active:cursor-grabbing"
-          style={frameStyle(frame)}
+          style={frameStyle(frame, picture)}
         />
       </div>
-      <p className="text-center text-13 text-stage-muted">Illustration, not this patient&apos;s scan</p>
+      {caption ? <p className="text-center text-13 text-stage-muted">{caption}</p> : null}
     </>
   );
 }

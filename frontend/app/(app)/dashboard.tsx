@@ -54,7 +54,7 @@ export function Dashboard() {
           <h1 className="text-[36px] leading-10 font-semibold tracking-tight text-text sm:text-greeting">
             {greeting(new Date().getHours())}
           </h1>
-          <p className="mt-1.5 text-subtle">Brain MRI analysis, with every report checked against the scan.</p>
+          <p className="mt-1.5 text-subtle">Brain MRI analysis, with every report checked against the tumor outline.</p>
         </div>
         <div className="flex gap-2.5">
           <Button asChild variant="secondary" className="h-12 px-5.5">

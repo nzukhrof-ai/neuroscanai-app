@@ -75,7 +75,7 @@ export function ForgotPasswordForm() {
           onChange={(event) => setEmail(event.target.value)}
           error={missing}
         />
-        <Button type="submit" size="lg" className="w-full" loading={busy}>
+        <Button type="submit" size="xl" className="w-full" loading={busy}>
           Send reset link
         </Button>
       </form>

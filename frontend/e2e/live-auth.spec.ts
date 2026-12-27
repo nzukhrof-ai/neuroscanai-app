@@ -82,7 +82,8 @@ test("sign up, confirm, sign in, sign out, reset the password", async ({ page })
   await page.getByLabel("Code").fill(codes[0]!);
   await page.getByRole("button", { name: "Verify" }).click();
   // Signed out from the security page, so sign-in brings the browser back there (`next`).
-  await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Two-factor authentication" })).toBeFocused();
 
   // Turn it off again, with another recovery code.
   await page.getByRole("button", { name: "Turn off" }).click();

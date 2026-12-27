@@ -113,6 +113,10 @@
   --stage-well: #0b1733;
   --stage-ring: #223c70;
   --stage-arc: #6fa0ff;
+  /* The picture side of the card before sign-in (D235) */
+  --panel-from: #1d3a86;
+  --panel-to: #0d1838;
+  --sheet-border: #e3eaf7;
 
   /* New analysis and the pages after it (D233): steps, quiet buttons, the chosen option */
   --step-done: #e0f2e6;
@@ -141,6 +145,7 @@
   --segment-on-text: #ffffff;
 
   --shadow-float: 0 4px 16px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
+  --shadow-sheet: 0 24px 56px rgb(19 32 63 / 0.13), 0 2px 6px rgb(19 32 63 / 0.04);
 }
 
 /* The dark values appear twice (chosen, and followed from the system); a test keeps them equal. */
@@ -221,6 +226,9 @@
   --stage-well: #101113;
   --stage-ring: #1f2125;
   --stage-arc: #f26b3a;
+  --panel-from: #282b30;
+  --panel-to: #101113;
+  --sheet-border: #2a2d32;
   --step-done: #183526;
   --step-idle: #2a2d32;
   --control: #2a2d32;
@@ -242,6 +250,7 @@
   --segment-on: #f3f4f5;
   --segment-on-text: #111214;
   --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-sheet: 0 24px 56px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -322,6 +331,9 @@
     --stage-well: #101113;
     --stage-ring: #1f2125;
     --stage-arc: #f26b3a;
+    --panel-from: #282b30;
+    --panel-to: #101113;
+    --sheet-border: #2a2d32;
     --step-done: #183526;
     --step-idle: #2a2d32;
     --control: #2a2d32;
@@ -343,6 +355,7 @@
     --segment-on: #f3f4f5;
     --segment-on-text: #111214;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-sheet: 0 24px 56px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
   }
 }
 
@@ -459,6 +472,9 @@
   /* The type on the result page (D234) */
   --text-result: 28px;
   --text-result--line-height: 36px;
+  /* Beside the pages before sign-in (D235) */
+  --text-slogan: 21px;
+  --text-slogan--line-height: 28px;
   --text-count: 38px;
   --text-count--line-height: 46px;
   --text-greeting: 46px;
@@ -471,6 +487,9 @@
   --radius-button: var(--shape-button);
   --radius-tag: var(--shape-tag);
   --radius-nav: var(--shape-nav);
+  /* The one large card before sign-in and the picture inside it, the same in both modes (D235) */
+  --radius-sheet: 24px;
+  --radius-panel: 16px;
 
   --color-page: var(--page);
   --color-surface: var(--surface);
@@ -547,6 +566,7 @@
   --color-stage-well: var(--stage-well);
   --color-stage-ring: var(--stage-ring);
   --color-stage-arc: var(--stage-arc);
+  --color-sheet-border: var(--sheet-border);
   --color-step-done: var(--step-done);
   --color-step-idle: var(--step-idle);
   --color-control: var(--control);
@@ -573,6 +593,7 @@
   --color-edema: #facc15; /* EDEMA_COLOUR, same file */
 
   --shadow-float: var(--shadow-float);
+  --shadow-sheet: var(--shadow-sheet);
 }
 
 @layer base {
@@ -627,6 +648,9 @@
   }
   .stage {
     background: radial-gradient(circle at 50% 46%, var(--stage-from) 0, var(--stage) 38%, var(--stage-to) 85%);
+  }
+  .stage-panel {
+    background: linear-gradient(165deg, var(--panel-from), var(--panel-to));
   }
   /* Buttons and focus rings inside the bar at the bottom take its colours. */
   .send-bar {

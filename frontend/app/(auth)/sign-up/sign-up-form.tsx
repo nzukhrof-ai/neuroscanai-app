@@ -110,7 +110,7 @@ export function SignUpForm() {
         <RoleField value={role} onChange={setRole} error={errors.role} />
         <ConsentField checked={consent} onChange={setConsent} error={errors.consent} />
 
-        <Button type="submit" size="lg" className="w-full" loading={busy}>
+        <Button type="submit" size="xl" className="w-full" loading={busy}>
           Create account
         </Button>
       </form>

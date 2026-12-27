@@ -32,11 +32,16 @@ export function Status({ check }: { check: ShownCheck }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A coloured box (contradicted, cannot verify) needs the space of a section above it, not only its text. */
+const startsWithBox = (sentences: ShownSentence[]) =>
+  ["contradicted", "cannot_verify"].includes(sentences[0]?.check?.status ?? "");
+
+/** `lowered`: the title stands level with the text inside a coloured box beside it. */
+function Section({ title, lowered = false, children }: { title: string; lowered?: boolean; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="grid gap-x-5 gap-y-1.5 md:grid-cols-[8.75rem_minmax(0,1fr)]">
-      <h2 id={id} className="text-sm text-muted">
+      <h2 id={id} className={cn("text-sm text-muted", lowered && "md:pt-3")}>
         {title}
       </h2>
       <div className="grid min-w-0 gap-2">{children}</div>
@@ -46,7 +51,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Sentences({ sentences }: { sentences: ShownSentence[] }) {
   return (
-    <ul className="md:-mt-3">
+    <ul className={startsWithBox(sentences) ? undefined : "md:-mt-3"}>
       {sentences.map(({ text, check, edited }, index) => (
         <li
           key={index}
@@ -142,10 +147,10 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       <Section title="Clinical indication">
         <p className="text-sm break-words text-text">{document.indication}</p>
       </Section>
-      <Section title="Findings">
+      <Section title="Findings" lowered={startsWithBox(document.findings)}>
         <Sentences sentences={document.findings} />
       </Section>
-      <Section title="Impression">
+      <Section title="Impression" lowered={startsWithBox(document.impression)}>
         <Sentences sentences={document.impression} />
         {data.checker_notice ? <p className="text-13 text-muted">{data.checker_notice}</p> : null}
       </Section>

@@ -148,7 +148,7 @@ export function SignInForm({
               </Link>
             }
           />
-          <Button type="submit" size="lg" className="w-full" loading={busy}>
+          <Button type="submit" size="xl" className="w-full" loading={busy}>
             Sign in
           </Button>
           {slow ? (

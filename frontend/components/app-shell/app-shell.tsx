@@ -7,15 +7,14 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { Theme } from "@/lib/theme";
+import { DISCLAIMER } from "@/lib/disclaimer";
 
 import { Breadcrumb } from "./breadcrumb";
 import { MainNav } from "./main-nav";
 import { HeaderSlotsContext } from "./page-header";
 import { UserMenu } from "./user-menu";
 
-export const DISCLAIMER =
-  "Decision support only. Not a diagnosis. Review by a qualified specialist is required.";
+export { DISCLAIMER };
 
 /** Tailwind's "lg": from here on the menu stands in the bar, on one line for every role. */
 const WIDE = 1024;
@@ -26,7 +25,7 @@ const WIDE = 1024;
  * PageHeader), which scroll away with the page; and the medical disclaimer at the bottom. Below
  * 1024px a button opens the menu as a panel.
  */
-export function AppShell({ initialTheme, children }: { initialTheme: Theme; children: ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [title, setTitle] = useState<HTMLElement | null>(null);
@@ -70,7 +69,7 @@ export function AppShell({ initialTheme, children }: { initialTheme: Theme; chil
             <MainNav layout="bar" pathname={pathname} />
           </div>
           <div className="flex min-w-0 justify-end">
-            <UserMenu initialTheme={initialTheme} />
+            <UserMenu />
           </div>
         </header>
 
