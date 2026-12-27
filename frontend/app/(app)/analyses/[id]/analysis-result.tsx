@@ -49,12 +49,12 @@ function NewAnalysisButton({ primary = false }: { primary?: boolean }) {
 }
 
 /** Asks first, then goes to the history: the page of a deleted scan has nothing left to show. */
-function DeleteButton({ client, scan }: { client: ApiClient; scan: Scan }) {
+function DeleteButton({ client, scan, large = false }: { client: ApiClient; scan: Scan; large?: boolean }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button variant="danger" onClick={() => setAsking(true)}>
+      <Button variant={large ? "soft-danger" : "danger"} size={large ? "xl" : "md"} onClick={() => setAsking(true)}>
         Delete scan
       </Button>
       <DeleteScanDialog
@@ -595,7 +595,7 @@ export function AnalysisResult({ id }: { id: string }) {
   } else if (state.value.status === "choosing_series") {
     content = (
       <SeriesPicker client={client} id={id} onChosen={retry}>
-        <DeleteButton client={client} scan={state.value} />
+        <DeleteButton client={client} scan={state.value} large />
       </SeriesPicker>
     );
   } else if (isRunning(state.value)) {
