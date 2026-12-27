@@ -41,7 +41,7 @@ async function renderPage(handlers: Record<string, Handler> = {}) {
       <SecuritySettings />
     </SessionProvider>,
   );
-  await screen.findByRole("heading", { level: 1, name: "Security" });
+  await screen.findByRole("heading", { level: 2, name: "Two-factor authentication" });
   return api;
 }
 

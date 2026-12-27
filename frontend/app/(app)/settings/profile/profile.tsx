@@ -2,14 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 
-import { PageHeader } from "@/components/app-shell/page-header";
+import { SectionCard } from "@/components/analysis/section-card";
 import { Field } from "@/components/auth/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/panel";
 import { authApi } from "@/lib/api/auth";
 import { ApiError, problemText } from "@/lib/api/errors";
 import { useSession } from "@/lib/session/session-provider";
+
+import { CARDS } from "../cards";
 
 /** The full name on the account (D231). Optional: an empty box removes it. */
 export function Profile() {
@@ -38,35 +39,32 @@ export function Profile() {
   };
 
   return (
-    <div className="grid max-w-3xl gap-6">
-      <PageHeader title="Profile" />
-      <Panel title="Your name">
-        <form onSubmit={(event) => void save(event)} className="grid max-w-md justify-items-start gap-4 p-4">
-          <div className="w-full">
-            <Field
-              label="Full name"
-              name="full_name"
-              autoComplete="name"
-              maxLength={120}
-              value={name}
-              error={error.field}
-              hint="Optional. Only you see it, in the top bar and on your dashboard. Without a name your email address is shown."
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          {error.other ? (
-            <Alert tone="error">
-              <AlertDescription className="text-text">The name was not saved. {error.other}</AlertDescription>
-            </Alert>
-          ) : null}
-          <Button type="submit" loading={busy}>
-            Save name
-          </Button>
-          <p role="status" className="text-13 text-muted empty:hidden">
-            {done}
-          </p>
-        </form>
-      </Panel>
-    </div>
+    <SectionCard title="Your name" anchor={CARDS.profile}>
+      <form onSubmit={(event) => void save(event)} className="mt-3.5 grid justify-items-start gap-4">
+        <div className="w-full max-w-md">
+          <Field
+            label="Full name"
+            name="full_name"
+            autoComplete="name"
+            maxLength={120}
+            value={name}
+            error={error.field}
+            hint="Optional. Only you see it, in the top bar and on your dashboard. Without a name your email address is shown."
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        {error.other ? (
+          <Alert tone="error">
+            <AlertDescription className="text-text">The name was not saved. {error.other}</AlertDescription>
+          </Alert>
+        ) : null}
+        <Button type="submit" variant="soft" size="xl" loading={busy}>
+          Save name
+        </Button>
+        <p role="status" className="text-13 text-muted empty:hidden">
+          {done}
+        </p>
+      </form>
+    </SectionCard>
   );
 }

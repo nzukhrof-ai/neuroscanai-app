@@ -20,6 +20,7 @@ import type { OwnerProof } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/errors";
 import { errorText } from "@/lib/auth/messages";
 import { useSession } from "@/lib/session/session-provider";
+import { useSignInAgain } from "@/lib/session/use-sign-in-again";
 
 /** The API's 403 for accounts without a password whose last sign-in is too long ago. */
 export function needsFreshSignIn(error: unknown): boolean {
@@ -58,7 +59,16 @@ export interface OwnerQuestion {
  * stolen session alone must not be able to do (D42, D123). Accounts without a password need a
  * recent sign-in instead, which the API checks. Wrong answers count toward the sign-in lockout.
  */
-export function OwnerDialog({ question, onClose }: { question: OwnerQuestion | null; onClose: () => void }) {
+export function OwnerDialog({
+  question,
+  returnTo,
+  onClose,
+}: {
+  question: OwnerQuestion | null;
+  /** Where "Sign in again" comes back to, when that is not this page's own address. */
+  returnTo?: string;
+  onClose: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <Dialog
@@ -67,21 +77,24 @@ export function OwnerDialog({ question, onClose }: { question: OwnerQuestion | n
         if (!open && !busy) onClose();
       }}
     >
-      {question ? <Question question={question} busy={busy} setBusy={setBusy} /> : null}
+      {question ? <Question question={question} returnTo={returnTo} busy={busy} setBusy={setBusy} /> : null}
     </Dialog>
   );
 }
 
 function Question({
   question,
+  returnTo,
   busy,
   setBusy,
 }: {
   question: OwnerQuestion;
+  returnTo?: string;
   busy: boolean;
   setBusy: (busy: boolean) => void;
 }) {
-  const { user, signOut } = useSession();
+  const { user } = useSession();
+  const signInAgain = useSignInAgain(returnTo);
   const boxId = useId();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -126,7 +139,7 @@ function Question({
         </DialogHeader>
         <div className="grid gap-4">
           {problem && freshSignIn ? (
-            <FreshSignInNotice message={problem} onSignIn={() => void signOut().catch(() => undefined)} />
+            <FreshSignInNotice message={problem} onSignIn={signInAgain} />
           ) : problem ? (
             <Alert tone="error">
               <AlertDescription className="text-text">{problem}</AlertDescription>

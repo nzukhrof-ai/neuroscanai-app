@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 
-import { SecuritySettings } from "./security-settings";
+import { SettingsView } from "../settings-view";
 
-export const metadata: Metadata = { title: "Security" };
+export const metadata: Metadata = { title: "Settings" };
 
+/** An older address that other pages link to: the Settings page, at this card (D235). */
 export default function SecurityPage() {
-  return <SecuritySettings />;
+  return <SettingsView card="security" />;
 }

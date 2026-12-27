@@ -22,9 +22,8 @@ test.describe("security settings", () => {
     });
 
     await page.goto("/settings");
-    await page.getByRole("link", { name: /Security/ }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Two-factor authentication" })).toBeVisible();
 
     await page.getByRole("button", { name: "Turn on" }).click();
     await page.getByLabel("Current password").fill(PASSWORD);
@@ -104,7 +103,7 @@ test.describe("security settings", () => {
     allow401();
     api.signIn();
     await page.goto("/settings/security");
-    await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Two-factor authentication" })).toBeVisible();
     api.expireAccessToken();
 
     await page.getByRole("button", { name: "Turn on" }).click();

@@ -3,13 +3,14 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 
-import { PageHeader } from "@/components/app-shell/page-header";
+import { SectionCard } from "@/components/analysis/section-card";
 import { OwnerDialog, type OwnerQuestion } from "@/components/auth/owner-dialog";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/panel";
 import { saveFile } from "@/lib/download";
 import { canDeleteOwnAccount } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
+
+import { CARDS } from "../cards";
 
 const INSIDE = [
   "Your account details and sessions.",
@@ -66,19 +67,19 @@ export function YourData() {
   };
 
   return (
-    <div className="grid max-w-3xl gap-6">
-      <PageHeader title="Your data" />
-      <Panel title="Download your data">
-        <div className="grid justify-items-start gap-4 p-4 text-sm text-text">
+    <>
+      <SectionCard title="Download your data" anchor={CARDS.data}>
+        <div className="mt-3.5 grid justify-items-start gap-3.5 text-sm text-text">
           <div className="grid gap-2">
             <p>One zip file with:</p>
             <Points items={INSIDE} />
           </div>
-          <p className="text-13 text-muted">
+          <p className="text-sm text-muted">
             The files in the zip are not encrypted. Images can have names or dates printed into the picture, so check
             them before sharing.
           </p>
           <Button
+            size="xl"
             onClick={() => {
               setSaved(false);
               setAsking("download");
@@ -91,31 +92,35 @@ export function YourData() {
             {saved ? "The file was handed to your browser to save." : null}
           </p>
         </div>
-      </Panel>
+      </SectionCard>
 
-      <Panel title="Delete your account">
-        <div className="grid justify-items-start gap-4 p-4 text-sm text-text">
+      <SectionCard title="Delete your account" anchor={CARDS.deletion} className="flex-1">
+        <div className="mt-3.5 grid justify-items-start gap-3.5 text-sm text-text">
           <div className="grid gap-2">
             <p>Deleted at once and permanently, without a copy:</p>
             <Points items={DELETED} />
           </div>
-          <p className="text-13 text-muted">
+          <p className="text-sm text-muted">
             The security log is kept. It then names you only by a random number that leads to nothing. Download your
             data first if you want to keep a copy.
           </p>
           {canDeleteOwnAccount(user) ? (
-            <Button variant="danger" onClick={() => setAsking("delete")}>
+            <Button variant="soft-danger" size="xl" onClick={() => setAsking("delete")}>
               Delete my account
             </Button>
           ) : (
-            <p className="text-13">
+            <p>
               An admin account cannot be deleted. Ask the system owner to change its role first.
             </p>
           )}
         </div>
-      </Panel>
+      </SectionCard>
 
-      <OwnerDialog question={asking && questions[asking]} onClose={() => setAsking(null)} />
-    </div>
+      <OwnerDialog
+        question={asking && questions[asking]}
+        returnTo={asking === "delete" ? `/settings/data#${CARDS.deletion}` : "/settings/data"}
+        onClose={() => setAsking(null)}
+      />
+    </>
   );
 }

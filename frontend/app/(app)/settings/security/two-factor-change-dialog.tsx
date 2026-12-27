@@ -38,5 +38,5 @@ export function TwoFactorChangeDialog({
       run: async (proof) => onNewCodes(await auth.newRecoveryCodes(proof.code ?? "", proof.password)),
     },
   };
-  return <OwnerDialog question={kind && questions[kind]} onClose={onClose} />;
+  return <OwnerDialog question={kind && questions[kind]} returnTo="/settings/security" onClose={onClose} />;
 }
