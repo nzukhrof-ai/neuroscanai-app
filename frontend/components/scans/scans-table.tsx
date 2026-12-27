@@ -7,8 +7,9 @@ import type { ScanListItem, TumorLabel } from "@/lib/api/scans";
 import { CHECKS_DISAGREE, percent, scanKind, shortReference, STATUS_NAMES, TUMOR_NAMES, whenText } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
-const HEAD = "bg-surface-muted px-4 py-2 text-left font-medium text-muted";
-const CELL = "h-10 px-4 py-1";
+const HEAD = "bg-surface-muted px-3 py-2.5 text-left font-normal text-muted first:pl-5.5 last:pr-5.5 dark:bg-surface";
+/** Taller than the other tables (40px): the picture of the History page (D235). */
+const CELL = "h-15.75 px-3 py-1 first:pl-5.5 last:pr-5.5";
 
 /** Not in the accent: orange dates beside amber and red results would look like warnings (D230). */
 const DATE_LINK =
@@ -91,7 +92,7 @@ export function ScansTable({
     // "relative" keeps the hidden screen-reader texts inside the box, or they would widen the page.
     // A box that scrolls sideways holds the sticky header back, so on wide screens it does not.
     <div className="relative overflow-x-auto xl:overflow-visible">
-      <table aria-label={label} className="w-full whitespace-nowrap text-13 text-text">
+      <table aria-label={label} className="w-full whitespace-nowrap text-sm text-text">
         <thead>
           <tr className="border-b border-border">
             <th className={head}>Uploaded</th>
