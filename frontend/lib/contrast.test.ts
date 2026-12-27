@@ -46,6 +46,16 @@ const TEXT: [string, string[]][] = [
   ["text", ["nav-hover"]], // a menu item under the pointer
   ["nav-on-active", ["nav-active"]],
   ["surface", ["info"]], // the number of the current step
+  ["pituitary", ["pituitary-bg"]],
+  // The dashboard (D231)
+  ["count-text", ["count-from", "count-to"]],
+  ["bar-text", ["bar"]],
+  ["bar-link", ["bar-button"]],
+  ["stage-text", ["stage-from", "stage", "stage-to", "stage-control", "stage-control-hover"]],
+  ["stage-muted", ["stage-from", "stage", "stage-to"]],
+  ["stage-uncertain", ["stage-from", "stage", "stage-to"]],
+  ["number-active", ["surface"]],
+  ["number-uncertain", ["surface"]],
 ];
 const MARKS: [string, string[]][] = [
   ["border-strong", ["surface", "page"]],
@@ -53,7 +63,11 @@ const MARKS: [string, string[]][] = [
   ["focus", ["nav", "nav-hover"]],
   ["nav-active", ["nav"]],
   ["accent", ["surface"]],
-  ...["edge-blue", "edge-sky", "edge-amber"].map((edge): [string, string[]] => [edge, ["surface"]]),
+  ["bar-focus", ["bar", "bar-button"]],
+  ["on-badge", ["badge-blue", "badge-green", "badge-purple", "badge-brown"]],
+  ["stage-focus", ["stage-from", "stage", "stage-to"]],
+  ["stage-edge", ["stage-from", "stage", "stage-to"]], // the picture buttons
+  ["stage-selected", ["stage-from", "stage", "stage-to"]],
 ];
 
 describe.each(Object.entries(MODES))("contrast in %s mode", (_, colours) => {

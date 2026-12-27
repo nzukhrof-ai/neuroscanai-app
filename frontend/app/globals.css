@@ -68,10 +68,51 @@
   --info-bg: #eff6ff;
   --info-border: #bfdbfe;
 
-  /* The coloured top edge of the dashboard's number cards */
-  --edge-blue: #2456be;
-  --edge-sky: #0284c7;
-  --edge-amber: #d97706;
+  /* Pituitary, in tables: a colour of its own in light only (D231) */
+  --pituitary: #5b3fa8;
+  --pituitary-bg: #ece6f8;
+  --pituitary-border: #d9cdf0;
+
+  /* Dashboard (D231): the number cards, the table's title bar and the account icons */
+  --count-from: #2b62d9;
+  --count-to: #1d3a8f;
+  --count-text: #ffffff;
+  --count-tick: #ffffff;
+  --count-tick-off: #6a86d0;
+  --count-edge: #1d3a8f;
+  --tick-off: #cfdaee;
+  --tick-active: #2456be;
+  --tick-uncertain: #c58a1f;
+  --number-active: #2456be;
+  --number-uncertain: #8a5a0b;
+  --bar: #13234a;
+  --bar-text: #ffffff;
+  --bar-link: #ffffff;
+  --bar-button: #394667;
+  --bar-focus: #ffffff;
+  --badge-blue: #2456be;
+  --badge-green: #1b7146;
+  --badge-purple: #5b3fa8;
+  --badge-brown: #9a5b0d;
+  --on-badge: #ffffff;
+  --figure: #8aa0cc;
+  --figure-bg: #dce5f5;
+
+  /* The card with the brain: dark in both modes */
+  --stage-from: #22479f;
+  --stage: #18327c;
+  --stage-to: #101d4a;
+  --stage-text: #ffffff;
+  --stage-muted: #c3d0ea;
+  --stage-uncertain: #fbbf24;
+  --stage-control: #263c70;
+  --stage-control-hover: #304a86;
+  --stage-edge: #8ba1d6;
+  --stage-selected: #8fb4ff;
+  --stage-focus: #ffffff;
+  --stage-well: #0b1733;
+  --stage-ring: #223c70;
+  --stage-arc: #6fa0ff;
 
   --shadow-float: 0 4px 16px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
 }
@@ -114,9 +155,46 @@
   --info: #82abf9;
   --info-bg: #16233f;
   --info-border: #2b4478;
-  --edge-blue: #3b82f6;
-  --edge-sky: #38bdf8;
-  --edge-amber: #f59e0b;
+  --pituitary: #b4b8bf;
+  --pituitary-bg: #25272b;
+  --pituitary-border: #3a3e45;
+  --count-from: #17181b;
+  --count-to: #17181b;
+  --count-text: #f3f4f5;
+  --count-tick: #4ade80;
+  --count-tick-off: #303338;
+  --count-edge: #2a2d32;
+  --tick-off: #303338;
+  --tick-active: #82abf9;
+  --tick-uncertain: #fbbf24;
+  --number-active: #f3f4f5;
+  --number-uncertain: #f3f4f5;
+  --bar: #17181b;
+  --bar-text: #f3f4f5;
+  --bar-link: #ff9a70;
+  --bar-button: #17181b;
+  --bar-focus: #ff9a70;
+  --badge-blue: #2a2d32;
+  --badge-green: #2a2d32;
+  --badge-purple: #2a2d32;
+  --badge-brown: #2a2d32;
+  --on-badge: #ff9a70;
+  --figure: #8e949d;
+  --figure-bg: #2a2d32;
+  --stage-from: #17181b;
+  --stage: #17181b;
+  --stage-to: #17181b;
+  --stage-text: #f3f4f5;
+  --stage-muted: #a3a8b0;
+  --stage-uncertain: #fbbf24;
+  --stage-control: #2a2d32;
+  --stage-control-hover: #3a3e45;
+  --stage-edge: #6b7079;
+  --stage-selected: #f26b3a;
+  --stage-focus: #ff9a70;
+  --stage-well: #101113;
+  --stage-ring: #1f2125;
+  --stage-arc: #f26b3a;
   --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
@@ -158,9 +236,46 @@
     --info: #82abf9;
     --info-bg: #16233f;
     --info-border: #2b4478;
-    --edge-blue: #3b82f6;
-    --edge-sky: #38bdf8;
-    --edge-amber: #f59e0b;
+    --pituitary: #b4b8bf;
+    --pituitary-bg: #25272b;
+    --pituitary-border: #3a3e45;
+    --count-from: #17181b;
+    --count-to: #17181b;
+    --count-text: #f3f4f5;
+    --count-tick: #4ade80;
+    --count-tick-off: #303338;
+    --count-edge: #2a2d32;
+    --tick-off: #303338;
+    --tick-active: #82abf9;
+    --tick-uncertain: #fbbf24;
+    --number-active: #f3f4f5;
+    --number-uncertain: #f3f4f5;
+    --bar: #17181b;
+    --bar-text: #f3f4f5;
+    --bar-link: #ff9a70;
+    --bar-button: #17181b;
+    --bar-focus: #ff9a70;
+    --badge-blue: #2a2d32;
+    --badge-green: #2a2d32;
+    --badge-purple: #2a2d32;
+    --badge-brown: #2a2d32;
+    --on-badge: #ff9a70;
+    --figure: #8e949d;
+    --figure-bg: #2a2d32;
+    --stage-from: #17181b;
+    --stage: #17181b;
+    --stage-to: #17181b;
+    --stage-text: #f3f4f5;
+    --stage-muted: #a3a8b0;
+    --stage-uncertain: #fbbf24;
+    --stage-control: #2a2d32;
+    --stage-control-hover: #3a3e45;
+    --stage-edge: #6b7079;
+    --stage-selected: #f26b3a;
+    --stage-focus: #ff9a70;
+    --stage-well: #101113;
+    --stage-ring: #1f2125;
+    --stage-arc: #f26b3a;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }
@@ -235,6 +350,15 @@
   --text-xl--line-height: 28px;
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
+  /* Dashboard only (D231) */
+  --text-title: 17px;
+  --text-title--line-height: 24px;
+  --text-name: 22px;
+  --text-name--line-height: 28px;
+  --text-count: 38px;
+  --text-count--line-height: 46px;
+  --text-greeting: 46px;
+  --text-greeting--line-height: 50px;
 
   /* Small controls 4px; cards, buttons, fields, tags and the menu by theme (above) */
   --radius-sm: 4px;
@@ -279,9 +403,46 @@
   --color-nav-hover: var(--nav-hover);
   --color-nav-active: var(--nav-active);
   --color-nav-on-active: var(--nav-on-active);
-  --color-edge-blue: var(--edge-blue);
-  --color-edge-sky: var(--edge-sky);
-  --color-edge-amber: var(--edge-amber);
+  --color-pituitary: var(--pituitary);
+  --color-pituitary-bg: var(--pituitary-bg);
+  --color-pituitary-border: var(--pituitary-border);
+  --color-count-from: var(--count-from);
+  --color-count-to: var(--count-to);
+  --color-count-text: var(--count-text);
+  --color-count-tick: var(--count-tick);
+  --color-count-tick-off: var(--count-tick-off);
+  --color-count-edge: var(--count-edge);
+  --color-tick-off: var(--tick-off);
+  --color-tick-active: var(--tick-active);
+  --color-tick-uncertain: var(--tick-uncertain);
+  --color-number-active: var(--number-active);
+  --color-number-uncertain: var(--number-uncertain);
+  --color-bar: var(--bar);
+  --color-bar-text: var(--bar-text);
+  --color-bar-link: var(--bar-link);
+  --color-bar-button: var(--bar-button);
+  --color-bar-focus: var(--bar-focus);
+  --color-badge-blue: var(--badge-blue);
+  --color-badge-green: var(--badge-green);
+  --color-badge-purple: var(--badge-purple);
+  --color-badge-brown: var(--badge-brown);
+  --color-on-badge: var(--on-badge);
+  --color-figure: var(--figure);
+  --color-figure-bg: var(--figure-bg);
+  --color-stage-from: var(--stage-from);
+  --color-stage: var(--stage);
+  --color-stage-to: var(--stage-to);
+  --color-stage-text: var(--stage-text);
+  --color-stage-muted: var(--stage-muted);
+  --color-stage-uncertain: var(--stage-uncertain);
+  --color-stage-control: var(--stage-control);
+  --color-stage-control-hover: var(--stage-control-hover);
+  --color-stage-edge: var(--stage-edge);
+  --color-stage-selected: var(--stage-selected);
+  --color-stage-focus: var(--stage-focus);
+  --color-stage-well: var(--stage-well);
+  --color-stage-ring: var(--stage-ring);
+  --color-stage-arc: var(--stage-arc);
   --color-viewer: #0b0d10;
   --color-tumor: #22d3ee; /* the outline, MASK_COLOUR in lib/viewer/render.ts */
   --color-edema: #facc15; /* EDEMA_COLOUR, same file */
@@ -330,6 +491,24 @@
 }
 
 @layer components {
+  /* Dashboard: the row of marks under a number. Decoration; the number says it. */
+  .ticks {
+    height: 14px;
+    background-image: repeating-linear-gradient(90deg, currentcolor 0 4px, transparent 4px 8px);
+  }
+  /* Dashboard: the scale beside the brain. Its colours mean only "higher" and "lower" (D231). */
+  .confidence-scale {
+    background: linear-gradient(#f2503a, #f9a13a 28%, #f2d43a 48%, #35b77a 72%, #4a83f5);
+  }
+  .stage {
+    background: radial-gradient(circle at 50% 46%, var(--stage-from) 0, var(--stage) 38%, var(--stage-to) 85%);
+  }
+  .stage-ring {
+    background: radial-gradient(circle, var(--stage-well) 0 59%, var(--stage-ring) 60%, transparent 100%);
+  }
+  .count-first {
+    background: linear-gradient(120deg, var(--count-from), var(--count-to));
+  }
   /* The browser's own slider gets a white track in the dark viewer. */
   .viewer-slider {
     appearance: none;

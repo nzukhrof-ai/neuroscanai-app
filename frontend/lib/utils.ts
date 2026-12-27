@@ -1,10 +1,10 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
-// tailwind-merge must know our custom font size (text-13), or it would treat it as a colour and
-// drop a real text colour next to it.
+// tailwind-merge must know our own font sizes, or it would treat them as colours and
+// drop them, or a real text colour next to them.
 const twMerge = extendTailwindMerge({
-  extend: { classGroups: { "font-size": [{ text: ["13"] }] } },
+  extend: { classGroups: { "font-size": [{ text: ["13", "title", "name", "count", "greeting"] }] } },
 });
 
 /** Join class names; later Tailwind classes win over earlier ones of the same kind. */
