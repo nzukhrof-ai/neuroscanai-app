@@ -14,6 +14,11 @@ export function canOpenReportTrail(user: Pick<User, "role"> | null): boolean {
   return user?.role === "clinician";
 }
 
+/** Editing and approving a report (D212). */
+export function canReviewReports(user: Pick<User, "role"> | null): boolean {
+  return user?.role === "clinician";
+}
+
 /** The models and their evaluation results (D219). Not for clinicians: the page names the models. */
 export function canOpenResearch(user: Pick<User, "role"> | null): boolean {
   return user?.role === "researcher" || user?.role === "admin";

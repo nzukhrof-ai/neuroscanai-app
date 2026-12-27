@@ -432,6 +432,13 @@ export class FakeApp {
     owner.history = mine
       .map((result) => this.row(result))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    owner.approvedReports = mine.filter(({ api }) => api.report?.review?.approved).length;
+    const latest = owner.history.find((scan) => scan.input_type === "3d_volume" && scan.status === "done");
+    const its = mine.find((one) => one.id === latest?.id);
+    owner.latest3d =
+      latest && its
+        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: owner.patientShown(latest) }
+        : null;
 
     if (/^POST \/scans(\/studies(\/examination)?)?$/.test(call)) return this.upload(route, path);
 

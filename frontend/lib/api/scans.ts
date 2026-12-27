@@ -458,6 +458,25 @@ export interface ScanSummary {
   analysed_since: number;
   active: number;
   uncertain: number;
+  /** Finished reports without and with a valid approval. */
+  to_review: number;
+  approved: number;
+}
+
+/** What the dashboard shows of the patient (D231). */
+export interface PatientShown {
+  name: string | null;
+  patient_id: string | null;
+  /** Damaged: "Could not be read", never "Not provided". */
+  unreadable: boolean;
+}
+
+/** GET /scans/dashboard. Each call that shows a name or an ID is audited once. */
+export interface DashboardData {
+  /** The newest five. */
+  recent: { scan: ScanListItem; patient: PatientShown }[];
+  /** The newest finished 3D scan, also when it is not in `recent`. */
+  latest_3d: { scan: Scan; patient: PatientShown } | null;
 }
 
 /** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
@@ -513,6 +532,8 @@ export function scansApi(client: ApiClient = apiClient()) {
           `/scans/summary?${new URLSearchParams({ since: since.toISOString() })}`,
         )
       ).data,
+    dashboard: async (signal?: AbortSignal) =>
+      (await client.request<DashboardData>("GET", "/scans/dashboard", { signal })).data,
     /** Deletes the scan with its result, report and files. There is no undo. */
     remove: async (id: string) => {
       await client.request<void>("DELETE", scanPath(id));

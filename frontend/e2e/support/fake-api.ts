@@ -5,6 +5,7 @@ import type { Evaluations } from "../../lib/api/evaluations";
 import type {
   AnalyzerInfo,
   PatientDetails,
+  PatientShown,
   ReportTrail,
   ScanListItem,
   ScanReport,
@@ -241,6 +242,10 @@ export class FakeApi {
   seriesChosen: unknown = null;
   /** GET /scans: the user's history, newest first. */
   history: ScanListItem[] = [];
+  /** GET /scans/dashboard: scans whose patient details are damaged, and the latest 3D scan (null: none). */
+  damagedPatients = new Set<string>();
+  latest3d: { scan: unknown; patient: PatientShown } | null = null;
+  approvedReports = 0;
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
   trail: ReportTrail = trailOf();
@@ -512,6 +517,13 @@ export class FakeApi {
     return true;
   }
 
+  /** A made-up name that fits the ID of the row. */
+  patientShown({ id, patient_id }: ScanListItem): PatientShown {
+    if (this.damagedPatients.has(id)) return { name: null, patient_id: null, unreadable: true };
+    const name = patient_id ? `Test Patient ${patient_id.replace("TEST-", "")}` : null;
+    return { name, patient_id: patient_id ?? null, unreadable: false };
+  }
+
   /** GET /scans with its filters and pages (docs/api.md). */
   private list(params: URLSearchParams): Reply {
     const status = params.get("status");
@@ -646,6 +658,19 @@ export class FakeApi {
             active: this.history.filter((scan) => ["awaiting_files", "choosing_series", "queued", "processing"].includes(scan.status))
               .length,
             uncertain: this.history.filter((scan) => scan.result?.uncertain).length,
+            to_review: this.history.filter((scan) => scan.report === "done").length - this.approvedReports,
+            approved: this.approvedReports,
+          })
+        );
+
+      case "GET /scans/dashboard":
+        return (
+          this.session() ??
+          json(200, {
+            recent: this.history
+              .slice(0, 5)
+              .map((scan) => ({ scan: { ...scan, patient_id: null }, patient: this.patientShown(scan) })),
+            latest_3d: this.latest3d,
           })
         );
 
