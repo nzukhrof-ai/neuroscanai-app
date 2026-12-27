@@ -60,7 +60,7 @@ Key screens
   - Latest 3D scan: a turning brain with a Pause button and always "Illustration, not this patient's scan". Buttons with icons load the patient's own axial and sagittal slice.
     The High/Low bar is titled "Model confidence". Below: result, confidence, volume, "Open result". Uncertain and "Checks disagree" have the same words as everywhere.
   - Recent analyses: patient name with the ID under it, scan, result, confidence, report, one "Open" button. Light has a dark blue title bar (#13234A). On a phone the table scrolls in its box.
-  - The user: a grey figure (no photos), full name, role, analyses this month, and for clinicians the reports to review and approved.
+  - The user: a grey figure (no photos), full name, "Referred by (latest 3D scan)" if known (D232), role, analyses this month, and for clinicians the reports to review and approved.
   - Account: four boxes with icons: email, role, password, two-factor authentication.
 - New analysis (D228): one page with a step bar: Scan type, Upload, Patient details, Analyse. A chosen file is shown with its name, size and "Change file".
   A bar pinned to the bottom of the page shows the chosen file and "Analyse scan". Nothing is uploaded before that button is pressed.

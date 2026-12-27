@@ -389,10 +389,10 @@ uncertain (of all time); your finished reports without and with a valid approval
 Your newest five scans and your newest finished 3D scan, which can be older than those five (D231).
 ```json
 {"recent": [{"scan": {}, "patient": {"name": "Test Patient 001", "patient_id": "TEST-0001", "unreadable": false}}],
- "latest_3d": {"scan": {}, "patient": {"name": null, "patient_id": null, "unreadable": false}}}
+ "latest_3d": {"scan": {}, "patient": {"name": null, "patient_id": null, "unreadable": false, "referring_doctor": "Dr. Sample"}}}
 ```
 `recent[].scan` is a row as in `GET /scans`, `latest_3d.scan` is the same as `GET /scans/{id}`; `latest_3d` is null without one. `unreadable` is true when the stored
-details are damaged. An answer with at least one name or ID writes one audit entry (`patient.details_viewed`, `{"shown_in": "dashboard", "scans": 2}`), so ask once per page.
+details are damaged. An answer with at least one name, ID or referring doctor writes one audit entry (`patient.details_viewed`, `{"shown_in": "dashboard", "scans": 2}`), so ask once per page.
 
 ### `DELETE /scans/{id}`
 Deletes one of your own scans for good, in any state: image, outline, result, report, patient details and keys (204). There is no

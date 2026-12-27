@@ -56,6 +56,7 @@ from app.schemas.scans import (
     DashboardOut,
     DashboardRowOut,
     DashboardScanOut,
+    LatestPatientOut,
     PatientShownOut,
     ResultOut,
     ScanListItem,
@@ -519,6 +520,16 @@ def _patient_shown(
     return PatientShownOut(name=details.name, patient_id=details.patient_id)
 
 
+def _latest_patient(
+    found: dict[uuid.UUID, PatientDetails | None], scan_id: uuid.UUID
+) -> LatestPatientOut:
+    details = found.get(scan_id)
+    return LatestPatientOut(
+        **_patient_shown(found, scan_id).model_dump(),
+        referring_doctor=details.referring_doctor if details else None,
+    )
+
+
 @router.get("/dashboard", response_model=DashboardOut, responses={403: {}})
 def get_dashboard(current: CurrentSessionDep, db: DbDep, vault: PatientVaultDep) -> DashboardOut:
     """Your newest scans and your newest finished 3D scan, with patient name and ID. One request, so
@@ -532,10 +543,12 @@ def get_dashboard(current: CurrentSessionDep, db: DbDep, vault: PatientVaultDep)
         analysis = scan_service.latest_analysis(db, scan)
         latest = scan_out(scan, analysis, report_service.report_of(db, analysis))
     shown = {item.id for item in recent} | ({latest.id} if latest else set())
-    found = patient_service.for_dashboard(db, vault, current.user, shown)
+    found = patient_service.for_dashboard(
+        db, vault, current.user, shown, latest=latest.id if latest else None
+    )
     return DashboardOut(
         recent=[DashboardRowOut(scan=i, patient=_patient_shown(found, i.id)) for i in recent],
-        latest_3d=DashboardScanOut(scan=latest, patient=_patient_shown(found, latest.id))
+        latest_3d=DashboardScanOut(scan=latest, patient=_latest_patient(found, latest.id))
         if latest
         else None,
     )

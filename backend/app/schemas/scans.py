@@ -517,9 +517,13 @@ class DashboardRowOut(BaseModel):
     patient: PatientShownOut
 
 
+class LatestPatientOut(PatientShownOut):
+    referring_doctor: str | None = None  # of the latest 3D scan only (D232)
+
+
 class DashboardScanOut(BaseModel):
     scan: ScanOut
-    patient: PatientShownOut
+    patient: LatestPatientOut
 
 
 class DashboardOut(BaseModel):

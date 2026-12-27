@@ -5,6 +5,7 @@ import type { Evaluations } from "../../lib/api/evaluations";
 import type {
   AnalyzerInfo,
   PatientDetails,
+  LatestPatient,
   PatientShown,
   ReportTrail,
   ScanListItem,
@@ -244,7 +245,7 @@ export class FakeApi {
   history: ScanListItem[] = [];
   /** GET /scans/dashboard: scans whose patient details are damaged, and the latest 3D scan (null: none). */
   damagedPatients = new Set<string>();
-  latest3d: { scan: unknown; patient: PatientShown } | null = null;
+  latest3d: { scan: unknown; patient: LatestPatient } | null = null;
   approvedReports = 0;
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;

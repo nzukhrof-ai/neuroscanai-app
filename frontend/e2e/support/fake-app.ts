@@ -340,7 +340,7 @@ export class FakeApp {
       const result = await this.add(id, CLINICIAN, row.make(), created);
       if (row.patient) {
         const number = String(ROWS - i).padStart(4, "0");
-        this.patients.set(id, { ...TEST_DETAILS, name: `Test Patient ${number}`, patient_id: `TEST-${number}` });
+        this.patients.set(id, { ...TEST_DETAILS, name: `Test Patient ${number}`, patient_id: `TEST-${number}`, referring_doctor: "Dr. Sample" });
       }
       if (row.report) result.api.report = result.api.reportToCome;
       if (row.report === "approved") {
@@ -437,7 +437,7 @@ export class FakeApp {
     const its = mine.find((one) => one.id === latest?.id);
     owner.latest3d =
       latest && its
-        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: owner.patientShown(latest) }
+        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: { ...owner.patientShown(latest), referring_doctor: this.patients.get(its.id)?.referring_doctor ?? null } }
         : null;
 
     if (/^POST \/scans(\/studies(\/examination)?)?$/.test(call)) return this.upload(route, path);

@@ -2905,3 +2905,9 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
 - The design says "Radiologist"; the page shows the account's real role instead, because nothing in the app knows the profession.
 - The pituitary tag is purple in light, also in History. In dark it stays grey.
 - No AI step, prompt, facts card or worker gets the patient's or the user's name; `tests/test_patient_privacy.py` passes unchanged.
+
+**D232. Referring doctor on the dashboard** (part of Sana's design, 2026-12-27; **still needs a clear yes from Zukhrof**, so it is a commit of its own that can be reverted).
+- The user's card has a line "Referred by (latest 3D scan): <name>". The label names the scan, because the line stands beside the user's own name.
+- The name comes from that scan's patient details. Only for the user who uploaded the scan, only for the latest 3D scan, never in the table. Without a value there is no line; damaged details say
+  "Could not be read".
+- It counts as shown in the page's one audit entry, also when the patient has no name and no ID.

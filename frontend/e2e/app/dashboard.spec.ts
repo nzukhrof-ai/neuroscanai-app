@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 // The dashboard with the latest 3D scan (D231). Made-up patients only.
 
 const NOTE = "Illustration, not this patient's scan";
-const PATIENT = { name: "Test Patient 0027", patient_id: "TEST-0027", unreadable: false };
+const PATIENT = { name: "Test Patient 0027", patient_id: "TEST-0027", unreadable: false, referring_doctor: "Dr. Sample" };
 
 test.beforeEach(({ api }) => {
   api.signIn();
@@ -28,6 +28,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(card(page).getByText(NOTE)).toBeVisible();
       await expect(card(page).getByRole("meter", { name: "Model confidence" })).toBeVisible();
       await expect(card(page).getByRole("link", { name: "Open result" })).toHaveAttribute("href", `/analyses/${SCAN_ID}`);
+      await expect(page.getByText("Referred by (latest 3D scan): Dr. Sample")).toBeVisible();
       await expect(page.getByRole("region", { name: "Account" }).getByRole("listitem")).toHaveCount(4);
       await expect(page.getByText("Decision support only. Not a diagnosis.")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

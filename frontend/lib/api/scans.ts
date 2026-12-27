@@ -471,12 +471,17 @@ export interface PatientShown {
   unreadable: boolean;
 }
 
+/** Of the latest 3D scan also who referred the patient (D232). */
+export interface LatestPatient extends PatientShown {
+  referring_doctor: string | null;
+}
+
 /** GET /scans/dashboard. Each call that shows a name or an ID is audited once. */
 export interface DashboardData {
   /** The newest five. */
   recent: { scan: ScanListItem; patient: PatientShown }[];
   /** The newest finished 3D scan, also when it is not in `recent`. */
-  latest_3d: { scan: Scan; patient: PatientShown } | null;
+  latest_3d: { scan: Scan; patient: LatestPatient } | null;
 }
 
 /** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
