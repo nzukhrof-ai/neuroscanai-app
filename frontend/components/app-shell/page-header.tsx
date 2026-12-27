@@ -15,14 +15,29 @@ export const HeaderSlotsContext = createContext<HeaderSlots | undefined>(undefin
 
 /**
  * The page's title and its main action. Written inside the page, shown in the row under the
- * top bar (DESIGN.md). Without the frame around it, both stand where they were written.
+ * top bar (DESIGN.md). `large`, with an optional line under the title, is for New analysis and the
+ * pages after it (D233). Without the frame around it, both stand where they were written.
  */
-export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+export function PageHeader({
+  title,
+  actions,
+  large = false,
+  note,
+}: {
+  title: string;
+  actions?: ReactNode;
+  large?: boolean;
+  note?: ReactNode;
+}) {
   const slots = useContext(HeaderSlotsContext);
+  const under = note ? <p className="mt-1.5 text-sm text-muted">{note}</p> : null;
   if (!slots) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-text">{title}</h1>
+        <div>
+          <h1 className="text-xl font-semibold text-text">{title}</h1>
+          {under}
+        </div>
         {actions}
       </div>
     );
@@ -31,9 +46,19 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
     <>
       {slots.title
         ? createPortal(
-            <h1 title={title} className="truncate text-base font-semibold text-text md:text-xl">
-              {title}
-            </h1>,
+            <>
+              <h1
+                title={title}
+                className={
+                  large
+                    ? "text-2xl font-semibold tracking-tight text-text md:text-headline"
+                    : "truncate text-base font-semibold text-text md:text-xl"
+                }
+              >
+                {title}
+              </h1>
+              {under}
+            </>,
             slots.title,
           )
         : null}
