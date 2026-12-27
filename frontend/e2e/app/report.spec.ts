@@ -161,3 +161,24 @@ test("the patient details are in the header and can be changed there (D207)", as
   expect(api.patient).toEqual({ ...TEST_DETAILS, name: "Test Patient 002", referring_doctor: null });
   expect(api.count(`POST /scans/${SCAN_ID}/report`)).toBe(0); // the report is not written again
 });
+
+test("a coloured first sentence has the space of the other sections above it (D235)", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const box = async (name: string) => (await page.getByRole("region", { name, exact: true }).boundingBox())!;
+  const space = async (above: string, name: string) => {
+    const upper = await box(above);
+    const first = page.getByRole("region", { name, exact: true }).getByRole("listitem").first();
+    return Math.round((await first.boundingBox())!.y - upper.y - upper.height);
+  };
+  api.report = reportOf();
+  for (const sentences of [api.report.document!.findings, api.report.document!.impression]) {
+    sentences[0]!.check = { ...sentences[0]!.check!, status: "contradicted" };
+  }
+  await page.goto(PAGE);
+  await expect(page.getByRole("article", { name: "Report" })).toBeVisible();
+  const [examination, technique] = [await box("Examination"), await box("Technique")];
+  const usual = Math.round(technique.y - examination.y - examination.height);
+  expect(usual).toBeGreaterThan(10);
+  expect(await space("Clinical indication", "Findings")).toBe(usual);
+  expect(await space("Findings", "Impression")).toBe(usual);
+});
