@@ -237,6 +237,20 @@ function choosingSeries(): FakeApi {
   return api;
 }
 
+function waitingForT2(): FakeApi {
+  const api = study3d();
+  api.scan.status = "awaiting_files";
+  Object.assign(api.scan.study!, { waiting_for: ["t2"] });
+  return api;
+}
+
+/** Waits for hours already, so its page also says that this takes longer than usual. */
+function inTheQueue(): FakeApi {
+  const api = study3d();
+  api.scan.status = "queued";
+  return api;
+}
+
 interface Row {
   make: () => FakeApi;
   report?: "written" | "approved";
@@ -268,6 +282,8 @@ const OLDER: Row[] = [
         "skull_stripped",
       ),
   },
+  { make: waitingForT2 },
+  { make: inTheQueue },
 ];
 const ROWS = 28; // more than one page of the History
 

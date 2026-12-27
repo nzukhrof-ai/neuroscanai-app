@@ -1321,6 +1321,13 @@ In simple words: the dashboard shows the latest 3D scan, who the patient is, and
 
 Before using it: `uv run alembic upgrade head` (0016), then restart the API and the frontend. `npm run dev:fake` shows it without a backend.
 
+## New analysis, part 3 (2026-12-27, branch `ui/new-analysis`)
+
+In simple words: the pages from choosing a file to the result have the new look. Decision D233.
+- [x] New analysis with two cards and the rounded bar; Choose series; Analysis in progress with the turning brain; Scan not accepted and Analysis failed.
+- [ ] The owner's yes to the accent for the current step, the spinner and the upload's progress bar (D233).
+- [ ] Part 4: the result page.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
