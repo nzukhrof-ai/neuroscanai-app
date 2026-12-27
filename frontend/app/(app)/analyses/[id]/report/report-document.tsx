@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { Fragment, useId, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { ScanReport, SentenceStatus, ShownCheck, ShownSentence } from "@/lib/api/scans";
@@ -35,26 +35,26 @@ export function Status({ check }: { check: ShownCheck }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="grid gap-2">
-      <h2 id={id} className="text-base font-medium text-text">
+    <section aria-labelledby={id} className="grid gap-x-5 gap-y-1.5 md:grid-cols-[8.75rem_minmax(0,1fr)]">
+      <h2 id={id} className="text-sm text-muted">
         {title}
       </h2>
-      {children}
+      <div className="grid min-w-0 gap-2">{children}</div>
     </section>
   );
 }
 
 function Sentences({ sentences }: { sentences: ShownSentence[] }) {
   return (
-    <ul className="border-t border-border">
+    <ul className="md:-mt-3">
       {sentences.map(({ text, check, edited }, index) => (
         <li
           key={index}
           data-status={check?.status}
           className={cn(
-            "grid gap-x-6 gap-y-1 border-b border-border px-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_12rem]",
-            check?.status === "contradicted" && "bg-error-bg",
-            check?.status === "cannot_verify" && "bg-unverifiable-bg",
+            "grid gap-x-5 gap-y-1 border-b border-border px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_12.5rem]",
+            check?.status === "contradicted" && "rounded-md bg-error-bg",
+            check?.status === "cannot_verify" && "rounded-md bg-unverifiable-bg",
           )}
         >
           <div className="min-w-0">
@@ -85,18 +85,18 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** A finished report, set like a radiology report (DESIGN.md). */
+/** A finished report, set like a radiology report (DESIGN.md). What its marks mean stands beside it (MarksCard). */
 export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
   const { document } = data;
   if (!document) return null;
   return (
-    <article aria-label="Report" className="grid gap-6 rounded-lg border border-border bg-surface p-5 sm:p-8">
-      <dl className="grid gap-x-6 gap-y-1.5 border-y border-border py-3 text-sm sm:grid-cols-[9rem_minmax(0,1fr)]">
+    <article aria-label="Report" className="grid min-w-0 gap-4.5">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-x-5 gap-y-3.5 rounded-md bg-surface-muted p-4.5 text-sm">
         {document.header.map(({ label, value, missing }) => (
-          <Fragment key={label}>
-            <dt className="text-muted">{label}</dt>
-            <dd className={cn("mb-1 min-w-0 break-words sm:mb-0", missing ? "text-subtle" : "text-text")}>{value}</dd>
-          </Fragment>
+          <div key={label} className="min-w-0">
+            <dt className="text-13 text-muted">{label}</dt>
+            <dd className={cn("break-words", missing ? "text-subtle" : "font-medium text-text")}>{value}</dd>
+          </div>
         ))}
       </dl>
 
@@ -147,7 +147,6 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
       </Section>
       <Section title="Impression">
         <Sentences sentences={document.impression} />
-        <p className="text-13 text-muted">{data.verified_note}</p>
         {data.checker_notice ? <p className="text-13 text-muted">{data.checker_notice}</p> : null}
       </Section>
       <Section title="Limitations">
@@ -158,7 +157,7 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
         </div>
       </Section>
       <Section title="Disclaimer">
-        <p className="rounded-md bg-surface-muted px-4 py-3 text-sm font-medium text-text">{data.disclaimer}</p>
+        <p className="text-sm font-semibold text-text">{data.disclaimer}</p>
       </Section>
       <p className="text-xs break-all text-subtle">Scan reference: {id}</p>
     </article>

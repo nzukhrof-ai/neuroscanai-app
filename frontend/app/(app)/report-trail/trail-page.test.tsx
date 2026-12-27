@@ -90,7 +90,7 @@ describe("Report trail page", () => {
     const trail = within(await screen.findByRole("region", { name: "Report trail" }));
     expect(trail.getAllByRole("heading", { level: 2 })).toHaveLength(6);
     expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Open the report" }).getAttribute("href")).toBe(`/analyses/${newest.id}/report`);
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(`/analyses/${newest.id}/report`);
   });
 
   it("asks for the report here, and then follows its steps", async () => {

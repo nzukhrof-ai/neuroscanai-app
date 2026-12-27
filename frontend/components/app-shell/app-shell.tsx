@@ -98,7 +98,7 @@ export function AppShell({ initialTheme, children }: { initialTheme: Theme; chil
             <Breadcrumb pathname={pathname} />
             <div ref={setTitle} />
           </div>
-          <div ref={setActions} className="flex flex-wrap gap-2 empty:hidden" />
+          <div ref={setActions} className="flex max-w-full min-w-0 flex-wrap gap-2 empty:hidden" />
         </div>
         <HeaderSlotsContext.Provider value={slots}>{children}</HeaderSlotsContext.Provider>
       </main>

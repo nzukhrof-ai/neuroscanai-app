@@ -2921,4 +2921,26 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
 - On a narrow screen what runs now comes before the brain, because the brain is only decoration. Its picture is a background: slow or missing, the steps, texts and buttons still show (tested).
 - The turning brain moved to `components/illustration`, because two pages use it now. The dashboard is unchanged.
 - The space kept free above the pinned bar follows the bar's real height, so a message in it cannot hide the field that has the focus.
-- The result page keeps its smaller title until part 4.
+- The result page keeps its smaller title until part 4 (D234).
+
+**D234. Result, report and Report trail** (Sana's design, 2026-12-27). Presentation only: frontend and docs, no backend, API, PDF or security change.
+- **Approved by the owner (Zukhrof, 2026-12-27), with the extra audit entries:** the key image on the report page loads by itself, after the report is shown. Each opening of a finished report now also downloads the scan and, if there is
+  one, its outline. Each file is one more `scan.file_viewed` entry in the audit log and counts towards the limit of 300 files an hour. On the dashboard (D231) the scan is loaded only
+  after a click, for this reason. The alternative was a "Show key image" button.
+- **Different from the picture, the confidence bar:** it is blue in dark too, also for "No tumor found", where the picture has orange and green. Orange looks like our "Uncertain" colour,
+  and green would look like "all clear", but the model can miss a tumor. An uncertain result keeps the uncertain colour.
+- **Different from the picture, the key image:** it has the outline only, no blue region. Which region to colour is known only from the report trail, and asking for that would be a second
+  "report viewed" entry in the audit log. The blue area stays in the Report trail.
+- The live steps, the spinner and the number of step 5 on the Report trail have the accent, as approved for the current step and the spinner in D233. This replaces "the Report trail page
+  keeps the info blue" there.
+- The key image is the slice "Jump to tumor" goes to. With the real 3D models it has a cyan line for the core and a yellow one for the edema, and the caption names only the lines that are
+  in it. Without a tumor: the middle slice, or the 2D image, "No tumor found, so there is no outline." and no values. No R and L on a 2D image or without a recorded orientation.
+- "What the marks mean" cuts the API's own note (`verified_note`) in two and changes no word, so it cannot differ from the PDF. A note in other words is shown whole. Only the two short
+  lines for "Location contradicted" and "Cannot verify" are the page's own.
+- Also different from the pictures: the list of analyses keeps the reference and "report ready"; the trail keeps "Given to the report writer"; the key image says "Hemisphere", as the
+  result page does. On a phone the report comes before the key image.
+- In step 5 of the trail the reason of a doubtful sentence now stands under it, as in the report. The API already sent it.
+- On a light page the viewer's frame is dark blue. Its colours are computed in the contrast test like all others.
+- Tests changed for the layout, none weaker: the colour of the viewer's frame (`results.spec.ts`; the picture area is still checked to be black), the viewer's accent
+  (`theme.test.ts`), where the note on the marks stands (`report-view.test.tsx`), the name "Open report" (`trail-page.test.tsx`), and the made-up scan in `frame.spec.ts`, which now
+  has its image and outline because the report page loads them.

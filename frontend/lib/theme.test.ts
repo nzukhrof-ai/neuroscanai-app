@@ -63,7 +63,7 @@ describe("design tokens", () => {
 
   it("a dark viewer on a light page has the same accent, chosen or from the system", () => {
     const chosen = block('[data-theme="light"] [data-theme="dark"]');
-    expect(chosen).toContain("--accent: #2563eb;");
+    expect(chosen).toContain("--accent: #6fa0ff;");
     expect(block(':root:not([data-theme]) [data-theme="dark"]')).toBe(chosen);
   });
 

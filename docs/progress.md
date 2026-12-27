@@ -1326,7 +1326,15 @@ Before using it: `uv run alembic upgrade head` (0016), then restart the API and 
 In simple words: the pages from choosing a file to the result have the new look. Decision D233.
 - [x] New analysis with two cards and the rounded bar; Choose series; Analysis in progress with the turning brain; Scan not accepted and Analysis failed.
 - [x] The owner's yes to the accent for the current step, the spinner and the upload's progress bar (D233, 2026-12-27).
-- [ ] Part 4: the result page.
+- [x] Part 4: the result page (below).
+
+## Result, report and Report trail, part 4 (2026-12-27, branch `ui/result-report`)
+
+In simple words: the result, the report and the Report trail have the new look. Nothing in the backend or the PDF changed. Decision D234.
+- [x] Result page: large tumor type, one dark blue frame for the slices and the 3D view, confidence as small bars, the report button in "Next step".
+- [x] Report page: key image and "What the marks mean" beside the report.
+- [x] Report trail: six numbered cards, the slice beside the opened sentence.
+- [x] The owner's yes (Zukhrof, 2026-12-27) to the key image loading by itself: more "file viewed" entries in the audit log, and it counts towards 300 files an hour (D234).
 
 ## Requirements for later milestones
 

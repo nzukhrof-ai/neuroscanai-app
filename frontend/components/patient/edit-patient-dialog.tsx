@@ -97,16 +97,17 @@ function EditForm({ client, scanId, onClose, onSaved }: Props) {
       )}
       <DialogFooter className="mt-1">
         <DialogClose asChild>
-          <Button variant="secondary" disabled={saving} onClick={onClose}>
+          <Button variant="soft" size="xl" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
         </DialogClose>
         {form ? (
-          <Button type="submit" loading={saving}>
+          <Button type="submit" size="xl" loading={saving}>
             Save
           </Button>
         ) : problem ? (
           <Button
+            size="xl"
             onClick={() => {
               setProblem(null);
               setAttempt((n) => n + 1);

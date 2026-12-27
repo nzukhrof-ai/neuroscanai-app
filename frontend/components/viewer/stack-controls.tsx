@@ -1,7 +1,8 @@
 import { Crosshair, Pause, Play } from "lucide-react";
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 
 import { Button } from "@/components/ui/button";
+import { SEGMENT_GROUP, SEGMENT_ITEM } from "@/components/ui/segment";
 import { cn } from "@/lib/utils";
 import { LAYOUT, PLANES, type Plane, type TumorSlices } from "@/lib/viewer/volume-3d";
 
@@ -42,54 +43,37 @@ export function sliceLabel({ plane, index, count }: Stack): string {
 }
 
 export function PlaneBar({ stack }: { stack: Stack }) {
-  const { tumor, sequences } = stack;
+  const { sequences } = stack;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       {sequences ? (
-        <div role="group" aria-label="Sequence" className="flex gap-1">
+        <div role="group" aria-label="Sequence" className={SEGMENT_GROUP}>
           {(["t1c", "t2"] as const).map((sequence) => (
-            <Button
+            <button
               key={sequence}
-              size="sm"
-              variant="ghost"
+              type="button"
               aria-pressed={sequences.shown === sequence}
-              className="text-muted aria-pressed:bg-surface-hover aria-pressed:text-text"
+              className={SEGMENT_ITEM}
               onClick={() => sequences.onSequence(sequence)}
             >
               {SEQUENCE_NAMES[sequence]}
-            </Button>
+            </button>
           ))}
         </div>
       ) : null}
-      <div role="group" aria-label="Plane" className="flex gap-1">
+      <div role="group" aria-label="Plane" className={SEGMENT_GROUP}>
         {PLANES.map((plane) => (
-          <Button
+          <button
             key={plane}
-            size="sm"
-            variant="ghost"
+            type="button"
             aria-pressed={stack.plane === plane}
-            className="text-muted aria-pressed:bg-surface-hover aria-pressed:text-text"
+            className={SEGMENT_ITEM}
             onClick={() => stack.onPlane(plane)}
           >
             {PLANE_NAMES[plane]}
-          </Button>
+          </button>
         ))}
       </div>
-      {tumor ? (
-        <div className="ml-auto flex items-center gap-3">
-          <span className="text-13 text-muted">
-            {tumor.first === tumor.last
-              ? `Tumor on slice ${tumor.first + 1}`
-              : `Tumor on slices ${tumor.first + 1} to ${tumor.last + 1}`}
-          </span>
-          <Button size="sm" variant="secondary" onClick={() => stack.onSlice(() => tumor.largest)}>
-            <Crosshair aria-hidden="true" />
-            Jump to tumor
-          </Button>
-        </div>
-      ) : stack.noTumor ? (
-        <p className="ml-auto text-13 text-muted">No tumor found, so there is no outline.</p>
-      ) : null}
       {sequences ? (
         <p role="status" className="w-full text-13 text-muted empty:hidden">
           {sequences.loading ? "Loading the T2" : ""}
@@ -99,6 +83,29 @@ export function PlaneBar({ stack }: { stack: Stack }) {
         <p role="alert" className="w-full text-13 text-text">
           The T2 could not be shown. {sequences.problem} Choose T2 to try again.
         </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Which slices hold the tumor, over the lower edge of the picture; on a phone under it. Beside the picture's own element, so its keys and dragging stay apart. */
+export function TumorPlace({ stack }: { stack: Stack }) {
+  const { tumor } = stack;
+  if (!tumor && !stack.noTumor) return null;
+  return (
+    <div className="pointer-events-none inset-x-3 bottom-2.5 flex flex-wrap items-center justify-between gap-2 text-13 text-muted sm:absolute">
+      <p className="rounded-sm sm:bg-viewer/75 sm:px-1.5 sm:py-0.5">
+        {!tumor
+          ? "No tumor found, so there is no outline."
+          : tumor.first === tumor.last
+            ? `Tumor on slice ${tumor.first + 1}`
+            : `Tumor on slices ${tumor.first + 1} to ${tumor.last + 1}`}
+      </p>
+      {tumor ? (
+        <Button variant="soft" size="xl" className="pointer-events-auto" onClick={() => stack.onSlice(() => tumor.largest)}>
+          <Crosshair aria-hidden="true" />
+          Jump to tumor
+        </Button>
       ) : null}
     </div>
   );
@@ -133,11 +140,11 @@ export function SliceSlider({ stack }: { stack: Stack }) {
   const { index, count, tumor } = stack;
   const share = (slice: number) => (count > 1 ? (slice / (count - 1)) * 100 : 0);
   return (
-    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-13">
+    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-4.5 gap-y-1 text-13">
       <Button
-        size="sm"
-        variant="secondary"
-        className="row-span-2 w-24"
+        size="xl"
+        variant="soft"
+        className="row-span-2 w-26"
         aria-label={stack.playing ? "Pause slices" : "Play slices"}
         disabled={count < 2}
         onClick={stack.onPlay}
@@ -156,6 +163,7 @@ export function SliceSlider({ stack }: { stack: Stack }) {
           id={id}
           type="range"
           className="viewer-slider block"
+          style={{ "--fill": `${share(index)}%` } as CSSProperties}
           min={1}
           max={count}
           step={1}

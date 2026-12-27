@@ -1,7 +1,7 @@
 "use client";
 
 import { Contrast, Move, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,8 +26,8 @@ import {
   type View,
 } from "@/lib/viewer/render";
 
-import { OrientationLetters, PlaneBar, SEQUENCE_NAMES, sliceLabel, SliceSlider, type Stack } from "./stack-controls";
-import { STACK_VIEWPORT_HEIGHT, VIEWPORT_HEIGHT, ViewerFrame } from "./viewer-frame";
+import { OrientationLetters, PlaneBar, SEQUENCE_NAMES, sliceLabel, SliceSlider, TumorPlace, type Stack } from "./stack-controls";
+import { useBesideTabs, VIEWPORT, ViewerFrame } from "./viewer-frame";
 
 const ZOOM_STEP = 1.25;
 const MOVE_KEY_PIXELS = 40;
@@ -63,6 +63,7 @@ function Slider({ label, text, onChange, ...range }: SliderProps) {
         id={id}
         type="range"
         className="viewer-slider col-span-2 disabled:opacity-50"
+        style={{ "--fill": `${range.max > range.min ? ((range.value - range.min) / (range.max - range.min)) * 100 : 0}%` } as CSSProperties}
         aria-valuetext={text}
         onChange={(event) => onChange(Number(event.target.value))}
         {...range}
@@ -177,6 +178,7 @@ export function ImageViewer({
   parts?: MaskParts;
   stack?: Stack;
 }) {
+  const besideTabs = useBesideTabs();
   const viewport = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
   const [wanted, setWanted] = useState<View>(FIT);
@@ -334,54 +336,69 @@ export function ImageViewer({
 
   return (
     <ViewerFrame>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
-        <div role="group" aria-label="What dragging does" className="flex gap-1">
-          {(
-            [
-              ["window", "Window/level", Contrast],
-              ["move", "Move", Move],
-            ] as const
-          ).map(([value, label, Icon]) => (
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3.5">
+        <div className={cn("flex flex-wrap items-center gap-1.5", besideTabs && "w-full xl:min-h-12.5 xl:justify-end")}>
+          <div role="group" aria-label="What dragging does" className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["window", "Window/level", Contrast],
+                ["move", "Move", Move],
+              ] as const
+            ).map(([value, label, Icon]) => (
+              <Button
+                key={value}
+                size="xl"
+                variant="ghost"
+                aria-pressed={tool === value}
+                className="font-normal text-muted aria-pressed:bg-control aria-pressed:font-medium aria-pressed:text-control-text"
+                onClick={() => setTool(value)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </Button>
+            ))}
+          </div>
+          <div role="group" aria-label="Zoom" className="flex items-center gap-1">
             <Button
-              key={value}
-              size="sm"
+              size="xl"
               variant="ghost"
-              aria-pressed={tool === value}
-              className="text-muted aria-pressed:bg-surface-hover aria-pressed:text-text"
-              onClick={() => setTool(value)}
+              className="px-3"
+              aria-label="Zoom out"
+              disabled={view.zoom <= MIN_ZOOM}
+              onClick={() => zoom(1 / ZOOM_STEP)}
             >
-              <Icon aria-hidden="true" />
-              {label}
+              <ZoomOut aria-hidden="true" />
             </Button>
-          ))}
-        </div>
-        <div role="group" aria-label="Zoom" className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Zoom out"
-            disabled={view.zoom <= MIN_ZOOM}
-            onClick={() => zoom(1 / ZOOM_STEP)}
-          >
-            <ZoomOut aria-hidden="true" />
-          </Button>
-          <span className="w-12 text-center text-13" data-testid="zoom">
-            {zoomText(view.zoom)}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Zoom in"
-            disabled={view.zoom >= MAX_ZOOM}
-            onClick={() => zoom(ZOOM_STEP)}
-          >
-            <ZoomIn aria-hidden="true" />
+            <span className="w-9 text-center text-13" data-testid="zoom">
+              {zoomText(view.zoom)}
+            </span>
+            <Button
+              size="xl"
+              variant="ghost"
+              className="px-3"
+              aria-label="Zoom in"
+              disabled={view.zoom >= MAX_ZOOM}
+              onClick={() => zoom(ZOOM_STEP)}
+            >
+              <ZoomIn aria-hidden="true" />
+            </Button>
+          </div>
+          <Button size="xl" variant="ghost" className="font-normal text-muted" onClick={reset}>
+            <RotateCcw aria-hidden="true" />
+            Reset view
           </Button>
         </div>
-        <Button size="sm" variant="ghost" onClick={reset}>
-          <RotateCcw aria-hidden="true" />
-          Reset view
-        </Button>
+        {stack ? (
+          <PlaneBar
+            stack={{
+              ...stack,
+              onPlane: (plane) => {
+                setWanted(FIT); // another shape: the old position means nothing there
+                stack.onPlane(plane);
+              },
+            }}
+          />
+        ) : null}
         {mask && parts ? (
           <div role="group" aria-label="Outline" className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
             <PartToggle
@@ -411,72 +428,64 @@ export function ImageViewer({
         ) : null}
       </div>
 
-      {stack ? (
-        <PlaneBar
-          stack={{
-            ...stack,
-            onPlane: (plane) => {
-              setWanted(FIT); // another shape: the old position means nothing there
-              stack.onPlane(plane);
-            },
-          }}
-        />
-      ) : null}
-
-      <div
-        ref={viewport}
-        data-testid="viewport"
-        tabIndex={0}
-        role="group"
-        aria-label={
-          stack
-            ? "Image. Arrow keys change the slice, Space plays the slices, Shift and the arrow keys move the image, plus and minus zoom, 0 resets the view."
-            : "Image. Plus and minus zoom, the arrow keys move it, 0 resets the view."
-        }
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onKeyDown={onKeyDown}
-        className={cn(
-          "relative touch-none overflow-hidden select-none focus-visible:-outline-offset-2",
-          stack ? STACK_VIEWPORT_HEIGHT : VIEWPORT_HEIGHT,
-          tool === "move" ? "cursor-move" : "cursor-crosshair",
-        )}
-      >
-        <div
-          className="absolute"
-          style={{
-            width,
-            height,
-            left: (room.width - width) / 2 + view.x,
-            top: (room.height - height) / 2 + view.y,
-          }}
-        >
-          <canvas
-            ref={canvas}
-            data-testid="image-layer"
-            width={image.width}
-            height={image.height}
-            role="img"
-            aria-label={picture}
-            className="absolute inset-0 size-full"
-          />
-          {mask && anyShown ? (
-            <MaskLayer
-              image={image}
-              mask={mask}
-              opacity={opacity}
-              core={parts && shownParts.core}
-              edema={parts && shownParts.edema}
-            />
-          ) : null}
+      <div className="relative flex min-w-0 flex-1 flex-col gap-2">
+        <div className={VIEWPORT}>
+          <div
+            ref={viewport}
+            data-testid="viewport"
+            tabIndex={0}
+            role="group"
+            aria-label={
+              stack
+                ? "Image. Arrow keys change the slice, Space plays the slices, Shift and the arrow keys move the image, plus and minus zoom, 0 resets the view."
+                : "Image. Plus and minus zoom, the arrow keys move it, 0 resets the view."
+            }
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onKeyDown={onKeyDown}
+            className={cn(
+              "relative min-w-0 flex-1 touch-none overflow-hidden rounded-xl select-none focus-visible:-outline-offset-2",
+              tool === "move" ? "cursor-move" : "cursor-crosshair",
+            )}
+          >
+            <div
+              className="absolute"
+              style={{
+                width,
+                height,
+                left: (room.width - width) / 2 + view.x,
+                top: (room.height - height) / 2 + view.y,
+              }}
+            >
+              <canvas
+                ref={canvas}
+                data-testid="image-layer"
+                width={image.width}
+                height={image.height}
+                role="img"
+                aria-label={picture}
+                className="absolute inset-0 size-full"
+              />
+              {mask && anyShown ? (
+                <MaskLayer
+                  image={image}
+                  mask={mask}
+                  opacity={opacity}
+                  core={parts && shownParts.core}
+                  edema={parts && shownParts.edema}
+                />
+              ) : null}
+            </div>
+            {stack?.oriented ? <OrientationLetters plane={stack.plane} /> : null}
+          </div>
         </div>
-        {stack?.oriented ? <OrientationLetters plane={stack.plane} /> : null}
+        {stack ? <TumorPlace stack={stack} /> : null}
       </div>
       {stack ? <SliceSlider stack={stack} /> : null}
 
-      <div className="grid gap-x-6 gap-y-3 border-t border-border px-4 py-3 sm:grid-cols-3">
+      <div className="grid gap-x-6 gap-y-3 sm:auto-cols-fr sm:grid-flow-col">
         <Slider
           label="Window"
           value={grey.width}
@@ -508,7 +517,7 @@ export function ImageViewer({
           />
         ) : null}
       </div>
-      <p className="border-t border-border px-4 py-2 text-xs text-muted">
+      <p className="text-13 text-subtle">
         {stack
           ? stack.oriented
             ? "L and R: the patient's left and right, with left on the right of the screen. A front, P back, S head, I feet."

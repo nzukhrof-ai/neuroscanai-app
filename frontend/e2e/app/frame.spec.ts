@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { madeUpAccounts, madeUpHistory, madeUpLog, SCAN_ID } from "../support/fake-api";
 import { madeUpEvaluations } from "../support/synthetic-evaluations";
-import { greyPng, headPixels } from "../support/synthetic-images";
+import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
 import { reportOf } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
@@ -13,15 +13,20 @@ const PAGE = `/analyses/${SCAN_ID}/report`;
 test.beforeEach(({ api }) => {
   api.signIn();
   api.report = reportOf();
+  // The report page loads them by itself, for the key image (D234).
+  api.scanImage = greyPng(headPixels(128), 128, 128);
+  api.scanMask = pngMask(tumorPixels(128), 128, 128);
 });
 
 const menu = (page: Page) => page.getByRole("banner").getByRole("navigation", { name: "Main" });
+const keyImageLoaded = (page: Page) => expect(page.getByRole("img", { name: /^Key image/ })).toBeVisible();
 const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
 
 test("the menu and the account stay in view on a long page, the disclaimer is at its end", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto(PAGE);
   await expect(page.getByRole("article", { name: "Report" })).toBeVisible();
+  await keyImageLoaded(page);
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   expect(height, "the page must be longer than the window").toBeGreaterThan(700);
 
@@ -118,6 +123,7 @@ test("the sticky bars never cover what has the focus, and the bar's own links do
     await page.setViewportSize({ width: 1440, height });
     await page.goto(address);
     await expect(ready).toBeVisible();
+    if (address === PAGE) await keyImageLoaded(page);
     for (const key of ["Tab", "Shift+Tab"]) {
       for (let step = 0; step < 28; step++) {
         await page.keyboard.press(key);
@@ -136,6 +142,7 @@ test("the sticky bars never cover what has the focus, and the bar's own links do
 
   await page.goto(PAGE);
   await expect(page.getByRole("article", { name: "Report" })).toBeVisible();
+  await keyImageLoaded(page);
   await page.evaluate(() => window.scrollTo(0, 300));
   await menu(page).getByRole("link", { name: "History" }).focus();
   expect(await page.evaluate(() => window.scrollY)).toBe(300);
@@ -175,6 +182,7 @@ test("the breadcrumb shows the trail on a desktop, and only the whole page name 
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   const parent = crumbs.getByRole("link", { name: "Analysis result" });
   await expect(parent).toBeVisible();
+  await keyImageLoaded(page);
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });

@@ -212,6 +212,51 @@ function studyWithoutT2(): FakeApi {
   return api;
 }
 
+function noTumor3d(): FakeApi {
+  const api = study3d().useNoTumor();
+  Object.assign(api.scan.analyzer!, { volumes: null, classes: [] });
+  plainReport(api, ["No tumor was found in the scan."], ["The result suggests no tumor."], {
+    Scan: "3D scan",
+    "Tumor type": "No tumor (88% confidence)",
+    Certainty: "Certain",
+  });
+  return api;
+}
+
+function noOrientation(): FakeApi {
+  const api = study3d().useNoOrientation();
+  plainReport(
+    api,
+    ["A tumor is outlined in the scan.", "The side and region of the tumor cannot be verified for this scan."],
+    ["The result suggests a glioma."],
+    { Scan: "3D scan", "Tumor type": "Glioma (93% confidence)", Certainty: "Certain" },
+  );
+  return api;
+}
+
+/** Every notice a result can have beside it. */
+function allNotices(): FakeApi {
+  const api = study3d();
+  api.scan.analyzer!.mock = true;
+  api.scan.study!.match_warning =
+    "The files could not show that the T1C and T2 are from the same patient and examination. Check them.";
+  Object.assign(api.scan, { burned_in_text_warning: "This type of image often has text in the picture. Check it for patient details." });
+  return api;
+}
+
+/** A finished 3D scan of which the outline, or the image itself, cannot be loaded. */
+function broken(file: "scanMask" | "scanImage"): FakeApi {
+  const api = study3d();
+  api[file] = null;
+  return api;
+}
+
+function reportFailed(): FakeApi {
+  const api = study3d();
+  api.report = reportOf({ status: "failed", error: "The report could not be written. Try again.", report: null, checks: null });
+  return api;
+}
+
 function stopped(status: "rejected" | "failed", error: string, refusal: Scan["refusal"] = null): FakeApi {
   const api = new FakeApi();
   if (refusal) api.scanImage = picture2d;
@@ -284,6 +329,12 @@ const OLDER: Row[] = [
   },
   { make: waitingForT2 },
   { make: inTheQueue },
+  { make: noTumor3d, report: "written", patient: true },
+  { make: noOrientation, report: "written", patient: true },
+  { make: allNotices, report: "written", patient: true },
+  { make: () => broken("scanMask"), report: "written", patient: true },
+  { make: () => broken("scanImage"), report: "written", patient: true },
+  { make: reportFailed, patient: true },
 ];
 const ROWS = 28; // more than one page of the History
 

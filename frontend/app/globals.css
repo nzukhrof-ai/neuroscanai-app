@@ -135,6 +135,11 @@
   --send-fill: #6fa0ff;
   --send-focus: #ffffff;
 
+  /* A group of choices with one chosen: tabs, planes, sequences (D234) */
+  --segment: #e9f0fc;
+  --segment-on: #2456be;
+  --segment-on-text: #ffffff;
+
   --shadow-float: 0 4px 16px rgb(15 23 42 / 0.12), 0 1px 3px rgb(15 23 42 / 0.08);
 }
 
@@ -233,6 +238,9 @@
   --send-track: #303338;
   --send-fill: #f26b3a;
   --send-focus: #ff9a70;
+  --segment: #0c0d0f;
+  --segment-on: #f3f4f5;
+  --segment-on-text: #111214;
   --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
@@ -331,28 +339,63 @@
     --send-track: #303338;
     --send-fill: #f26b3a;
     --send-focus: #ff9a70;
+    --segment: #0c0d0f;
+    --segment-on: #f3f4f5;
+    --segment-on-text: #111214;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }
 
 /*
- * A dark viewer on a light page keeps the blue of that page: orange belongs to dark mode only.
+ * On a light page the viewer is dark blue with a blue accent (D234): orange belongs to dark mode only.
  * Written twice for the same reason as the dark values.
  */
 [data-theme="light"] [data-theme="dark"] {
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-text: #82abf9;
-  --on-accent: #ffffff;
-  --focus: #82abf9;
+  --page: #13234a;
+  --surface: #13234a;
+  --surface-muted: #0b1733;
+  --surface-hover: #1c2f5c;
+  --text: #ffffff;
+  --text-muted: #c3d0ea;
+  --text-subtle: #b7c6e6;
+  --border: #34497f;
+  --border-strong: #8ba1d6;
+  --accent: #6fa0ff;
+  --accent-hover: #8fb4ff;
+  --accent-text: #a9c6ff;
+  --on-accent: #0b1733;
+  --focus: #a9c6ff;
+  --control: #263c70;
+  --control-text: #ffffff;
+  --control-hover: #304a86;
+  --control-border: #263c70;
+  --segment: #0b1733;
+  --segment-on: #ffffff;
+  --segment-on-text: #13234a;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) [data-theme="dark"] {
-    --accent: #2563eb;
-    --accent-hover: #1d4ed8;
-    --accent-text: #82abf9;
-    --on-accent: #ffffff;
-    --focus: #82abf9;
+    --page: #13234a;
+    --surface: #13234a;
+    --surface-muted: #0b1733;
+    --surface-hover: #1c2f5c;
+    --text: #ffffff;
+    --text-muted: #c3d0ea;
+    --text-subtle: #b7c6e6;
+    --border: #34497f;
+    --border-strong: #8ba1d6;
+    --accent: #6fa0ff;
+    --accent-hover: #8fb4ff;
+    --accent-text: #a9c6ff;
+    --on-accent: #0b1733;
+    --focus: #a9c6ff;
+    --control: #263c70;
+    --control-text: #ffffff;
+    --control-hover: #304a86;
+    --control-border: #263c70;
+    --segment: #0b1733;
+    --segment-on: #ffffff;
+    --segment-on-text: #13234a;
   }
 }
 
@@ -413,6 +456,9 @@
   --text-title--line-height: 24px;
   --text-name: 22px;
   --text-name--line-height: 28px;
+  /* The type on the result page (D234) */
+  --text-result: 28px;
+  --text-result--line-height: 36px;
   --text-count: 38px;
   --text-count--line-height: 46px;
   --text-greeting: 46px;
@@ -519,6 +565,9 @@
   --color-send-track: var(--send-track);
   --color-send-fill: var(--send-fill);
   --color-send-focus: var(--send-focus);
+  --color-segment: var(--segment);
+  --color-segment-on: var(--segment-on);
+  --color-segment-on-text: var(--segment-on-text);
   --color-viewer: #0b0d10;
   --color-tumor: #22d3ee; /* the outline, MASK_COLOUR in lib/viewer/render.ts */
   --color-edema: #facc15; /* EDEMA_COLOUR, same file */
@@ -567,7 +616,7 @@
 }
 
 @layer components {
-  /* Dashboard: the row of marks under a number. Decoration; the number says it. */
+  /* The row of marks under a number: on the dashboard and the confidence of a result. The number says it too. */
   .ticks {
     height: 14px;
     background-image: repeating-linear-gradient(90deg, currentcolor 0 4px, transparent 4px 8px);
@@ -596,7 +645,7 @@
   .count-first {
     background: linear-gradient(120deg, var(--count-from), var(--count-to));
   }
-  /* The browser's own slider gets a white track in the dark viewer. */
+  /* The slider of the dark viewer, filled up to its value (--fill). */
   .viewer-slider {
     appearance: none;
     width: 100%;
@@ -606,12 +655,12 @@
   .viewer-slider::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
-    background: var(--border-strong);
+    background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--border-strong) 0);
   }
   .viewer-slider::-moz-range-track {
     height: 4px;
     border-radius: 2px;
-    background: var(--border-strong);
+    background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--border-strong) 0);
   }
   .viewer-slider::-webkit-slider-thumb {
     appearance: none;
@@ -619,13 +668,13 @@
     height: 14px;
     margin-top: -5px;
     border-radius: 50%;
-    background: var(--text);
+    background: var(--accent);
   }
   .viewer-slider::-moz-range-thumb {
     width: 14px;
     height: 14px;
     border: 0;
     border-radius: 50%;
-    background: var(--text);
+    background: var(--accent);
   }
 }
