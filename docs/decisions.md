@@ -2924,9 +2924,9 @@ for the dashboard only, and the dashboard's look of D228). History still shows t
 - The result page keeps its smaller title until part 4 (D234).
 
 **D234. Result, report and Report trail** (Sana's design, 2026-12-27). Presentation only: frontend and docs, no backend, API, PDF or security change.
-- **Waits for the owner's yes:** the key image on the report page loads by itself, after the report is shown. Each opening of a finished report now also downloads the scan and, if there is
+- **Approved by the owner (Zukhrof, 2026-12-27), with the extra audit entries:** the key image on the report page loads by itself, after the report is shown. Each opening of a finished report now also downloads the scan and, if there is
   one, its outline. Each file is one more `scan.file_viewed` entry in the audit log and counts towards the limit of 300 files an hour. On the dashboard (D231) the scan is loaded only
-  after a click, for this reason. The alternative is a "Show key image" button.
+  after a click, for this reason. The alternative was a "Show key image" button.
 - **Different from the picture, the confidence bar:** it is blue in dark too, also for "No tumor found", where the picture has orange and green. Orange looks like our "Uncertain" colour,
   and green would look like "all clear", but the model can miss a tumor. An uncertain result keeps the uncertain colour.
 - **Different from the picture, the key image:** it has the outline only, no blue region. Which region to colour is known only from the report trail, and asking for that would be a second

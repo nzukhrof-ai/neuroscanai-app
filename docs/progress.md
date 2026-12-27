@@ -1334,7 +1334,7 @@ In simple words: the result, the report and the Report trail have the new look. 
 - [x] Result page: large tumor type, one dark blue frame for the slices and the 3D view, confidence as small bars, the report button in "Next step".
 - [x] Report page: key image and "What the marks mean" beside the report.
 - [x] Report trail: six numbered cards, the slice beside the opened sentence.
-- [ ] The owner's yes to the key image loading by itself: more "file viewed" entries in the audit log, and it counts towards 300 files an hour (D234).
+- [x] The owner's yes (Zukhrof, 2026-12-27) to the key image loading by itself: more "file viewed" entries in the audit log, and it counts towards 300 files an hour (D234).
 
 ## Requirements for later milestones
 
