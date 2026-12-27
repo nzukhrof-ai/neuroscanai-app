@@ -71,8 +71,8 @@ export function EvidenceSlice({ load, labels, place }: { load: () => Promise<Evi
   const { width, height, pixelRatio, index, count, inside } = state.picture;
   const slice = `Axial slice ${index + 1} of ${count}`;
   return (
-    <figure className="grid max-w-72 gap-2">
-      <div className="relative overflow-hidden rounded-md bg-viewer">
+    <figure className="grid w-full max-w-75 content-start gap-2.5">
+      <div className="relative overflow-hidden rounded-xl bg-viewer">
         <canvas
           ref={canvas}
           width={width}

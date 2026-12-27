@@ -221,7 +221,7 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
           {canReview ? (
             <Tabs value={tab} onValueChange={setTab}>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <TabsList aria-label="Report and how it was made">
+                <TabsList aria-label="Report and how it was made" className={cn(tab === "trail" && "bg-surface")}>
                   <TabsTrigger value="report">Report</TabsTrigger>
                   <TabsTrigger value="trail">Report trail</TabsTrigger>
                 </TabsList>

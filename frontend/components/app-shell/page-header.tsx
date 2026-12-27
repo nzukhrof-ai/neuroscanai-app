@@ -13,6 +13,13 @@ export interface HeaderSlots {
 }
 export const HeaderSlotsContext = createContext<HeaderSlots | undefined>(undefined);
 
+/** One more action beside the page's others, from a part of the page that knows of it only later. */
+export function PageAction({ children }: { children: ReactNode }) {
+  const slots = useContext(HeaderSlotsContext);
+  if (!slots) return children;
+  return slots.actions ? createPortal(children, slots.actions) : null;
+}
+
 /**
  * The page's title and its main action. Written inside the page, shown in the row under the
  * top bar (DESIGN.md). `large`, with an optional line under the title, is for New analysis and the

@@ -34,11 +34,11 @@ function Facts({ title, facts }: { title: string; facts: { label: string; value:
   return (
     <div className="grid gap-1.5">
       <h3 className="text-13 font-medium text-text">{title}</h3>
-      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-x-5 gap-y-3 text-sm">
         {facts.map(({ label, value }) => (
-          <div key={label} className="contents">
-            <dt className="text-muted">{label}</dt>
-            <dd className="mb-1 min-w-0 break-words text-text sm:mb-0">{value}</dd>
+          <div key={label} className="min-w-0">
+            <dt className="text-13 text-muted">{label}</dt>
+            <dd className="font-medium break-words text-text">{value}</dd>
           </div>
         ))}
       </dl>
@@ -89,12 +89,18 @@ function Lines<T extends { section: keyof typeof PART }>({ items, children }: { 
   );
 }
 
+/** What was compared: a name on the left, its value on the right. */
+const EVIDENCE =
+  "min-w-0 flex-1 self-start text-sm [&>div]:flex [&>div]:min-h-11 [&>div]:items-center [&>div]:justify-between [&>div]:gap-5 " +
+  "[&>div]:border-t [&>div]:border-border [&>div]:py-2 [&_dt]:shrink-0 [&_dt]:text-muted [&_dd]:min-w-0 [&_dd]:text-right " +
+  "[&_dd]:font-medium [&_dd]:break-words [&_dd]:text-text";
+
 function CheckedSentence({ sentence, load }: { sentence: TrailSentence; load: () => Promise<Evidence> }) {
-  const { text, status, label, claims } = sentence;
+  const { text, status, label, reason, claims } = sentence;
   const [open, setOpen] = useState(false);
   if (claims.length === 0) {
     return (
-      <li className="grid gap-x-6 gap-y-1 border-b border-border px-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_12rem]">
+      <li className="grid gap-x-5 gap-y-1 border-b border-border px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_12.5rem]">
         <p className="min-w-0 text-sm break-words text-text">{text}</p>
         <StatusOf status={status} label={label} />
       </li>
@@ -104,46 +110,58 @@ function CheckedSentence({ sentence, load }: { sentence: TrailSentence; load: ()
     <li
       className={cn(
         "border-b border-border",
-        status === "contradicted" && "bg-error-bg",
-        status === "cannot_verify" && "bg-unverifiable-bg",
+        open && "rounded-md bg-surface-muted",
+        status === "contradicted" && "rounded-md bg-error-bg",
+        status === "cannot_verify" && "rounded-md bg-unverifiable-bg",
       )}
     >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="grid w-full gap-x-6 gap-y-1 px-2 py-2.5 text-left hover:bg-surface-hover sm:grid-cols-[minmax(0,1fr)_12rem]"
+        className="group grid w-full gap-x-5 gap-y-1 rounded-md px-3.5 py-3 text-left sm:grid-cols-[minmax(0,1fr)_12.5rem]"
       >
         <span className="flex min-w-0 items-start gap-1.5 text-sm text-text">
           <ChevronDown aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0 text-muted", !open && "-rotate-90")} />
-          <span className="min-w-0 break-words">{text}</span>
+          <span className="min-w-0 break-words">
+            <span className="group-hover:underline">{text}</span>
+            {reason ? <span className="mt-0.5 block text-13 text-muted">{reason}</span> : null}
+          </span>
         </span>
         <StatusOf status={status} label={label} />
       </button>
       {open ? (
-        <ul className="grid gap-5 px-2 pt-1 pb-4 sm:pl-7.5">
+        <ul className="grid gap-5 px-3.5 pt-1 pb-4 sm:pl-9">
           {claims.map(({ quote, said, status: verdict, label: words, measured, atlas_labels }, index) => (
-            <li key={index} className="grid gap-3">
-              <dl className="grid gap-x-6 gap-y-1 text-13 sm:grid-cols-[9rem_minmax(0,1fr)]">
-                <dt className="text-muted">Words found</dt>
-                <dd className="break-words text-text">&ldquo;{quote}&rdquo;</dd>
-                <dt className="text-muted">The report said</dt>
-                <dd className="break-words text-text">{said}</dd>
-                <dt className="text-muted">Measured</dt>
-                <dd className="text-text">
-                  {measured.map((line) => (
-                    <p key={line} className="break-words">
-                      {line}
-                    </p>
-                  ))}
-                </dd>
-                <dt className="text-muted">Verdict</dt>
-                <dd>
-                  <StatusOf status={verdict} label={words} />
-                </dd>
+            <li key={index} className="flex flex-col gap-x-5 gap-y-3 md:flex-row">
+              <dl className={EVIDENCE}>
+                <div>
+                  <dt>Words found</dt>
+                  <dd>&ldquo;{quote}&rdquo;</dd>
+                </div>
+                <div>
+                  <dt>The report said</dt>
+                  <dd>{said}</dd>
+                </div>
+                <div>
+                  <dt>Measured</dt>
+                  <dd>
+                    {measured.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Verdict</dt>
+                  <dd>
+                    <StatusOf status={verdict} label={words} />
+                  </dd>
+                </div>
               </dl>
               {atlas_labels.length > 0 ? (
-                <EvidenceSlice load={load} labels={atlas_labels} place={said.replace(/^not in the |, worded as possible$/g, "")} />
+                <div className="w-full shrink-0 md:w-60 xl:w-75">
+                  <EvidenceSlice load={load} labels={atlas_labels} place={said.replace(/^not in the |, worded as possible$/g, "")} />
+                </div>
               ) : null}
             </li>
           ))}
@@ -161,7 +179,7 @@ function Final({ final }: { final: Trail["final"] }) {
         {final.sentences.map(({ section, text, original, status, label }, index) => (
           <li
             key={index}
-            className="grid gap-x-6 gap-y-1 border-b border-border px-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_12rem]"
+            className="grid gap-x-5 gap-y-1 border-b border-border px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_12.5rem]"
           >
             <div className="min-w-0">
               <p className="text-xs text-muted">{PART[section]}</p>
@@ -199,22 +217,42 @@ function Final({ final }: { final: Trail["final"] }) {
   );
 }
 
-function Step({ name, title, summary, children }: { name: string; title: string; summary: string; children: ReactNode }) {
+/** The heart of the trail: its number has the accent (D234). */
+const MAIN_STEP = 5;
+
+function Step({ name, number, title, summary, children }: {
+  name: string;
+  number: number;
+  title: string;
+  summary: string;
+  children: ReactNode;
+}) {
   return (
-    <Accordion.Item value={name} className="border-b border-border last:border-b-0">
+    <Accordion.Item value={name} className="min-w-0 rounded-lg border border-border bg-surface">
       <Accordion.Header asChild>
         <h2>
-          <Accordion.Trigger className="group flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-hover">
-            <ChevronDown
+          <Accordion.Trigger className="group flex w-full items-center gap-3.5 rounded-lg px-4 py-4.5 text-left sm:px-5.5">
+            <span
               aria-hidden="true"
-              className="size-4 shrink-0 -rotate-90 text-muted group-data-[state=open]:rotate-0"
-            />
-            <span className="min-w-0 flex-1 text-sm font-medium text-text">{title}</span>
-            <span className="text-right text-13 text-muted">{summary}</span>
+              className={cn(
+                "flex size-8.5 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
+                number === MAIN_STEP
+                  ? "border-transparent bg-accent text-on-accent"
+                  : "border-control-border bg-control text-control-text",
+              )}
+            >
+              {number}
+            </span>
+            <span className="min-w-0 flex-1 text-base font-semibold text-text group-hover:underline">
+              <span className="sr-only">{number}. </span>
+              {title}
+            </span>
+            <span className="text-right text-sm text-muted">{summary}</span>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted group-data-[state=open]:rotate-180" />
           </Accordion.Trigger>
         </h2>
       </Accordion.Header>
-      <Accordion.Content className="grid gap-4 px-4 pt-1 pb-5 sm:pl-10">{children}</Accordion.Content>
+      <Accordion.Content className="grid gap-4 px-4 pt-1 pb-5.5 sm:pr-5.5 sm:pl-17.5">{children}</Accordion.Content>
     </Accordion.Item>
   );
 }
@@ -228,18 +266,18 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
     <Accordion.Root
       type="multiple"
       defaultValue={["facts"]}
-      className="rounded-lg border border-border bg-surface"
+      className="grid grid-cols-1 gap-2.5"
       aria-label="Report trail"
       role="region"
     >
-      <Step name="facts" title="1. Measured facts" summary="">
+      <Step name="facts" number={1} title="Measured facts" summary="">
         <Facts title="Given to the report writer" facts={facts.given} />
         <Note>{facts.note}</Note>
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
       </Step>
       <Step
         name="passages"
-        title="2. Reference passages"
+        number={2} title="Reference passages"
         summary={passages.passages.length > 0 ? `${passages.passages.length} given, ${used} used` : ""}
       >
         {passages.note ? <Note>{passages.note}</Note> : null}
@@ -247,7 +285,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
       </Step>
       <Step
         name="draft"
-        title="3. First draft"
+        number={3} title="First draft"
         summary={draft.sentences.length > 0 ? count(draft.sentences.length, "sentence") : ""}
       >
         {draft.note ? <Note>{draft.note}</Note> : <Note>As written, before the safety filter and the check.</Note>}
@@ -256,7 +294,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
       </Step>
       <Step
         name="filter"
-        title="4. Safety filter"
+        number={4} title="Safety filter"
         summary={filter.removed.length > 0 ? `${filter.removed.length} removed` : ""}
       >
         {filter.note ? <Note>{filter.note}</Note> : null}
@@ -269,7 +307,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
           )}
         </Lines>
       </Step>
-      <Step name="check" title="5. Location and size check" summary={wrong > 0 ? `${wrong} contradicted` : ""}>
+      <Step name="check" number={5} title="Location and size check" summary={wrong > 0 ? `${wrong} contradicted` : ""}>
         {check.note ? <Note>{check.note}</Note> : <Note>Choose a sentence to see what was compared.</Note>}
         {check.sentences.length > 0 ? (
           <ul className="border-t border-border">
@@ -279,7 +317,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
           </ul>
         ) : null}
       </Step>
-      <Step name="final" title="6. Final report" summary={changed > 0 ? `${changed} changed` : ""}>
+      <Step name="final" number={6} title="Final report" summary={changed > 0 ? `${changed} changed` : ""}>
         <Final final={final} />
       </Step>
     </Accordion.Root>

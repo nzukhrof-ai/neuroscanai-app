@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 
-import { PageHeader } from "@/components/app-shell/page-header";
+import { PageAction, PageHeader } from "@/components/app-shell/page-header";
 import { PlaceholderPage } from "@/components/placeholder-page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ function WriteReport({ client, id, again, onAccepted }: { client: ApiClient; id:
   return (
     <div className="grid justify-items-start gap-3">
       {problem ? <Problem text={problem} /> : null}
-      <Button onClick={write} loading={busy}>
+      <Button size="xl" onClick={write} loading={busy}>
         {again ? "Try again" : "Write report"}
       </Button>
     </div>
@@ -79,11 +79,11 @@ function ReportPart({ client, scan }: { client: ApiClient; scan: Scan }) {
     return (
       <>
         <ReportTrail client={client} id={scan.id} />
-        <p className="text-13">
-          <Link href={`/analyses/${scan.id}/report`} className="text-accent-text hover:underline">
-            Open the report
-          </Link>
-        </p>
+        <PageAction>
+          <Button asChild size="xl">
+            <Link href={`/analyses/${scan.id}/report`}>Open report</Link>
+          </Button>
+        </PageAction>
       </>
     );
   }
@@ -165,27 +165,29 @@ function Trails({ client }: { client: ApiClient }) {
   const listed = list.scans.some((scan) => scan.id === selected);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Label htmlFor={fieldId}>Analysis</Label>
-        <Select
-          id={fieldId}
-          className="max-w-full min-w-0"
-          value={selected}
-          onChange={(event) => router.replace(`/report-trail?analysis=${event.target.value}`, { scroll: false })}
-        >
-          {listed ? null : <option value={selected}>Analysis {shortReference(selected)}</option>}
-          {list.scans.map((scan) => (
-            <option key={scan.id} value={scan.id}>
-              {optionText(scan)}
-            </option>
-          ))}
-        </Select>
-        {list.hasMore ? (
-          <Button variant="link" className="text-13" onClick={list.loadMore} loading={list.loadingMore}>
-            Show older analyses
-          </Button>
-        ) : null}
-      </div>
+      <PageAction>
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <Label htmlFor={fieldId}>Analysis</Label>
+          <Select
+            id={fieldId}
+            className="h-11 max-w-full min-w-0 rounded-button px-3.5"
+            value={selected}
+            onChange={(event) => router.replace(`/report-trail?analysis=${event.target.value}`, { scroll: false })}
+          >
+            {listed ? null : <option value={selected}>Analysis {shortReference(selected)}</option>}
+            {list.scans.map((scan) => (
+              <option key={scan.id} value={scan.id}>
+                {optionText(scan)}
+              </option>
+            ))}
+          </Select>
+          {list.hasMore ? (
+            <Button variant="link" className="text-13" onClick={list.loadMore} loading={list.loadingMore}>
+              Show older analyses
+            </Button>
+          ) : null}
+        </div>
+      </PageAction>
       {list.problem ? <Problem text={list.problem} /> : null}
       <Selected key={selected} client={client} id={selected} />
     </>
@@ -197,8 +199,8 @@ export function TrailPage() {
   const { user, client } = useSession();
   if (!canOpenReportTrail(user)) return <PlaceholderPage title="Report trail" text="This page is for clinicians." />;
   return (
-    <div className="grid max-w-220 grid-cols-1 gap-4">
-      <PageHeader title="Report trail" />
+    <div className="grid grid-cols-1 gap-4">
+      <PageHeader title="Report trail" large note="How the report was made and checked, step by step" />
       <Trails client={client} />
     </div>
   );
