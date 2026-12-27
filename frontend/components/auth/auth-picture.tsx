@@ -68,22 +68,23 @@ export function AuthPicture({ className }: { className?: string }) {
     <aside
       aria-label="Brain illustration"
       className={cn(
-        "stage relative min-w-0 flex-col items-center justify-center gap-6.5 rounded-lg p-9 text-stage-text [--focus:var(--stage-focus)]",
+        "stage-panel relative min-w-0 flex-col items-center justify-center gap-5 rounded-panel px-5 py-9 text-stage-text [--focus:var(--stage-focus)]",
         className,
       )}
     >
       <div ref={setControls} className="absolute top-4 right-4 z-10" />
       {wanted && turning ? (
-        <TurningBrain picture={turning} controls={controls} className="max-w-100" caption={null} />
+        <TurningBrain picture={turning} controls={controls} className="max-w-70" caption={null} />
       ) : (
-        <div className={cn(BRAIN_RING, "max-w-100")}>
+        <div className={cn(BRAIN_RING, "max-w-70")}>
           {/* "lazy": a phone, where this side is not shown, does not load it. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- one small fixed file, nothing to resize */}
           <img src={still.src} alt="" width={480} height={480} loading="lazy" className="w-[84%]" />
         </div>
       )}
-      <p className="max-w-105 text-center text-balance text-slogan font-semibold">
-        Brain MRI analysis, with every report checked against the tumor outline
+      <p className="text-center text-slogan font-semibold whitespace-nowrap">
+        Brain MRI analysis, with every report <br />
+        checked against the tumor outline
       </p>
     </aside>
   );

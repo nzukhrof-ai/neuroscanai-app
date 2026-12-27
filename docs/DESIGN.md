@@ -22,7 +22,7 @@ Typography
   On the dashboard also 17 (card titles), 22 (result, name), 38 (counts) and 46 (greeting, 36 on a phone), with weight 600 (D231).
   New analysis and the pages after it, up to the result: page title 34 (24 on a phone), card titles 17, main buttons 44px high (D233).
   The result, the report and the Report trail have the same; the tumor type on the result page is 28 (D234).
-  History and Settings have the same too. Before sign-in: card title 28, slogan 26, fields 46px high (D235).
+  History and Settings have the same too. Before sign-in: card title 28, slogan 21, fields 46px high (D235).
 - Sentence case for all labels and buttons ("Analyse scan", not "Analyse Scan").
 
 Colour
@@ -48,6 +48,7 @@ Shape and depth
   dark 20px cards, pill buttons, tags and menu, 12px fields. Small controls 4px in both. The Google button keeps Google's own corners.
 - Cards have that border and no shadow.
 - Shadows only on floating things: menus, popovers, dialogs, toasts.
+- Exception to both (D235): the one large card before sign-in has 24px corners and a soft shadow, the picture inside it 16px corners, in both modes.
 - Tables: no outer box border, single 1px row dividers, left-aligned text, right-aligned numbers,
   compact rows (40px; 63px in History, D235), sticky header on light grey.
 
@@ -76,7 +77,9 @@ Key screens
   without waiting for the report. The turning brain on the left, the running card and the steps on the right, both ending level (D233); on a narrow screen the brain comes last.
   The brain is decoration: the page is complete without its picture. The patient's name is not shown here.
 - Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A refused 2D image stays visible beside it.
-- Before sign-in (D235): the brain illustration with the slogan on the left, the form in a card on the right, the disclaimer at the bottom; below 1000px only the form.
+- Before sign-in (D235): one card in the middle, 915px wide. In it on the left the brain illustration (52%, a small gap to the card's edge) with the slogan on two lines, on the right the
+  form without a box of its own. Under the card the disclaimer and the Privacy notice link. Below 1000px only the form, in the same card.
+  At the top the product name, and on the right a small theme choice (System, Light, Dark), the same choice as in Settings and the account menu; the privacy notice has it too.
   The brain turns on Sign in and Create account, with its Pause button; the other pages have a still picture. The form and the still picture come first, the turning
   file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
   Google button keeps Google's own look. The privacy notice stays one text column.

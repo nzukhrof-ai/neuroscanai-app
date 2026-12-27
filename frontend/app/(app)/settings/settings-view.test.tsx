@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { SessionProvider, useSession } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
+import { ThemeChoiceProvider } from "@/lib/theme-choice";
 
 import type { SettingsCard } from "./cards";
 import { SettingsView } from "./settings-view";
@@ -18,9 +19,11 @@ const USER = { id: "u1", email: "clinician@example.com", full_name: null, role: 
 function WhenSignedIn({ card }: { card?: SettingsCard }) {
   const { user } = useSession();
   return user ? (
-    <AppShell initialTheme="light">
-      <SettingsView card={card} />
-    </AppShell>
+    <ThemeChoiceProvider initial="light">
+      <AppShell>
+        <SettingsView card={card} />
+      </AppShell>
+    </ThemeChoiceProvider>
   ) : null;
 }
 

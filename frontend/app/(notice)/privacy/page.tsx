@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 // SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
 // must match what the system does (docs/decisions.md); change this page when that changes.
-const UPDATED = "25 December 2026";
+const UPDATED = "27 December 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

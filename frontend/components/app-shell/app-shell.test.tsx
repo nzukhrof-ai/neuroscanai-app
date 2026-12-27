@@ -9,6 +9,7 @@ import type { ApiClient, ApiResponse, Method } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { ScanListItem } from "@/lib/api/scans";
 import { SessionProvider } from "@/lib/session/session-provider";
+import { ThemeChoiceProvider } from "@/lib/theme-choice";
 
 import { AppShell, DISCLAIMER } from "./app-shell";
 
@@ -65,7 +66,9 @@ async function renderShell(
   const fake = fakeClient(user, fail);
   render(
     <SessionProvider client={fake.client}>
-      <AppShell initialTheme="system">{children}</AppShell>
+      <ThemeChoiceProvider initial="system">
+        <AppShell>{children}</AppShell>
+      </ThemeChoiceProvider>
     </SessionProvider>,
   );
   await screen.findByRole("button", { name: "Account menu" });

@@ -12,6 +12,8 @@ const picture = (page: Page) => page.getByRole("complementary", { name: "Brain i
 const still = (page: Page) => picture(page).locator("img");
 const pause = (page: Page) => page.getByRole("button", { name: "Pause the turning brain" });
 
+const themeButton = (page: Page, name: string) => page.getByRole("group", { name: "Theme" }).getByRole("button", { name, exact: true });
+
 /** The names of the pictures the page asks for. */
 function watchPictures(page: Page): string[] {
   const asked: string[] = [];
@@ -109,6 +111,8 @@ test("a phone gets only the form, and loads no picture", async ({ page }) => {
       await page.goto(address);
       await expect(page.getByLabel("Email")).toBeVisible();
       await expect(picture(page)).toBeHidden();
+      const tops = await Promise.all(["System", "Light", "Dark"].map(async (name) => (await themeButton(page, name).boundingBox())!.y));
+      expect(new Set(tops).size, "the theme choice stays on one line").toBe(1);
       await expect(page.getByRole("contentinfo")).toHaveText(DISCLAIMER);
       await page.waitForTimeout(300);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -143,6 +147,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(pause(page)).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "NeuroScanAI" })).toBeFocused();
+    for (const name of ["System", "Light", "Dark"]) {
+      await page.keyboard.press("Tab");
+      await expect(themeButton(page, name)).toBeFocused();
+    }
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Email")).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1264);
@@ -150,3 +158,59 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(side.x + side.width, "the picture is on the left").toBeLessThanOrEqual(form.x);
   });
 }
+
+test("one card holds the picture and the form, and the slogan has two lines", async ({ page }) => {
+  for (const width of [1000, 1264, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 860 });
+    for (const address of ["/sign-in", "/sign-up", "/sign-in/google/link", "/sign-up/google"]) {
+      await page.goto(address);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const slogan = picture(page).getByText(SLOGAN);
+      const lines = await slogan.evaluate((text) => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return new Set([...range.getClientRects()].filter((box) => box.width > 1).map((box) => Math.round(box.top))).size;
+      });
+      expect(lines, address).toBe(2);
+      const [card, side, words] = [
+        (await page.getByRole("main").locator("..").boundingBox())!,
+        (await picture(page).boundingBox())!,
+        (await slogan.boundingBox())!,
+      ];
+      expect(card.width).toBeCloseTo(915, 0);
+      expect(side.x, "a small gap to the card's edge").toBeGreaterThan(card.x + 5);
+      expect(words.x, "the slogan stays inside the picture").toBeGreaterThanOrEqual(side.x + 8);
+      expect(words.x + words.width).toBeLessThanOrEqual(side.x + side.width - 8);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test("the theme is chosen by keyboard before sign-in, and is the same everywhere, also after sign-in", async ({ page, api }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const html = page.locator("html");
+  await page.goto("/sign-in");
+  await expect(themeButton(page, "System")).toHaveAttribute("aria-pressed", "true");
+  await themeButton(page, "Dark").focus();
+  await page.keyboard.press("Enter");
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(themeButton(page, "Dark")).toHaveAttribute("aria-pressed", "true");
+  await page.reload(); // remembered on this device
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(themeButton(page, "Dark")).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("link", { name: "Privacy notice" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeVisible();
+  await expect(themeButton(page, "Dark")).toHaveAttribute("aria-pressed", "true");
+  await themeButton(page, "Light").focus();
+  await page.keyboard.press("Space");
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await page.goBack();
+  await expect(themeButton(page, "Light")).toHaveAttribute("aria-pressed", "true");
+  await themeButton(page, "Dark").click();
+
+  await signIn(page, api.user.email);
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Dark" })).toBeChecked();
+});

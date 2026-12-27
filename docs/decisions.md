@@ -2952,7 +2952,12 @@ With it the redesign, parts 1 to 5 (D230 to D235), is complete.
 - **Approved by the owner (Zukhrof, 2026-12-27), the privacy notice:** the words "under Your data" are gone, because Settings has no such page any more. Nothing else in it changed.
 - Settings is one page. The older addresses stay, because other pages link to them; each opens the page with the keyboard focus on its card. "Sign in again" comes back to the card that asked for it.
   Known limit, as before: signing in with Google always ends on the dashboard, because the API sends the browser there. This matters most for accounts without a password.
-- The theme is held once, for the account menu and the Theme card, so the two cannot differ.
+- The theme is held once, for the account menu, the Theme card and the pages before sign-in, so they cannot differ.
+- **Changed by Sana, 2026-12-28, the pages before sign-in:** one card of 915px in the middle, with the picture and the form inside it, instead of a picture beside a form in its own card. This
+  replaces the layout of the pictures 3-SignIn and 4-SignUp. Her new picture was a sketch of the look: its words and its "Change" link were not taken over; every text, link and field stayed.
+  The slogan is 21px instead of 26px, so that it fits on two lines. The Privacy notice link moved from under the form to under the card, beside the disclaimer.
+- New with it: the theme choice (System, Light, Dark) at the top right of these pages and of the privacy notice. It uses the same cookie as before, so nothing new is stored.
+- The privacy notice says "Last updated 27 December 2026", the day its text changed.
 - The turning brain (906 KB) on Sign in and Create account is Sana's change to the first plan, which had a still picture only. It is asked for after the page has loaded and only from 1000px on.
   Slow or broken, the still picture (23 KB) stays and the form works. It has no "not this patient's scan" there, because there is no patient.
 - Different from the pictures: the dates in History stay in the text colour (D230); the list of what a download holds keeps its sentence about failed sign-ins; "Save name" is
@@ -2961,3 +2966,5 @@ With it the redesign, parts 1 to 5 (D230 to D235), is complete.
 - Tests changed for the layout, none weaker: `security-settings.test.tsx`, `security.spec.ts`, `session.spec.ts` and `live-auth.spec.ts` look for the Settings page and its card instead of a page
   titled "Security"; `data.spec.ts` for the card instead of the link and the page "Your data"; `session.spec.ts` and `live-auth.spec.ts` also check the focus. `auth-pages.test.tsx` imports the privacy
   page from its new folder.
+- Tests changed for the new card (2026-12-28), none weaker: in `signed-out.spec.ts` the Tab key now passes the three theme buttons between the product name and the email field; all four are
+  checked. `settings-view.test.tsx` and `app-shell.test.tsx` get the theme from its provider, because the whole site now holds it, not the signed-in frame.

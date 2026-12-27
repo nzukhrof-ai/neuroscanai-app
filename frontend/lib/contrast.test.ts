@@ -51,7 +51,7 @@ const TEXT: [string, string[]][] = [
   ["count-text", ["count-from", "count-to"]],
   ["bar-text", ["bar"]],
   ["bar-link", ["bar-button"]],
-  ["stage-text", ["stage-from", "stage", "stage-to", "stage-control", "stage-control-hover"]],
+  ["stage-text", ["stage-from", "stage", "stage-to", "stage-control", "stage-control-hover", "panel-from", "panel-to"]],
   ["stage-muted", ["stage-from", "stage", "stage-to"]],
   ["stage-uncertain", ["stage-from", "stage", "stage-to"]],
   // New analysis and the pages after it (D233)
@@ -81,7 +81,7 @@ const MARKS: [string, string[]][] = [
   ["send-focus", ["send"]],
   ["bar-focus", ["bar", "bar-button"]],
   ["on-badge", ["badge-blue", "badge-green", "badge-purple", "badge-brown"]],
-  ["stage-focus", ["stage-from", "stage", "stage-to"]],
+  ["stage-focus", ["stage-from", "stage", "stage-to", "panel-from", "panel-to"]],
   ["stage-edge", ["stage-from", "stage", "stage-to"]], // the picture buttons
   ["stage-selected", ["stage-from", "stage", "stage-to"]],
 ];

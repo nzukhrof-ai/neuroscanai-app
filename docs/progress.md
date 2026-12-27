@@ -1341,7 +1341,7 @@ In simple words: the result, the report and the Report trail have the new look. 
 In simple words: the last pages have the new look. **The redesign, parts 1 to 5, is complete.** Decision D235.
 - [x] History: large title, one card with the count at its top right, taller rows.
 - [x] Settings: every section on one page, with a Theme card; the older addresses lead to their card.
-- [x] Sign in, Create account and the other signed-out pages: the brain beside the form; it turns on the first two.
+- [x] Sign in, Create account and the other signed-out pages: the brain and the form in one card (changed 2026-12-28); it turns on the first two. A theme choice at the top right.
 - [x] Report: the usual space above a coloured first sentence.
 - [x] The owner's yes (Zukhrof, 2026-12-27) to the new slogan and to the shorter sentence in the privacy notice.
 - Admin and Research were looked at beside the new pages: nothing is broken. They keep the smaller title and older cards.

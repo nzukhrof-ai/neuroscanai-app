@@ -12,7 +12,7 @@ interface ThemeChoice {
 }
 const ThemeChoiceContext = createContext<ThemeChoice | null>(null);
 
-/** The chosen theme, held once for the account menu and the Settings page, so both always show the same (D235). */
+/** The chosen theme, held once for the account menu, the Settings page and the pages before sign-in, so all show the same (D235). */
 export function ThemeChoiceProvider({ initial, children }: { initial: Theme; children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(initial);
   const choose = useCallback((next: Theme) => {
