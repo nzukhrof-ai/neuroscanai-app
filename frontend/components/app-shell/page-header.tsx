@@ -3,6 +3,8 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { cn } from "@/lib/utils";
+
 /**
  * The places under the top bar that a page fills. `undefined`: the page is not inside the frame;
  * `null`: the frame is there, its places are not in the page yet.
@@ -29,15 +31,18 @@ export function PageHeader({
   title,
   actions,
   large = false,
+  compact = false,
   note,
 }: {
   title: string;
   actions?: ReactNode;
   large?: boolean;
+  /** In a low window the title is smaller: the viewer under it needs the height (D236). */
+  compact?: boolean;
   note?: ReactNode;
 }) {
   const slots = useContext(HeaderSlotsContext);
-  const under = note ? <p className="mt-1.5 text-sm text-muted">{note}</p> : null;
+  const under = note ? <p className={cn("mt-1.5 text-sm text-muted", compact && "short:mt-0")}>{note}</p> : null;
   if (!slots) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -56,11 +61,12 @@ export function PageHeader({
             <>
               <h1
                 title={title}
-                className={
+                className={cn(
                   large
                     ? "text-2xl font-semibold tracking-tight text-text md:text-headline"
-                    : "truncate text-base font-semibold text-text md:text-xl"
-                }
+                    : "truncate text-base font-semibold text-text md:text-xl",
+                  compact && "short:md:text-2xl",
+                )}
               >
                 {title}
               </h1>

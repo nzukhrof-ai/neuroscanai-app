@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
+from app.cgvm.checker import CgvmReportChecker
 from app.core.local_time import zone_of
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import InputType, T2State
 from app.reports import pdf
 from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
-from app.reports.layout import CLOSING_SENTENCES, LIMITATION_2D
+from app.reports.layout import CLOSING_SENTENCES, NOTE_2D
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
@@ -29,6 +30,7 @@ from app.schemas.scans import (
     UNCERTAIN_NOTICE,
 )
 from tests.make_report_samples import (
+    SAMPLE_PATIENT,
     SCAN_ID,
     checked,
     long_report,
@@ -36,7 +38,14 @@ from tests.make_report_samples import (
     opened,
     uncertain_fault_card,
 )
-from tests.test_reports import card, disagree_card, fault_card, sound_card, unused_mask
+from tests.test_reports import (
+    card,
+    disagree_card,
+    fault_card,
+    sound_card,
+    suspected_card,
+    unused_mask,
+)
 
 
 def read(out: ReportOut) -> PdfReader:
@@ -218,7 +227,7 @@ def test_an_older_report_says_which_checker_and_a_new_one_does_not() -> None:  #
 @pytest.mark.parametrize(
     ("facts", "orientation_missing", "notice"),
     [
-        (card(input_type=InputType.IMAGE_2D), False, LIMITATION_2D),
+        (card(input_type=InputType.IMAGE_2D), False, NOTE_2D),
         (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
     ],
 )
@@ -354,3 +363,59 @@ def test_a_fallback_report_says_so_and_is_not_called_a_test_model() -> None:
     text = text_of(out)
     assert "Written without the language model" in text and schemas.FALLBACK_NOTICE in text
     assert schemas.FALLBACK_NOTICE not in text_of(opened(facts, mock_report(facts)))
+
+
+def two_d_reports() -> dict[str, ReportOut]:
+    """Every kind of 2D result (D155, D186, D191), as the real checker and patient details leave it,
+    each with the notice about fixed sentences."""
+    cards = {
+        "certain": card(input_type=InputType.IMAGE_2D),
+        "uncertain": card(input_type=InputType.IMAGE_2D, confidence=0.6),
+        "suspected": suspected_card(),
+        "disagree": disagree_card(),
+        "no tumor": card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR),
+    }
+    made = {}
+    for name, facts in cards.items():
+        disagree = name == "disagree"
+        content = build_report(
+            MockReportWriter(), CgvmReportChecker(), facts, None, checks_disagree=disagree
+        ).model_copy(update={"fallback": FallbackReason.MODEL_UNAVAILABLE})
+        made[name] = opened(
+            facts,
+            content,
+            patient=SAMPLE_PATIENT,
+            presence="checks_disagree" if disagree else None,
+        )
+    return made
+
+
+@pytest.mark.parametrize("name", ["certain", "uncertain", "suspected", "disagree", "no tumor"])
+def test_a_2d_report_is_one_page_without_a_column_of_dashes(name: str) -> None:  # D236
+    out = two_d_reports()[name]
+    (page,) = pages(out)
+    assert "\N{EN DASH}" not in page
+    assert out.verified_note not in page  # there is no mark to explain
+    assert DISCLAIMER in page and schemas.FALLBACK_NOTICE in page
+    assert "Patient ID TEST-0001" in page and "Referring doctor Dr. Example" in page
+
+
+def test_a_3d_report_keeps_its_marks_and_their_note() -> None:
+    out = opened(sound_card(), mock_report(sound_card()))
+    text = text_of(out)
+    assert "Location verified" in text and flat(out.verified_note) in text
+
+
+def test_a_long_2d_text_goes_on_to_a_second_page_and_nothing_is_cut() -> None:
+    facts = card(input_type=InputType.IMAGE_2D)
+    words = " ".join(["Made-up history."] * 120)
+    patient = SAMPLE_PATIENT.model_copy(update={"indication": words})
+    out = opened(facts, mock_report(facts), patient=patient)
+    assert len(pages(out)) > 1 and text_of(out).count("Made-up history.") == 120
+
+
+def test_the_pdf_does_not_say_that_a_sentence_was_edited() -> None:  # D236; the trail does
+    out = opened(sound_card(), mock_report(sound_card()))
+    assert out.document is not None
+    out.document.findings[0].edited = True
+    assert "Edited by" not in text_of(out)

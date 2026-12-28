@@ -26,7 +26,7 @@ from app.models import (
     User,
 )
 from app.reports.contract import SentenceStatus
-from app.reports.review import SECTIONS, Approval, Edit, EditText, Review
+from app.reports.review import FIRST_WORDING, SECTIONS, Approval, Edit, EditText, Review
 from app.services.audit import AuditEvent, record_event
 
 _WRAP_LABEL = b"neuroscanai review-key-wrap v1"
@@ -42,6 +42,8 @@ class ApprovalText(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
+    # Approvals from before D236 do not have it: they approved the first wording.
+    wording: int = FIRST_WORDING
 
 
 class ReviewVault:
@@ -136,9 +138,10 @@ def read_review(
     be shown as if nobody had changed it."""
     edits = edits_of(db, vault, user, report_id)
     record = active_approval(db, user, report_id)
-    approval = (
-        Approval(vault.open(record, ApprovalText).name, record.approved_at) if record else None
-    )
+    approval = None
+    if record:
+        approved = vault.open(record, ApprovalText)
+        approval = Approval(approved.name, record.approved_at, approved.wording)
     changed = _patient_changed_at(db, user, scan_id)
     can_review = is_allowed(user, Action.REVIEW_REPORT)
     return Review(

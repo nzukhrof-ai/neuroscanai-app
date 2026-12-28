@@ -337,7 +337,7 @@ export function ImageViewer({
   return (
     <ViewerFrame>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3.5">
-        <div className={cn("flex flex-wrap items-center gap-1.5", besideTabs && "w-full xl:min-h-12.5 xl:justify-end")}>
+        <div className={cn("flex flex-wrap items-center gap-1.5", besideTabs && "w-full xl:min-h-12.5 xl:justify-end short:xl:min-h-10.5")}>
           <div role="group" aria-label="What dragging does" className="flex flex-wrap gap-1.5">
             {(
               [

@@ -224,6 +224,7 @@ const SYNTHETIC_SECRET = "SYNTHETIC".padEnd(32, "A");
 for (const theme of ["light", "dark"] as const) {
   test(`security settings, two-factor setup with QR code, ${theme}`, async ({ page }) => {
     const errors = await signedIn(page, theme);
+    await page.route("**/auth/csrf", (route) => route.fulfill({ json: { csrf_token: "synthetic" } }));
     await page.route("**/auth/2fa/setup", (route) =>
       route.fulfill({
         status: 200,
@@ -426,6 +427,8 @@ for (const theme of ["light", "dark"] as const) {
       await chooseTheme(page, theme);
       const api = new FakeApi().signIn();
       api.report = report;
+      api.scanImage = greyPng(headPixels(256), 256, 256); // the key image beside the report (D234)
+      api.scanMask = pngMask(tumorPixels(256), 256, 256);
       if (name === "report") api.patient = TEST_DETAILS; // the others show "Not provided"
       api.reportToCome = report; // a waiting report keeps waiting
       await api.install(page.context());

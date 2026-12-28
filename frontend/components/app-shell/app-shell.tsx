@@ -12,6 +12,7 @@ import { DISCLAIMER } from "@/lib/disclaimer";
 import { Breadcrumb } from "./breadcrumb";
 import { MainNav } from "./main-nav";
 import { HeaderSlotsContext } from "./page-header";
+import { useFocusInView } from "./use-focus-in-view";
 import { UserMenu } from "./user-menu";
 
 export { DISCLAIMER };
@@ -31,6 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [title, setTitle] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => ({ title, actions }), [title, actions]);
+  useFocusInView();
 
   // A turned tablet or a wider window has the menu in the bar: an open panel would be hidden, but
   // still hold the page.

@@ -17,16 +17,20 @@ from app.reports.layout import (
     LIMITATION_2D,
     LIMITATION_AI,
     NOT_RECORDED,
+    NOTE_2D,
+    NOTE_2D_NO_TYPE,
+    SAID_BY_THE_2D_NOTE,
     SPECIALIST_LINE,
     ReportDocument,
 )
 from app.reports.llm_writer import NO_TUMOR_IMPRESSION
-from app.reports.mock import DISAGREE_IMPRESSION, SPECIALIST
+from app.reports.mock import DISAGREE_IMPRESSION, SPECIALIST, disagree_report
+from app.reports.review import CURRENT_WORDING, FIRST_WORDING, current_sentences, one_full_stop
 from app.schemas.patient_details import PatientDetails
 from app.schemas.reports import ReportOut
 from app.schemas.scans import DISCLAIMER, NO_T2_LOCATION_NOTICE, ORIENTATION_NOTICE, T2_NOTICE
 from tests.make_report_samples import SCAN_ID, checked, mock_report, opened
-from tests.test_reports import card, sound_card
+from tests.test_reports import card, disagree_card, sound_card, suspected_card
 
 
 def document(out: ReportOut) -> ReportDocument:
@@ -145,7 +149,8 @@ def test_limitations_only_where_they_apply() -> None:
     unknown = card(hemisphere=Hemisphere.CANNOT_VERIFY)
     assert shown() == [LIMITATION_AI]
     assert shown(study_t2=T2State.PRESENT) == [LIMITATION_AI]
-    assert shown(facts=card(input_type=InputType.IMAGE_2D)) == [LIMITATION_2D, LIMITATION_AI]
+    # A 2D image has its note in the findings instead (D236).
+    assert shown(facts=card(input_type=InputType.IMAGE_2D)) == [LIMITATION_AI]
     assert shown(facts=unknown, study_t2=T2State.MISSING) == [
         T2_NOTICE,
         NO_T2_LOCATION_NOTICE,
@@ -178,3 +183,74 @@ def test_sentences_keep_their_check_and_the_apps_line_has_none() -> None:
 
 def test_the_prompt_did_not_change() -> None:
     assert prompt_fingerprint() == "52d919ef151c"
+
+
+@pytest.mark.parametrize(
+    ("facts", "presence", "note"),
+    [
+        (card(input_type=InputType.IMAGE_2D), None, NOTE_2D),
+        (card(input_type=InputType.IMAGE_2D, confidence=0.6), None, NOTE_2D),
+        (card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR), None, NOTE_2D_NO_TYPE),
+        (suspected_card(), None, NOTE_2D_NO_TYPE),
+        (disagree_card(), "checks_disagree", NOTE_2D_NO_TYPE),
+    ],
+    ids=["certain", "uncertain", "no tumor", "suspected", "disagree"],
+)
+def test_a_2d_report_has_one_true_note_instead_of_what_it_cannot_say(
+    facts: Any, presence: str | None, note: str
+) -> None:  # D236
+    out = opened(facts, mock_report(facts), presence=presence)
+    texts = [s.text for s in document(out).findings]
+    assert texts[-1] == note and document(out).findings[-1].check is None
+    assert len(texts) > 1 and not SAID_BY_THE_2D_NOTE & set(texts)
+    assert ("tumor type is assessed" in note) is (note == NOTE_2D)
+
+
+def test_the_note_covers_what_every_writer_says_about_a_2d_image() -> None:
+    from app.reports.llm_writer import NO_LOCATION_SENTENCE
+
+    reports = [
+        mock_report(card(input_type=InputType.IMAGE_2D)).report,
+        mock_report(suspected_card()).report,
+        disagree_report(disagree_card(), "m"),  # the sentences of every writer (D191)
+    ]
+    stored = {text for report in reports for text in report.findings if "cannot be" in text}
+    assert stored | {NO_LOCATION_SENTENCE} == SAID_BY_THE_2D_NOTE
+
+
+def test_a_3d_report_keeps_its_sentence_about_the_location() -> None:
+    unknown = card(hemisphere=Hemisphere.CANNOT_VERIFY)
+    texts = [s.text for s in document(opened(unknown, mock_report(unknown))).findings]
+    assert "The side and region of the tumor cannot be verified for this scan." in texts
+    assert not {NOTE_2D, NOTE_2D_NO_TYPE} & set(texts)
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [("a glioma..", "a glioma."), ("a glioma.", "a glioma."), ("and so on...", "and so on...")],
+)
+def test_two_full_stops_become_one(written: str, shown: str) -> None:
+    assert one_full_stop(written) == shown
+
+
+@pytest.mark.parametrize("wording", [FIRST_WORDING, CURRENT_WORDING])
+def test_an_approved_report_keeps_the_words_that_were_approved(wording: int) -> None:  # D236
+    facts = card(input_type=InputType.IMAGE_2D)
+    findings = ["It suggests a glioma..", "The volume cannot be measured on a 2D image."]
+    report = Report(findings=findings, impression=["B."], sources=[], model="m")
+    made = layout.report_document(
+        Scan(input_type=InputType.IMAGE_2D),
+        sentences=current_sentences(checked(facts, report)),
+        location_reason=None,
+        finished_at=None,
+        zone=UTC,
+        approved=True,
+        wording=wording,
+        type_assessed=True,
+    )
+    texts = [s.text for s in made.findings]
+    if wording == FIRST_WORDING:
+        assert texts == findings and LIMITATION_2D in made.limitations
+    else:
+        assert texts == ["It suggests a glioma.", NOTE_2D]
+        assert LIMITATION_2D not in made.limitations

@@ -152,6 +152,42 @@ test("the sticky bars never cover what has the focus, and the bar's own links do
   expect(title.y, "the title is below the bar").toBeGreaterThanOrEqual(72);
 });
 
+// Firefox does not scroll to what is partly in view already, so each control is put partly under the bar first (D237).
+test("a control partly under the top bar comes out from under it when it gets the focus, on every page", async ({ page, api }) => {
+  api.history = madeUpHistory(30);
+  await page.setViewportSize({ width: 1440, height: 500 });
+  for (const address of ["/", "/history", "/analyses/new", `/analyses/${SCAN_ID}`, PAGE, "/settings"]) {
+    await page.goto(address);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const { tried, hidden } = await page.evaluate(async () => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const bar = document.querySelector("[data-top-bar]")!.getBoundingClientRect().bottom;
+      const controls = [...document.querySelectorAll<HTMLElement>("main :is(a[href], button, input, select, textarea)")];
+      const found = { tried: 0, hidden: [] as string[] };
+      for (const control of controls) {
+        const { top, height } = control.getBoundingClientRect();
+        if (height < 12 || height > 200) continue; // hidden for the eye, or a whole area
+        window.scrollTo(0, window.scrollY + top - bar + height / 2);
+        await frame();
+        // Only what really is half under the bar now: near the end of a page it cannot get there.
+        if (control.getBoundingClientRect().top >= bar || (control as HTMLButtonElement).disabled) continue;
+        found.tried += 1;
+        (document.activeElement as HTMLElement).blur();
+        control.focus();
+        await frame();
+        const now = control.getBoundingClientRect().top;
+        if (document.activeElement === control && now < bar) {
+          found.hidden.push(`${control.getAttribute("aria-label") ?? control.textContent} at ${Math.round(now)}`);
+        }
+      }
+      return found;
+    });
+    expect(hidden, address).toEqual([]);
+    if (address === "/history" || address === "/settings") expect(tried, address).toBeGreaterThan(3);
+  }
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`every table fits at 1264 px without a scroll bar, ${colorScheme}`, async ({ page, api }) => {
     api.signIn({ email: "admin@example.com", role: "admin", two_factor_enabled: true });

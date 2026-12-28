@@ -396,12 +396,12 @@ function Views({ client, scan }: { client: ApiClient; scan: Scan }) {
     [scans, id],
   );
   if (scan.input_type !== "3d_volume" || !scan.facts?.mask_file) return <Viewer client={client} scan={scan} />;
-  const content = "mt-0 flex min-w-0 flex-1 flex-col gap-3.5 data-[state=inactive]:hidden";
+  const content = "mt-0 flex min-h-0 min-w-0 flex-1 flex-col gap-3.5 data-[state=inactive]:hidden";
   return (
     <Tabs asChild defaultValue="slices" onValueChange={(tab) => tab === "model" && setOpened(true)}>
       <div className="flex min-w-0 flex-1 flex-col">
         <ViewerFrame>
-          <TabsList aria-label="Views" className="z-10 xl:absolute xl:top-5.5 xl:left-5.5">
+          <TabsList aria-label="Views" className="z-10 xl:absolute xl:top-5.5 xl:left-5.5 short:xl:top-3.5 short:xl:left-3.5">
             <TabsTrigger value="slices">Slices</TabsTrigger>
             <TabsTrigger value="model">3D view</TabsTrigger>
           </TabsList>
@@ -427,6 +427,7 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
       <PageHeader
         title="Analysis result"
         large
+        compact
         note={scanSummary(scan)}
         actions={
           <>
@@ -465,7 +466,7 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
         </Alert>
       ) : null}
 
-      {/* Both sides end level: the picture and the last card take the height that is left. */}
+      {/* The viewer has the height of the window (D236); the column beside it can be longer. */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24.375rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <Views client={client} scan={scan} />
@@ -511,8 +512,7 @@ function Result({ client, scan, reportProblem }: { client: ApiClient; scan: Scan
 
 /**
  * Refused, but the image is kept so it can be looked at: the gatekeeper could not confirm a brain
- * MRI (D156), or the skull is missing (D188). About 0.8% of real brain MRIs are not confirmed, so
- * that is not a final verdict. There is no result and no way to analyse it anyway. The scores are
+ * MRI (D156), or the skull is missing (D188). There is no result and no way to analyse it anyway. The scores are
  * in the audit log, not here (owner's rule).
  */
 function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
@@ -522,12 +522,6 @@ function Refused({ client, scan }: { client: ApiClient; scan: Scan }) {
       <TestBanner text={scan.test_banner} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <StoppedCard client={client} scan={scan} reason={scan.error}>
-          {scan.refusal === "not_brain_mri" ? (
-            <p className="text-muted">
-              About 1 in 125 real brain MRIs is not confirmed. If this is a brain MRI, a specialist should review the
-              image.
-            </p>
-          ) : null}
           <p className="text-muted">There is no result for this scan.</p>
           <TestModelNotice scan={scan} />
           <p className="text-text">{scan.disclaimer}</p>

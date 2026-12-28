@@ -85,6 +85,7 @@ from app.reports.mock import (
     SUSPECTED_IMPRESSION,
     MockReportWriter,
 )
+from app.reports.review import one_full_stop
 from app.schemas.scans import UNCERTAIN_NOTICE
 
 logger = logging.getLogger(__name__)
@@ -205,7 +206,7 @@ def _sentences(items: list[str]) -> list[str]:
 
 def _with_period(sentence: str) -> str | None:
     """The sentence ending with a period (D168); None for a question, which a report never asks."""
-    text = sentence.rstrip()
+    text = one_full_stop(sentence.rstrip())  # "glioma.." (D236)
     if text.endswith("?"):
         return None
     return text if text.endswith(".") else text.rstrip(" !;:,") + "."

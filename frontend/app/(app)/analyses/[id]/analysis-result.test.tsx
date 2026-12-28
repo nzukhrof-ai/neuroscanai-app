@@ -1105,9 +1105,8 @@ describe("before and instead of a result", () => {
       await screen.findByRole("img", { name: "The uploaded scan" }),
     ).toBeDefined();
     expect(document.body.textContent).not.toMatch(/score|0\.42|0\.99|gate2/i);
-    expect(
-      screen.getByText(/a specialist should review the image/),
-    ).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/1 in 125|specialist should review the image/); // D236
+    expect(screen.getByText("There is no result for this scan.")).toBeDefined();
     expect(screen.getByText(DISCLAIMER)).toBeDefined();
     expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Write report" })).toBeNull();

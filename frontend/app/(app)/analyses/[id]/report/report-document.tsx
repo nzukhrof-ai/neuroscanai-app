@@ -32,6 +32,14 @@ export function Status({ check }: { check: ShownCheck }) {
   );
 }
 
+/**
+ * Whether any sentence has a mark (verified, contradicted, cannot verify). Without one there is no
+ * column of dashes and nothing to explain (D236): a 2D image, or no tumor. The PDF does the same.
+ */
+export const hasMarks = ({ document }: ScanReport) =>
+  document !== null &&
+  [...document.findings, ...document.impression].some(({ check }) => check && check.status !== "no_location_claim");
+
 /** A coloured box (contradicted, cannot verify) needs the space of a section above it, not only its text. */
 const startsWithBox = (sentences: ShownSentence[]) =>
   ["contradicted", "cannot_verify"].includes(sentences[0]?.check?.status ?? "");
@@ -49,22 +57,22 @@ function Section({ title, lowered = false, children }: { title: string; lowered?
   );
 }
 
-function Sentences({ sentences }: { sentences: ShownSentence[] }) {
+function Sentences({ sentences, marks }: { sentences: ShownSentence[]; marks: boolean }) {
   return (
     <ul className={startsWithBox(sentences) ? undefined : "md:-mt-3"}>
-      {sentences.map(({ text, check, edited }, index) => (
+      {sentences.map(({ text, check }, index) => (
         <li
           key={index}
           data-status={check?.status}
           className={cn(
-            "grid gap-x-5 gap-y-1 border-b border-border px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_12.5rem]",
+            "grid gap-x-5 gap-y-1 border-b border-border px-3.5 py-3",
+            marks && "sm:grid-cols-[minmax(0,1fr)_12.5rem]",
             check?.status === "contradicted" && "rounded-md bg-error-bg",
             check?.status === "cannot_verify" && "rounded-md bg-unverifiable-bg",
           )}
         >
           <div className="min-w-0">
             <p className="text-sm break-words text-text">{text}</p>
-            {edited ? <p className="mt-0.5 text-13 text-muted">Edited by the clinician.</p> : null}
             {check?.reason ? <p className="mt-0.5 text-13 break-words text-muted">{check.reason}</p> : null}
             {check && check.claims.length > 0 ? (
               <ul aria-label="Claims in this sentence" className="mt-0.5 text-13 break-words text-muted">
@@ -74,7 +82,7 @@ function Sentences({ sentences }: { sentences: ShownSentence[] }) {
               </ul>
             ) : null}
           </div>
-          {check ? <Status check={check} /> : null}
+          {check && marks ? <Status check={check} /> : null}
         </li>
       ))}
     </ul>
@@ -94,6 +102,7 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
 export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
   const { document } = data;
   if (!document) return null;
+  const marks = hasMarks(data);
   return (
     <article aria-label="Report" className="grid min-w-0 gap-4.5">
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-x-5 gap-y-3.5 rounded-md bg-surface-muted p-4.5 text-sm">
@@ -148,10 +157,10 @@ export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
         <p className="text-sm break-words text-text">{document.indication}</p>
       </Section>
       <Section title="Findings" lowered={startsWithBox(document.findings)}>
-        <Sentences sentences={document.findings} />
+        <Sentences sentences={document.findings} marks={marks} />
       </Section>
       <Section title="Impression" lowered={startsWithBox(document.impression)}>
-        <Sentences sentences={document.impression} />
+        <Sentences sentences={document.impression} marks={marks} />
         {data.checker_notice ? <p className="text-13 text-muted">{data.checker_notice}</p> : null}
       </Section>
       <Section title="Limitations">

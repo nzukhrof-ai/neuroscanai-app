@@ -42,7 +42,7 @@ from app.models import (
 )
 from app.reports.contract import SentenceCheck
 from app.reports.interfaces import MaskFile, ReportWriter, WrittenReport
-from app.reports.layout import LIMITATION_2D, LIMITATION_AI, SPECIALIST_LINE
+from app.reports.layout import LIMITATION_AI, NOTE_2D, SPECIALIST_LINE
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.schemas import reports as schemas
 from app.schemas.scans import (
@@ -310,7 +310,7 @@ def test_the_report_is_encrypted_on_disk(
 @pytest.mark.parametrize(
     ("facts", "orientation_missing", "warning"),
     [
-        (card(input_type=InputType.IMAGE_2D), False, LIMITATION_2D),
+        (card(input_type=InputType.IMAGE_2D), False, None),  # a note in the findings (D236)
         (card(hemisphere=Hemisphere.CANNOT_VERIFY), True, ORIENTATION_NOTICE),
         (card(label=TumorLabel.NO_TUMOR), True, None),
     ],
@@ -330,6 +330,8 @@ def test_the_reason_for_no_location_is_given(
     body = client.get(f"/scans/{scan.id}/report").json()
     expected = [LIMITATION_AI] if warning is None else [warning, LIMITATION_AI]
     assert body["document"]["limitations"] == expected
+    texts = [sentence["text"] for sentence in body["document"]["findings"]]
+    assert (NOTE_2D in texts) is (facts.input_type is InputType.IMAGE_2D)
     statuses = {check["status"] for part in body["checks"].values() for check in part}
     assert "contradicted" not in statuses
 

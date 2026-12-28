@@ -695,7 +695,10 @@ here, when it is shown (D207); "Could not be read" when they are damaged. In it,
 `report`, `checks`, `shown`, `document`, `writer` and `checker` are null until the status is `done`. `checks` (what the checker stored) and
 `shown` (the words for the page, the same as in the PDF, D201) have one entry per sentence, in the same order. `reason` is set
 only for contradicted and cannot verify; `claims` in `shown` has ready-made lines, only when such a sentence holds several claims. The
-language model's raw draft (D200) is not in this answer. Show every text that is not null, and `verified_note` and `disclaimer` always.
+language model's raw draft (D200) is not in this answer. Show every text that is not null, and `disclaimer` always; `verified_note` when
+any sentence has a status other than `no_location_claim` (D236).
+For a 2D image `document` has one fixed note at the end of `findings` instead of the stored sentences about side, region and volume, and two full stops at the end of a
+sentence are shown as one. An approved report keeps the wording it was approved with (D236).
 
 The status is about the claims of a sentence only: side and region, volume, size and midline crossing. With several claims
 the worst one wins: contradicted, then cannot verify, then verified (D115).
@@ -742,7 +745,8 @@ report is in the audit log (`report.viewed`); polling an unfinished one is not.
 ### `GET /scans/{id}/report/trail`
 How a finished report was made (D211), only for the owner of the scan with the clinician role. Takes `?tz=`. Six parts: `facts`, `passages`, `draft`,
 `safety_filter`, `check`, `final` (fields: `backend/app/schemas/trail.py`). Every text is ready to show and names no model or tool. A `note` says why a
-part is empty, for example "Not recorded for reports made before 25 December 2026." In `check`, `atlas_labels` are the values of the named place in the
+part is empty, for example "Not recorded for reports made before 25 December 2026." For a report with fixed sentences `passages`, `draft` and `safety_filter` have the same `note`,
+which starts with "Written from fixed sentences" and says why; the page shows it once (D236). In `check`, `atlas_labels` are the values of the named place in the
 region map. Audited as `report.viewed`. No patient details. 403 for other roles, 404, 409 `The report is not finished.`, 500 as above.
 
 ### `GET /scans/atlas-regions`

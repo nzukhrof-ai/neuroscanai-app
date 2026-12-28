@@ -200,6 +200,11 @@ export function olderReport(): ScanReport {
   });
 }
 
+export const NOTE_2D =
+  "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D study or specialist review.";
+
+export const NOTE_2D_NO_TYPE = "This is a single 2D image. Side, region and volume need a 3D study or specialist review.";
+
 /** About a 2D image: no location claim anywhere, and the reason. */
 export function report2d(): ScanReport {
   const findings = [
@@ -220,7 +225,11 @@ export function report2d(): ScanReport {
   });
   data.document!.examination = "MRI brain, single 2D image";
   data.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
-  data.document!.limitations.unshift("Side and region cannot be determined from a single 2D image.");
+  // One note instead of two of the stored sentences (backend/app/reports/layout.py, D236).
+  data.document!.findings = [
+    ...data.document!.findings.filter(({ text }) => text === findings[0] || text === findings[3]),
+    { text: NOTE_2D, check: null, place: null, edited: false },
+  ];
   return data;
 }
 
@@ -348,13 +357,15 @@ export function trailOf(changes: Partial<ReportTrail> = {}): ReportTrail {
   };
 }
 
-/** About a 2D image, written with fixed sentences: most steps are one line. */
-export function trail2d(): ReportTrail {
-  const none = "There is no draft: this report was written with fixed sentences from the scan result.";
+export const FIXED_BY_DESIGN = "Written from fixed sentences: no AI draft was used for this report.";
+export const NO_WRITER = "Written from fixed sentences because the local AI writer was not available.";
+
+/** About a 2D image, written with fixed sentences: steps 2 to 4 are one line (D236). */
+export function trail2d(line = NO_WRITER): ReportTrail {
   return trailOf({
-    passages: { note: "No reference text was needed for this report.", passages: [] },
-    draft: { note: none, sentences: [], reply: null },
-    safety_filter: { note: "There was no draft to filter: this report has fixed sentences.", removed: [] },
+    passages: { note: line, passages: [] },
+    draft: { note: line, sentences: [], reply: null },
+    safety_filter: { note: line, removed: [] },
     check: {
       note: "Location is checked on 3D scans; this 2D image shows type and outline.",
       sentences: [],

@@ -215,8 +215,11 @@ describe("the steps and the pinned bar (D228)", () => {
     expect(step()).toContain("Upload");
     expect(analyse().disabled).toBe(true);
     expect(screen.getByTestId("chosen").textContent).toBe("No file chosen yet");
+    const changing = () => screen.queryAllByRole("button", { name: /^Change file/ });
+    expect(changing()).toHaveLength(0); // there is nothing to change yet (D236)
 
     await choose([png]);
+    expect(changing()).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("Patient name"), { target: { value: "Test Patient" } });
     expect(step()).toContain("Patient details");
     expect(screen.getByTestId("chosen").textContent).toContain("picture.png");
@@ -225,6 +228,7 @@ describe("the steps and the pinned bar (D228)", () => {
     expect(api.calls.every(({ call }) => call === "GET /auth/me")).toBe(true);
 
     click("Change file");
+    expect(changing()).toHaveLength(0);
     expect(analyse().disabled).toBe(true);
     expect(screen.getByTestId("chosen").textContent).toBe("No file chosen yet");
     await choose([png]);

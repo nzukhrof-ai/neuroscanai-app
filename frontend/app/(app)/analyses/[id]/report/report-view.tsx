@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { ApproveDialog } from "./approve-dialog";
 import { KeyImage } from "./key-image";
 import { MarksCard } from "./marks-card";
-import { ReportDocument } from "./report-document";
+import { hasMarks, ReportDocument } from "./report-document";
 import { ReportTrail } from "./report-trail";
 import { ReviewPanel } from "./review-panel";
 
@@ -249,7 +249,7 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:order-first">
           <KeyImage client={client} id={id} />
-          <MarksCard note={data.verified_note} />
+          {hasMarks(data) ? <MarksCard note={data.verified_note} /> : null}
         </div>
       </div>
       {canReview ? (

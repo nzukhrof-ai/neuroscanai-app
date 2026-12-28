@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 
 ## M0 — repository setup (done, on main)
 
@@ -1310,7 +1310,7 @@ In simple words: new colours and shapes on every page, and a menu at the top ins
 - Theme: blue accent in light, orange in dark; corners by mode; the viewer stays dark with a blue accent on a light page.
 - Top menu, centred, one line for every role from 1024px; below that a button opens it. Email and role on the account button.
 - New tests: menu on one line for each role, keyboard use, nothing covered by the sticky bars, every table at 1264px in both modes, contrast of the menu and the viewer.
-- The pictures in `docs/screenshots` still show the old look.
+- The pictures in `docs/screenshots` were taken again on 2026-12-28 (next section).
 
 ## New dashboard, part 2 (2026-12-27, branch `ui/dashboard`)
 
@@ -1345,7 +1345,18 @@ In simple words: the last pages have the new look. **The redesign, parts 1 to 5,
 - [x] Report: the usual space above a coloured first sentence.
 - [x] The owner's yes (Zukhrof, 2026-12-27) to the new slogan and to the shorter sentence in the privacy notice.
 - Admin and Research were looked at beside the new pages: nothing is broken. They keep the smaller title and older cards.
-- The pictures in `docs/screenshots` still show the old look.
+- The pictures in `docs/screenshots` were taken again on 2026-12-28 (next section).
+
+## The owner's change list, part A (2026-12-28, branch `fixes-owner-ui`)
+
+In simple words: the viewer fits in the window, the 3D view shows a clear brain, and the 2D report is short. No model, threshold or check changed. Decision D236.
+- [x] Slice viewer, 2D image and 3D view follow the window; picture and sliders fit at 1366 x 768 and 1920 x 1080.
+- [x] 3D view: see-through brain from the start, clear yellow edema, solid cyan core, letters beside the model.
+- [x] "Edited by the clinician" only in the Report trail and the audit log.
+- [x] 2D report: one note, no column of dashes, no "glioma..", PDF on one page. Approved reports keep their words.
+- [x] Report trail: steps 2 to 4 are one true line when fixed sentences were used.
+- [x] "1 in 125" is gone from the page of a scan that was not accepted. "Change file" has a test.
+- [x] What gets the focus never stays partly under the top bar, also in Firefox (D237; the bug was there before this branch).
 
 ## Requirements for later milestones
 

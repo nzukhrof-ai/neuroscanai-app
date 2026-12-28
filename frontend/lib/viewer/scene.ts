@@ -20,13 +20,16 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-import type { MeshPart, ScanMesh } from "./mesh";
+import { smoothed, type MeshPart, type ScanMesh } from "./mesh";
 import { EDEMA_COLOUR, MASK_COLOUR } from "./render";
 
 const VIEW_ANGLE = 30; // degrees
-/** Room round the tumor or the head, for the letters. */
-const MARGIN = 1.35;
-const LETTERS_AT = 1.18;
+const HALF = (VIEW_ANGLE / 2) * (Math.PI / 180);
+/** Between the model and a letter's middle, and between that and the window's edge, in pixels. */
+const LETTER_GAP = 18;
+const LETTER_EDGE = 16;
+/** Two letters nearer than this would cover each other: the one that points more sideways stays. */
+const LETTER_APART = 26;
 /** A letter whose axis points (almost) at the viewer would lie on the tumor: not shown. */
 const FACING = 0.85;
 
@@ -81,6 +84,21 @@ function solid(part: MeshPart, look: MeshLambertMaterialParameters, order: numbe
   return mesh;
 }
 
+/** How much of the outline is seen where it faces the viewer, and at its rim. */
+const GLASS = { middle: 0.3, rim: 0.95 };
+
+/** Clear in the middle and denser at the rim, as glass is: the shape shows, and what is in it too. */
+function likeGlass(material: MeshLambertMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `float facing = abs(dot(normalize(vViewPosition), normal));
+      diffuseColor.a = mix(${GLASS.rim.toFixed(2)}, ${GLASS.middle.toFixed(2)}, smoothstep(0.0, 0.85, facing));
+      #include <opaque_fragment>`,
+    );
+  };
+}
+
 function colour([red, green, blue]: readonly [number, number, number]): Color {
   return new Color(`rgb(${red}, ${green}, ${blue})`);
 }
@@ -95,11 +113,12 @@ export function createScene(
   const scene = new Scene();
   const camera = new PerspectiveCamera(VIEW_ANGLE, 1, 1, 10_000);
   camera.up.set(0, 0, 1); // turning keeps the head up; must be set before the controls are made
-  const light = new DirectionalLight(0xffffff, 2.2);
+  // Mostly even light: the colours stay those of the legend, with just enough shade to see the shape.
+  const light = new DirectionalLight(0xffffff, 1.3);
   light.position.set(0.4, 0.6, 1); // from beside the viewer, whichever way the model is turned
   camera.add(light, light.target);
   light.target.position.set(0, 0, -1);
-  scene.add(camera, new AmbientLight(0xffffff, 1.1));
+  scene.add(camera, new AmbientLight(0xffffff, 2));
 
   // Drawn from the outside in: the head, the edema, then the core over them in its full colour. The
   // core always lies inside the other two. Seen through the yellow it would be green, not the
@@ -125,9 +144,10 @@ export function createScene(
   };
   const tumor: Mesh[] = [];
   if (model.core) tumor.push(alone(solid(model.core, { color: colour(MASK_COLOUR), transparent: true }, 2)));
-  if (model.edema) tumor.push(veil(model.edema, { color: colour(EDEMA_COLOUR), opacity: 0.55 }, 1));
-  const outline = model.outline ? veil(model.outline, { color: 0xe2e8f0, opacity: 0.2 }, 0) : null;
-  if (outline) outline.visible = false;
+  if (model.edema) tumor.push(veil(model.edema, { color: colour(EDEMA_COLOUR), opacity: 0.93 }, 1));
+  // Only the outline is smoothed: the tumor keeps the shape that was measured (D236).
+  const outline = model.outline ? veil(smoothed(model.outline), { color: 0xe6edfa, opacity: GLASS.middle }, 0) : null;
+  if (outline) likeGlass(outline.material as MeshLambertMaterial);
   scene.add(...tumor, ...(outline ? [outline] : []));
 
   const around = (meshes: Mesh[]) => {
@@ -145,7 +165,7 @@ export function createScene(
   };
   const tumorBall = around(tumor);
   const everything = outline ? around([...tumor, outline]) : tumorBall;
-  let shown = tumorBall;
+  let shown = everything;
 
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
@@ -155,23 +175,50 @@ export function createScene(
     const { clientWidth: width, clientHeight: height } = canvas;
     if (width === 0 || height === 0) return; // the other tab is open
     renderer.render(scene, camera);
-    const towards = camera.getWorldDirection(new Vector3());
-    const place = (axis: readonly [number, number, number]) => {
-      const direction = new Vector3(...axis);
-      if (Math.abs(direction.dot(towards)) > FACING) return null;
-      const at = direction.multiplyScalar(shown.radius * LETTERS_AT).add(shown.center).project(camera);
-      return { x: ((at.x + 1) / 2) * width, y: ((1 - at.y) / 2) * height };
-    };
-    onLetters(
-      Object.fromEntries(Object.entries(DIRECTIONS).map(([letter, axis]) => [letter, place(axis)])) as LetterPlaces,
-    );
+    onLetters(letterPlaces(width, height));
   }
 
-  /** The distance from which the shown part fits, also in a narrow window. */
+  /**
+   * Beside the model, never on it: each letter lies on the circle round the shown part, in the
+   * direction its axis has on the screen. Zoomed in, it stops at the window's edge.
+   */
+  function letterPlaces(width: number, height: number): LetterPlaces {
+    const places: LetterPlaces = { R: null, L: null, A: null, P: null, S: null, I: null };
+    const away = camera.position.distanceTo(shown.center);
+    const angle = Math.asin(Math.min(shown.radius / away, 0.99));
+    const circle = ((Math.tan(angle) / Math.tan(HALF)) * height) / 2 + LETTER_GAP;
+    const turned = camera.quaternion.clone().invert();
+    const seen = (Object.keys(DIRECTIONS) as Letter[])
+      .map((letter) => ({ letter, at: new Vector3(...DIRECTIONS[letter]).applyQuaternion(turned) }))
+      .filter(({ at }) => Math.abs(at.z) <= FACING)
+      // Head and feet first when two are equal: they say which way up the model is.
+      .map((one) => ({ ...one, sideways: Math.hypot(one.at.x, one.at.y) + ("SI".includes(one.letter) ? 0.01 : 0) }))
+      .sort((a, b) => b.sideways - a.sideways);
+    for (const { letter, at } of seen) {
+      const length = Math.hypot(at.x, at.y);
+      const [x, y] = [at.x / length, -at.y / length];
+      const far = Math.min(
+        circle,
+        (width / 2 - LETTER_EDGE) / Math.max(Math.abs(x), 1e-6),
+        (height / 2 - LETTER_EDGE) / Math.max(Math.abs(y), 1e-6),
+      );
+      const place = { x: width / 2 + x * far, y: height / 2 + y * far };
+      const covered = Object.values(places).some(
+        (other) => other && Math.hypot(other.x - place.x, other.y - place.y) < LETTER_APART,
+      );
+      if (!covered) places[letter] = place;
+    }
+    return places;
+  }
+
+  /**
+   * The distance from which the shown part fills the window, with room for the letters, also in a
+   * narrow one. A ball round it is fitted, so that it still fits when it is turned.
+   */
   function fitting(): number {
-    const half = (VIEW_ANGLE / 2) * (Math.PI / 180);
-    const narrow = Math.atan(Math.tan(half) * Math.min(1, camera.aspect));
-    return (shown.radius * MARGIN) / Math.sin(narrow);
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const room = Math.max(Math.min(width, height) - 2 * (LETTER_GAP + LETTER_EDGE), 60);
+    return shown.radius / Math.sin(Math.atan((Math.tan(HALF) * room) / Math.max(height, 1)));
   }
 
   function lookFrom(direction: Vector3) {
@@ -208,8 +255,8 @@ export function createScene(
     if (touched) draw();
     else lookFrom(camera.position.clone().sub(controls.target).normalize());
   });
-  camera.position.copy(tumorBall.center).add(FROM_THE_FEET);
-  controls.target.copy(tumorBall.center);
+  camera.position.copy(shown.center).add(FROM_THE_FEET);
+  controls.target.copy(shown.center);
   observer.observe(canvas);
 
   return {

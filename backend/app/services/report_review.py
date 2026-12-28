@@ -24,7 +24,14 @@ from app.reports.interfaces import MaskFile
 from app.reports.layout import CLOSING_SENTENCES
 from app.reports.mask_source import mask_file
 from app.reports.registry import CHECKERS, DEFAULT_CHECKER
-from app.reports.review import CurrentSentence, EditText, Review, Section, current_sentences
+from app.reports.review import (
+    CURRENT_WORDING,
+    CurrentSentence,
+    EditText,
+    Review,
+    Section,
+    current_sentences,
+)
 from app.reports.type_words import type_warning
 from app.reports.wording import shown_check
 from app.schemas.scans import checks_disagree, runner_up, stored_card
@@ -255,7 +262,7 @@ def approve(
         db.rollback()
         raise PatientNotIdentifiedError
     approval_id, edits = uuid.uuid4(), len(opened.review.edits)
-    wrapped, sealed = vault.seal(approval_id, ApprovalText(name=name))
+    wrapped, sealed = vault.seal(approval_id, ApprovalText(name=name, wording=CURRENT_WORDING))
     db.add(
         ReportApprovalRecord(
             id=approval_id,

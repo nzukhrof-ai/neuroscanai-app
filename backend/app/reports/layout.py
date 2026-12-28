@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from app.core.local_time import moment_text
 from app.models import InputType, Scan, T2State
-from app.reports.review import CurrentSentence, Section
+from app.reports.review import CURRENT_WORDING, CurrentSentence, Section, one_full_stop
 from app.reports.wording import ShownCheck, shown_check
 from app.schemas.patient_details import PatientDetails
 from app.schemas.scans import t2_warning
@@ -34,6 +34,23 @@ CLOSING_SENTENCES = frozenset(
 )
 
 LIMITATION_2D = "Side and region cannot be determined from a single 2D image."
+# One note instead of those the writers put in every 2D report (D236). It says that the type is
+# assessed only when the report gives one.
+NOTE_2D = (
+    "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D "
+    "study or specialist review."
+)
+NOTE_2D_NO_TYPE = (
+    "This is a single 2D image. Side, region and volume need a 3D study or specialist review."
+)
+# What that note says too (app/reports/mock.py, llm_writer.py); the stored report keeps them.
+SAID_BY_THE_2D_NOTE = frozenset(
+    {
+        "The side and region of the tumor cannot be verified for this scan.",
+        "The side and region of the outlined area cannot be verified for this scan.",
+        "The volume cannot be measured on a 2D image.",
+    }
+)
 LIMITATION_AI = "This is an AI-generated draft for decision support."
 LIMITATION_APPROVED = "This report was drafted by AI for decision support."  # approved (D213)
 
@@ -106,10 +123,17 @@ def technique(scan: Scan) -> list[str]:
     ]
 
 
-def limitations(scan: Scan, location_reason: str | None, *, approved: bool = False) -> list[str]:
+def limitations(
+    scan: Scan,
+    location_reason: str | None,
+    *,
+    approved: bool = False,
+    wording: int = CURRENT_WORDING,
+) -> list[str]:
     """`location_reason`: why the report names no side or region, when that is not the 2D image."""
+    old_2d = scan.input_type is InputType.IMAGE_2D and wording < 2  # now a note in the findings
     lines = [
-        LIMITATION_2D if scan.input_type is InputType.IMAGE_2D else None,
+        LIMITATION_2D if old_2d else None,
         t2_warning(scan),
         location_reason,
         LIMITATION_APPROVED if approved else LIMITATION_AI,
@@ -148,11 +172,18 @@ def _header(
     ]
 
 
-def _shown(sentences: list[CurrentSentence], section: Section) -> list[ShownSentence]:
-    """Without the app's old closing lines and without what the clinician removed."""
+def _shown(
+    sentences: list[CurrentSentence],
+    section: Section,
+    *,
+    left_out: frozenset[str] = frozenset(),
+    tidy: bool = True,
+) -> list[ShownSentence]:
+    """Without the app's old closing lines and without what the clinician removed. A sentence the
+    clinician changed is always shown."""
     return [
         ShownSentence(
-            text=s.text,
+            text=one_full_stop(s.text) if tidy and not s.changed else s.text,
             check=shown_check(s.text, s.check),
             place=SentencePlace(section=s.section, index=s.index),
             edited=s.changed,
@@ -162,6 +193,7 @@ def _shown(sentences: list[CurrentSentence], section: Section) -> list[ShownSent
         and s.text is not None
         and s.check is not None
         and s.original not in CLOSING_SENTENCES
+        and (s.changed or s.original not in left_out)
     ]
 
 
@@ -175,17 +207,30 @@ def report_document(
     patient: PatientDetails | None = None,
     patient_unreadable: bool = False,
     approved: bool = False,
+    wording: int = CURRENT_WORDING,
+    type_assessed: bool = False,
 ) -> ReportDocument:
     """`patient` comes in only here, when the report is shown: writing and checking it never have
-    it (D207)."""
+    it (D207). `wording`: an approved report keeps the one that was approved (D236).
+    `type_assessed`: the report gives a tumor type."""
     patient = patient or PatientDetails()
     closing = ShownSentence(text=SPECIALIST_LINE, check=None)
+    tidy = wording >= 2
+    findings = _shown(sentences, "findings", tidy=tidy)
+    impression = _shown(sentences, "impression", tidy=tidy)
+    if tidy and scan.input_type is InputType.IMAGE_2D:
+        note = NOTE_2D if type_assessed else NOTE_2D_NO_TYPE
+        findings = [
+            *_shown(sentences, "findings", left_out=SAID_BY_THE_2D_NOTE),
+            ShownSentence(text=note, check=None),
+        ]
+        impression = _shown(sentences, "impression", left_out=SAID_BY_THE_2D_NOTE)
     return ReportDocument(
         header=_header(patient, patient_unreadable, finished_at, zone),
         examination=examination(scan),
         technique=technique(scan),
         indication=patient.indication or (UNREADABLE if patient_unreadable else NOT_PROVIDED),
-        findings=_shown(sentences, "findings"),
-        impression=[*_shown(sentences, "impression"), closing],
-        limitations=limitations(scan, location_reason, approved=approved),
+        findings=findings,
+        impression=[*impression, closing],
+        limitations=limitations(scan, location_reason, approved=approved, wording=wording),
     )

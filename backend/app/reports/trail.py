@@ -25,7 +25,7 @@ from app.reports.contract import (
 from app.reports.excerpts import MODEL_NAMES
 from app.reports.layout import CLOSING_SENTENCES
 from app.reports.registry import checker_is_mock
-from app.reports.review import Review, current_sentences
+from app.reports.review import Review, current_sentences, one_full_stop
 from app.reports.type_words import NAMES
 from app.reports.wording import claim_label, number, percent, shown_check
 from app.schemas.reports import review_status
@@ -65,11 +65,13 @@ GIVEN_WITH_PASSAGES = (
 GIVEN_ONLY = "The report writer received these facts only, never the image."
 GIVEN_FIXED = "This report was written with fixed sentences from these facts, never from the image."
 NO_PASSAGES_NEEDED = "No reference text was needed for this report."
-FIXED_SENTENCES = (
-    "There is no draft: this report was written with fixed sentences from the scan result."
-)
-NOTHING_TO_FILTER = "There was no draft to filter: this report has fixed sentences."
-DRAFT_UNREADABLE = "The draft could not be read as a report, so fixed sentences were used instead."
+# One line for steps 2 to 4 of a report with fixed sentences, by why it has them (D236). The page
+# knows it by its first words and shows the three steps as one (report-trail.tsx).
+FIXED_NO_WRITER = "Written from fixed sentences because the local AI writer was not available."
+FIXED_NO_LIBRARY = "Written from fixed sentences because the reference library was not available."
+FIXED_UNREADABLE = "Written from fixed sentences: the AI draft could not be read as a report."
+FIXED_REFUSED = "Written from fixed sentences: the AI draft did not pass the safety checks."
+FIXED_BY_DESIGN = "Written from fixed sentences: no AI draft was used for this report."
 ALL_PASSED = "All sentences passed the safety filter."
 CHECK_2D = "Location is checked on 3D scans; this 2D image shows type and outline."
 CHECK_2D_NO_OUTLINE = "Location is checked on 3D scans; this is a single 2D image."
@@ -137,16 +139,22 @@ def removed_because(reason: str | None) -> str:
     return " ".join(dict.fromkeys(REMOVED_BECAUSE.get(c, OTHER_REASON) for c in codes))
 
 
-def _fixed(content: StoredReport) -> bool:
-    """No draft was ever written; not the same as an older report whose draft was not stored."""
-    if content.raw_draft is not None:
-        return False
-    if content.fallback is None:
-        return content.writer_details is None
-    return content.fallback in (
-        FallbackReason.MODEL_UNAVAILABLE,
-        FallbackReason.LIBRARY_UNAVAILABLE,
-    )
+_FIXED_BECAUSE = {
+    FallbackReason.MODEL_UNAVAILABLE: FIXED_NO_WRITER,
+    FallbackReason.LIBRARY_UNAVAILABLE: FIXED_NO_LIBRARY,
+    FallbackReason.INVALID_REPLY: FIXED_UNREADABLE,
+    FallbackReason.INVALID_REPORT: FIXED_REFUSED,
+}
+
+
+def _fixed(content: StoredReport) -> str | None:
+    """Why the report has fixed sentences; None when it was written by the language model. An older
+    report whose draft was not stored has `writer_details`, so it is not taken for one."""
+    if content.fallback is not None:
+        return _FIXED_BECAUSE[content.fallback]
+    if content.raw_draft is None and content.writer_details is None:
+        return FIXED_BY_DESIGN
+    return None
 
 
 # ------------------------------------------------------------------------------ step 1
@@ -224,7 +232,10 @@ def _passages_step(facts: FactsCard, content: StoredReport) -> PassagesStep:
     def used_for(source: str) -> list[str]:
         return [_clean(b.text) for b in report.background if b.source == source]
 
-    if not facts.tumor_present or (_fixed(content) and not content.passages):
+    fixed = _fixed(content)
+    if fixed and not content.passages:
+        return PassagesStep(note=fixed, passages=[])
+    if not facts.tumor_present:
         return PassagesStep(note=NO_PASSAGES_NEEDED, passages=[])
     if content.passages is None:  # what was used is known, the other passages are not
         used = [
@@ -239,7 +250,7 @@ def _passages_step(facts: FactsCard, content: StoredReport) -> PassagesStep:
         ]
         return PassagesStep(note=NOT_RECORDED, passages=used)
     return PassagesStep(
-        note=None if content.passages else NO_PASSAGES_NEEDED,
+        note=fixed or (None if content.passages else NO_PASSAGES_NEEDED),
         passages=[
             PassageOut(
                 title=_clean(p.title),
@@ -254,30 +265,26 @@ def _passages_step(facts: FactsCard, content: StoredReport) -> PassagesStep:
 
 
 def _draft_step(content: StoredReport) -> DraftStep:
-    raw = content.raw_draft
+    raw, fixed = content.raw_draft, _fixed(content)
     if raw is None:
-        note = FIXED_SENTENCES if _fixed(content) else NOT_RECORDED
-        return DraftStep(note=note, sentences=[], reply=None)
+        return DraftStep(note=fixed or NOT_RECORDED, sentences=[], reply=None)
     return DraftStep(
-        note=None if raw.usable else DRAFT_UNREADABLE,
+        note=fixed,
         sentences=[DraftSentence(section=s.section, text=_clean(s.text)) for s in raw.sentences],
         reply=None if raw.sentences else _clean(raw.reply),
     )
 
 
 def _filter_step(content: StoredReport) -> FilterStep:
-    raw = content.raw_draft
-    if raw is None:
-        note = NOTHING_TO_FILTER if _fixed(content) else NOT_RECORDED
-        return FilterStep(note=note, removed=[])
-    if not raw.usable:
-        return FilterStep(note=DRAFT_UNREADABLE, removed=[])
+    raw, fixed = content.raw_draft, _fixed(content)
+    if raw is None or not raw.usable:
+        return FilterStep(note=fixed or NOT_RECORDED, removed=[])
     removed = [
         RemovedByFilter(section=s.section, text=_clean(s.text), reason=removed_because(s.reason))
         for s in raw.sentences
         if s.fate is Fate.REMOVED
     ]
-    return FilterStep(note=None if removed else ALL_PASSED, removed=removed)
+    return FilterStep(note=fixed or (None if removed else ALL_PASSED), removed=removed)
 
 
 # ------------------------------------------------------------------------------ step 5
@@ -390,13 +397,14 @@ def _status_word(status: SentenceStatus | None) -> str:
 
 def _final_step(content: StoredReport, review: Review, zone: tzinfo) -> FinalStep:
     sentences = []
+    old = review.wording < 2  # approved before D236: as it was approved
     for s in current_sentences(content, review.edits):
         if s.original in CLOSING_SENTENCES:
             continue
         sentences.append(
             FinalSentence(
                 section=s.section,
-                text=s.text,
+                text=s.text if s.text is None or s.changed or old else one_full_stop(s.text),
                 original=s.original if s.changed else None,
                 status=s.check.status if s.check else None,
                 label=shown_check(s.text, s.check).label if s.text and s.check else None,

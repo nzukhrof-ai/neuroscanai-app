@@ -9,6 +9,7 @@ from io import BytesIO
 from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 from pypdf import PdfReader
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -23,9 +24,11 @@ from app.api.report_review import (
 )
 from app.api.scans import SCAN_NOT_FOUND
 from app.cli import run
+from app.core.config import Settings
 from app.inference.contract import FactsCard
 from app.models import (
     Analysis,
+    InputType,
     ReportApprovalRecord,
     ReportEditRecord,
     ReportRecord,
@@ -33,11 +36,12 @@ from app.models import (
     User,
     UserRole,
 )
-from app.reports.layout import LIMITATION_AI, LIMITATION_APPROVED
+from app.reports.layout import LIMITATION_2D, LIMITATION_AI, LIMITATION_APPROVED, NOTE_2D
 from app.reports.mock import MockReportWriter
 from app.reports.review import NOT_REVIEWED
 from app.schemas.review import FIELD_ERRORS
 from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
+from app.services.review_store import ReviewVault
 from app.services.storage import FileStore
 from app.worker.report_job import process_report
 from tests.conftest import ApiFactory, Outbox
@@ -419,6 +423,41 @@ def test_a_report_approved_before_the_rule_stays_approved(
     db.commit()
     body = report(client, scan)["review"]
     assert (body["approved"], body["needs_patient_details"]) == (True, True)
+
+
+def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    settings: Settings,
+) -> None:  # D236
+    scan = reported(client, db, store, user, card(input_type=InputType.IMAGE_2D))
+    identify(client, scan)
+    volume = "The volume cannot be measured on a 2D image."
+
+    def texts() -> list[str]:
+        return [s["text"] for s in report(client, scan)["document"]["findings"]]
+
+    assert NOTE_2D in texts() and volume not in texts()
+    assert approve(client, scan).status_code == 204
+    assert NOTE_2D in texts() and volume not in texts()  # approved as it was read
+
+    # As stored before D236: an approval with nothing but the name.
+    class NameOnly(BaseModel):
+        name: str
+
+    record = db.scalars(select(ReportApprovalRecord)).one()
+    vault = ReviewVault(settings.master_key_bytes)
+    record.wrapped_key, record.sealed = vault.seal(record.id, NameOnly(name=NAME))
+    db.commit()
+    assert report(client, scan)["review"]["approved"] is True
+    assert volume in texts() and NOTE_2D not in texts()
+    assert LIMITATION_2D in report(client, scan)["document"]["limitations"]
+    assert volume in " ".join(pdf_text(client, scan))
+
+    edit(client, scan, "The outline is smooth.")  # ends the approval: the current words again
+    assert NOTE_2D in texts() and volume not in texts()
 
 
 # ---------------------------------------------------------------- the trail

@@ -68,6 +68,7 @@ test("opens from the feet with left on the right, shows both parts, turns, zooms
   await expect(page.getByTestId("direction-S")).toBeHidden();
   await expect(page.getByTestId("direction-I")).toBeHidden();
 
+  await expect(page.getByRole("checkbox", { name: "Show head outline" })).toBeChecked();
   const first = await seen(page);
   expect(first.cyan).toBeGreaterThan(500); // the core shows through the edema
   expect(first.yellow).toBeGreaterThan(500);
@@ -105,22 +106,73 @@ test("opens from the feet with left on the right, shows both parts, turns, zooms
   expect(api.count(MESH)).toBe(1);
 });
 
-test("the outline is off at first; its name says brain only on the atlas grid", async ({ page, api }) => {
+test("the head is there from the start and can be switched off; its name says brain only on the atlas grid", async ({ page, api }) => {
   await open(page);
   const toggle = page.getByRole("checkbox", { name: "Show head outline" });
-  await expect(toggle).not.toBeChecked();
-  const without = await seen(page);
+  await expect(toggle).toBeChecked();
+  const whole = await seen(page);
   await toggle.click();
-  // The view steps back to show the whole head, so the tumor gets smaller.
-  await expect.poll(async () => (await seen(page)).grey).toBeGreaterThan(without.grey + 10_000);
-  expect((await seen(page)).cyan).toBeLessThan(without.cyan);
+  // The view steps closer to show the tumor alone, so it gets larger.
+  await expect.poll(async () => (await seen(page)).grey).toBeLessThan(whole.grey - 10_000);
+  expect((await seen(page)).cyan).toBeGreaterThan(whole.cyan);
   await toggle.click();
-  await expect.poll(() => seen(page)).toEqual(without);
+  await expect.poll(() => seen(page)).toEqual(whole);
 
   api.useMesh(SIZE, "brain");
   await page.reload();
   await page.getByRole("tab", { name: "3D view" }).click();
-  await expect(page.getByRole("checkbox", { name: "Show brain outline" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Show brain outline" })).toBeChecked();
+});
+
+test("the colours are those of the legend, the head fills the window, and no letter lies on it (D236)", async ({ page }) => {
+  await open(page);
+  const png = (await page.getByTestId("model").screenshot()).toString("base64");
+  const at = await page.getByTestId("model-viewport").evaluate((viewport) => {
+    const frame = viewport.getBoundingClientRect();
+    return [...viewport.querySelectorAll("[data-testid^=direction-]:not([hidden])")].map((letter) => {
+      const { x, y, width, height } = letter.getBoundingClientRect();
+      return { x: x + width / 2 - frame.x, y: y + height / 2 - frame.y };
+    });
+  });
+  const found = await page.evaluate(
+    async ({ data, at }) => {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const picture = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, picture.width, picture.height);
+      const rgb = (x: number, y: number) => {
+        const i = (Math.round(y) * picture.width + Math.round(x)) * 4;
+        return [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!] as const;
+      };
+      const drawn = (x: number, y: number) => rgb(x, y).reduce((a, b) => a + b) > 60;
+      let [top, bottom, cyan, yellow] = [picture.height, 0, 0, 0];
+      for (let y = 0; y < picture.height; y += 1) {
+        for (let x = 0; x < picture.width; x += 1) {
+          const [r, g, b] = rgb(x, y);
+          if (Math.abs(r - 34) < 30 && Math.abs(g - 211) < 30 && Math.abs(b - 238) < 30) cyan += 1;
+          if (Math.abs(r - 250) < 30 && Math.abs(g - 204) < 30 && b < 60) yellow += 1;
+          // Away from the letters, whose own pixels are drawn too.
+          if (drawn(x, y) && at.every((letter) => Math.hypot(letter.x - x, letter.y - y) > 14)) {
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+        }
+      }
+      // A ring just outside each letter's own box.
+      const touched = at.filter(({ x, y }) =>
+        Array.from({ length: 24 }, (_, i) => (i / 24) * 2 * Math.PI).some((turn) => drawn(x + 15 * Math.cos(turn), y + 15 * Math.sin(turn))),
+      );
+      return { share: (bottom - top) / picture.height, cyan, yellow, letters: at.length, touched: touched.length };
+    },
+    { data: png, at },
+  );
+  expect(found.letters).toBe(4);
+  expect(found.touched).toBe(0);
+  expect(found.share).toBeGreaterThan(0.7);
+  expect(found.cyan).toBeGreaterThan(200);
+  expect(found.yellow).toBeGreaterThan(200);
 });
 
 test("without WebGL the page says so, and the slices keep working", async ({ page, api }) => {
