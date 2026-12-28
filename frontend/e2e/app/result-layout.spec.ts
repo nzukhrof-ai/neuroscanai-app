@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { madeUpHistory, SCAN_ID } from "../support/fake-api";
-import { reportOf } from "../support/synthetic-report";
+import { FakeApi, madeUpHistory, SCAN_ID } from "../support/fake-api";
+import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
+import { NOTE_2D, report2d, reportOf } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The layout of the result, the report and the report trail (D234), in a real browser. What the pages
@@ -27,12 +28,13 @@ const sideways = (page: Page) => page.evaluate(() => document.documentElement.sc
 const keyImage = (page: Page) => region(page, "Key image").getByRole("img", { name: /^Key image: Axial slice \d+ of 20, with the tumor outline$/ });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`result and report, ${colorScheme}: both sides end level, and 1264 px need no sideways scrolling`, async ({ page }) => {
+  test(`result and report, ${colorScheme}: the viewer fits, the report's sides end level, no sideways scrolling at 1264 px`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 1264, height: 800 });
     await page.goto(RESULT);
     await expect(page.getByTestId("mask-layer")).toBeVisible();
-    expect(await bottom(region(page, "Image viewer"))).toBeCloseTo(await bottom(region(page, "Next step")), 0);
+    expect(await bottom(region(page, "Image viewer"))).toBeLessThanOrEqual(800);
+    expect((await box(region(page, "Image viewer"))).y).toBeCloseTo((await box(region(page, "Result"))).y, 0);
     await expect(region(page, "Next step").getByRole("link", { name: "Open report" })).toBeVisible();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
 
@@ -44,6 +46,55 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 }
+
+// The page of a 1366 x 768 screen, the same with the browser's own bars, and a large screen (D236).
+for (const [width, height] of [[1366, 768], [1366, 650], [1920, 1080]] as const) {
+  test(`the whole viewer fits in ${width} x ${height}: slices, 3D view and a 2D image`, async ({ page, api }) => {
+    await page.setViewportSize({ width, height });
+    const viewer = region(page, "Image viewer");
+    const tallest = { 650: 180, 768: 300, 1080: 540 }[height];
+
+    await page.goto(RESULT);
+    await expect(page.getByTestId("mask-layer")).toBeVisible();
+    for (const name of ["Slice", "Window", "Level", "Outline opacity"]) {
+      await expect(viewer.getByRole("slider", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByTestId("viewport")).toBeInViewport({ ratio: 1 });
+    expect((await box(page.getByTestId("viewport"))).height).toBeGreaterThanOrEqual(tallest);
+    expect(await bottom(viewer)).toBeLessThanOrEqual(height);
+
+    await page.getByRole("tab", { name: "3D view" }).click();
+    await expect(page.getByTestId("direction-L")).toBeVisible();
+    await expect(page.getByTestId("model-viewport")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("list", { name: "Legend" })).toBeInViewport({ ratio: 1 });
+    expect(await bottom(viewer)).toBeLessThanOrEqual(height);
+
+    const flat = new FakeApi();
+    api.scan = flat.scan;
+    api.scanImage = greyPng(headPixels(256), 256, 256);
+    api.scanMask = pngMask(tumorPixels(256), 256, 256);
+    await page.reload();
+    await expect(page.getByTestId("mask-layer")).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(0);
+    for (const name of ["Window", "Level", "Outline opacity"]) {
+      await expect(viewer.getByRole("slider", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    expect(await bottom(viewer)).toBeLessThanOrEqual(height);
+  });
+}
+
+test("with notices above it, the viewer still fits in the window once it is scrolled to", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  api.useNoT2();
+  await page.goto(RESULT);
+  await expect(page.getByTestId("mask-layer")).toBeVisible();
+  const viewer = region(page, "Image viewer");
+  const bar = await box(page.locator("[data-top-bar]"));
+  expect((await box(viewer)).height).toBeLessThanOrEqual(768 - bar.height);
+  await page.setViewportSize({ width: 1366, height: 900 }); // it follows the window
+  await expect.poll(async () => (await box(viewer)).height).toBeGreaterThan(560);
+  await expect.poll(() => bottom(viewer)).toBeLessThanOrEqual(900);
+});
 
 test("a phone: one below the other, the report before the key image, nothing runs off the side", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -113,6 +164,30 @@ test("the key image shows the outline without a region, and does not ask for the
   expect(api.count(`GET /scans/${SCAN_ID}/report/trail`)).toBe(0);
   expect(api.count("GET /scans/atlas-regions")).toBe(0);
   expect(api.count(`GET /scans/${SCAN_ID}/report`)).toBe(1);
+});
+
+test("a report without marks has no column of dashes and no card about them", async ({ page, api }) => {
+  api.report = report2d();
+  await page.goto(REPORT);
+  const report = page.getByRole("article", { name: "Report" });
+  await expect(report.getByText(NOTE_2D)).toBeVisible();
+  await expect(report.getByText("\u2013", { exact: true })).toHaveCount(0);
+  await expect(region(page, "What the marks mean")).toHaveCount(0);
+  await page.getByRole("button", { name: "Review and edit" }).click(); // still possible
+  await expect(page.getByRole("button", { name: /^Edit: A tumor is outlined/ })).toBeVisible();
+});
+
+test("a refused draft is one line in the trail, and can be opened and read", async ({ page, api }) => {
+  const line = "Written from fixed sentences: the AI draft did not pass the safety checks.";
+  const { passages, draft, safety_filter: filter } = api.trail;
+  passages.note = draft.note = filter.note = line;
+  await page.goto(REPORT);
+  await page.getByRole("tab", { name: "Report trail" }).click();
+  const trail = page.getByRole("region", { name: "Report trail" });
+  await expect(trail.getByRole("button", { name: /^[1-6]\. / })).toHaveCount(3); // 1, 5 and 6
+  await expect(trail.getByText(draft.sentences[0]!.text)).toHaveCount(0);
+  await trail.getByRole("button", { name: new RegExp(line) }).click();
+  await expect(trail.getByText(draft.sentences[0]!.text).first()).toBeVisible();
 });
 
 test("a key image that never comes holds nothing up", async ({ page }) => {

@@ -11,22 +11,41 @@ interface Solid {
   triangles: number[];
 }
 
-/** An ellipsoid; everything in mm from the middle of the scan. */
+/**
+ * An ellipsoid; everything in mm from the middle of the scan. A cube blown up to a ball: closed and with
+ * even triangles, like the worker's surfaces (a globe's poles are neither, and smoothing tears them open).
+ */
 function ellipsoid(name: Solid["name"], centre: number[], radii: number[]): Solid {
-  const [rings, around] = [24, 48];
+  const cells = 16;
   const points: number[] = [];
   const triangles: number[] = [];
-  for (let ring = 0; ring <= rings; ring += 1) {
-    for (let step = 0; step < around; step += 1) {
-      const down = (ring / rings) * Math.PI;
-      const turn = (step / around) * 2 * Math.PI;
-      const unit = [Math.sin(down) * Math.cos(turn), Math.sin(down) * Math.sin(turn), Math.cos(down)];
-      points.push(...unit.map((n, axis) => centre[axis]! + n * radii[axis]!));
-      if (ring === rings) continue;
-      const next = (step + 1) % around;
-      const [a, b] = [ring * around + step, ring * around + next];
-      if (ring > 0) triangles.push(a, a + around, b);
-      if (ring < rings - 1) triangles.push(b, a + around, b + around);
+  const known = new Map<string, number>(); // the sides of the cube share the points on their edges
+  const pointAt = (cube: number[]) => {
+    const key = cube.join();
+    const found = known.get(key);
+    if (found !== undefined) return found;
+    const ball = cube.map((n) => Math.tan((n / cells - 0.5) * (Math.PI / 2)));
+    const length = Math.hypot(...ball);
+    points.push(...ball.map((n, axis) => centre[axis]! + (n / length) * radii[axis]!));
+    known.set(key, known.size);
+    return known.size - 1;
+  };
+  for (let axis = 0; axis < 3; axis += 1) {
+    for (const side of [0, cells]) {
+      const corner = (u: number, v: number) => {
+        const cube = [0, 0, 0];
+        cube[axis] = side;
+        cube[(axis + 1) % 3] = u;
+        cube[(axis + 2) % 3] = v;
+        return pointAt(cube);
+      };
+      for (let u = 0; u < cells; u += 1) {
+        for (let v = 0; v < cells; v += 1) {
+          const [a, b, c, d] = [corner(u, v), corner(u + 1, v), corner(u + 1, v + 1), corner(u, v + 1)];
+          // Counter-clockwise seen from outside, on both sides of the cube.
+          triangles.push(...(side ? [a, b, c, a, c, d] : [a, c, b, a, d, c]));
+        }
+      }
     }
   }
   return { name, points, triangles };

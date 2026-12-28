@@ -91,7 +91,7 @@ function Answer({
 }
 
 function Sentence({ sentence, ...props }: SentenceProps & { sentence: Editable }) {
-  const { text, check, edited, place } = sentence;
+  const { text, check, place } = sentence;
   const [draft, setDraft] = useState<string | null>(null);
   const { busy, problem, warnings, save, forget } = useSaving(props, () => setDraft(null));
   const box = useId();
@@ -113,7 +113,6 @@ function Sentence({ sentence, ...props }: SentenceProps & { sentence: Editable }
         <div className="min-w-0">
           <p className="text-xs text-muted">{PART[place.section]}</p>
           <p className="text-sm break-words text-text">{text}</p>
-          {edited ? <p className="mt-0.5 text-13 text-muted">Edited by the clinician.</p> : null}
           {check?.reason ? <p className="mt-0.5 text-13 break-words text-muted">{check.reason}</p> : null}
         </div>
         {check ? <Status check={check} /> : null}

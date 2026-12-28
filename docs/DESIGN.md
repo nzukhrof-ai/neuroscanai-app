@@ -86,26 +86,30 @@ Key screens
 - History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
 - Settings (D235): all sections on one page. Left: Your name, Two-factor authentication, Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
   column below 1024px. The older addresses (/settings/profile, /settings/security, /settings/data) open it with the keyboard focus on their card. Theme is the same choice as in the account menu.
+- The viewer's height follows the window (D236): the picture takes what the controls leave, so the picture, the slice slider and the window and level sliders fit without
+  scrolling at 1366 x 768 and larger. Below 820px of height its buttons are 36px and the page title is 24. On a phone the picture is 320px high.
 - Results (D234): viewer on the left (dark, slice slider, mask overlay toggle and opacity, window/level),
   facts panel on the right (type, confidence as a row of small bars with its number, then "Measured from the outline": hemisphere, regions, volume), the notices, and a
-  "Next step" card with "Open report" or "Write report" (primary). Both sides end level; the picture takes the extra height. On a phone they stand one below the other.
+  "Next step" card with "Open report" or "Write report" (primary). The right side may end lower than the viewer (D236). On a phone they stand one below the other.
   Beside the title: "Report trail" (clinicians only), "New analysis" and "Delete scan".
-- 3D view (D217): a second tab beside the slices, only for 3D results with a tumor. The core is solid, the edema see-through, the head or brain outline faint
-  grey and off at first. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
+- 3D view (D217): a second tab beside the slices, only for 3D results with a tumor. The core is solid cyan, the edema clear yellow round it, both as in the
+  legend. The brain (or head) is there from the start and can be switched off (D236): smooth, softly lit, see-through in the middle and brighter at its rim. It fills the
+  window; the letters stand beside it, never on it. Opens from the feet like the axial slices, with the letters R L A P S I. The legend gives the measured volumes. It never turns by itself.
 - Report: looks like a real radiology report document (D205): header with the patient, then Examination, Technique,
   Clinical indication, Findings, Impression, Limitations, Disclaimer. No comparison, background or sources.
   The patient rows are always there; a missing value reads "Not provided" in grey (D224).
   Each sentence has a small status label in words that fit the claim (D201): Location verified,
   Matches the measured volume, Location contradicted, Cannot verify, or a plain dash for no claim.
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
-  highlighted, with a short plain reason under them, never only on hover. Verified sentences stay plain
+  highlighted, with a short plain reason under them, never only on hover. A report without any mark has no status column and no card about marks (D236).
+  A 2D report has one note at the end of its findings instead of sentences about side, region and volume, and its PDF fits on one page. The report does not say which sentences were edited; the Report trail does. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
   Beside it (D234): "Key image", the slice where the outline is largest with its lines and the measured values, never a coloured region; and "What the marks mean", with the
   API's own sentences. The key image loads after the report, and nothing waits for it. On a phone the report comes first.
 - Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF. Without the patient's name and ID,
   "Approve report" says what is missing and offers "Edit patient details" (D224).
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
-  draft, safety filter, location and size check, final report. Six cards with a number (D234); the slice of an opened sentence stands beside what was compared. Steps are named by what they do. No model or tool name ever appears on a clinical page.
+  draft, safety filter, location and size check, final report. Six cards with a number (D234); with fixed sentences, steps 2 to 4 are one line that says why (D236); the slice of an opened sentence stands beside what was compared. Steps are named by what they do. No model or tool name ever appears on a clinical page.
 - Report trail page (D218): the same trail as its own page in the menu, with a picker of the user's analyses. While an analysis runs it shows six live steps, each with
   a word for its state (Waiting, Running, Done, Skipped, Stopped). A step that was not needed says why.
 - Research page (D219, D228): the last item of the menu, for researchers and admins only. The only page that names the models.

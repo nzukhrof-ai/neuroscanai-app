@@ -4,6 +4,7 @@ The stored report file is never changed. Each edit is its own encrypted row with
 new sentence; the current text is made from both every time it is shown.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
@@ -40,10 +41,23 @@ class Edit:
     status_after: SentenceStatus | None
 
 
+# How the app words a shown report. An approval keeps the wording that was approved (D236).
+FIRST_WORDING = 1
+CURRENT_WORDING = 2  # a 2D image has one note instead of its side and volume sentences
+
+_TWO_FULL_STOPS = re.compile(r"(?<!\.)\.\.(?!\.)")
+
+
+def one_full_stop(sentence: str) -> str:
+    """ "glioma.." -> "glioma."; three dots stay."""
+    return _TWO_FULL_STOPS.sub(".", sentence)
+
+
 @dataclass(frozen=True)
 class Approval:
     name: str
     at: datetime
+    wording: int = CURRENT_WORDING
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,11 @@ class Review:
     approval: Approval | None = None
     suggested_name: str | None = None
     editor: str | None = None  # the account; only the owner of a scan can edit
+
+    @property
+    def wording(self) -> int:
+        """What an approved report said stays as it was approved (D236)."""
+        return self.approval.wording if self.approval else CURRENT_WORDING
 
 
 NO_REVIEW = Review()

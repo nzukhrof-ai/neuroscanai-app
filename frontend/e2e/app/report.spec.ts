@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
 import { greyPng, headPixels, pngMask, tumorPixels } from "../support/synthetic-images";
-import { olderReport, report2d, reportOf, TEST_DETAILS } from "../support/synthetic-report";
+import { olderReport, NOTE_2D, report2d, reportOf, TEST_DETAILS } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The report page. These tests run three times: Chromium, Firefox, and a phone with a touch screen
@@ -91,11 +91,13 @@ test.describe("reading and downloading", () => {
     await expect(page.getByTestId("test-banner")).toHaveText("Test version \u2014 report checking is simulated");
   });
 
-  test("a 2D image: the reason why no location is named, and no status on any sentence", async ({ page, api }) => {
+  test("a 2D image: one note why no location is named, and no column of statuses", async ({ page, api }) => {
     api.report = report2d();
     await page.goto(PAGE);
-    await expect(article(page).getByText(api.report.document!.limitations[0]!)).toBeVisible();
-    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(5);
+    await expect(article(page).getByText(NOTE_2D)).toBeVisible();
+    await expect(article(page).getByText("The appearance suggests a glioma (model confidence 93%).")).toBeVisible();
+    await expect(article(page).getByText("No location claim", { exact: true })).toHaveCount(0); // D236
+    await expect(article(page).getByText("\u2013", { exact: true })).toHaveCount(0);
     await expect(article(page).locator("li svg")).toHaveCount(0);
   });
 

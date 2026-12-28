@@ -217,14 +217,66 @@ function Final({ final }: { final: Trail["final"] }) {
   );
 }
 
+/** How the API starts the one line for steps 2 to 4 of a report with fixed sentences (D236). */
+const FIXED = "Written from fixed sentences";
+
+/** Steps 2 to 4 as one line. A draft that was refused can still be read under it. */
+function FixedSentences({ trail, line }: { trail: Trail; line: string }) {
+  const { passages, draft, safety_filter: filter } = trail;
+  if (draft.sentences.length === 0 && !draft.reply) {
+    return (
+      <div className="flex min-w-0 items-center gap-3.5 rounded-lg border border-border bg-surface px-4 py-4.5 sm:px-5.5">
+        <StepNumber number="2\u20134" />
+        <p className="min-w-0 flex-1 text-sm text-text">{line}</p>
+      </div>
+    );
+  }
+  const reasons = new Map(filter.removed.map(({ text, reason }) => [text, reason]));
+  return (
+    <Step name="fixed" number="2\u20134" title={line} summary="" plain>
+      <Note>The AI draft, which is not in the report:</Note>
+      <Lines items={draft.sentences}>
+        {({ text }) => (
+          <>
+            <p className="text-sm break-words text-text">{text}</p>
+            {reasons.has(text) ? <p className="text-13 break-words text-muted">Removed: {reasons.get(text)}</p> : null}
+          </>
+        )}
+      </Lines>
+      {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
+      {passages.passages.length > 0 ? <Note>Reference passages it was given:</Note> : null}
+      <Passages passages={passages.passages} />
+    </Step>
+  );
+}
+
+function StepNumber({ number }: { number: number | string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-8.5 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
+        number === MAIN_STEP
+          ? "border-transparent bg-accent text-on-accent"
+          : "border-control-border bg-control text-control-text",
+      )}
+    >
+      {number}
+    </span>
+  );
+}
+
 /** The heart of the trail: its number has the accent (D234). */
 const MAIN_STEP = 5;
 
-function Step({ name, number, title, summary, children }: {
+function Step({ name, number, title, summary, plain = false, children }: {
   name: string;
-  number: number;
+  /** One step, or the first and last of several shown as one. */
+  number: number | string;
   title: string;
   summary: string;
+  /** The title is a sentence, not a name. */
+  plain?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -232,18 +284,8 @@ function Step({ name, number, title, summary, children }: {
       <Accordion.Header asChild>
         <h2>
           <Accordion.Trigger className="group flex w-full items-center gap-3.5 rounded-lg px-4 py-4.5 text-left sm:px-5.5">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "flex size-8.5 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
-                number === MAIN_STEP
-                  ? "border-transparent bg-accent text-on-accent"
-                  : "border-control-border bg-control text-control-text",
-              )}
-            >
-              {number}
-            </span>
-            <span className="min-w-0 flex-1 text-base font-semibold text-text group-hover:underline">
+            <StepNumber number={number} />
+            <span className={cn("min-w-0 flex-1 text-text group-hover:underline", plain ? "text-sm" : "text-base font-semibold")}>
               <span className="sr-only">{number}. </span>
               {title}
             </span>
@@ -259,6 +301,7 @@ function Step({ name, number, title, summary, children }: {
 
 function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> }) {
   const { facts, passages, draft, safety_filter: filter, check, final } = trail;
+  const fixed = draft.note?.startsWith(FIXED) ? draft.note : null;
   const used = passages.passages.filter((passage) => passage.used_for.length > 0).length;
   const wrong = check.sentences.filter((sentence) => sentence.status === "contradicted").length;
   const changed = final.sentences.filter((sentence) => sentence.original !== null).length;
@@ -275,38 +318,44 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
         <Note>{facts.note}</Note>
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
       </Step>
-      <Step
-        name="passages"
-        number={2} title="Reference passages"
-        summary={passages.passages.length > 0 ? `${passages.passages.length} given, ${used} used` : ""}
-      >
-        {passages.note ? <Note>{passages.note}</Note> : null}
-        <Passages passages={passages.passages} />
-      </Step>
-      <Step
-        name="draft"
-        number={3} title="First draft"
-        summary={draft.sentences.length > 0 ? count(draft.sentences.length, "sentence") : ""}
-      >
-        {draft.note ? <Note>{draft.note}</Note> : <Note>As written, before the safety filter and the check.</Note>}
-        <Lines items={draft.sentences}>{({ text }) => <p className="text-sm break-words text-text">{text}</p>}</Lines>
-        {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
-      </Step>
-      <Step
-        name="filter"
-        number={4} title="Safety filter"
-        summary={filter.removed.length > 0 ? `${filter.removed.length} removed` : ""}
-      >
-        {filter.note ? <Note>{filter.note}</Note> : null}
-        <Lines items={filter.removed}>
-          {({ text, reason }) => (
-            <>
-              <p className="text-sm break-words text-text">{text}</p>
-              <p className="text-13 break-words text-muted">Removed: {reason}</p>
-            </>
-          )}
-        </Lines>
-      </Step>
+      {fixed ? (
+        <FixedSentences trail={trail} line={fixed} />
+      ) : (
+        <>
+          <Step
+            name="passages"
+            number={2} title="Reference passages"
+            summary={passages.passages.length > 0 ? `${passages.passages.length} given, ${used} used` : ""}
+          >
+            {passages.note ? <Note>{passages.note}</Note> : null}
+            <Passages passages={passages.passages} />
+          </Step>
+          <Step
+            name="draft"
+            number={3} title="First draft"
+            summary={draft.sentences.length > 0 ? count(draft.sentences.length, "sentence") : ""}
+          >
+            {draft.note ? <Note>{draft.note}</Note> : <Note>As written, before the safety filter and the check.</Note>}
+            <Lines items={draft.sentences}>{({ text }) => <p className="text-sm break-words text-text">{text}</p>}</Lines>
+            {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
+          </Step>
+          <Step
+            name="filter"
+            number={4} title="Safety filter"
+            summary={filter.removed.length > 0 ? `${filter.removed.length} removed` : ""}
+          >
+            {filter.note ? <Note>{filter.note}</Note> : null}
+            <Lines items={filter.removed}>
+              {({ text, reason }) => (
+                <>
+                  <p className="text-sm break-words text-text">{text}</p>
+                  <p className="text-13 break-words text-muted">Removed: {reason}</p>
+                </>
+              )}
+            </Lines>
+          </Step>
+        </>
+      )}
       <Step name="check" number={5} title="Location and size check" summary={wrong > 0 ? `${wrong} contradicted` : ""}>
         {check.note ? <Note>{check.note}</Note> : <Note>Choose a sentence to see what was compared.</Note>}
         {check.sentences.length > 0 ? (

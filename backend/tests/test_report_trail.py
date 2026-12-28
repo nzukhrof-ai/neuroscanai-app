@@ -12,6 +12,7 @@ from app.cgvm.checker import CgvmReportChecker
 from app.core.time import utcnow
 from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.models import Analysis, InputType, ReportRecord, ReportStatus, Scan, T2State
+from app.rag.llm import LlmUnavailableError
 from app.reports import trail
 from app.reports.build import build_report
 from app.reports.contract import FallbackReason, SentenceStatus, StoredReport
@@ -163,13 +164,51 @@ def test_an_uncertain_result_names_the_second_type_beside_the_facts() -> None:
     assert {f.label: f.value for f in out.facts.given}["Certainty"] == "Uncertain"
 
 
-def test_fixed_sentences_say_that_there_was_no_draft() -> None:
+def one_line(out: TrailOut) -> str:
+    """Steps 2 to 4 say the same line, which the page shows once (D236)."""
+    assert out.passages.note == out.draft.note == out.safety_filter.note
+    assert out.draft.note is not None and out.draft.note.startswith("Written from fixed sentences")
+    assert out.facts.note == trail.GIVEN_FIXED
+    return out.draft.note
+
+
+def test_fixed_sentences_by_design_say_that_there_was_no_draft() -> None:
     facts = card()
     out = trail_of(facts, written(facts, MockReportWriter(deliberate_faults=False)))
-    assert out.facts.note == trail.GIVEN_FIXED
-    assert out.passages.note == trail.NO_PASSAGES_NEEDED
-    assert out.draft.note == trail.FIXED_SENTENCES
-    assert out.safety_filter.note == trail.NOTHING_TO_FILTER
+    assert one_line(out) == trail.FIXED_BY_DESIGN
+    for special in (suspected_card(), disagree_card()):  # the real writer is never asked (D186)
+        by = writer(FakeModel())
+        content = build_report(
+            by, CHECKER, special, None, checks_disagree=special == disagree_card()
+        )
+        assert one_line(trail_of(special, content)) == trail.FIXED_BY_DESIGN
+
+
+def test_only_a_writer_that_was_not_there_is_called_not_available() -> None:
+    facts = card()
+    down = written(facts, writer(FakeModel(LlmUnavailableError("down"))))
+    assert one_line(trail_of(facts, down)) == (
+        "Written from fixed sentences because the local AI writer was not available."
+    )
+    library = down.model_copy(update={"fallback": FallbackReason.LIBRARY_UNAVAILABLE})
+    assert one_line(trail_of(facts, library)) == trail.FIXED_NO_LIBRARY
+    lines = {
+        trail.FIXED_NO_LIBRARY,
+        trail.FIXED_REFUSED,
+        trail.FIXED_UNREADABLE,
+        trail.FIXED_BY_DESIGN,
+    }
+    assert not any("AI writer was not available" in line for line in lines)
+
+
+def test_a_refused_draft_says_so_and_can_still_be_read() -> None:
+    facts = card()
+    content = llm_report(facts).model_copy(update={"fallback": FallbackReason.INVALID_REPORT})
+    out = trail_of(facts, content)
+    assert one_line(out) == (
+        "Written from fixed sentences: the AI draft did not pass the safety checks."
+    )
+    assert out.draft.sentences and out.safety_filter.removed and out.passages.passages
 
 
 def test_a_report_without_a_tumor() -> None:
@@ -214,8 +253,7 @@ def test_when_the_checks_disagree_no_type_is_stated() -> None:
 def test_an_unreadable_draft_is_shown_as_it_was() -> None:
     facts = card()
     out = trail_of(facts, written(facts, writer(FakeModel("not json", "still not json"))))
-    assert (out.draft.note, out.draft.reply) == (trail.DRAFT_UNREADABLE, "still not json")
-    assert out.safety_filter.note == trail.DRAFT_UNREADABLE
+    assert (one_line(out), out.draft.reply) == (trail.FIXED_UNREADABLE, "still not json")
     assert all(not p.used_for for p in out.passages.passages)
 
 
@@ -240,7 +278,8 @@ def test_older_reports_say_not_recorded_for_the_missing_step_only() -> None:
     assert out.final.sentences
 
     failed = content.model_copy(update={"fallback": FallbackReason.INVALID_REPLY})
-    assert trail_of(facts, failed).draft.note == NOT_RECORDED
+    # Its draft was not stored, but why it has fixed sentences was (D236).
+    assert one_line(trail_of(facts, failed)) == trail.FIXED_UNREADABLE
 
 
 def test_every_reason_of_the_filter_has_plain_words() -> None:

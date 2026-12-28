@@ -98,9 +98,12 @@ def _box(lines: list[str], colors: tuple[str, str, str]) -> list[Flowable]:
     return [table, Spacer(1, 8)]
 
 
-def _heading(text: str) -> list[Flowable]:
-    # Not at the very bottom of a page, apart from what follows it.
-    return [CondPageBreak(90), Spacer(1, 10), _text(text, _style(12, _INK, BOLD)), Spacer(1, 4)]
+def _heading(text: str, *, tight: bool = False) -> list[Flowable]:
+    # Not at the very bottom of a page, apart from what follows it. `tight`: a 2D report, which has
+    # little to say and fits on one page (D236).
+    above, below, together = (5, 2, 40) if tight else (10, 4, 90)
+    title = _text(text, _style(12, _INK, BOLD))
+    return [CondPageBreak(together), Spacer(1, above), title, Spacer(1, below)]
 
 
 def _status_cell(shown: ShownCheck) -> Paragraph:
@@ -108,16 +111,24 @@ def _status_cell(shown: ShownCheck) -> Paragraph:
     return _text(tick + shown.label, _style(10, _STATUS_COLOR[shown.status], BOLD))
 
 
-def _header_table(fields: list[HeaderField]) -> Table:
-    """Label and value side by side, one field a line, like the head of a radiology report."""
-    rows = [
+def _header_table(fields: list[HeaderField], *, tight: bool) -> Table:
+    """Label and value side by side, like the head of a radiology report: one field a line, or two
+    when the report has to fit on one page."""
+    cells: list[list[Flowable]] = [
         [
             _text(f.label, _LABEL),
             _text(f.value, _style(10, _MUTED)) if f.missing else _text(f.value),
         ]
         for f in fields
     ]
-    table = Table(rows, colWidths=[_LABEL_WIDTH, _WIDTH - _LABEL_WIDTH])
+    widths = [_LABEL_WIDTH, _WIDTH - _LABEL_WIDTH]
+    rows: list[list[Any]] = [*cells]
+    if tight:
+        half = _WIDTH / 2
+        widths = [92.0, half - 92.0, 92.0, half - 92.0]
+        cells += [["", ""]] * (len(cells) % 2)  # type: ignore[list-item]
+        rows = [[*cells[i], *cells[i + 1]] for i in range(0, len(cells), 2)]
+    table = Table(rows, colWidths=widths)
     table.setStyle(
         TableStyle(
             [
@@ -134,7 +145,14 @@ def _header_table(fields: list[HeaderField]) -> Table:
     return table
 
 
-def _sentences(sentences: list[ShownSentence]) -> Table:
+def _has_mark(sentence: ShownSentence) -> bool:
+    check = sentence.check
+    return check is not None and check.status is not SentenceStatus.NO_LOCATION_CLAIM
+
+
+def _sentences(sentences: list[ShownSentence], *, marks: bool) -> Table:
+    """`marks`: some sentence of the report has one. Without any there is no column of dashes
+    (D236)."""
     rows: list[list[object]] = []
     style: list[Any] = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -146,9 +164,10 @@ def _sentences(sentences: list[ShownSentence]) -> Table:
     ]
     for row, sentence in enumerate(sentences):
         content = [_text(sentence.text)]
-        if sentence.edited:
-            content.append(_text("Edited by the clinician.", _SMALL))
         check = sentence.check
+        if not marks:
+            rows.append([content])
+            continue
         if check is None:  # a fixed line of the app: not checked, no status
             rows.append([content, ""])
             continue
@@ -158,7 +177,8 @@ def _sentences(sentences: list[ShownSentence]) -> Table:
         rows.append([content, _status_cell(check)])
         if check.status in _HIGHLIGHT:
             style.append(("BACKGROUND", (0, row), (-1, row), HexColor(_HIGHLIGHT[check.status])))
-    table = Table(rows, colWidths=[_WIDTH - _STATUS_WIDTH, _STATUS_WIDTH])
+    widths = [_WIDTH - _STATUS_WIDTH, _STATUS_WIDTH] if marks else [_WIDTH]
+    table = Table(rows, colWidths=widths)
     table.setStyle(TableStyle(style))
     return table
 
@@ -174,7 +194,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
         yield Spacer(1, 4)
     yield _text(f"Scan reference: {scan_id}", _SMALL)
     yield Spacer(1, 10)
-    yield _header_table(document.header)
+    marks = any(_has_mark(s) for s in [*document.findings, *document.impression])
+    yield _header_table(document.header, tight=not marks)
     yield Spacer(1, 10)
 
     # When the checks disagree, that is the headline (D191).
@@ -196,24 +217,29 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
     if out.fallback:
         yield from _box(["Written without the language model", out.fallback], _GREY)
 
-    yield from _heading("Examination")
+    def heading(text: str) -> list[Flowable]:
+        return _heading(text, tight=not marks)
+
+    yield from heading("Examination")
     yield _text(document.examination)
-    yield from _heading("Technique")
+    yield from heading("Technique")
     yield _text(" ".join(document.technique))
-    yield from _heading("Clinical indication")
+    yield from heading("Clinical indication")
     yield _text(document.indication)
-    yield from _heading("Findings")
-    yield _sentences(document.findings)
-    yield from _heading("Impression")
-    yield _sentences(document.impression)
-    yield Spacer(1, 8)
-    yield _text(out.verified_note, _SMALL)
+    yield from heading("Findings")
+    yield _sentences(document.findings, marks=marks)
+    yield from heading("Impression")
+    yield _sentences(document.impression, marks=marks)
+    if marks or out.checker_notice:
+        yield Spacer(1, 8)
+    if marks:
+        yield _text(out.verified_note, _SMALL)
     if out.checker_notice:
         yield _text(out.checker_notice, _SMALL)
-    yield from _heading("Limitations")
+    yield from heading("Limitations")
     for line in document.limitations:
         yield _text(line)
-    yield from _heading("Disclaimer")
+    yield from heading("Disclaimer")
     yield _text(out.disclaimer)
 
 

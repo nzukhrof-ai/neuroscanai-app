@@ -6,7 +6,7 @@ from datetime import UTC, datetime, tzinfo
 from pydantic import BaseModel
 
 from app.core.local_time import moment_text
-from app.inference.contract import FactsCard, Hemisphere
+from app.inference.contract import FactsCard, Hemisphere, TumorLabel
 from app.inference.registry import is_mock
 from app.models import InputType, ReportStatus, Scan
 from app.reports.contract import (
@@ -152,6 +152,14 @@ def _location_reason(facts: FactsCard | None, scan: Scan) -> str | None:
     return None
 
 
+def _type_assessed(facts: FactsCard | None, disagree: ChecksDisagreeOut | None) -> bool:
+    """The report gives a tumor type: not without a tumor, not when the type could not be
+    determined (D186), and not when the checks disagree (D191)."""
+    if facts is None or not facts.tumor_present or facts.tumor_type is None or disagree:
+        return False
+    return facts.tumor_type.label is not TumorLabel.CANNOT_DETERMINE
+
+
 def _test_model_notice(parts: list[tuple[str, ModelOut | None]]) -> str | None:
     """The parts of the content that a test model made, without its name (owner's rule); null when
     there are none. The simulated check has its own banner (test_banner)."""
@@ -263,6 +271,8 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             patient=opened.patient,
             patient_unreadable=opened.patient_unreadable,
             approved=out.review.approved,
+            wording=opened.review.wording,
+            type_assessed=_type_assessed(facts, out.checks_disagree),
         )
         if out.checker.mock:
             out.checker_notice = EARLIER_CHECKER_NOTICE

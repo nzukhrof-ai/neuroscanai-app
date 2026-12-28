@@ -2968,3 +2968,27 @@ With it the redesign, parts 1 to 5 (D230 to D235), is complete.
   page from its new folder.
 - Tests changed for the new card (2026-12-28), none weaker: in `signed-out.spec.ts` the Tab key now passes the three theme buttons between the product name and the email field; all four are
   checked. `settings-view.test.tsx` and `app-shell.test.tsx` get the theme from its provider, because the whole site now holds it, not the signed-in frame.
+
+## The owner's change list, part A (2026-12-28)
+
+**D236. Viewer size, 3D view, 2D report and Report trail** (owner's change list, 2026-12-28; plan and the points below approved by Zukhrof, the owner). No model, threshold, check, prompt, API field
+or database change.
+- **Viewer size (#22; changes D234).** The picture was at least 500px high and stretched to the column beside it, so the sliders were below the window on a laptop. Now the frame has the height the
+  window leaves, measured on the page, and the picture takes what the controls leave. In a low window (under 820px) the title and the viewer's buttons are smaller. "Both sides end level" is given up on
+  the result page. With notices above it (uncertain, no T2) the viewer fits in the window once it is scrolled to.
+- **3D view (#23, #18; changes D217).** The brain or head is shown from the start; the checkbox still turns it off. It is see-through in the middle and brighter at its rim. Its surface is smoothed in the
+  browser (Taubin, which keeps the size), so scans from before need no new model. **The tumor is not smoothed further.** Edema and core have the colours of the legend. The letters stand on a circle round the
+  model; of two that would cover each other the one pointing more sideways stays. "Show head outline" keeps its name where it can be the scalp.
+- **Edits (#9; changes D212).** "Edited by the clinician" is not on the report, its editing panel or the PDF any more. Every edit stays in the Report trail and the audit log.
+- **2D report (#10; changes D205).** One note instead of the sentences about side, region and volume and the line in Limitations. "The tumor type is assessed" is left out when it would not be true: no tumor,
+  type not determined (D186), checks disagree (D191). No column and no card about marks when no sentence has one; that is also so for a 3D report without a tumor. The stored report does not change.
+- The PDF of a report without marks has less space between its parts and two patient rows side by side, so a 2D report fits on one page. A very long text goes on to a second page; nothing is cut.
+- **"glioma..":** the clean-up of the language model's sentences let two full stops through. Now they become one there, and when an older report is shown. Three dots stay. A clinician's own words are not touched.
+- **An approved report keeps its words.** What was signed must not change afterwards. A new approval stores (encrypted, beside the name) which wording was read; an approval without it is from before and
+  keeps the first wording. Known limit: a version of the app from before D236 cannot read the new approvals.
+- **Report trail (#14; changes D211).** With fixed sentences, steps 2 to 4 are one line with the true reason: the writer was not available, the reference library was not available, the draft could not be read
+  or did not pass the safety checks, or no draft was used. Only the first says "not available". A refused draft can still be opened and read under its line.
+- **Scan not accepted (#19):** the sentence with "1 in 125" is gone.
+- **#12** was already right: "Change file" is there only after a file is chosen. It has a test now.
+- Tests changed for this, none weaker: "both sides end level" on the result page is now "the viewer fits in the window" at three sizes; the outline is checked to be on at first and to go away; the edit is
+  checked to be in the trail and not on the report; the 2D report is checked for its note and for having no dashes; the trail's notes are checked for each reason.

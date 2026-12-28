@@ -76,3 +76,35 @@ export async function readMesh(file: ArrayBuffer): Promise<ScanMesh> {
     throw new ImageError(UNREADABLE); // cut off, not gzip, or counts that do not fit the file
   }
 }
+
+/**
+ * The same surface without the steps of its grid (Taubin: each round shrinks a little, then grows
+ * back, so its size stays). Only for the brain or head round the tumor, never for the tumor (D236).
+ */
+export function smoothed({ points, triangles }: MeshPart, rounds = 12): MeshPart {
+  const now = Float32Array.from(points);
+  const sum = new Float32Array(points.length);
+  const count = new Uint32Array(points.length / 3);
+  for (let at = 0; at < triangles.length; at += 1) count[triangles[at]!]! += 2;
+  const step = (share: number) => {
+    sum.fill(0);
+    for (let at = 0; at < triangles.length; at += 3) {
+      const [a, b, c] = [triangles[at]! * 3, triangles[at + 1]! * 3, triangles[at + 2]! * 3];
+      for (let axis = 0; axis < 3; axis += 1) {
+        const [p, q, r] = [now[a + axis]!, now[b + axis]!, now[c + axis]!];
+        sum[a + axis]! += q + r;
+        sum[b + axis]! += p + r;
+        sum[c + axis]! += p + q;
+      }
+    }
+    for (let i = 0; i < now.length; i += 1) {
+      const neighbours = count[Math.floor(i / 3)]!;
+      if (neighbours > 0) now[i]! += share * (sum[i]! / neighbours - now[i]!);
+    }
+  };
+  for (let round = 0; round < rounds; round += 1) {
+    step(0.5);
+    step(-0.53);
+  }
+  return { points: now, triangles };
+}

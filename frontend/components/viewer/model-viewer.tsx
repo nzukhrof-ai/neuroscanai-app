@@ -31,7 +31,7 @@ type Loaded =
 
 /**
  * The tumor as a solid that can be turned (D217). Only for looking at: the volumes in the legend are
- * the measured ones. The head round it is off at first, so that the tumor is what is seen first.
+ * the measured ones. The brain (or head) round it is there from the start and can be switched off (D236).
  */
 export function ModelViewer({
   load,
@@ -116,7 +116,7 @@ function Model({
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ModelScene | null>(null);
   const letters = useRef<Partial<Record<Letter, HTMLSpanElement | null>>>({});
-  const [outline, setOutline] = useState(false);
+  const [outline, setOutline] = useState(true);
   const [problem, setProblem] = useState(false);
   const toggle = useId();
 
@@ -174,7 +174,7 @@ function Model({
   }
   return (
     <ViewerFrame>
-      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", besideTabs && "xl:min-h-12.5 xl:justify-end")}>
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", besideTabs && "xl:min-h-12.5 xl:justify-end short:xl:min-h-10.5")}>
         <div role="group" aria-label="Zoom" className="flex items-center gap-1">
           <Button size="xl" variant="ghost" className="px-3" aria-label="Zoom out" onClick={() => scene.current?.zoom(1 / ZOOM_STEP)}>
             <ZoomOut aria-hidden="true" />

@@ -11,6 +11,13 @@
  * The image viewer (M5) is always dark: --color-viewer.
  */
 
+/* A low window, such as a browser on a 1366 x 768 laptop (D236). */
+@custom-variant short {
+  @media (max-height: 820px) {
+    @slot;
+  }
+}
+
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;

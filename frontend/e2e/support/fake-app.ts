@@ -6,7 +6,7 @@ import type { PatientDetails, ReportTrail, Scan, ScanListItem, ScanReport } from
 import { FakeApi, madeUpAccounts, madeUpLog, SCAN_ID, type FakeUser } from "./fake-api";
 import { madeUpEvaluations } from "./synthetic-evaluations";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./synthetic-images";
-import { NOT_REVIEWED, reportOf, TEST_DETAILS, trail2d, trailOf } from "./synthetic-report";
+import { FIXED_BY_DESIGN, NOT_REVIEWED, NOTE_2D, NOTE_2D_NO_TYPE, reportOf, TEST_DETAILS, trail2d, trailOf } from "./synthetic-report";
 
 // The whole app on made-up data, for "npm run dev:fake" (development only). FakeApi knows one scan,
 // so there is one FakeApi per result and a small router in front of them:
@@ -86,7 +86,13 @@ function plainReport(api: FakeApi, findings: string[], impression: string[], giv
   if (api.scan.input_type === "2d_image") {
     report.document!.examination = "MRI brain, single 2D image";
     report.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
-    report.document!.limitations.unshift("Side and region cannot be determined from a single 2D image.");
+    // As backend/app/reports/layout.py (D236): one note instead of what a 2D image cannot say.
+    const { tumor_present, tumor_type } = api.scan.facts;
+    const typed = tumor_present && tumor_type?.label !== "cannot_determine" && !api.scan.checks_disagree;
+    report.document!.findings = [
+      ...report.document!.findings.filter(({ text }) => !/cannot be (verified for this scan|measured on a 2D image)\.$/.test(text)),
+      { text: typed ? NOTE_2D : NOTE_2D_NO_TYPE, check: null, place: null, edited: false },
+    ];
   }
   const { findings: shownFindings, impression: shownImpression } = report.document!;
   const sentences: ReportTrail["final"]["sentences"] = [...shownFindings, ...shownImpression].flatMap(
@@ -95,7 +101,7 @@ function plainReport(api: FakeApi, findings: string[], impression: string[], giv
   );
   api.reportToCome = report;
   api.trail = trailOf({
-    ...trail2d(),
+    ...trail2d(FIXED_BY_DESIGN),
     facts: {
       note: trailOf().facts.note,
       given: Object.entries(given).map(([label, value]) => ({ label, value })),

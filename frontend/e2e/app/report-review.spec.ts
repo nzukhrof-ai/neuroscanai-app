@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
+import { NO_WRITER, NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The Report trail, editing and approving (D211 to D215), with made-up data against the fake API.
@@ -90,8 +90,9 @@ test("a 2D report says what is shown, step by step", async ({ page, api }) => {
   api.trail = trail2d();
   await page.goto(PAGE);
   await page.getByRole("tab", { name: "Report trail" }).click();
-  await step(page, /^2\. Reference/).click();
-  await expect(page.getByText("No reference text was needed for this report.")).toBeVisible();
+  // Steps 2 to 4 are one line (D236); the others keep their numbers.
+  await expect(page.getByText(NO_WRITER, { exact: true })).toHaveCount(1);
+  for (const name of [/^2\. Reference/, /^3\. First draft/, /^4\. Safety filter/]) await expect(step(page, name)).toHaveCount(0);
   await step(page, /^5\. Location/).click();
   await expect(
     page.getByText("Location is checked on 3D scans; this 2D image shows type and outline."),
@@ -135,7 +136,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await expect(first.getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(article(page)).toContainText("The tumor is in the left frontal lobe.");
-  await expect(article(page)).toContainText("Edited by the clinician.");
+  await expect(article(page)).not.toContainText(/edited by/i); // only in the trail and the audit log (D236)
 
   await page.getByRole("button", { name: "Approve report" }).click();
   const dialog = page.getByRole("dialog", { name: "Approve report" });
@@ -156,6 +157,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await page.getByRole("tab", { name: "Report trail" }).click();
   await step(page, /^6\. Final/).click();
   await expect(page.getByText(/^Saved after this warning: /)).toBeVisible();
+  await expect(page.getByText("Before: A tumor is outlined in the right hemisphere.")).toBeVisible();
   await expectNoModelNames(page);
   await page.getByRole("tab", { name: "Report", exact: true }).click();
   await page.getByRole("button", { name: "Review and edit" }).click();
