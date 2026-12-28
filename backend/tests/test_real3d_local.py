@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from app.inference.real3d import manifest
-from app.inference.real3d.loading import load_classifier, load_segmentation
+from app.inference.real3d.loading import load_brain_mask, load_classifier, load_segmentation
 
 
 def _folders() -> tuple[Path, Path] | None:
@@ -55,3 +55,22 @@ def test_the_real_files_load_through_the_checked_path() -> None:
     assert cls.temperature == pytest.approx(0.7584, abs=5e-5)
     with torch.inference_mode():
         assert cls.network(torch.zeros(1, 1, 96, 96, 96)).shape == (1, 3)
+
+
+def test_the_real_brain_mask_model_loads() -> None:
+    from app.core.config import get_settings
+
+    folder = get_settings().hdbet_model_dir
+    if folder is None:
+        pytest.skip("needs HDBET_MODEL_DIR")
+    model = load_brain_mask(folder)
+    assert model is not None
+    assert [r.sha256 for r in model.files] == [
+        f.sha256
+        for f in (
+            manifest.BRAIN_MASK.plans,
+            manifest.BRAIN_MASK.dataset,
+            manifest.BRAIN_MASK.fingerprint,
+            manifest.BRAIN_MASK.weights,
+        )
+    ]

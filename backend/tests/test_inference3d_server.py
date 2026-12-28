@@ -11,10 +11,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+import torch
 
 from app.inference.contract import Finding, Hemisphere, TumorLabel
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
 from app.inference.real3d import predict
+from app.inference.real3d.brain import BrainNotFoundError
 from app.worker import inference3d_server
 from app.worker.inference3d_protocol import (
     Progress,
@@ -51,7 +53,7 @@ def messages(data: bytes) -> list[Any]:
 
 def fake_analysis(monkeypatch: pytest.MonkeyPatch, tumor: bool = True, wait: float = 0.0) -> None:
     def analyze_study(
-        models: Any, t1c: Any, t2: Any, affine: Any, known: Any, progress: Any
+        models: Any, t1c: Any, t2: Any, affine: Any, known: Any, progress: Any, options: Any
     ) -> Any:
         assert t1c.shape == SHAPE and t1c.max() == 1.0 and t2.max() == 0.0
         progress("segmenting")
@@ -123,9 +125,29 @@ def test_models_that_cannot_load_give_the_reason_and_stop() -> None:
     }
 
 
+def test_an_unexpected_error_while_loading_is_told() -> None:  # D238
+    def load() -> Any:
+        raise RuntimeError("DefaultCPUAllocator: not enough memory")
+
+    (first,) = serve(b"", load)
+    assert first["ready"] is False and first["reason"] == "load_failed"
+    assert "not enough memory" in first["error"]["message"]
+
+
+def test_a_gpu_that_was_asked_for_and_is_not_there_stops_the_process(  # D241
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    (first,) = serve(b"", options=predict.Options("cuda"))
+    assert first == {"ready": False, "reason": "device_unavailable"}
+
+
 @pytest.mark.parametrize(
     ("error", "reason"),
     [(MemoryError(), "out_of_memory"), (RuntimeError("CUDA out of memory"), "out_of_memory"),
+     (RuntimeError("DefaultCPUAllocator: not enough memory: you tried"), "out_of_memory"),
+     (BrainNotFoundError("the brain mask holds 12 mL"), "brain_not_found"),
+     (ModelUnavailableError(UnavailableReason.NOT_CONFIGURED, "hd-bet"), "model_unavailable"),
      (ValueError("broken"), "failed")],
 )  # fmt: skip
 def test_a_failed_study_is_reported_and_the_process_goes_on(
@@ -141,6 +163,22 @@ def test_a_failed_study_is_reported_and_the_process_goes_on(
     got = serve(request_bytes() + request_bytes())
     replies = [m for m in got[1:] if isinstance(m, tuple)]
     assert [r.reason for r, _ in replies] == [reason, reason] and calls["n"] == 2
+    told = replies[0][0].error  # never thrown away again (D238)
+    assert told.type == type(error).__name__ and told.message == str(error)
+    assert "analyze_study" in told.where and told.free_mb
+
+
+def test_what_is_told_about_an_error_holds_no_name_and_no_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def analyze_study(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError(r"bad header in 'Jane Synthetic' at C:\scans\Jane Synthetic\t1.nii.gz")
+
+    monkeypatch.setattr(predict, "analyze_study", analyze_study)
+    out = io.BytesIO()
+    inference3d_server.serve(lambda: object(), io.BytesIO(request_bytes()), out)  # type: ignore[arg-type,return-value]
+    assert b"bad header in" in out.getvalue()
+    assert b"Jane" not in out.getvalue() and b"scans" not in out.getvalue()
 
 
 @pytest.mark.parametrize(

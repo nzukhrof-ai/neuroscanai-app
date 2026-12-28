@@ -31,10 +31,12 @@ from app.cgvm.mask_facts import (
     Scheme,
     SideFacts,
     TumorPart,
+    hemisphere_zone,
     mask_facts,
     outline_facts,
 )
 from app.cgvm.orientation import Affine, has_orientation
+from app.cgvm.placement import placed_facts
 from app.cgvm.thresholds import THRESHOLDS, Thresholds
 from app.inference.contract import FactsCard, Hemisphere, Region
 from app.models import InputType
@@ -72,6 +74,7 @@ NOT_ON_ATLAS = (
     "The tumor outline is not in the atlas space (SRI24), so it cannot be measured against "
     "brain regions."
 )
+ALIGNED = "The scan was aligned to the brain atlas; a position error of up to {mm:g} mm is allowed."
 NO_T2 = (
     "The scan has no usable T2, so the tumor outline may be in the wrong place and no side or "
     "region is checked against it."
@@ -294,22 +297,10 @@ def _judge_region(claim: Claim, region: Region, facts: MaskFacts, t: Thresholds)
 
 
 def _named_hemisphere_zone(side: Hemisphere, facts: MaskFacts, t: Thresholds) -> Involvement:
-    """Rule 3 (D144): the three zones for one whole hemisphere, with the crossing numbers."""
-    sf = _sides(facts)
-    fraction, ml, other = (
-        (sf.left_fraction, sf.left_ml, sf.right_fraction)
-        if side is Hemisphere.LEFT
-        else (sf.right_fraction, sf.right_ml, sf.left_fraction)
-    )
-    if fraction >= t.crossing_min_fraction or ml >= t.crossing_min_ml:
-        return Involvement.INVOLVED
-    if (
-        fraction < t.crossing_no_max_fraction
-        and fraction <= other
-        and sf.distance_to_plane_mm >= t.crossing_no_min_distance_mm
-    ):
-        return Involvement.NOT_INVOLVED
-    return Involvement.UNCERTAIN
+    """Rule 3 (D144). For an aligned scan: the zone that holds at every allowed position."""
+    if facts.side_zones is not None:
+        return facts.side_zones[0 if side is Hemisphere.LEFT else 1]
+    return hemisphere_zone(side, _sides(facts), t)
 
 
 def _judge_side(claim: Claim, side: Hemisphere, facts: MaskFacts, t: Thresholds) -> Judged:
@@ -413,6 +404,20 @@ def judge(
         return Judged(CANNOT, _evidence(facts, NO_ORIENTATION))
     if not facts.on_atlas:
         return Judged(CANNOT, _evidence(facts, NOT_ON_ATLAS))
+    return _allow_for_position(_judge_place(claim, facts, t), facts)
+
+
+def _allow_for_position(judged: Judged, facts: MaskFacts) -> Judged:
+    """The evidence of an aligned scan says how exact its position is (D240)."""
+    if facts.position_error_mm is None:
+        return judged
+    note = f"{judged.text} {ALIGNED.format(mm=facts.position_error_mm)}"
+    if len(note) > MAX_SENTENCE:
+        return judged
+    return Judged(judged.status, judged.evidence.model_copy(update={"note": note}))
+
+
+def _judge_place(claim: Claim, facts: MaskFacts, t: Thresholds) -> Judged:
     if claim.type is ClaimType.MIDLINE_CROSSING:
         return _judge_crossing(claim, facts)
     if claim.region is not None:
@@ -456,12 +461,21 @@ class CgvmReportChecker(ReportChecker):
 
     def measure(self, mask: MaskFile) -> MaskFacts:
         """Raises ValueError (MaskReadError, EmptyMaskError or a label outside the scheme) when the
-        mask cannot be measured. Off the atlas grid: volume and diameters only (D199)."""
+        mask cannot be measured. A scan that was aligned to the atlas: its stored placement is used
+        (D240). A misplaced scan without one, or off the atlas grid: volume and diameters only
+        (D199)."""
         voxels, affine, known = read_mask(mask.read())
         # Masks of 0 and 1 (D72): the whole tumor is measured (D145), or the scheme the checker
         # was made with (the evaluation's ground truth). The real 3D models' masks hold tumor core
         # and edema: the core is measured, as for the facts card (D178).
         scheme = self._scheme if mask.labels == "binary" else Scheme(mask.labels)
+        if known and mask.placement is not None:
+            atlas = self._atlas if self._atlas is not None else load_atlas()
+            return placed_facts(
+                voxels, affine, scheme, mask.placement, atlas=atlas, thresholds=self._t
+            )
+        if known and mask.misplaced:
+            return outline_facts(voxels, affine, scheme, thresholds=self._t)
         try:
             return mask_facts(
                 voxels,

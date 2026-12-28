@@ -134,6 +134,11 @@ class MaskFacts:
     # This is the volume the facts card and the report state (D178, D198).
     core_volume_ml: float | None = None
     on_atlas: bool = True  # False: measured without the region map (outline_facts, D199)
+    # Set by placement.placed_facts (D240): the scan was aligned to the atlas, and every status
+    # above holds for each position within the allowed error (this is its largest direction).
+    # side_zones: the left and the right half.
+    position_error_mm: float | None = None
+    side_zones: tuple[Involvement, Involvement] | None = None
 
     @property
     def stated_volume_ml(self) -> float:
@@ -255,6 +260,24 @@ def _crossing(sf: SideFacts, t: Thresholds) -> Crossing:
     ):
         return Crossing.NO
     return Crossing.UNCERTAIN
+
+
+def hemisphere_zone(side: Hemisphere, sf: SideFacts, t: Thresholds) -> Involvement:
+    """Rule 3 (D144): the three zones for one whole hemisphere, with the crossing numbers."""
+    fraction, ml, other = (
+        (sf.left_fraction, sf.left_ml, sf.right_fraction)
+        if side is Hemisphere.LEFT
+        else (sf.right_fraction, sf.right_ml, sf.left_fraction)
+    )
+    if fraction >= t.crossing_min_fraction or ml >= t.crossing_min_ml:
+        return Involvement.INVOLVED
+    if (
+        fraction < t.crossing_no_max_fraction
+        and fraction <= other
+        and sf.distance_to_plane_mm >= t.crossing_no_min_distance_mm
+    ):
+        return Involvement.NOT_INVOLVED
+    return Involvement.UNCERTAIN
 
 
 def outline_facts(
@@ -426,6 +449,8 @@ def restatus(facts: MaskFacts, thresholds: Thresholds) -> MaskFacts:
     sf = facts.side_facts
     if not facts.orientation_known or sf is None:
         return facts
+    if facts.position_error_mm is not None:
+        raise ValueError("facts of an aligned scan must be measured again")
     t = thresholds
 
     def again(ev: Evidence) -> Evidence:

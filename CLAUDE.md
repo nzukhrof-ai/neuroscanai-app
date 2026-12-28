@@ -71,6 +71,8 @@ instead of the type and its confidence (D191).
 A skull-stripped 2D image is rejected without any facts card (D188).
 A 3D file that does not record its orientation (NIfTI with qform and sform codes both 0): hemisphere is
 "cannot_verify" and regions is [], because left/right, front/back and up/down would be a guess. volume_ml stays.
+A 3D scan that does not already lie on the brain atlas is aligned to it first (D240). Then a side or region is given only if it stays
+true within the error of the alignment (about 12 mm); otherwise hemisphere is "cannot_verify" and regions is []. volume_ml stays.
 A 3D study whose T2 is empty or missing (D184): hemisphere is "cannot_verify" and regions is [], because the outline may be
 in the wrong place; "uncertain" is always true. volume_ml stays.
 No tumor: tumor_type.label is "no_tumor"; hemisphere, volume_ml and mask_file are null; regions is [].

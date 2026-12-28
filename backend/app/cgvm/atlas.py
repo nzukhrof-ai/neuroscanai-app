@@ -29,6 +29,7 @@ ATLAS_DIR = Path(__file__).resolve().parent / "atlas"
 MAP_FILE = "sri24_regions12.nii.gz"
 FLAGS_FILE = "sri24_regions12_flags.nii.gz"
 TABLE_FILE = "regions12.json"
+TEMPLATE_FILE = "sri24_tissues.nii.gz"  # what scans are aligned to (registration.py, D240)
 
 # Region codes 1..12 in the order of the app's Region list. A label value is code * 10 + side.
 REGION_CODES: dict[Region, int] = {region: index + 1 for index, region in enumerate(Region)}
@@ -105,6 +106,15 @@ def _load_volume(path: Path) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.floa
     if data.dtype != np.uint8:
         raise ValueError(f"{path.name} must be uint8")
     return data, affine
+
+
+def load_template(directory: Path = ATLAS_DIR) -> npt.NDArray[np.uint8]:
+    """SRI24's tissues on the map's grid: 0 outside, 1 fluid, 2 grey matter, 3 white matter."""
+    tissues, affine = _load_volume(directory / TEMPLATE_FILE)
+    _, map_affine = _load_volume(directory / MAP_FILE)
+    if not np.allclose(affine, map_affine):
+        raise ValueError("the template and the map are not on the same grid")
+    return tissues
 
 
 @lru_cache(maxsize=1)

@@ -21,6 +21,7 @@ import numpy.typing as npt
 import pytest
 import torch
 
+from app.cgvm import registration
 from app.cgvm.atlas import ATLAS_DIR, MAP_FILE
 from app.inference.contract import Hemisphere, TumorLabel, build_facts_card
 from app.inference.real3d import predict
@@ -39,6 +40,7 @@ from tests.test_real3d_loading import (
     _write_seg,
 )
 
+OPTIONS = predict.Options("cpu", "on")
 GRID = nib.Nifti1Image.from_filename(ATLAS_DIR / MAP_FILE)
 SHAPE = (240, 240, 155)
 assert GRID.shape == SHAPE
@@ -94,6 +96,17 @@ def expected(box: tuple[slice, slice, slice], label: int) -> npt.NDArray[np.uint
     return labels
 
 
+@pytest.fixture(autouse=True)
+def on_the_atlas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A box of noise cannot be aligned to a brain. Its place on the atlas is taken as it is stored;
+    the alignment has its own tests (tests/test_cgvm_registration.py)."""
+
+    def align(*args: Any, **kwargs: Any) -> registration.Alignment:
+        return registration.Alignment(np.eye(4)[:3], 0.95, 0.95, disagreement_mm=0.0, scale=1.0)
+
+    monkeypatch.setattr(registration, "align", align)
+
+
 def analyse(tiny: predict.Models, cleaned: CleanedStudy) -> predict.Real3dResult:
     return predict.analyze_study(
         tiny,
@@ -101,7 +114,7 @@ def analyse(tiny: predict.Models, cleaned: CleanedStudy) -> predict.Real3dResult
         cleaned.t2_voxels,
         cleaned.affine,
         cleaned.orientation_known,
-        device=torch.device("cpu"),
+        options=predict.Options("cpu", "on"),
     )
 
 
@@ -201,7 +214,7 @@ def _served(tiny: predict.Models, cleaned: CleanedStudy) -> list[Any]:
     request.seek(0)
     threads = torch.get_num_threads()
     try:
-        assert inference3d_server.serve(lambda: tiny, request, out) == 0
+        assert inference3d_server.serve(lambda: tiny, request, out, options=OPTIONS) == 0
     finally:
         torch.set_num_threads(threads)
     out.seek(0)

@@ -1,9 +1,11 @@
-"""The 3D inference process: `python -m app.worker.inference3d_server <seg dir> <cls dir>` (D178).
+"""The 3D inference process (D178):
+`python -m app.worker.inference3d_server <seg dir> <cls dir> <hd-bet dir> <device> <mirroring>`.
 
 Started by the worker on its first 3D study and kept running, so the models (about 500 MB, about a
 minute to check and load) are loaded once per worker. Like the 2D process (inference_server.py) it
 has no database, no keys and no secrets, never sees an upload (only the voxels the parsing child
-cleaned) and prints nothing from a file or a traceback; stderr is discarded by the parent.
+cleaned) and prints nothing from a file or a traceback; stderr is discarded by the parent. What
+went wrong with a study goes back in the reply, cleaned (core/failures.py), and the worker logs it.
 
 While a study runs, a helper thread repeats the current step about every HEARTBEAT_SECONDS, so the
 worker knows the process is alive and the page can say what is happening. Writes to stdout are
@@ -19,7 +21,7 @@ from typing import IO, TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from app.inference.real3d.predict import Models
+    from app.inference.real3d.predict import Models, Options
 
 INFERENCE_THREADS = 4  # as the 2D process: the same numbers on every run on one machine
 
@@ -78,26 +80,35 @@ def serve(
     out_stream: IO[bytes],
     *,
     heartbeat_seconds: float | None = None,
+    options: "Options | None" = None,
 ) -> int:
     """`load` loads the models (the real loaders in main(); tests give their own)."""
     import torch
 
+    from app.core.failures import describe, is_out_of_memory
     from app.inference.real2d.loading import ModelUnavailableError
-    from app.inference.real3d.predict import analyze_study
+    from app.inference.real3d.brain import BrainNotFoundError
+    from app.inference.real3d.predict import Options, analyze_study, choose_device
     from app.worker.inference3d_protocol import HEARTBEAT_SECONDS, read_study_request
     from app.worker.inference_protocol import InferenceProtocolError
 
     torch.set_num_threads(INFERENCE_THREADS)
     out = _Out(out_stream)
+    options = options or Options()
     try:
+        device = choose_device(options.device)
         models = load()
     except ModelUnavailableError as exc:
         out.send({"ready": False, "reason": exc.reason.value})
         return 0
-    except Exception:
-        out.send({"ready": False, "reason": "load_failed"})
+    except Exception as exc:
+        error = describe(exc).model_dump()
+        out.send({"ready": False, "reason": "load_failed", "error": error})
         return 0
-    out.send({"ready": True})
+    ready: dict[str, Any] = {"ready": True}
+    if device.type == "cuda":
+        ready["gpu_mb"] = torch.cuda.get_device_properties(device).total_memory // (1024 * 1024)
+    out.send(ready)
 
     while True:
         try:
@@ -117,6 +128,7 @@ def serve(
                     request.affine_matrix(),
                     request.orientation_known,
                     progress=beat.step,
+                    options=options,
                 )
             tumor = bool(result.labels.any())
             payload = (
@@ -128,27 +140,36 @@ def serve(
                 "details": result.details,
                 "mask_bytes": len(payload),
             }
-        except MemoryError:
-            reply, payload = {"ok": False, "reason": "out_of_memory"}, b""
-        except Exception as exc:  # this study failed, the process goes on
-            oom = "out of memory" in str(exc).lower()
-            reply, payload = {"ok": False, "reason": "out_of_memory" if oom else "failed"}, b""
+        except Exception as exc:  # MemoryError included: this study failed, the process goes on
+            if is_out_of_memory(exc):
+                reason = "out_of_memory"
+            elif isinstance(exc, BrainNotFoundError):
+                reason = "brain_not_found"
+            elif isinstance(exc, ModelUnavailableError):
+                reason = "model_unavailable"
+            else:
+                reason = "failed"
+            reply = {"ok": False, "reason": reason, "error": describe(exc).model_dump()}
+            payload = b""
         del t1c_bytes, t2_bytes
         out.send(reply, payload)
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 6:
         return 2
-    from app.inference.real3d.loading import load_classifier, load_segmentation
-    from app.inference.real3d.predict import Models
+    from app.inference.real3d.loading import load_brain_mask, load_classifier, load_segmentation
+    from app.inference.real3d.predict import Models, Options
 
-    seg_dir, cls_dir = _folder(sys.argv[1]), _folder(sys.argv[2])
+    seg_dir, cls_dir, brain_dir = (_folder(argument) for argument in sys.argv[1:4])
+    options = Options(device=sys.argv[4], mirroring=sys.argv[5])
 
     def load() -> Models:
-        return Models(load_segmentation(seg_dir), load_classifier(cls_dir))
+        return Models(
+            load_segmentation(seg_dir), load_classifier(cls_dir), load_brain_mask(brain_dir)
+        )
 
-    return serve(load, sys.stdin.buffer, sys.stdout.buffer)
+    return serve(load, sys.stdin.buffer, sys.stdout.buffer, options=options)
 
 
 if __name__ == "__main__":

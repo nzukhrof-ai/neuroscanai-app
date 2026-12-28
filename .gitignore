@@ -65,6 +65,7 @@ ml/atlas/raw/
 # The built 12-region map is committed (CC-BY-SA, see its README)
 !backend/app/cgvm/atlas/sri24_regions12.nii.gz
 !backend/app/cgvm/atlas/sri24_regions12_flags.nii.gz
+!backend/app/cgvm/atlas/sri24_tissues.nii.gz
 
 # Generated Kaggle bundle for the CGVM evaluation (rebuilt from the repo, D146)
 ml/evaluation/cgvm/dist/

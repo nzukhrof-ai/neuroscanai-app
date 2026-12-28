@@ -1,7 +1,7 @@
 """A stand-in inference process for tests of the worker's client: speaks the protocol of
 app/worker/inference_server.py without torch. `python -m tests.fake_inference_server <mode> <x>`.
 
-Modes: ready, unavailable, bad_start, slow_start, slow, crash, garbage, not_ok, refused,
+Modes: ready, unavailable, bad_start, slow_start, slow, crash, garbage, not_ok, told, refused,
 no_mask, bad_mask, cut_mask."""
 
 import sys
@@ -37,6 +37,10 @@ def main() -> int:
             continue
         if mode == "not_ok":
             write_message(out, {"ok": False})
+            continue
+        if mode == "told":
+            told = {"type": "MemoryError", "where": "app/x.py:1 f", "message": "", "free_mb": 9}
+            write_message(out, {"ok": False, "error": told})
             continue
         numbers = {"rows": request.rows, "columns": request.columns}
         if mode == "refused":

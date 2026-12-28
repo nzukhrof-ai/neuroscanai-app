@@ -6,7 +6,7 @@ Every message is: 4 bytes length (big-endian) | JSON header | payload bytes.
     reply:    {"ok": true, "finding": {...}, "details": {...}, "mask_bytes": N} then N bytes: the
               uint8 outline (0/1) on the picture's grid, row by row; N is 0 without one.
               Or {"ok": true, "refusal": "skull_stripped", "details": {...}}: no result (D188).
-              Or {"ok": false}
+              Or {"ok": false, "error": {...}}: what went wrong, for the log (core/failures.py)
 
 The worker treats the replies as untrusted like the parsing child's output: strict models, size
 caps, JSON only, nothing is unpickled.
@@ -18,6 +18,7 @@ from typing import IO, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from app.core.failures import FailureReport
 from app.inference.contract import Finding
 from app.worker.protocol import MAX_PICTURE_SIDE
 
@@ -33,6 +34,8 @@ class Ready(BaseModel):
 
     ready: bool
     reason: str | None = Field(default=None, max_length=64)
+    error: FailureReport | None = None  # what stopped it, for the log
+    gpu_mb: int | None = Field(default=None, ge=0)  # the memory of the GPU it uses; None on a CPU
 
 
 class Request(BaseModel):
@@ -50,6 +53,7 @@ class Reply(BaseModel):
     refusal: Literal["skull_stripped"] | None = None
     details: dict[str, JsonValue] | None = None
     mask_bytes: int = Field(default=0, ge=0, le=MAX_PICTURE_SIDE * MAX_PICTURE_SIDE)
+    error: FailureReport | None = None
 
 
 def _read_exactly(stream: IO[bytes], size: int) -> bytes:

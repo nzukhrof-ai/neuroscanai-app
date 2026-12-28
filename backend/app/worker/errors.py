@@ -16,6 +16,8 @@ class ErrorCode(StrEnum):
     EXPIRED = "expired"  # waited in quarantine longer than allowed (worker not running)
     INTERRUPTED = "interrupted"  # the worker stopped while processing it
     ANALYSIS_FAILED = "analysis_failed"  # the analyzer failed or broke the facts card contract
+    NOT_ENOUGH_MEMORY = "not_enough_memory"  # too little free on the server, not the file's fault
+    BRAIN_NOT_FOUND = "brain_not_found"  # the brain mask step found no plausible brain (D239)
     MODEL_UNAVAILABLE = "model_unavailable"  # a real model file is missing, changed or broken
     STUDY_INCOMPLETE = "study_incomplete"  # the T2 of a 3D study did not arrive in time (D177)
     SERIES_NOT_CHOSEN = "series_not_chosen"  # no choice from the list in time (D227)
@@ -58,6 +60,8 @@ _FAILURES = frozenset(
         ErrorCode.EXPIRED,
         ErrorCode.INTERRUPTED,
         ErrorCode.ANALYSIS_FAILED,
+        ErrorCode.NOT_ENOUGH_MEMORY,
+        ErrorCode.BRAIN_NOT_FOUND,
         ErrorCode.MODEL_UNAVAILABLE,
         ErrorCode.STUDY_INCOMPLETE,
         ErrorCode.SERIES_NOT_CHOSEN,

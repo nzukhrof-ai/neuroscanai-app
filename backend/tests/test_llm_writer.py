@@ -16,7 +16,7 @@ from app.inference.contract import FactsCard, Hemisphere, Region, TumorLabel
 from app.models import InputType
 from app.rag import checks as rag_checks
 from app.rag import search
-from app.rag.llm import LlmUnavailableError, LoadedModel
+from app.rag.llm import LlmUnavailableError, LoadedModel, ModelFailedError
 from app.rag.prompt import MAX_PROMPT_TOKENS, UNCERTAIN_LINE
 from app.rag.search import IndexMismatchError
 from app.rag.tokens import UnsupportedTokenizerError
@@ -554,6 +554,27 @@ def test_warm_loads_the_model_with_the_reports_context_size() -> None:
     assert model.warmed == [("llama3.1:8b", {"num_ctx": 4096})]  # the same num_ctx as a report
     assert writer(Warmable(LlmUnavailableError("down"))).warm() is False  # logged, no crash
     assert writer(FakeModel()).warm() is False  # a client that cannot warm
+
+
+def test_a_model_that_could_not_load_gets_room_and_one_more_try(  # D238
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(llm_writer, "RETRY_AFTER_S", 0)
+    good = reply(["A glioma is present in the left frontal lobe."], ["Findings suggest a glioma."])
+    room: list[str] = []
+    model = FakeModel(ModelFailedError("HTTP 500"), good)
+    one = writer(model)
+    one.make_room = lambda: room.append("made")
+    assert one.write(card()).fallback is None
+    assert room == ["made"] and len(model.calls) == 2
+
+    twice = FakeModel(ModelFailedError("HTTP 500"), ModelFailedError("HTTP 500"))
+    assert writer(twice).write(card()).fallback is FallbackReason.MODEL_UNAVAILABLE
+    assert len(twice.calls) == 2  # once more, not for ever
+
+    slow = FakeModel(LlmUnavailableError("did not answer in time"))
+    assert writer(slow).write(card()).fallback is FallbackReason.MODEL_UNAVAILABLE
+    assert len(slow.calls) == 1  # a time limit is not tried again
 
 
 def test_release_unloads_the_report_model_and_never_raises() -> None:  # D196

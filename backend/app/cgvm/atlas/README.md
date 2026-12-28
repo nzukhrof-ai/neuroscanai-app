@@ -8,6 +8,10 @@ Files:
 - `sri24_regions12_flags.nii.gz`: bit 0 = the voxel got its region from the nearest-region fill, not from a
   source label; bit 1 = midline structure (corpus callosum, third and fourth ventricles, sellar region,
   brainstem, cerebellar vermis).
+- `sri24_tissues.nii.gz`: SRI24's own tissue map (0 outside, 1 fluid, 2 grey matter, 3 white matter) on the same
+  grid. A 3D scan is aligned to it before its side and regions are measured (D240). Built by
+  `ml/atlas/build_template.py`; only the axes are reordered and the numbers stored as bytes. Its SHA-256 is
+  `8e55283567d2f1570abfae37a3a26bcf53f939e98d26b5f2ecb57f3c315aaffe`.
 - `regions12.json`: label table with the size of every region and side, the midline plane, where every
   region came from, and the files' SHA-256.
 

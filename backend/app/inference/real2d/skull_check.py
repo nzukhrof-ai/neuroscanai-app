@@ -2,15 +2,16 @@
 the skull; on a slice without it (BraTS style) they are unreliable, so no result is shown.
 
 A normal head has, from outside in: bright scalp, a dark ring (the skull), then the brain. A
-skull-stripped slice is brain right up to the edge, on black. Three measurements, all needed at
-once:
+skull-stripped slice is brain right up to the edge, on black. Two signs, both needed (D238):
 
-1. the background is black: at least 95% of the pixels outside the head are 2 or less;
-2. no bright scalp: the edge of the head is less than 1.4 times as bright as its inside;
-3. no dark skull ring: less than 25% of a band just under the edge is darker than 0.4 of the inside.
+1. the background is black: at least 98% of the pixels outside the head are 2 or less;
+2. no dark skull ring: less than 15% of a band just under the edge is darker than 0.4 of the inside.
 
-The limits were chosen on the same few images they were tried on, so this is a functional check, not
-a measured accuracy. Known misses: tightly cropped images and images with a grey background.
+How bright the edge is against the inside is measured too, for the audit log only: on T2 the fluid
+at the edge of a stripped brain is as bright as a scalp, so it let most T2 slices through (D238).
+
+On slices of cases the limits were not chosen on: 237 of 240 stripped ones refused, 0 of 90 with a
+skull (D238). Known misses: tightly cropped images and images with a grey background.
 numpy and scipy only. Distances are relative to the head's size (the square root of its area).
 """
 
@@ -25,13 +26,12 @@ from app.inference.real2d.slices import U8Image
 HEAD_ABOVE = 12  # grey values above this belong to the head
 BLACK_UP_TO = 2  # leaves room for JPEG noise
 INSIDE_FROM = 0.15  # deeper than this: the brain itself
-EDGE_TO = 0.04  # the outermost strip: the scalp, if there is one
+EDGE_TO = 0.04  # the outermost strip: the scalp, if there is one (measured, not judged)
 RING_FROM, RING_TO = 0.02, 0.12  # where the skull lies
 RING_DARKNESS = 0.4  # of the inside's brightness
 
-MIN_BLACK_BACKGROUND = 0.95
-MAX_EDGE_RATIO = 1.4
-MAX_DARK_RING = 0.25
+MIN_BLACK_BACKGROUND = 0.98
+MAX_DARK_RING = 0.15
 # Larger pictures are measured on a smaller copy: the shape stays, the time does not grow.
 MAX_SIDE = 1024
 
@@ -80,9 +80,7 @@ def check_skull(picture: U8Image) -> SkullCheck:
     edge_ratio = float(np.percentile(picture[edge], 75)) / brain
     dark = float((picture[ring] < RING_DARKNESS * brain).mean())
     return SkullCheck(
-        skull_stripped=black >= MIN_BLACK_BACKGROUND
-        and edge_ratio < MAX_EDGE_RATIO
-        and dark < MAX_DARK_RING,
+        skull_stripped=black >= MIN_BLACK_BACKGROUND and dark < MAX_DARK_RING,
         black_background=black,
         edge_ratio=edge_ratio,
         dark_ring=dark,

@@ -2,10 +2,11 @@
 
 At start-up it starts its inference process and loads the real 2D models once (D152). That takes
 20 seconds or more; if the models cannot be loaded, the log says why and 2D scans fail with
-"model not available". The real 3D models (D178) have their own process, started with the first 3D
-study (about a minute to check and load) and kept; if they cannot be loaded, 3D studies fail the
-same way. There is no fallback to the mock. With the local-model report writer it also
-asks Ollama, in the background, to load the report model and keep it loaded (D168).
+"model not available". The real 3D models (D178) have their own process. It starts here too when
+there is memory for it beside the report model (D241), otherwise with the first 3D study; if they
+cannot be loaded, 3D studies fail the same way. There is no fallback to the mock. With the
+local-model report writer it also asks Ollama, in the background, to load the report model and
+keep it loaded (D168).
 
 Takes one job at a time from the Redis queues: scans to analyse (app/worker/process.py), then
 reports to write (app/worker/report_job.py). Sweeps at
@@ -24,6 +25,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.memory import FreeMemory, free_memory
 from app.core.rate_limit import RedisContext
 from app.db.session import get_sessionmaker
 from app.inference.registry import ANALYZER_FOR, DEFAULT_ANALYZER
@@ -34,6 +36,7 @@ from app.reports.registry import make_writer
 from app.services import job_queue
 from app.services.storage import FileStore
 from app.worker.inference_client import (
+    STUDY_NEEDS_MB,
     InferenceService,
     Study3dService,
     ThreeDAnalysis,
@@ -48,6 +51,10 @@ logger = logging.getLogger("app.worker")
 WAIT_SECONDS = 5  # how long one queue read blocks
 SWEEP_EVERY_SECONDS = 60
 REDIS_RETRY_SECONDS = 5
+
+
+# The report model with its context, in memory (5.4 GB on disk, about 6 GB loaded).
+REPORT_NEEDS_MB = 6500
 
 
 def run_job(
@@ -72,6 +79,8 @@ def run_job(
         return
     try:
         if is_report:
+            if isinstance(three_d, Study3dService):
+                three_d.close_if_short(REPORT_NEEDS_MB)  # D238
             process_report(db, store, job_id, writer=writer)
         else:
             process_scan(
@@ -85,6 +94,12 @@ def run_job(
             )
     except Exception:
         logger.exception("%s %s: unexpected error", "report" if is_report else "scan", job_id)
+
+
+def room_to_preload(writer: ReportWriter, memory: FreeMemory | None = None) -> bool:
+    """Only when the 3D models and the report model fit in memory together (D241)."""
+    needed = STUDY_NEEDS_MB + (REPORT_NEEDS_MB if isinstance(writer, LlmReportWriter) else 0)
+    return (memory or free_memory()).holds(needed)
 
 
 def main() -> None:
@@ -116,9 +131,20 @@ def main() -> None:
     three_d = Study3dService(
         settings.seg3d_model_dir,
         settings.cls3d_model_dir,
+        settings.hdbet_model_dir,
+        device=settings.inference_device,
+        mirroring=settings.inference_mirroring,
         before_study=writer.release if isinstance(writer, LlmReportWriter) else None,
     )
-    logger.info("3D models: loaded with the first 3D study (%s)", ANALYZER_FOR[InputType.VOLUME_3D])
+    if isinstance(writer, LlmReportWriter):
+        writer.make_room = three_d.close
+    if room_to_preload(writer):
+        three_d.start()  # logs whether they are ready; a failure is retried by the first study
+    else:
+        logger.info(
+            "3D models: too little free memory now; loaded with the first 3D study (%s)",
+            ANALYZER_FOR[InputType.VOLUME_3D],
+        )
     if isinstance(writer, LlmReportWriter):
         # Load the local model once, in the background, so scans are not held up (D168).
         threading.Thread(target=writer.warm, name="warm-report-model", daemon=True).start()

@@ -85,6 +85,14 @@ ERROR_MESSAGES: dict[str, str] = {
         "The analysis model is not available on this server. Ask the administrator to check the "
         "model files, then upload the scan again."
     ),
+    ErrorCode.NOT_ENOUGH_MEMORY: (
+        "The server did not have enough free memory to analyse this scan. Upload it again in a few "
+        "minutes. If it happens again, tell the administrator."
+    ),
+    ErrorCode.BRAIN_NOT_FOUND: (
+        "We could not find the whole brain in this scan, so it was not analysed. Check that both "
+        "files show the complete head, then upload them again."
+    ),
     ErrorCode.NOT_MRI: "This is not an MRI scan. Upload a brain MRI.",
     # Never "this is not a brain MRI": the real gatekeeper refuses about 0.8% of real brain scans.
     ErrorCode.NOT_BRAIN_MRI: (
@@ -319,10 +327,22 @@ NOT_ATLAS_GRID_NOTICE = (
 NO_T2_LOCATION_NOTICE = (
     "Side and regions cannot be verified for this scan, because its T2 is empty or missing."
 )
-LOCATION_NOTES = {"not_atlas_grid": NOT_ATLAS_GRID_NOTICE, "no_t2": NO_T2_LOCATION_NOTICE}
+NOT_ALIGNED_NOTICE = (
+    "Side and regions cannot be verified for this scan, because its position could not be matched "
+    "to the brain atlas."
+)
+POSITION_NOT_EXACT_NOTICE = (
+    "Side and regions cannot be verified for this scan. Its position can be matched to the brain "
+    "atlas to within about 12 mm, and this tumor is too small or too close to a border for that."
+)
+LOCATION_NOTES = {
+    "not_atlas_grid": NOT_ATLAS_GRID_NOTICE,
+    "not_aligned": NOT_ALIGNED_NOTICE,
+    "position_not_exact": POSITION_NOT_EXACT_NOTICE,
+    "no_t2": NO_T2_LOCATION_NOTICE,
+}
 GPU_OUT_OF_MEMORY_NOTICE = (
-    "The graphics card ran out of memory, so this scan was segmented once more on the processor "
-    "(setting B: 2 folds, left-right mirroring)."
+    "The graphics card ran out of memory, so this scan was segmented once more on the processor."
 )
 
 

@@ -34,6 +34,7 @@ def serve(load: "Callable[[], LoadedModels]", inp: IO[bytes], out: IO[bytes]) ->
     """`load` loads the models (the real loader in main(); tests give one with their own files)."""
     import torch
 
+    from app.core.failures import describe
     from app.inference.real2d.loading import ModelUnavailableError
     from app.inference.real2d.predict import analyze_picture
     from app.worker.inference_protocol import (
@@ -48,8 +49,9 @@ def serve(load: "Callable[[], LoadedModels]", inp: IO[bytes], out: IO[bytes]) ->
     except ModelUnavailableError as exc:
         write_message(out, {"ready": False, "reason": exc.reason.value})
         return 0
-    except Exception:
-        write_message(out, {"ready": False, "reason": "load_failed"})
+    except Exception as exc:
+        error = describe(exc).model_dump()
+        write_message(out, {"ready": False, "reason": "load_failed", "error": error})
         return 0
     write_message(out, {"ready": True})
 
@@ -70,8 +72,8 @@ def serve(load: "Callable[[], LoadedModels]", inp: IO[bytes], out: IO[bytes]) ->
                 "details": result.details,
                 "mask_bytes": len(mask),
             }
-        except Exception:  # MemoryError included: this picture failed, the process goes on
-            reply, mask = {"ok": False}, b""
+        except Exception as exc:  # MemoryError included: this picture failed, the process goes on
+            reply, mask = {"ok": False, "error": describe(exc).model_dump()}, b""
         write_message(out, reply, mask)
 
 

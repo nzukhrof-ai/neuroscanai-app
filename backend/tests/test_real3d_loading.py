@@ -27,8 +27,8 @@ from monai.networks.nets.densenet import DenseNet121
 from app.inference.contract import TumorLabel
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
 from app.inference.real3d import manifest
-from app.inference.real3d.loading import load_classifier, load_segmentation
-from app.inference.real3d.manifest import Cls3dSpec, ModelFile, Seg3dSpec
+from app.inference.real3d.loading import load_brain_mask, load_classifier, load_segmentation
+from app.inference.real3d.manifest import BrainMaskSpec, Cls3dSpec, ModelFile, Seg3dSpec
 
 TRAINING = Path(__file__).resolve().parents[2] / "ml" / "training"
 
@@ -489,3 +489,64 @@ def test_a_changed_classifier_file_and_no_folder_are_refused(
     with pytest.raises(ModelUnavailableError) as caught:
         load_classifier(tmp_path, spec)
     assert caught.value.reason is UnavailableReason.CHECKSUM_MISMATCH
+
+
+# ---------------------------------------------------------------- HD-BET (D239)
+
+
+@pytest.fixture
+def brain_folder(tmp_path: Path) -> tuple[Path, BrainMaskSpec]:
+    """A tiny network in HD-BET's file layout: one fold, trained on all cases."""
+    plans = _tiny_plans()
+    files = {
+        "plans.json": json.dumps(plans).encode(),
+        "dataset.json": json.dumps(
+            {**DATASET, "labels": {"background": 0, "brain": 1}, "regions_class_order": None}
+        ).encode(),
+        "dataset_fingerprint.json": b"{}",
+        "fold_all/checkpoint_final.pth": _checkpoint(plans, 0),
+    }
+    for relative, data in files.items():
+        (tmp_path / relative).parent.mkdir(exist_ok=True)
+        (tmp_path / relative).write_bytes(data)
+    plans_file, dataset, fingerprint, weights = (ModelFile(k, _sha(v)) for k, v in files.items())
+    return tmp_path, BrainMaskSpec(
+        name="tiny-brain",
+        version="test",
+        plans=plans_file,
+        dataset=dataset,
+        fingerprint=fingerprint,
+        weights=weights,
+        configuration="3d_fullres",
+        trainer_name="nnUNetTrainer_NSA250",
+        epochs=250,
+    )
+
+
+def test_the_brain_mask_model_loads(brain_folder: tuple[Path, BrainMaskSpec]) -> None:
+    model = load_brain_mask(*brain_folder)
+    assert model is not None
+    assert not model.network.training
+    assert len(model.files) == 4
+
+
+def test_without_a_folder_there_is_no_brain_mask_model() -> None:
+    assert load_brain_mask(None) is None
+
+
+def test_a_changed_brain_mask_file_is_refused(brain_folder: tuple[Path, BrainMaskSpec]) -> None:
+    folder, spec = brain_folder
+    with (folder / "fold_all/checkpoint_final.pth").open("ab") as f:
+        f.write(b"x")
+    with pytest.raises(ModelUnavailableError) as refused:
+        load_brain_mask(folder, spec)
+    assert refused.value.reason is UnavailableReason.CHECKSUM_MISMATCH
+
+
+def test_a_brain_mask_checkpoint_of_another_run_is_refused(
+    brain_folder: tuple[Path, BrainMaskSpec],
+) -> None:
+    folder, spec = brain_folder
+    with pytest.raises(ModelUnavailableError) as refused:
+        load_brain_mask(folder, replace(spec, epochs=4000))
+    assert refused.value.reason is UnavailableReason.LOAD_FAILED

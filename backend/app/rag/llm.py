@@ -44,6 +44,10 @@ class LlmUnavailableError(RuntimeError):
     prompt or report content."""
 
 
+class ModelFailedError(LlmUnavailableError):
+    """Ollama runs but failed on this call (HTTP 5xx): most often no memory to load the model."""
+
+
 class NotLocalError(ValueError):
     """The model host, or an address a request tried to reach, is not on this machine."""
 
@@ -189,6 +193,8 @@ class LocalOllama:
                 raise LlmUnavailableError("the local model did not answer in time") from exc
             except httpx2.HTTPStatusError as exc:
                 code = exc.response.status_code
+                if code >= 500:  # also "not enough memory to load the model"
+                    raise ModelFailedError(f"the local model replied with HTTP {code}") from exc
                 raise LlmUnavailableError(f"the local model replied with HTTP {code}") from exc
             except (httpx2.HTTPError, ValueError) as exc:
                 raise LlmUnavailableError(

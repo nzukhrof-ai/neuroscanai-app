@@ -26,6 +26,7 @@ numbers only. The texts go to raw_drafts/ (git-ignored): they may echo the refer
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import json
 import re
@@ -45,11 +46,19 @@ import numpy as np
 import numpy.typing as npt
 
 # isort: split
-from app.cgvm.atlas import Atlas
+from app.cgvm.atlas import Atlas, load_atlas
 from app.cgvm.checker import CgvmReportChecker
+from app.cgvm.mask_facts import GridError, Scheme, mask_facts
 from app.cgvm.orientation import has_orientation
+from app.cgvm.placement import Placement
 from app.core.config import Settings, get_settings
-from app.inference.contract import FactsCard, Finding, TumorLabel, build_facts_card
+from app.inference.contract import (
+    FactsCard,
+    Finding,
+    Hemisphere,
+    TumorLabel,
+    build_facts_card,
+)
 from app.models import InputType, UploadFormat
 from app.rag.llm import LocalOllama
 from app.rag.prompt import prompt_fingerprint
@@ -201,6 +210,8 @@ def _mask_file(
     affine: npt.NDArray[np.float64],
     known: bool,
     t2_unusable: bool,
+    placement: Placement | None,
+    misplaced: bool,
 ) -> MaskFile:
     data = nifti_gz(labels, affine, orientation_known=known)
     return MaskFile(
@@ -208,6 +219,8 @@ def _mask_file(
         read=lambda: data,
         labels="dataset501",
         t2_unusable=t2_unusable,
+        placement=placement,
+        misplaced=misplaced,
     )
 
 
@@ -220,6 +233,8 @@ def _prepared(
     t2_unusable: bool,
     threshold: float,
     seconds: float,
+    placement: Placement | None = None,
+    misplaced: bool = False,
 ) -> Prepared:
     """The card by the worker's own rules (app/worker/process.py)."""
     tumor = finding.label is not TumorLabel.NO_TUMOR
@@ -231,12 +246,18 @@ def _prepared(
         orientation_missing=not known,
         t2_unusable=t2_unusable,
     )
-    mask = _mask_file(labels, affine, known, t2_unusable) if tumor else None
+    mask = (
+        _mask_file(labels, affine, known, t2_unusable, placement, misplaced)
+        if tumor
+        else None
+    )
     return Prepared(card, mask, seconds)
 
 
 def from_expert(case: Case, threshold: float, atlas: Atlas | None = None) -> Prepared:
-    from app.inference.real3d.predict import _location  # the app's own side and regions
+    # The app's own side and regions. There is no scan to align here, only an outline on the atlas
+    # grid, so its stored position counts, as in the recorded results (before D240).
+    from app.inference.real3d.predict import location_from
 
     started = time.perf_counter()
     loaded = nib.load(case.path)
@@ -247,7 +268,13 @@ def from_expert(case: Case, threshold: float, atlas: Atlas | None = None) -> Pre
     labels = as_dataset501(np.asarray(image.dataobj), pituitary=pituitary)
     if not labels.any():
         raise ValueError("the outline is empty")
-    side, regions, _ = _location(labels, affine, known, atlas)
+    side, regions = Hemisphere.CANNOT_VERIFY, ()
+    if known:
+        with contextlib.suppress(GridError):
+            measured = mask_facts(
+                labels, affine, Scheme.DATASET501, atlas=atlas or load_atlas()
+            )
+            side, regions, _ = location_from(measured)
     voxel_ml = abs(float(np.linalg.det(affine[:3, :3]))) / 1000
     finding = Finding(
         is_brain_mri=True,
@@ -272,7 +299,11 @@ def segment(cases: Sequence[Case], device: str, settings: Settings) -> None:
     3D models and the language model do not fit in 16 GB together."""
     import torch
     from app.inference.real3d import predict
-    from app.inference.real3d.loading import load_classifier, load_segmentation
+    from app.inference.real3d.loading import (
+        load_brain_mask,
+        load_classifier,
+        load_segmentation,
+    )
     from app.worker.parsing.clean import clean_study
 
     if settings.seg3d_model_dir is None or settings.cls3d_model_dir is None:
@@ -282,6 +313,7 @@ def segment(cases: Sequence[Case], device: str, settings: Settings) -> None:
     models = predict.Models(
         load_segmentation(settings.seg3d_model_dir),
         load_classifier(settings.cls3d_model_dir),
+        load_brain_mask(settings.hdbet_model_dir),
     )
     for case in cases:
         started = time.perf_counter()
@@ -291,7 +323,7 @@ def segment(cases: Sequence[Case], device: str, settings: Settings) -> None:
         study = clean_study((UploadFormat.NIFTI_GZ, t1c), (UploadFormat.NIFTI_GZ, t2))
         result = predict.analyze_study(
             models, study.t1c.pixels, study.t2_voxels, study.affine, study.orientation_known,
-            device=torch.device(device),
+            options=predict.Options(device, "on"),  # mirroring as in these results
         )  # fmt: skip
         target = cache_file(case, device)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -305,6 +337,7 @@ def segment(cases: Sequence[Case], device: str, settings: Settings) -> None:
             known=study.orientation_known,
             t2_unusable=study.t2_empty,
             finding=result.finding.model_dump_json(),
+            location=json.dumps(result.details["location"] or {}),
             seconds=time.perf_counter() - started,
         )
         part.replace(target)
@@ -313,6 +346,9 @@ def segment(cases: Sequence[Case], device: str, settings: Settings) -> None:
 
 def from_models(case: Case, device: str, threshold: float) -> Prepared:
     with np.load(cache_file(case, device), allow_pickle=False) as kept:
+        # Outlines kept before D240 have no "location": their stored position counts.
+        location = json.loads(str(kept["location"])) if "location" in kept else {}
+        stored = location.get("placement")
         return _prepared(
             Finding.model_validate_json(str(kept["finding"])),
             kept["labels"],
@@ -321,6 +357,8 @@ def from_models(case: Case, device: str, threshold: float) -> Prepared:
             t2_unusable=bool(kept["t2_unusable"]),
             threshold=threshold,
             seconds=float(kept["seconds"]),
+            placement=Placement.from_json(stored) if stored else None,
+            misplaced=location.get("misplaced") is True,
         )
 
 

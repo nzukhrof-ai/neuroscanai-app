@@ -2,6 +2,7 @@
 settings and the GPU fallback. nnU-Net and the classifier are replaced by fakes; the small made-up
 atlas of the mask-facts tests stands in for SRI24. Synthetic volumes only."""
 
+import json
 from typing import Any
 
 import numpy as np
@@ -10,7 +11,10 @@ import pytest
 import torch
 from scipy import ndimage
 
+from app.cgvm import registration
+from app.cgvm.registration import Alignment
 from app.inference.contract import Hemisphere, Region, TumorLabel
+from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
 from app.inference.real3d import predict
 from app.inference.real3d.classifier_input import CUBE, classifier_cube
 from app.inference.real3d.loading import Classifier
@@ -156,6 +160,7 @@ class Fakes:
         top: float = 0.99,
         probabilities: tuple[float, float, float] = (0.8, 0.15, 0.05),
         fail_first_on_gpu: bool = False,
+        alignment: Alignment | Exception | None = None,
     ) -> None:
         self.segment_calls: list[tuple[str, str]] = []
         self.classify_calls = 0
@@ -173,8 +178,28 @@ class Fakes:
             assert cube.shape == (CUBE, CUBE, CUBE)
             return list(probabilities)
 
+        def align(t1c: Any, brain: Any, zooms: Any, *, on_grid: bool) -> Alignment:
+            """The scan lies on the atlas as it is, unless the test says otherwise."""
+            if isinstance(alignment, Exception):
+                raise alignment
+            return alignment or lying(as_stored=0.95 if on_grid else None)
+
         monkeypatch.setattr(predict, "segment", segment)
         monkeypatch.setattr(predict, "classify", classify)
+        monkeypatch.setattr(registration, "align", align)
+        monkeypatch.setattr(predict, "leave_gpu", lambda models: None)
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+
+
+def lying(
+    *,
+    as_stored: float | None = None,
+    overlap: float = 0.95,
+    shift: tuple[int, int, int] = (0, 0, 0),
+) -> Alignment:
+    matrix = np.eye(4)[:3]
+    matrix[:, 3] = shift
+    return Alignment(matrix, overlap, as_stored, disagreement_mm=1.0, scale=1.0)
 
 
 class _Files:
@@ -197,7 +222,7 @@ def run(labels: npt.NDArray[np.uint8], **kwargs: Any) -> predict.Real3dResult:
         kwargs.pop("affine", EYE),
         kwargs.pop("orientation_known", True),
         progress=steps.append,
-        device=kwargs.pop("device", torch.device("cpu")),
+        options=predict.Options(kwargs.pop("device", "cpu"), kwargs.pop("mirroring", "auto")),
         atlas=kwargs.pop("atlas", ATLAS),
     )
     result.details["_steps"] = steps
@@ -221,7 +246,8 @@ def test_a_tumor_gets_type_side_regions_and_the_core_volume(
     assert Region.FRONTAL_LOBE in finding.regions
     assert finding.volume_ml == 0.2  # the tumor core: 216 voxels at 1 mm
     assert result.details["volumes"] == {"tumor_core_ml": 0.22, "whole_tumor_ml": 1.0}
-    assert result.details["segmentation"]["setting"] == "B"  # the CPU default
+    assert result.details["segmentation"]["setting"] == "C"  # the CPU default (D241)
+    assert result.details["brain_mask"] == {"used": False}
     assert result.details["gate"] is None  # no image gate for 3D (D183)
     assert result.details["image_check"] == "No image gate for 3D; file and shape checks only."
     assert result.details["location"]["verified"] is True
@@ -232,7 +258,7 @@ def test_a_tumor_gets_type_side_regions_and_the_core_volume(
     processing = result.details["processing"]  # D221
     assert processing["device"] == "cpu"
     assert [s["step"] for s in processing["steps"]] == ["outline", "tumor_type", "location"]
-    assert fakes.segment_calls == [("B", "cpu")] and fakes.classify_calls == 1
+    assert fakes.segment_calls == [("C", "cpu")] and fakes.classify_calls == 1
 
 
 def test_no_tumor_does_not_run_the_classifier(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -258,14 +284,101 @@ def test_an_empty_segmentation_is_no_tumor_with_high_confidence(
     assert result.finding.confidence == pytest.approx(0.97)
 
 
-def test_another_grid_cannot_be_verified_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("alignment", [lying(overlap=0.7), RuntimeError("no samples in 'x'")])
+def test_a_scan_that_cannot_be_aligned_cannot_be_verified_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, alignment: Alignment | Exception
+) -> None:
     labels = np.zeros((50, 50, 50), dtype=np.uint8)
     labels[10:20, 10:20, 10:20] = 1
-    Fakes(monkeypatch, labels)
+    Fakes(monkeypatch, labels, alignment=alignment)
     result = run(labels)
     assert result.finding.hemisphere is Hemisphere.CANNOT_VERIFY and result.finding.regions == ()
-    assert result.details["location"] == {"verified": False, "reason": "not_atlas_grid"}
+    location = result.details["location"]
+    assert (location["verified"], location["reason"]) == (False, "not_aligned")
+    assert "placement" not in location and location["alignment"]
     assert result.finding.volume_ml == 1.0  # the size is still measured
+
+
+def deep_left_frontal(shape: tuple[int, int, int] = SHAPE) -> npt.NDArray[np.uint8]:
+    """Far enough from every border for the error of an alignment (6, 12, 12 mm)."""
+    labels = np.zeros(shape, dtype=np.uint8)
+    labels[8:18, 42:46, 14:26] = 1
+    return labels
+
+
+def test_a_scan_on_another_grid_gets_its_side_through_the_alignment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = deep_left_frontal((50, 70, 50))
+    Fakes(monkeypatch, labels, alignment=lying())
+    result = run(labels)
+    assert result.finding.hemisphere is Hemisphere.LEFT
+    assert result.finding.regions == (Region.FRONTAL_LOBE,)
+    location = result.details["location"]
+    assert location["verified"] is True and location["misplaced"] is False
+    assert location["placement"]["error_mm"] == [6.0, 12.0, 12.0]
+
+
+def test_a_misplaced_scan_on_the_atlas_grid_is_not_measured_where_its_file_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As MEN_00071: the header fits the atlas, the brain does not. The file's own position would
+    give "left"; the aligned one is on the right."""
+    labels = deep_left_frontal()
+    moved = lying(as_stored=0.81, shift=(34, 0, 0))
+    Fakes(monkeypatch, labels, alignment=moved)
+    result = run(labels)
+    assert result.finding.hemisphere is Hemisphere.RIGHT
+    assert result.details["location"]["misplaced"] is True
+    json.dumps(result.details, allow_nan=False)  # it is stored as JSON
+
+
+def test_a_side_that_depends_on_the_exact_position_is_not_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = np.zeros(SHAPE, dtype=np.uint8)
+    labels[24:29, 46:54, 14:26] = 1  # 1 mm left of the midline
+    Fakes(monkeypatch, labels, alignment=lying(as_stored=0.8))
+    result = run(labels)
+    assert result.finding.hemisphere is Hemisphere.CANNOT_VERIFY and result.finding.regions == ()
+    assert result.details["location"]["reason"] == "position_not_exact"
+
+
+def test_a_raw_scan_is_masked_before_anything_sees_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    labels = left_frontal()
+    Fakes(monkeypatch, labels)
+    seen: dict[str, npt.NDArray[np.float32]] = {}
+    inner = predict.segment
+
+    def segment(model: Any, t1c: Any, t2: Any, *rest: Any) -> Any:
+        seen["t1c"], seen["t2"] = t1c, t2
+        return inner(model, t1c, t2, *rest)
+
+    brain = np.zeros(SHAPE, dtype=bool)
+    brain[10:50, 30:58, 10:30] = True
+    monkeypatch.setattr(predict, "segment", segment)
+    monkeypatch.setattr(predict, "is_raw", lambda t1c, ml: True)
+    monkeypatch.setattr(predict, "find_brain", lambda *args: brain)
+    monkeypatch.setattr(predict, "BRAIN_MARGIN_MM", 3.0)
+    models = predict.Models(_Files(), _Files(), _Files())  # type: ignore[arg-type]
+    image = np.ones(SHAPE, dtype=np.float32)
+    options = predict.Options("cpu")
+    result = predict.analyze_study(models, image, image, EYE, True, options=options, atlas=ATLAS)
+    for volume in seen.values():
+        assert volume[7, 40, 20] == 1 and volume[6, 40, 20] == 0  # 3 mm round the brain
+    assert image.all()  # the scan itself is not changed
+    assert result.details["brain_mask"]["used"] is True
+    assert result.details["processing"]["steps"][0]["step"] == "brain_mask"
+
+
+def test_a_raw_scan_without_the_brain_mask_model_gets_no_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fakes = Fakes(monkeypatch, left_frontal())
+    monkeypatch.setattr(predict, "is_raw", lambda t1c, ml: True)
+    with pytest.raises(ModelUnavailableError, match="hd-bet"):
+        run(left_frontal())
+    assert not fakes.segment_calls
 
 
 def test_a_file_without_orientation_cannot_be_verified(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -277,19 +390,18 @@ def test_a_file_without_orientation_cannot_be_verified(monkeypatch: pytest.Monke
 
 def test_a_gpu_uses_setting_a(monkeypatch: pytest.MonkeyPatch) -> None:
     fakes = Fakes(monkeypatch, left_frontal())
-    result = run(left_frontal(), device=torch.device("cuda"))
+    result = run(left_frontal(), device="cuda")
     assert fakes.segment_calls == [("A", "cuda")]
     assert result.details["segmentation"]["mirroring_axes"] == [0, 1, 2]
     assert result.details["segmentation"]["note"] is None
 
 
 def test_gpu_out_of_memory_runs_once_on_the_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     fakes = Fakes(monkeypatch, left_frontal(), fail_first_on_gpu=True)
-    result = run(left_frontal(), device=torch.device("cuda"))
-    assert fakes.segment_calls == [("A", "cuda"), ("B", "cpu")]
+    result = run(left_frontal(), device="cuda")
+    assert fakes.segment_calls == [("A", "cuda"), ("C", "cpu")]
     seg = result.details["segmentation"]
-    assert (seg["setting"], seg["device"], seg["note"]) == ("B", "cpu", "gpu_out_of_memory")
+    assert (seg["setting"], seg["device"], seg["note"]) == ("C", "cpu", "gpu_out_of_memory")
 
 
 def test_another_cpu_error_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -299,6 +411,47 @@ def test_another_cpu_error_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(predict, "segment", broken)
     with pytest.raises(RuntimeError):
         run(left_frontal())
+
+
+@pytest.mark.parametrize(
+    ("mirroring", "device", "setting"),
+    [("auto", "cpu", "C"), ("auto", "cuda", "A"), ("on", "cpu", "B"), ("on", "cuda", "A"),
+     ("off", "cpu", "C"), ("off", "cuda", "C")],
+)  # fmt: skip
+def test_the_mirroring_setting(mirroring: str, device: str, setting: str) -> None:  # D241
+    assert predict.Options(device, mirroring).setting(torch.device(device)).key == setting
+
+
+def test_the_device_setting(monkeypatch: pytest.MonkeyPatch) -> None:  # D241
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert [predict.choose_device(w).type for w in ("auto", "cpu", "cuda")] == [
+        "cuda", "cpu", "cuda"
+    ]  # fmt: skip
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert predict.choose_device("auto").type == "cpu"
+    with pytest.raises(ModelUnavailableError) as caught:  # never the CPU in silence
+        predict.choose_device("cuda")
+    assert caught.value.reason is UnavailableReason.DEVICE_UNAVAILABLE
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_models_leave_the_gpu_after_every_study(
+    monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    left: list[str] = []
+    Fakes(monkeypatch, left_frontal())
+    monkeypatch.setattr(predict, "leave_gpu", lambda models: left.append("gpu"))
+    if fails:
+
+        def broken(*args: Any) -> Any:
+            raise ValueError("broken")
+
+        monkeypatch.setattr(predict, "segment", broken)
+        with pytest.raises(ValueError, match="broken"):
+            run(left_frontal(), device="cuda")
+    else:
+        run(left_frontal(), device="cuda")
+    assert left == ["gpu"]
 
 
 def test_the_whole_tumor_channel_is_found() -> None:
