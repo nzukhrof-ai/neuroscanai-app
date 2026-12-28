@@ -61,11 +61,12 @@ dev = [
 ]
 
 [tool.uv]
+# Only use package releases that are at least 7 days old (supply-chain safety, matches Dependabot).
+# Stays above "conflicts": Semgrep's check for it stops reading at the first bracket.
+exclude-newer = "7 days"
 package = false
 default-groups = ["dev", "cpu"]
 conflicts = [[{ group = "cpu" }, { extra = "cuda" }]]
-# Only use package releases that are at least 7 days old (supply-chain safety, matches Dependabot).
-exclude-newer = "7 days"
 
 # The models run on the CPU unless the cuda extra is chosen (D152, D241). PyPI's torch for Linux
 # bundles CUDA (gigabytes); PyTorch's own indexes serve the same releases for the CPU and for CUDA.
