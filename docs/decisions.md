@@ -2992,3 +2992,8 @@ or database change.
 - **#12** was already right: "Change file" is there only after a file is chosen. It has a test now.
 - Tests changed for this, none weaker: "both sides end level" on the result page is now "the viewer fits in the window" at three sizes; the outline is checked to be on at first and to go away; the edit is
   checked to be in the trail and not on the report; the 2D report is checked for its note and for having no dashes; the trail's notes are checked for each reason.
+
+**D237. The focus never stays partly under the top bar** (asked for by Zukhrof, the owner, 2026-12-28). In Firefox, Shift+Tab on History could stop on a button with its upper edge under the sticky bars.
+The scroll padding was right, but Firefox does not scroll at all when a part of the element can be seen already; more padding would only move that limit. So the frame round every signed-in page now
+brings what gets the focus fully into view (`use-focus-in-view.ts`). Not for a mouse press (what is clicked must not move), not in dialogs and menus, and not for areas higher than half the window.
+Tested on six pages in Chromium and Firefox with each control put half under the bar first. Pages before sign-in have no sticky bar.

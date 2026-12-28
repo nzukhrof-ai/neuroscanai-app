@@ -57,7 +57,7 @@ Layout
   Research for researchers and admins) and the account menu with the full name (or the email, if there is none) and role on the right. The open menu always has the email. The menu is always one line; below 1024px a button opens it as a panel.
 - Under the bar, scrolling with the page: the page title on the left, the page's main action on the right. Only nested pages have a breadcrumb, as a
   small line above the title; on phone width it shows only the current page name.
-- A sticky bar never covers a heading or field that a jump or the Tab key brings into view. Tables fit at 1264px without a scroll bar.
+- A sticky bar never covers a heading or field that a jump or the Tab key brings into view. What gets the focus also comes out completely when a part of it was in view already (D237). Tables fit at 1264px without a scroll bar.
 - 8px spacing grid. Max content width for forms ~640px. Data pages use full width.
 - Icons: lucide, 16px, only where they help (navigation, actions). Same stroke width everywhere.
 
