@@ -306,9 +306,15 @@ export interface TrailEdit {
   warnings: string[];
 }
 
+/** An edit contradicts the analysis on the tumor: nothing is approved until that is confirmed (D247). */
+export interface ApprovalAnswer {
+  approved: boolean;
+  warnings: string[];
+}
+
 /** GET /scans/{id}/report/trail (D211). Every text is ready to show and names no model. */
 export interface ReportTrail {
-  facts: { note: string; given: Fact[]; also_measured: Fact[] };
+  facts: { note: string; given: Fact[]; also_measured: Fact[]; limit: string | null };
   passages: {
     note: string | null;
     passages: {
@@ -342,6 +348,8 @@ export interface ReportTrail {
       label: string | null;
     }[];
     history: TrailEdit[];
+    /** Asked before approving, because an edit contradicts the analysis (D247). */
+    approval_warnings: { at: string; by: string; warnings: string[]; choice: string }[];
   };
 }
 
@@ -377,6 +385,8 @@ export interface ScanReport {
   fallback: string | null;
   test_model: string | null;
   /** While a stand-in checks the reports: the banner's words. */
+  /** On every report until it is approved; the PDF has it too (D246). */
+  draft_banner: string | null;
   test_banner: string | null;
   /** Null until the status is done. */
   document: ReportSections | null;
@@ -471,17 +481,12 @@ export interface PatientShown {
   unreadable: boolean;
 }
 
-/** Of the latest 3D scan also who referred the patient (D232). */
-export interface LatestPatient extends PatientShown {
-  referring_doctor: string | null;
-}
-
 /** GET /scans/dashboard. Each call that shows a name or an ID is audited once. */
 export interface DashboardData {
   /** The newest five. */
   recent: { scan: ScanListItem; patient: PatientShown }[];
   /** The newest finished 3D scan, also when it is not in `recent`. */
-  latest_3d: { scan: Scan; patient: LatestPatient } | null;
+  latest_3d: { scan: Scan; patient: PatientShown } | null;
 }
 
 /** The 404 for a scan of one's own that has no report yet; any other 404 means no such scan. */
@@ -646,10 +651,16 @@ export function scansApi(client: ApiClient = apiClient()) {
           { body: edit },
         )
       ).data,
-    approveReport: async (id: string, name: string, version: string) => {
-      await client.request<void>("POST", `${scanPath(id)}/report/approval`, {
-        body: { name, version },
-      });
+    /** `confirm`: "Approve anyway", after the warnings of an answer with `approved` false (D247). */
+    approveReport: async (id: string, name: string, version: string, confirm = false) =>
+      (
+        await client.request<ApprovalAnswer>("POST", `${scanPath(id)}/report/approval`, {
+          body: { name, version, confirm },
+        })
+      ).data,
+    /** "Go back" on those warnings: only recorded. */
+    wentBack: async (id: string, version: string) => {
+      await client.request<void>("POST", `${scanPath(id)}/report/approval/went-back`, { body: { version } });
     },
     /** The brain region map (NIfTI, .nii.gz), the same for every scan. */
     atlasRegions: async (signal?: AbortSignal) =>

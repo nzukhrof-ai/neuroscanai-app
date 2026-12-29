@@ -1,7 +1,7 @@
 import { useId } from "react";
 
 import type { ChecksDisagree, FactsCard } from "@/lib/api/scans";
-import { locationFacts, percent, TUMOR_NAMES } from "@/lib/results/texts";
+import { locationFacts, noteFor2d, percent, TUMOR_NAMES } from "@/lib/results/texts";
 import { cn } from "@/lib/utils";
 
 /** The facts card, with the disclaimer inside it: nobody sees the result without it. */
@@ -32,6 +32,7 @@ export function FactsPanel({
   if (!type) return null;
   const confidence = type.confidence === null ? null : percent(type.confidence);
   const location = locationFacts(facts, volumes, outlineArea);
+  const locationNote = noteFor2d(facts, disagree !== null) ?? (facts.tumor_present ? orientationWarning : null);
 
   return (
     <section aria-labelledby={id} className="min-w-0 rounded-lg border border-border bg-surface p-5.5 text-sm">
@@ -111,12 +112,8 @@ export function FactsPanel({
           </dl>
         </div>
       ) : null}
-      {facts.tumor_present && facts.input_type === "2d_image" ? (
-        <p className="border-t border-border pt-3 text-13 text-muted">
-          Location and volume need a 3D scan. A single 2D image cannot confirm them.
-        </p>
-      ) : facts.tumor_present && orientationWarning ? (
-        <p className="border-t border-border pt-3 text-13 text-muted">{orientationWarning}</p>
+      {locationNote ? (
+        <p className={cn("border-t border-border pt-3 text-13 text-muted", location.length === 0 && "mt-5")}>{locationNote}</p>
       ) : null}
     </section>
   );

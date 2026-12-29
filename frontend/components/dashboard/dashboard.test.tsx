@@ -6,7 +6,10 @@ import type { User } from "@/lib/api/auth";
 import type { ApiClient } from "@/lib/api/client";
 import type { DashboardData, PatientShown, Scan, ScanSummary } from "@/lib/api/scans";
 import type { DashboardState } from "@/lib/results/use-dashboard";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { fakeApi } from "@/lib/testing/fake-client";
 
+import { AccountCard } from "./account-card";
 import { DoctorCard } from "./doctor-card";
 import { LatestScan } from "./latest-scan";
 import { RecentAnalyses } from "./recent-analyses";
@@ -228,11 +231,19 @@ describe("recent analyses", () => {
 describe("the user's card", () => {
   const USER: User = {
     id: "u1", email: "clinician@example.com", full_name: "Dr. Example", role: "clinician", two_factor_enabled: false, has_password: true,
+    photo_changed_at: null,
   };
   const SUMMARY: ScanSummary = { analysed_since: 5, active: 0, uncertain: 1, to_review: 1, approved: 3 };
+  // The photo on the card is the signed-in user's (D248).
+  const showCard = (user: User, summary: ScanSummary | null) =>
+    render(
+      <SessionProvider client={fakeApi({ "GET /auth/me": () => user }).client}>
+        <DoctorCard user={user} summary={summary} />
+      </SessionProvider>,
+    );
 
   it("shows the name, the role and the counts of a clinician", () => {
-    render(<DoctorCard user={USER} summary={SUMMARY} latestPatient={null} />);
+    showCard(USER, SUMMARY);
     const card = screen.getByRole("region", { name: "Dr. Example" });
     expect(card.textContent).toContain("RoleClinician");
     expect(card.textContent).toContain("Analyses5 this month");
@@ -242,7 +253,7 @@ describe("the user's card", () => {
   });
 
   it("offers to add a missing name, and says when the counts are not known", () => {
-    render(<DoctorCard user={{ ...USER, full_name: null }} summary={null} latestPatient={null} />);
+    showCard({ ...USER, full_name: null }, null);
     expect(screen.getByRole("heading", { name: "clinician@example.com" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Add your full name" }).getAttribute("href")).toBe("/settings/profile");
     expect(screen.getAllByText("Not available")).toHaveLength(3);
@@ -250,20 +261,23 @@ describe("the user's card", () => {
 
   it("has no review counts for roles that cannot approve a report (D212)", () => {
     for (const role of ["researcher", "admin"] as const) {
-      render(<DoctorCard user={{ ...USER, role }} summary={SUMMARY} latestPatient={null} />);
+      showCard({ ...USER, role }, SUMMARY);
       expect(screen.queryByText("To review")).toBeNull();
       expect(screen.queryByText("Approved")).toBeNull();
       cleanup();
     }
   });
 
-  it("names the referring doctor of the latest 3D scan, and says that it is of that scan (D232)", () => {
-    const line = () => screen.queryByText(/^Referred by/);
-    const { rerender } = render(<DoctorCard user={USER} summary={SUMMARY} latestPatient={{ ...PATIENT, referring_doctor: "Dr. Sample" }} />);
-    expect(line()?.textContent).toBe("Referred by (latest 3D scan): Dr. Sample");
-    rerender(<DoctorCard user={USER} summary={SUMMARY} latestPatient={{ ...PATIENT, referring_doctor: null }} />);
-    expect(line()).toBeNull();
-    rerender(<DoctorCard user={USER} summary={SUMMARY} latestPatient={{ ...DAMAGED, referring_doctor: null }} />);
-    expect(line()?.textContent).toBe("Referred by (latest 3D scan): Could not be read");
+  it("names no referring doctor: that stays in the report (D243)", () => {
+    showCard(USER, SUMMARY);
+    expect(screen.queryByText(/Referred by/)).toBeNull();
+  });
+
+  it("the account card has the email, role and two-factor, and no password (D243)", () => {
+    render(<AccountCard user={USER} />);
+    const card = screen.getByRole("region", { name: "Account" });
+    expect(within(card).getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
+      "Email", "Role", "Two-factor authentication",
+    ]);
   });
 });

@@ -18,6 +18,7 @@ from app.reports.build import build_report
 from app.reports.contract import FallbackReason, SentenceStatus, StoredReport
 from app.reports.excerpts import MODEL_NAMES
 from app.reports.interfaces import MaskFile, ReportWriter
+from app.reports.layout import NOTE_2D, NOTE_2D_NO_TYPE
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.reports.trail import NOT_RECORDED, removed_because, trail_out
 from app.schemas.trail import TrailOut
@@ -240,6 +241,26 @@ def test_nothing_removed_says_that_every_sentence_passed() -> None:
 def test_a_2d_image_says_what_it_shows(facts: FactsCard, note: str) -> None:
     out = trail_of(facts, written(facts, MockReportWriter(deliberate_faults=False)))
     assert (out.check.note, out.check.sentences) == (note, [])
+
+
+@pytest.mark.parametrize(
+    ("facts", "limit"),
+    [
+        (card(input_type=InputType.IMAGE_2D), NOTE_2D),
+        (suspected_card(), NOTE_2D_NO_TYPE),
+        (card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR), None),
+        (card(label=TumorLabel.NO_TUMOR), None),
+        (card(), None),
+    ],
+)
+def test_a_2d_image_has_one_line_instead_of_side_region_and_volume(
+    facts: FactsCard, limit: str | None
+) -> None:  # D245
+    out = trail_of(facts, written(facts, MockReportWriter(deliberate_faults=False))).facts
+    assert out.limit == limit
+    labels = {f.label for f in [*out.given, *out.also_measured]}
+    located = facts.tumor_present and facts.input_type is InputType.VOLUME_3D
+    assert labels.isdisjoint({"Side", "Regions", "Side and regions", "Tumor volume"}) != located
 
 
 def test_when_the_checks_disagree_no_type_is_stated() -> None:

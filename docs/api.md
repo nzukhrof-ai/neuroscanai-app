@@ -105,11 +105,17 @@ No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared)
 theft and ends the session.
 
 ### `GET /auth/me`
-200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password"}` or 401. `full_name` is null until the user enters one.
+200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password", "photo_changed_at"}` or 401. `full_name` is null until the user enters one, `photo_changed_at` without a profile photo.
 
 ### `PUT /auth/me/name`
 Body: `{"full_name": "Dr. Example"}`; null or an empty text removes it. Up to 120 characters. 200 with the same answer as `GET /auth/me`; 422 if it cannot be
 used, without repeating the value; 429 after 60 changes an hour. In the audit log as `account.name_changed`, without the name (D231).
+
+### `GET`, `PUT` and `DELETE /auth/me/photo`
+Your own profile photo (D248); there is no address for anybody else's. `GET`: 200 `image/jpeg`, 404 without one, 500 when it is damaged (remove it, then add it again).
+`PUT`: the PNG or JPEG itself as the body, `Content-Type: application/octet-stream`, at most 5 MB. It is stored as a new square JPEG of at most 512 x 512, made from the pixels only.
+`PUT` and `DELETE` answer 200 like `GET /auth/me`. 413 too large; 415 not a PNG or JPEG; 422 damaged or too many pixels; 429 after 30 tries an hour.
+Audited as `account.photo_added`, `account.photo_changed`, `account.photo_removed`, without anything about the picture.
 
 ### Confirming the owner (D123)
 Some calls must not be possible with a stolen session alone. Their body has `password` (left out for accounts without one,
@@ -131,6 +137,7 @@ Made while it is sent and never stored, so there is no `Content-Length`; a reply
 |---|---|
 | `README.txt` | what is inside, and what must not be read into it |
 | `account.json` | the account, a linked Google account, sessions. No secrets or hashes |
+| `photo.jpg` | your profile photo, if any. If it is damaged, `account.json` has `photo_could_not_be_read` |
 | `security-log.json` | your own entries of the security log, oldest first: `[{"time", "event", "details"}]`. Sign-ins, password and 2FA changes, earlier exports. A change made by an administrator says only `"by": "administrator"`. Failed attempts (`auth.login_failed`, `auth.account_locked`, `auth.refresh_token_reused`) have no `ip` (D127) |
 | `scans/<date>_<scan id>/result.json` | the same as `GET /scans/{id}`, plus `orientation`, `mri_sequence`, `technical_details` (all the models stored: files, settings, processor, time of each step, raw numbers; null for a test model, D179, D221), `report_technical_details` (the same for the report), `files`, `files_that_could_not_be_read` |
 | `.../image.png` or `image.nii.gz`, `outline.nii.gz` | the stored image and outline of a finished scan |
@@ -389,10 +396,10 @@ uncertain (of all time); your finished reports without and with a valid approval
 Your newest five scans and your newest finished 3D scan, which can be older than those five (D231).
 ```json
 {"recent": [{"scan": {}, "patient": {"name": "Test Patient 001", "patient_id": "TEST-0001", "unreadable": false}}],
- "latest_3d": {"scan": {}, "patient": {"name": null, "patient_id": null, "unreadable": false, "referring_doctor": "Dr. Sample"}}}
+ "latest_3d": {"scan": {}, "patient": {"name": null, "patient_id": null, "unreadable": false}}}
 ```
 `recent[].scan` is a row as in `GET /scans`, `latest_3d.scan` is the same as `GET /scans/{id}`; `latest_3d` is null without one. `unreadable` is true when the stored
-details are damaged. An answer with at least one name, ID or referring doctor writes one audit entry (`patient.details_viewed`, `{"shown_in": "dashboard", "scans": 2}`), so ask once per page.
+details are damaged. An answer with at least one name or ID writes one audit entry (`patient.details_viewed`, `{"shown_in": "dashboard", "scans": 2}`), so ask once per page.
 
 ### `DELETE /scans/{id}`
 Deletes one of your own scans for good, in any state: image, outline, result, report, patient details and keys (204). There is no
@@ -437,8 +444,8 @@ medically. No page of the app asks for it since D218. `files` and `gate` are fil
 }
 ```
 Show `disclaimer` with every result, and the `uncertain` and `burned_in_text_warning` texts whenever
-they are not null. `test_banner` goes on every result and report page. `refusal` is set when a 2D image was refused but can
-still be looked at (`GET /scans/{id}/image`): no brain MRI confirmed (D156), or skull-stripped (D188; then `facts` and
+they are not null. `test_banner` goes on every result and report page. `refusal` is set when a scan was refused but can
+still be looked at (`GET /scans/{id}/image`): no brain MRI confirmed (D156, also for 3D since D249), or a 2D image that is skull-stripped (D188; then `facts` and
 `analyzer` are null). `orientation_warning` is set when the file does not record its orientation; then
 show it as the reason, and never mark left, right or any other direction on the image (D104).
 Polling is not written to the audit log.
@@ -739,6 +746,7 @@ used instead, never with the deliberate mistake (D163, D165). The stored report 
 `document` has the clinician's edits (D212); `report`, `checks` and `shown` stay the AI's own text. Each sentence there has `place`
 (`{"section", "index"}`, its place in the stored report; null for a fixed line) and `edited`. `type_line` is set for an uncertain result with calibrated
 percentages: best guess and runner-up, ending with the words of `uncertain` (D215); show it instead of `uncertain`.
+`draft_banner` is the line to show at the top until the report is approved, null afterwards (D246).
 `review` (null until done): `status` ("AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>"), `approved`, `changed` (sentences),
 `can_review`, `needs_patient_details` (no name or no patient ID: an approval is refused, D224), `version` (send it back with an edit or approval), `suggested_name`, `removed` (`[{"section", "index", "text"}]`).
 
@@ -768,7 +776,9 @@ through the location and size check first. 200 `{"saved", "warnings"}`: with a w
 | 429 | over 300 edits an hour per account |
 
 ### `POST /scans/{id}/report/approval`
-Body: `{"name", "version"}`. 204. Approves the report as it was shown (D213); again changes nothing. 409 when it changed since. An edit or a change of the
+Body: `{"name", "version", "confirm": false}`. 200 `{"approved", "warnings"}`. Approves the report as it was shown (D213); again changes nothing. When an edit contradicts the analysis
+on whether there is a tumor or on its type, `approved` is false and nothing happens until the same request comes with `confirm` true (D247). If the clinician goes back instead, send
+`POST /scans/{id}/report/approval/went-back` with `{"version"}` (204). Both answers are in the Report trail (`final.approval_warnings`), and audited as `report.approval_warning`. 409 when it changed since. An edit or a change of the
 patient details ends the approval. Audited as `report.approved`; its end as `report.approval_removed` with `because`. 429 over 60 an hour.
 409 `Add the patient's name and ID before approving.` while either is missing or cannot be read (D224).
 
@@ -777,7 +787,7 @@ patient details ends the approval. Audited as `report.approved`; its end as `rep
 request, never stored. Takes `?tz=` like the report. The disclaimer, `test_banner` and `test_model` are on every page; `uncertain` with
 its reason, a count of contradicted sentences,
 `test_fault`, `fallback`, `t2_warning` at the top; then the sections of `document`. Every sentence is kept, with its label, and its reason when it is contradicted or cannot be verified. No patient name, no
-account, no scan image (D112). Each download is in the audit log (`report.downloaded`).
+account, no scan image (D112). Until the report is approved, every page is marked as a draft (D246). Each download is in the audit log (`report.downloaded`, with `draft`).
 
 | Status | When |
 |---|---|

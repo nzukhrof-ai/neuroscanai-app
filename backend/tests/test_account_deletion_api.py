@@ -42,7 +42,8 @@ from app.services.storage import FileStore
 from app.worker.report_job import process_report
 from tests import synthetic
 from tests.conftest import ApiFactory, Outbox
-from tests.helpers import PASSWORD, add_user, audit_events, turn_on_2fa
+from tests.helpers import OCTET, PASSWORD, add_user, audit_events, turn_on_2fa
+from tests.test_profile_photo_api import picture
 from tests.test_reports_api import ask_and_write
 from tests.test_reports_api import finished_scan as scan_with_card
 from tests.test_scan_files_api import MASTER, finished_scan, sign_in
@@ -79,7 +80,7 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     edit = {
         "section": "findings",
         "index": 0,
-        "text": "A made-up sentence.",
+        "text": "This is a meningioma.",
         "version": client.get(report).json()["review"]["version"],
         "confirm": True,
     }
@@ -89,12 +90,15 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     assert client.put(f"/scans/{scan.id}/patient-details", json=patient).status_code == 200
     version = client.get(report).json()["review"]["version"]
     approved = client.post(
-        f"{report}/approval", json={"name": "Dr. Example Reviewer", "version": version}
+        f"{report}/approval",
+        json={"name": "Dr. Example Reviewer", "version": version, "confirm": True},
     )
-    assert approved.status_code == 204, approved.text
+    assert approved.status_code == 200, approved.text
     named = finished_scan(db, store, user)
     saved = client.put(f"/scans/{named.id}/patient-details", json={"name": "Test Patient 001"})
     assert saved.status_code == 200, saved.text
+    photo = client.put("/auth/me/photo", content=picture(), headers=OCTET)
+    assert photo.status_code == 200, photo.text
     now = utcnow()
     db.add_all(
         [

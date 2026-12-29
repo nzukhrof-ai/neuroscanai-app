@@ -283,17 +283,36 @@ def test_a_refused_choice_deletes_nothing(
     assert client.post(f"/scans/{scan_id}/series", json={"t1c": 2, "t2": 3}).status_code == 202
 
 
-def test_series_of_two_patients_are_not_combined(
+def test_series_of_two_examinations_are_not_combined(
     client: TestClient, db: Session, store: FileStore
 ) -> None:
     sign_in(client, db)
-    files = [*one(2, "AX T1 POST"), *one(3, "AX T2 FSE", patient_id="SYN-ID-2")]
+    files = [*one(2, "AX T1 POST"), *one(3, "AX T2 FSE", study_uid=f"{UID}9")]
     scan_id = upload(client, files)
     work(db, store, scan_id)
     refused = client.post(f"/scans/{scan_id}/series", json={"t1c": 1, "t2": 2})
     assert refused.status_code == 409
     assert "different patients or examinations" in refused.json()["detail"]
     assert len(stored(db, FileKind.QUARANTINE)) == 2
+
+
+@pytest.mark.parametrize("patients", [2, 60])  # 60: more than an upload may hold series
+def test_a_zip_of_several_patients_is_refused(
+    client: TestClient, db: Session, store: FileStore, storage: Path, patients: int
+) -> None:  # D244
+    sign_in(client, db)
+    files = [f for n in range(patients) for f in one(n + 1, "AX T1", patient_id=f"SYN-{n}")]
+    scan_id = upload(client, files)
+    work(db, store, scan_id)
+    body = client.get(f"/scans/{scan_id}").json()
+    assert body["status"] == "rejected"
+    assert body["error"] == "This zip holds several cases. Upload one case folder at a time."
+    assert files_on_disk(storage) == []
+
+
+def test_a_missing_patient_id_is_not_another_patient() -> None:
+    files = [*one(2, "AX T1 POST"), *one(3, "AX T2 FSE", patient_id="")]
+    assert len(list_series(UploadFormat.DICOM_ZIP, series_zip(files), KEY)[0]) == 2
 
 
 @pytest.mark.parametrize(
@@ -490,10 +509,10 @@ def test_the_limits_of_a_zip_still_hold(monkeypatch: pytest.MonkeyPatch) -> None
     good = series_zip(files)
     entries = [(f"{i}.dcm", f) for i, f in enumerate(files)]
     unsafe = synthetic.zip_of([*entries, ("../x.dcm", files[0])])
-    assert refusal(unsafe) is ErrorCode.ARCHIVE_UNSAFE
-    assert refusal(synthetic.zip_of([*entries, ("n.zip", good)])) is ErrorCode.ARCHIVE_UNSAFE
+    assert refusal(unsafe) is ErrorCode.ARCHIVE_PATHS
+    assert refusal(synthetic.zip_of([*entries, ("n.zip", good)])) is ErrorCode.ARCHIVE_NESTED
     bomb = synthetic.zip_of([*entries, ("zeros.bin", bytes(5_000_000))])
-    assert refusal(bomb) is ErrorCode.ARCHIVE_UNSAFE
+    assert refusal(bomb) is ErrorCode.ARCHIVE_COMPRESSION
     with monkeypatch.context() as patch:
         patch.setattr(limits, "MAX_ZIP_ENTRIES", len(files) - 1)
         assert refusal(good) is ErrorCode.ARCHIVE_TOO_LARGE

@@ -208,6 +208,11 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
           </>
         }
       />
+      {data.draft_banner ? (
+        <Alert tone="error" role="note">
+          <AlertTitle className="text-sm font-semibold">{data.draft_banner}</AlertTitle>
+        </Alert>
+      ) : null}
       <TestBanner text={data.test_banner} />
       {problem ? (
         <Alert tone="error">

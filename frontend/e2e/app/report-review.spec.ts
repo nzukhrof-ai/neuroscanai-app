@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { NO_WRITER, NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
+import { DRAFT_BANNER, NO_WRITER, NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The Report trail, editing and approving (D211 to D215), with made-up data against the fake API.
@@ -103,6 +103,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   api.patient = TEST_DETAILS;
   await page.goto(PAGE);
   await expect(status(page)).toHaveText(NOT_REVIEWED);
+  await expect(page.getByText(DRAFT_BANNER)).toBeVisible();
   await page.getByRole("button", { name: "Review and edit" }).click();
 
   // The doubtful ones come first, with their reason.
@@ -146,6 +147,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await dialog.getByRole("button", { name: "Approve" }).click();
   await expect(status(page)).toHaveText(/^Reviewed and approved by Dr\. Example Reviewer on /);
   await expect(page.getByRole("button", { name: "Approve report" })).toBeHidden();
+  await expect(page.getByText(DRAFT_BANNER)).toBeHidden();
   await expect(article(page)).toContainText(DISCLAIMER);
 
   const saving = page.waitForEvent("download");
@@ -167,6 +169,41 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await expect(page.getByRole("region", { name: "Removed sentences" })).toBeHidden();
   await page.getByRole("button", { name: "Approve report" }).click();
   await expect(dialog.getByLabel("Your name")).toHaveValue("Dr. Example Reviewer"); // filled in
+});
+
+test("an edit against the analysis asks before approving, and both answers are in the trail (D247)", async ({ page, api }) => {
+  api.patient = TEST_DETAILS;
+  await page.goto(PAGE);
+  await page.getByRole("button", { name: "Review and edit" }).click();
+  const first = page.getByRole("region", { name: "Look at these first" });
+  await first.getByRole("button", { name: "Edit: A tumor is outlined in the right hemisphere." }).click();
+  await page.getByLabel("New sentence").fill("The tumor is a meningioma.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save anyway" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Approve report" });
+  const question = dialog.getByText(
+    "Your edit names meningioma; the analysis found glioma (61%, uncertain). Approve anyway?",
+  );
+  async function approve() {
+    await page.getByRole("button", { name: "Approve report" }).click();
+    await dialog.getByLabel("Your name").fill("Dr. Example Reviewer");
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(question).toBeVisible();
+  }
+  await approve();
+  await dialog.getByRole("button", { name: "Go back" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(status(page)).toHaveText(NOT_REVIEWED);
+
+  await approve();
+  await dialog.getByRole("button", { name: "Approve anyway" }).click();
+  await expect(status(page)).toHaveText(/^Reviewed and approved by /);
+
+  await page.getByRole("tab", { name: "Report trail" }).click();
+  await step(page, /^6\. Final/).click();
+  await expect(page.getByText(/^Choice: /)).toHaveText(["Choice: Went back", "Choice: Approved anyway"]);
 });
 
 test("a report without the patient's name and ID is not approved until they are added (D224)", async ({ page }) => {

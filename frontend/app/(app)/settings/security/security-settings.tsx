@@ -6,7 +6,8 @@ import { SectionCard } from "@/components/analysis/section-card";
 import { SignOutEverywhereDialog } from "@/components/session/sign-out-everywhere-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { RecoveryCodes as Codes } from "@/lib/api/auth";
+import { authApi, type RecoveryCodes as Codes } from "@/lib/api/auth";
+import { problemText } from "@/lib/api/errors";
 import { mustKeepTwoFactor } from "@/lib/session/access";
 import { useSession } from "@/lib/session/session-provider";
 import { useSignInAgain } from "@/lib/session/use-sign-in-again";
@@ -21,9 +22,51 @@ type View =
   | { kind: "setup" }
   | { kind: "codes"; codes: Codes; afterSetup: boolean };
 
+/** The same email as "Forgot password": a link that works once, for 30 minutes (D243). */
+function ChangePassword({ email, hasPassword }: { email: string; hasPassword: boolean }) {
+  const { client } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function send() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await authApi(client).requestPasswordReset(email);
+      setSent(true);
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <SectionCard title="Password">
+      <p className="mt-3.5 text-sm text-muted">
+        {hasPassword ? "We email you a link to choose a new password. " : "Your account has no password yet. We email you a link to choose one. "}
+        Afterwards every device is signed out.
+      </p>
+      {problem ? (
+        <Alert tone="error" className="mt-3.5">
+          <AlertDescription className="text-text">The email was not sent. {problem}</AlertDescription>
+        </Alert>
+      ) : null}
+      <p role="status" className="mt-3.5 text-sm break-words text-text empty:hidden">
+        {sent ? `Check ${email} for the link. It works once, for 30 minutes. No email after a few minutes? Try again in an hour.` : null}
+      </p>
+      {sent ? null : (
+        <Button variant="soft" size="xl" className="mt-3.5" loading={busy} onClick={() => void send()}>
+          {hasPassword ? "Change password" : "Set a password"}
+        </Button>
+      )}
+    </SectionCard>
+  );
+}
+
 /**
- * Two cards of the Settings page: the authenticator app (turn on with a QR code, turn off, new recovery
- * codes) and signing out of every device. Every change is checked by the API (docs/api.md);
+ * Three cards of the Settings page: the authenticator app (turn on with a QR code, turn off, new recovery
+ * codes), changing the password and signing out of every device. Every change is checked by the API (docs/api.md);
  * this page only guides through it.
  */
 export function SecuritySettings() {
@@ -110,6 +153,8 @@ export function SecuritySettings() {
           </div>
         ) : null}
       </SectionCard>
+
+      <ChangePassword email={user.email} hasPassword={user.has_password} />
 
       <SectionCard title="Sessions">
         <p className="mt-3.5 text-sm text-muted">

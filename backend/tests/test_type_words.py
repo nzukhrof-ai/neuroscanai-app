@@ -3,7 +3,7 @@
 import pytest
 
 from app.inference.contract import TumorLabel
-from app.reports.type_words import named_types, type_warning
+from app.reports.type_words import edit_says, named_types, says_tumor, type_warning
 
 GLIOMA, MENINGIOMA = TumorLabel.GLIOMA, TumorLabel.MENINGIOMA
 PITUITARY, NO_TUMOR = TumorLabel.PITUITARY, TumorLabel.NO_TUMOR
@@ -45,3 +45,57 @@ def test_the_results_own_type_and_no_type_give_no_warning() -> None:
     for sentence in ("A glioma is likely.", "Meningioma is possible.", "The outline is smooth."):
         assert type_warning(sentence, accepted=accepted, result=GLIOMA) is None
     assert type_warning("A pituitary adenoma.", accepted=accepted, result=GLIOMA) is not None
+
+
+@pytest.mark.parametrize(
+    ("sentence", "says"),
+    [
+        ("Tumor detected.", True),
+        ("There is a mass in the left frontal lobe.", True),
+        ("An enhancing lesion is seen.", True),
+        ("Findings are in keeping with a glioma.", True),
+        ("No tumor was outlined, but a tumor is visible to me.", True),
+        ("No tumor is seen.", False),
+        ("Tumor not detected.", False),
+        ("There is no evidence of a tumor.", False),
+        ("A tumor cannot be excluded.", False),
+        ("There is no mass effect.", False),
+        ("The mass effect is mild.", False),
+        ("Small white matter lesions are seen.", False),
+        ("The pituitary gland is of normal size.", False),
+        ("The ventricles are normal.", False),
+    ],
+)
+def test_whether_a_sentence_says_that_there_is_a_tumor(sentence: str, says: bool) -> None:  # D247
+    assert says_tumor(sentence) is says
+
+
+def test_a_tumor_is_warned_about_when_none_was_found() -> None:  # D247
+    none = frozenset({NO_TUMOR})
+    warning = type_warning("Tumor detected.", accepted=none, result=NO_TUMOR)
+    assert warning == "This sentence says a tumor is present, but the result is no tumor."
+    assert type_warning("No tumor is seen.", accepted=none, result=NO_TUMOR) is None
+    # A result with a tumor: the same words are no contradiction.
+    assert type_warning("Tumor detected.", accepted=frozenset({GLIOMA}), result=GLIOMA) is None
+
+
+@pytest.mark.parametrize(
+    ("sentence", "result", "accepted", "said"),
+    [
+        ("A tumor is present.", NO_TUMOR, {NO_TUMOR}, ("tumor_presence", "a tumor is present")),
+        ("A glioma is present.", NO_TUMOR, {NO_TUMOR}, ("tumor_presence", "a tumor is present")),
+        ("A glioma is likely.", NO_TUMOR, {NO_TUMOR, GLIOMA}, None),  # uncertain, runner-up
+        ("No tumor is seen.", GLIOMA, {GLIOMA}, ("tumor_presence", "there is no tumor")),
+        ("This is a meningioma.", GLIOMA, {GLIOMA}, ("tumor_type", "meningioma")),
+        ("This is a meningioma.", GLIOMA, {GLIOMA, MENINGIOMA}, None),  # uncertain, runner-up
+        ("The outline is smooth.", GLIOMA, {GLIOMA}, None),
+    ],
+)
+def test_what_an_edit_says_against_the_analysis(
+    sentence: str, result: TumorLabel, accepted: set[TumorLabel], said: tuple[str, str] | None
+) -> None:  # D247
+    found = edit_says(sentence, accepted=frozenset(accepted), result=result)
+    if said is None:
+        assert found is None
+    else:
+        assert found is not None and found[0] == said[0] and found[1].endswith(said[1])

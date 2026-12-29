@@ -19,6 +19,7 @@ from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
 from app.reports.layout import CLOSING_SENTENCES, NOTE_2D
 from app.reports.mock import MockReportChecker, MockReportWriter
+from app.reports.review import DRAFT_BANNER, DRAFT_MARK
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
 from app.schemas.scans import (
@@ -86,6 +87,35 @@ def test_every_page_has_the_disclaimer_and_the_test_model_notice() -> None:
         assert TEST_BANNER in page
         assert "mock-" not in page  # no model names (owner's rule)
         assert f"Page {number} of {len(found)}" in page
+
+
+def approved(out: ReportOut) -> ReportOut:
+    assert out.review is not None
+    review = out.review.model_copy(update={"approved": True, "status": "Reviewed and approved"})
+    return out.model_copy(update={"review": review, "draft_banner": None})
+
+
+def test_only_an_approved_report_is_without_the_draft_marks() -> None:  # D246
+    facts = uncertain_fault_card()
+    draft = opened(facts, long_report(facts))
+    found = pages(draft)
+    assert len(found) >= 3 and all(DRAFT_MARK in page for page in found)
+    assert found[0].index(DRAFT_BANNER) < found[0].index("Brain MRI analysis report")
+    assert not any(DRAFT_BANNER in page for page in found[1:])
+
+    text = text_of(approved(draft))
+    assert DRAFT_MARK not in text and DRAFT_BANNER not in text
+    # Whatever is not known to be approved is a draft.
+    unknown = draft.model_copy(update={"review": None, "draft_banner": None})
+    assert all(DRAFT_MARK in page for page in pages(unknown)) and DRAFT_BANNER in text_of(unknown)
+
+
+def test_the_draft_mark_hides_no_text() -> None:
+    facts = uncertain_fault_card()
+    draft = opened(facts, long_report(facts))
+    page = read(draft).pages[0]
+    states = page["/Resources"]["/ExtGState"].get_object()  # type: ignore[index]
+    assert min(state.get_object().get("/ca", 1) for state in states.values()) < 0.25
 
 
 def test_no_test_model_notice_once_every_part_is_real() -> None:

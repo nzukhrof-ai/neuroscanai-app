@@ -30,6 +30,7 @@ function base(overrides: Partial<User> = {}): User {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
+    photo_changed_at: null,
     ...overrides,
   };
 }
@@ -60,6 +61,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("changing the password (D243)", () => {
+  const RESET = "POST /auth/password-reset/request";
+
+  it("sends the reset email to the account's own address, once", async () => {
+    const api = await renderPage({ [RESET]: () => ({ message: "If an account exists, we sent an email." }) });
+    click("Change password");
+    expect(await screen.findByText(/Check clinician@example\.com for the link\. It works once/)).toBeDefined();
+    expect(api.sent(RESET).map(({ body }) => body)).toEqual([{ email: "clinician@example.com" }]);
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
+  });
+
+  it("says when it was not sent, and can be tried again; without a password it sets one", async () => {
+    user = base({ has_password: false });
+    await renderPage({ [RESET]: refuse(429, "Too many requests.") });
+    click("Set a password");
+    expect((await screen.findByRole("alert")).textContent).toContain("The email was not sent.");
+    expect(screen.getByRole("button", { name: "Set a password" })).toBeDefined();
+  });
 });
 
 describe("turning on the authenticator app", () => {

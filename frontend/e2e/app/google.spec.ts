@@ -71,7 +71,8 @@ test.describe("after Google", () => {
     await expect(page.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
     const account = page.getByRole("region", { name: "Account" });
     await expect(account.getByText("Researcher", { exact: true })).toBeVisible();
-    await expect(account.getByText("None, signs in with Google")).toBeVisible();
+    await page.goto("/settings"); // there is no password yet (D243)
+    await expect(page.getByRole("button", { name: "Set a password" })).toBeVisible();
   });
 
   test("an expired step offers to start again", async ({ page, api }) => {

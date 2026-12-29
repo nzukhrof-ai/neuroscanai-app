@@ -36,6 +36,7 @@ class Outcome(StrEnum):
 class SandboxResult:
     outcome: Outcome
     stdout: bytes = b""
+    exit_code: int | None = None  # of a child that ended by itself
 
 
 def minimal_env() -> dict[str, str]:
@@ -56,10 +57,18 @@ def _linux_limits(memory_bytes: int) -> Callable[[], None]:
 
 
 def run_sandboxed(
-    module: str, args: list[str], stdin: bytes, *, timeout_seconds: float, memory_bytes: int
+    module: str,
+    args: list[str],
+    stdin: bytes,
+    *,
+    timeout_seconds: float,
+    memory_bytes: int | None,
 ) -> SandboxResult:
+    """`memory_bytes` None: the child sets its own limit first thing. Needed in the web process: it
+    has several threads, and then nothing may run between fork and exec (D248)."""
     command = [sys.executable, "-E", "-s", "-m", module, *args]
-    preexec = _linux_limits(memory_bytes) if sys.platform == "linux" else None
+    limited = sys.platform == "linux" and memory_bytes is not None
+    preexec = _linux_limits(memory_bytes or 0) if limited else None
     try:
         completed = subprocess.run(  # noqa: S603  # nosec B603  # fixed list, no shell
             command,
@@ -77,5 +86,5 @@ def run_sandboxed(
     except OSError:
         return SandboxResult(Outcome.CRASHED)
     if completed.returncode != 0:
-        return SandboxResult(Outcome.CRASHED)
-    return SandboxResult(Outcome.FINISHED, completed.stdout)
+        return SandboxResult(Outcome.CRASHED, exit_code=completed.returncode)
+    return SandboxResult(Outcome.FINISHED, completed.stdout, 0)

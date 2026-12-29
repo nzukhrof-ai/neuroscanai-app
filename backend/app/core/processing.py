@@ -13,6 +13,7 @@ STEP_NAMES = {
     "reading_files": "reading files",
     "mri_check": "MRI check",
     "tumor_check": "tumor check",
+    "brain_check": "MRI check",
     "brain_mask": "brain mask",
     "outline": "outline",
     "tumor_type": "tumor type",

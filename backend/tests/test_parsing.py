@@ -187,7 +187,7 @@ def test_other_files_in_the_zip_are_ignored() -> None:
 )
 def test_path_tricks_are_refused(name: str) -> None:
     archive = synthetic.zip_of([("ok.dcm", synthetic.dicom_slice()), (name, b"x")])
-    assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_UNSAFE
+    assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_PATHS
 
 
 def test_links_password_entries_and_nested_archives_are_refused() -> None:
@@ -196,8 +196,48 @@ def test_links_password_entries_and_nested_archives_are_refused() -> None:
     locked = synthetic.zip_of([("ok.dcm", dicom)], encrypted_flag="ok.dcm")
     nested = synthetic.zip_of([("ok.dcm", dicom), ("inner.zip", synthetic.zip_of([("a", b"b")]))])
     nested_gz = synthetic.zip_of([("ok.dcm", dicom), ("inner.gz", synthetic.gz(b"hello"))])
-    for archive in (link, locked, nested, nested_gz):
-        assert _refused(UploadFormat.DICOM_ZIP, archive) is ErrorCode.ARCHIVE_UNSAFE
+    for archive, reason in (
+        (link, ErrorCode.ARCHIVE_PATHS),
+        (locked, ErrorCode.ARCHIVE_PASSWORD),
+        (nested, ErrorCode.ARCHIVE_NESTED),
+        (nested_gz, ErrorCode.ARCHIVE_NESTED),
+    ):
+        assert _refused(UploadFormat.DICOM_ZIP, archive) is reason
+
+
+GLI, MEN = "BraTS-GLI-00000-000", "BraTS-MEN-00010-000"
+
+
+@pytest.mark.parametrize(
+    ("names", "reason"),
+    [
+        (["g1/case_0000.nii.gz", "g1/case_0001.nii.gz"], ErrorCode.ZIP_OF_NIFTI),
+        (["case/T1C/a.nii.gz", "case/T2/b.nii.gz"], ErrorCode.ZIP_OF_NIFTI),
+        ([f"{GLI}-t1c.nii.gz", f"{GLI}-t2w.nii.gz", f"{GLI}-seg.nii.gz"], ErrorCode.ZIP_OF_NIFTI),
+        (["case_0000.nii.gz", "case_0001.nii.gz", "case.nii.gz"], ErrorCode.ZIP_OF_NIFTI),
+        (["T1C.nii", "T2.nii"], ErrorCode.ZIP_OF_NIFTI),
+        (["one.nii.gz", "other.nii.gz"], ErrorCode.ZIP_OF_NIFTI),  # the names say nothing
+        (["3d/g1/case_0000.nii.gz", "3d/g2/case_0000.nii.gz"], ErrorCode.SEVERAL_CASES),
+        ([f"{GLI}-t1c.nii.gz", f"{MEN}-t1c.nii.gz"], ErrorCode.SEVERAL_CASES),
+        (["a/T2.nii", "b/T2.nii"], ErrorCode.SEVERAL_CASES),
+    ],
+)
+def test_a_zip_of_nifti_files_says_what_to_upload(names: list[str], reason: ErrorCode) -> None:
+    plain = synthetic.nifti()  # D244
+    files = [(n, synthetic.gz(plain) if n.endswith(".gz") else plain) for n in names]
+    assert _refused(UploadFormat.DICOM_ZIP, synthetic.zip_of(files)) is reason
+
+
+def test_the_safety_checks_come_before_the_several_cases() -> None:
+    packed = synthetic.gz(synthetic.nifti())
+    cases = [("a/case_0000.nii.gz", packed), ("b/case_0000.nii.gz", packed)]
+    for extra, reason in (
+        (("../x", b"x"), ErrorCode.ARCHIVE_PATHS),
+        (("inner.zip", synthetic.zip_of([("a", b"b")])), ErrorCode.ARCHIVE_NESTED),
+        (("zeros.bin", bytes(5_000_000)), ErrorCode.ARCHIVE_COMPRESSION),
+    ):
+        archive = synthetic.zip_of([*cases, extra])
+        assert _refused(UploadFormat.DICOM_ZIP, archive) is reason
 
 
 def test_an_empty_volume_may_pass_the_ratio() -> None:
@@ -215,7 +255,7 @@ def test_an_empty_volume_may_pass_the_ratio() -> None:
 
 def test_zip_bomb_is_refused_by_ratio() -> None:
     bomb = synthetic.zip_of([("bomb.dcm", bytes(20 * 1024 * 1024))])  # ~1000:1
-    assert _refused(UploadFormat.DICOM_ZIP, bomb) is ErrorCode.ARCHIVE_UNSAFE
+    assert _refused(UploadFormat.DICOM_ZIP, bomb) is ErrorCode.ARCHIVE_COMPRESSION
 
 
 def test_zip_limits_on_count_and_total_size(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -239,7 +279,7 @@ def test_entry_bigger_than_its_header_says_is_refused() -> None:
     smaller = (len(content) - 100).to_bytes(4, "little")
     archive = archive.replace(declared, smaller)  # local and central headers
     assert _refused(UploadFormat.DICOM_ZIP, bytes(archive)) in (
-        ErrorCode.ARCHIVE_UNSAFE,
+        ErrorCode.ARCHIVE_COMPRESSION,
         ErrorCode.UNREADABLE,
     )
 
@@ -351,7 +391,7 @@ def test_gzip_limits() -> None:
     # About 200:1 or more, and past the size up to which any ratio is allowed (D181).
     bomb = gzip.compress(bytes(limits.GZIP_ANY_RATIO_BYTES + 1), compresslevel=1)
     assert len(bomb) * limits.MAX_COMPRESSION_RATIO < limits.GZIP_ANY_RATIO_BYTES
-    assert _refused(UploadFormat.NIFTI_GZ, bomb) is ErrorCode.ARCHIVE_UNSAFE
+    assert _refused(UploadFormat.NIFTI_GZ, bomb) is ErrorCode.ARCHIVE_COMPRESSION
     good = synthetic.gz(synthetic.nifti())
     assert _refused(UploadFormat.NIFTI_GZ, good[:-12]) is ErrorCode.UNREADABLE  # cut off
     assert _refused(UploadFormat.NIFTI_GZ, good + good) is ErrorCode.UNREADABLE  # two members
@@ -521,7 +561,8 @@ def test_a_series_that_mixes_patients_or_studies_is_not_one_series(field: str) -
         files[2] = synthetic.dicom_slice(index=2, frame_uid=other)
     with pytest.raises(ParseError) as refused:
         volume_from_dicom(files)
-    assert refused.value.code is ErrorCode.MULTIPLE_SERIES
+    several = field == "patient_id"  # D244
+    assert refused.value.code is (ErrorCode.SEVERAL_CASES if several else ErrorCode.MULTIPLE_SERIES)
 
 
 def test_a_dicom_series_keeps_its_identity_only_in_memory() -> None:

@@ -23,12 +23,12 @@ from app.reports.contract import (
     StoredReport,
 )
 from app.reports.excerpts import MODEL_NAMES
-from app.reports.layout import CLOSING_SENTENCES
+from app.reports.layout import CLOSING_SENTENCES, NOTE_2D, NOTE_2D_NO_TYPE
 from app.reports.registry import checker_is_mock
 from app.reports.review import Review, current_sentences, one_full_stop
 from app.reports.type_words import NAMES
 from app.reports.wording import claim_label, number, percent, shown_check
-from app.schemas.reports import review_status
+from app.schemas.reports import review_status, type_assessed
 from app.schemas.scans import (
     analyzer_out,
     checks_disagree,
@@ -38,6 +38,7 @@ from app.schemas.scans import (
     whole_percent,
 )
 from app.schemas.trail import (
+    ApprovalWarningOut,
     CheckedSentence,
     CheckStep,
     ClaimOut,
@@ -162,7 +163,7 @@ def _fixed(content: StoredReport) -> str | None:
 
 def _place(facts: FactsCard) -> list[Fact]:
     side = facts.hemisphere
-    if side is None:
+    if side is None or facts.input_type is InputType.IMAGE_2D:  # 2D: one line instead (`limit`)
         return []
     if side is Hemisphere.CANNOT_VERIFY:
         return [Fact(label="Side and regions", value="Not measured for this scan")]
@@ -220,7 +221,10 @@ def _facts_step(opened: OpenedReport, facts: FactsCard, content: StoredReport) -
         note = GIVEN_FIXED
     else:
         note = GIVEN_WITH_PASSAGES if facts.tumor_present else GIVEN_ONLY
-    return FactsStep(note=note, given=given, also_measured=also)
+    limit = None
+    if two_d and facts.tumor_present:
+        limit = NOTE_2D if type_assessed(facts, disagree) else NOTE_2D_NO_TYPE
+    return FactsStep(note=note, given=given, also_measured=also, limit=limit)
 
 
 # ------------------------------------------------------------------------------ steps 2 to 4
@@ -391,6 +395,9 @@ def _check_step(facts: FactsCard, content: StoredReport) -> CheckStep:
 # ------------------------------------------------------------------------------ step 6
 
 
+_CHOICES = {"approved": "Approved anyway", "went_back": "Went back", None: "No answer"}
+
+
 def _status_word(status: SentenceStatus | None) -> str:
     return _STATUS_WORDS[status] if status else "Removed"
 
@@ -424,7 +431,21 @@ def _final_step(content: StoredReport, review: Review, zone: tzinfo) -> FinalSte
         )
         for e in review.edits
     ]
-    return FinalStep(status=review_status(review, zone), sentences=sentences, history=history)
+    warned = [
+        ApprovalWarningOut(
+            at=moment_text(w.at, zone),
+            by=review.editor or "",
+            warnings=w.texts,
+            choice=_CHOICES[w.choice],
+        )
+        for w in review.approval_warnings
+    ]
+    return FinalStep(
+        status=review_status(review, zone),
+        sentences=sentences,
+        history=history,
+        approval_warnings=warned,
+    )
 
 
 def trail_out(opened: OpenedReport, zone: tzinfo) -> TrailOut:

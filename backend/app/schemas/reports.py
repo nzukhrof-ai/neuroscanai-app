@@ -19,6 +19,7 @@ from app.reports.contract import (
 from app.reports.layout import ReportDocument, report_document
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.reports.review import (
+    DRAFT_BANNER,
     NOT_REVIEWED,
     CurrentSentence,
     Review,
@@ -125,6 +126,7 @@ class ReportOut(BaseModel):
     fallback: str | None
     analyzer: ModelOut
     test_model: str | None
+    draft_banner: str | None  # until the report is approved (D246)
     test_banner: str | None  # while the checker is a stand-in
     document: ReportDocument | None  # the sections as shown (app/reports/layout.py)
     review: ReviewOut | None
@@ -152,7 +154,7 @@ def _location_reason(facts: FactsCard | None, scan: Scan) -> str | None:
     return None
 
 
-def _type_assessed(facts: FactsCard | None, disagree: ChecksDisagreeOut | None) -> bool:
+def type_assessed(facts: FactsCard | None, disagree: ChecksDisagreeOut | None) -> bool:
     """The report gives a tumor type: not without a tumor, not when the type could not be
     determined (D186), and not when the checks disagree (D191)."""
     if facts is None or not facts.tumor_present or facts.tumor_type is None or disagree:
@@ -237,6 +239,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         fallback=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
+        draft_banner=None,
         test_banner=test_banner(opened.content.checker if opened.content else None),
         document=None,
         review=None,
@@ -262,6 +265,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             zone,
             identified=opened.patient is not None and opened.patient.identifies_patient(),
         )
+        out.draft_banner = None if out.review.approved else DRAFT_BANNER
         out.document = report_document(
             scan,
             sentences=sentences,
@@ -272,7 +276,8 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             patient_unreadable=opened.patient_unreadable,
             approved=out.review.approved,
             wording=opened.review.wording,
-            type_assessed=_type_assessed(facts, out.checks_disagree),
+            type_assessed=type_assessed(facts, out.checks_disagree),
+            tumor_present=facts is None or facts.tumor_present is not False,
         )
         if out.checker.mock:
             out.checker_notice = EARLIER_CHECKER_NOTICE

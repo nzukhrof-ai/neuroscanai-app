@@ -139,10 +139,22 @@ export function scanSummary(scan: Scan): string {
   return parts.join(", ");
 }
 
+/** As backend/app/reports/layout.py (D245). */
+export const NOTE_2D =
+  "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D study.";
+export const NOTE_2D_NO_TYPE = "This is a single 2D image. Side, region and volume need a 3D study.";
+
+/** The one line in place of side, region and volume; null for a 3D scan and without a tumor. */
+export function noteFor2d(facts: FactsCard, checksDisagree: boolean): string | null {
+  if (!facts.tumor_present || facts.input_type !== "2d_image") return null;
+  const typed = facts.tumor_type && facts.tumor_type.label !== "cannot_determine" && !checksDisagree;
+  return typed ? NOTE_2D : NOTE_2D_NO_TYPE;
+}
+
 /**
- * Side, regions and volume; empty without a tumor. A 3D result's volume_ml is the tumor core (D171, D178), so it is named so;
- * with the real 3D models the whole tumor (core + edema) is shown beside it. A 2D outline has an
- * area, in percent of the image (D186).
+ * Side, regions and volume of a 3D result; empty without a tumor. Its volume_ml is the tumor core (D171, D178),
+ * so it is named so; with the real 3D models the whole tumor (core + edema) is shown beside it. A 2D result
+ * has only the area of its outline, in percent of the image (D186), and noteFor2d() for the rest.
  */
 export function locationFacts(
   facts: FactsCard,
@@ -150,13 +162,12 @@ export function locationFacts(
   outlineArea?: number | null,
 ): { term: string; value: string }[] {
   if (!facts.tumor_present) return [];
-  const flat = facts.input_type === "2d_image";
+  if (facts.input_type === "2d_image") {
+    return typeof outlineArea === "number" ? [{ term: "Outlined area", value: areaText(outlineArea) }] : [];
+  }
   const unverified = facts.hemisphere === "cannot_verify";
   const regions = (facts.regions ?? []).join(", ");
   return [
-    ...(flat && typeof outlineArea === "number"
-      ? [{ term: "Outlined area", value: areaText(outlineArea) }]
-      : []),
     {
       term: "Hemisphere",
       value: facts.hemisphere ? HEMISPHERES[facts.hemisphere] : "Not reported",
@@ -170,15 +181,10 @@ export function locationFacts(
           : "Not reported",
     },
     {
-      term: flat ? "Volume" : "Tumor core volume",
-      value:
-        facts.volume_ml === null
-          ? flat
-            ? "Cannot measure"
-            : "Not reported"
-          : `${facts.volume_ml.toFixed(1)} ml`,
+      term: "Tumor core volume",
+      value: facts.volume_ml === null ? "Not reported" : `${facts.volume_ml.toFixed(1)} ml`,
     },
-    ...(volumes && !flat
+    ...(volumes
       ? [
           {
             term: "Whole tumor volume",

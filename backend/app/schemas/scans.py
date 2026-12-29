@@ -127,6 +127,23 @@ ERROR_MESSAGES: dict[str, str] = {
         "The zip was refused: it uses unsafe paths, links, passwords, nested archives or extreme "
         "compression. Make a plain zip of the series and upload it."
     ),
+    # One reason each, and what to do about it (D244).
+    ErrorCode.ARCHIVE_PATHS: (
+        "This zip holds file paths or links that lead outside it. Make a new zip of the series "
+        "folder and upload it."
+    ),
+    ErrorCode.ARCHIVE_PASSWORD: "This zip has a password. Make a zip without one and upload it.",
+    ErrorCode.ARCHIVE_NESTED: (
+        "This zip holds another archive. Unpack the inner archive, then upload the series folder."
+    ),
+    ErrorCode.ARCHIVE_COMPRESSION: (
+        "This file unpacks to far more than a scan of its size does. Export the series again and "
+        "upload it."
+    ),
+    ErrorCode.SEVERAL_CASES: "This zip holds several cases. Upload one case folder at a time.",
+    ErrorCode.ZIP_OF_NIFTI: (
+        "This zip holds NIfTI files. Upload the case folder itself, or its T1C and T2 files."
+    ),
     ErrorCode.ARCHIVE_TOO_LARGE: (
         "The archive unpacks to more than 1 GB or 2,000 files. Upload a smaller series."
     ),
@@ -170,7 +187,8 @@ class ModelFileOut(BaseModel):
 
 
 class GateOut(BaseModel):
-    """The gatekeeper's answer: a brain MRI if probability >= threshold."""
+    """The gatekeeper's answer: a brain MRI if probability >= threshold. For a 3D study the middle
+    one of five slices, with a threshold of its own (D249)."""
 
     probability: float
     threshold: float
@@ -271,7 +289,7 @@ class ChecksDisagreeOut(BaseModel):
 
 class _StoredDetails(BaseModel):
     """analyses.model_details as written by app/inference/real2d/predict.py (presence and outline
-    since D185) and app/inference/real3d/predict.py (no gate, D183; segmentation, volumes,
+    since D185) and app/inference/real3d/predict.py (gate since D249; segmentation, volumes,
     location)."""
 
     model_config = ConfigDict(extra="ignore")
@@ -537,13 +555,9 @@ class DashboardRowOut(BaseModel):
     patient: PatientShownOut
 
 
-class LatestPatientOut(PatientShownOut):
-    referring_doctor: str | None = None  # of the latest 3D scan only (D232)
-
-
 class DashboardScanOut(BaseModel):
     scan: ScanOut
-    patient: LatestPatientOut
+    patient: PatientShownOut
 
 
 class DashboardOut(BaseModel):

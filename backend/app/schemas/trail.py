@@ -18,6 +18,7 @@ class FactsStep(BaseModel):
     note: str
     given: list[Fact]  # what the report writer received
     also_measured: list[Fact]  # beside it, never given to the report writer
+    limit: str | None  # what a single 2D image cannot give, instead of empty rows (D245)
 
 
 class PassageOut(BaseModel):
@@ -100,10 +101,20 @@ class EditOut(BaseModel):
     warnings: list[str]
 
 
+class ApprovalWarningOut(BaseModel):
+    """An edit contradicted the analysis when the report was to be approved (D247)."""
+
+    at: str
+    by: str
+    warnings: list[str]
+    choice: str
+
+
 class FinalStep(BaseModel):
     status: str  # "AI draft, not yet reviewed" or who approved it
     sentences: list[FinalSentence]
     history: list[EditOut]
+    approval_warnings: list[ApprovalWarningOut]
 
 
 class TrailOut(BaseModel):

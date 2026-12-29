@@ -392,7 +392,8 @@ _CODES_3D = {
 
 
 class Study3dService(_ModelProcess):
-    """The 3D models: the nnU-Net ensemble and the 3D classifier (D171, D178)."""
+    """The 3D models: the gatekeeper (D249), the nnU-Net ensemble and the 3D classifier (D171,
+    D178)."""
 
     _label = "3D models"
 
@@ -401,6 +402,7 @@ class Study3dService(_ModelProcess):
         seg_dir: Path | None,
         classifier_dir: Path | None,
         brain_mask_dir: Path | None = None,
+        gate_dir: Path | None = None,
         *,
         device: str = "auto",
         mirroring: str = "auto",
@@ -417,7 +419,7 @@ class Study3dService(_ModelProcess):
         # A process that uses a GPU reserves far more address space than memory (CUDA).
         self._memory_limit = MEMORY_LIMIT_3D_BYTES if device == "cpu" else None
         super().__init__(
-            (seg_dir, classifier_dir, brain_mask_dir),
+            (seg_dir, classifier_dir, brain_mask_dir, gate_dir),
             options=(device, mirroring),
             module=module,
             startup_timeout=startup_timeout,

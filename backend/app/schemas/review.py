@@ -53,6 +53,20 @@ class EditSavedOut(BaseModel):
     warnings: list[str]
 
 
+class ApprovalOut(BaseModel):
+    """`approved` false: an edit contradicts the analysis on the tumor, and the clinician has not
+    confirmed the warnings yet (D247). The page asks "Approve anyway?" after them."""
+
+    approved: bool
+    warnings: list[str]
+
+
+class GoBackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    version: Version
+
+
 class ApprovalIn(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -63,3 +77,4 @@ class ApprovalIn(BaseModel):
         AfterValidator(_printable),
     ]
     version: Version
+    confirm: Annotated[bool, Field(strict=True)] = False  # "approve anyway", after a warning

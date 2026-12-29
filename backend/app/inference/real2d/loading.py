@@ -202,6 +202,17 @@ def _folds(folder: Path, spec: ModelSpec) -> tuple[torch.nn.Module, ...]:
     )
 
 
+def load_gate(
+    folder: Path | None, spec: ModelSpec = GATE
+) -> tuple[torch.nn.Module, tuple[FileRecord, ...]]:
+    """Only the gatekeeper, for 3D studies (D249). Its own threshold is not used there."""
+    if folder is None:
+        raise ModelUnavailableError(UnavailableReason.NOT_CONFIGURED, spec.name)
+    (weights,) = spec.weights
+    network = _network(spec, _read_checked(folder, spec, weights, MAX_MODEL_FILE_BYTES))
+    return network, tuple(r for r in _records(spec) if r.file == weights.relative)
+
+
 def load_models(
     paths: ModelPaths, *, specs: ModelSpecs | None = None, expected: Expected | None = None
 ) -> LoadedModels:

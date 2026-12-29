@@ -74,11 +74,7 @@ export function Dashboard() {
 
       <LatestScan dashboard={dashboard} client={client} />
       <RecentAnalyses dashboard={dashboard} />
-      <DoctorCard
-        user={user}
-        summary={summary}
-        latestPatient={dashboard.state === "ready" ? (dashboard.data.latest_3d?.patient ?? null) : null}
-      />
+      <DoctorCard user={user} summary={summary} />
       <AccountCard user={user} />
     </div>
   );

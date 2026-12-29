@@ -35,7 +35,13 @@ class ErrorCode(StrEnum):
     IMAGE_TOO_LARGE = "image_too_large"
     VOLUME_TOO_LARGE = "volume_too_large"
     TOO_LARGE_TO_PROCESS = "too_large_to_process"
-    ARCHIVE_UNSAFE = "archive_unsafe"
+    ARCHIVE_UNSAFE = "archive_unsafe"  # results from before D244; now one of the next four
+    ARCHIVE_PATHS = "archive_paths"
+    ARCHIVE_PASSWORD = "archive_password"  # noqa: S105  # nosec B105  (a label, not a secret)
+    ARCHIVE_NESTED = "archive_nested"
+    ARCHIVE_COMPRESSION = "archive_compression"
+    SEVERAL_CASES = "several_cases"  # a zip with several cases or patients
+    ZIP_OF_NIFTI = "zip_of_nifti"  # one case, but as NIfTI files
     ARCHIVE_TOO_LARGE = "archive_too_large"
     # 3D studies (D177)
     NEEDS_T2 = "needs_t2"  # a single upload that is a 3D volume: 3D analysis needs T1C + T2

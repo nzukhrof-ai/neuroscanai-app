@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from pypdf import PdfReader
@@ -25,7 +26,7 @@ from app.api.report_review import (
 from app.api.scans import SCAN_NOT_FOUND
 from app.cli import run
 from app.core.config import Settings
-from app.inference.contract import FactsCard
+from app.inference.contract import FactsCard, TumorLabel
 from app.models import (
     Analysis,
     InputType,
@@ -38,10 +39,11 @@ from app.models import (
 )
 from app.reports.layout import LIMITATION_2D, LIMITATION_AI, LIMITATION_APPROVED, NOTE_2D
 from app.reports.mock import MockReportWriter
-from app.reports.review import NOT_REVIEWED
+from app.reports.review import DRAFT_BANNER, DRAFT_MARK, NOT_REVIEWED
 from app.schemas.review import FIELD_ERRORS
 from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
-from app.services.review_store import ReviewVault
+from app.services.report_review import review_counts
+from app.services.review_store import ApprovalText, ReviewVault
 from app.services.storage import FileStore
 from app.worker.report_job import process_report
 from tests.conftest import ApiFactory, Outbox
@@ -316,14 +318,16 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
     pages = pdf_text(client, scan)
     assert all(NOT_REVIEWED in page and DISCLAIMER in page for page in pages)
     assert LIMITATION_AI in " ".join(pages)
+    assert DRAFT_BANNER in pages[0] and all(DRAFT_MARK in page for page in pages)  # D246
+    assert report(client, scan)["draft_banner"] == DRAFT_BANNER
 
     new = "The tumor lies in the left frontal lobe."
     edit(client, scan, new)
     identify(client, scan)
-    assert approve(client, scan).status_code == 204
-    assert approve(client, scan).status_code == 204  # again: nothing more happens
+    assert approve(client, scan).status_code == 200
+    assert approve(client, scan).status_code == 200  # again: nothing more happens
     body = report(client, scan)
-    assert body["review"]["approved"] is True
+    assert body["review"]["approved"] is True and body["draft_banner"] is None
     assert body["review"]["status"].startswith(f"Reviewed and approved by {NAME} on ")
     assert body["review"]["suggested_name"] == NAME
     assert body["document"]["limitations"] == [LIMITATION_APPROVED]
@@ -331,6 +335,9 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
     everything = " ".join(pages)
     assert body["review"]["status"] in everything and new in everything
     assert NOT_REVIEWED not in everything and LIMITATION_AI not in everything
+    assert DRAFT_BANNER not in everything and DRAFT_MARK not in everything
+    downloads = [e for e in audit_events(db) if e.event_type == "report.downloaded"]
+    assert [e.details["draft"] for e in downloads] == [True, False]
     assert all("Reviewed and approved" in page and DISCLAIMER in page for page in pages)
     row = db.execute(text("SELECT * FROM report_approvals")).mappings().one()
     assert all(NAME.encode() not in bytes(v) for v in row.values() if isinstance(v, bytes))
@@ -363,13 +370,13 @@ def test_changed_patient_details_remove_the_approval(
     assert client.put(url, json=details).status_code == 200
     # The page still shows the old header, so it cannot be approved from there.
     assert approve(client, scan, old).json()["detail"] == CHANGED
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     assert client.put(url, json=details).status_code == 200  # nothing changed
     assert report(client, scan)["review"]["approved"] is True
     assert client.put(url, json={**PATIENT, "name": "Test Patient 002"}).status_code == 200
     assert report(client, scan)["review"]["approved"] is False
     assert review_events(db)[-1][1]["because"] == "patient_details"
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     assert client.delete(url).status_code == 204
     assert report(client, scan)["review"]["approved"] is False
 
@@ -403,7 +410,7 @@ def test_a_report_without_the_patients_name_and_id_is_not_approved(
 
     identify(client, scan)  # age and sex stay optional
     assert report(client, scan)["review"]["needs_patient_details"] is False
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     assert client.delete(url).status_code == 204
     refused_again = approve(client, scan)
     assert refused_again.json()["detail"] == NO_PATIENT
@@ -417,7 +424,7 @@ def test_a_report_approved_before_the_rule_stays_approved(
 ) -> None:
     scan = reported(client, db, store, user)
     identify(client, scan)
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     # As stored before D224: approved, and nobody had entered who the patient is.
     db.execute(text("DELETE FROM patient_details"))
     db.commit()
@@ -440,7 +447,7 @@ def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
         return [s["text"] for s in report(client, scan)["document"]["findings"]]
 
     assert NOTE_2D in texts() and volume not in texts()
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     assert NOTE_2D in texts() and volume not in texts()  # approved as it was read
 
     # As stored before D236: an approval with nothing but the name.
@@ -449,6 +456,12 @@ def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
 
     record = db.scalars(select(ReportApprovalRecord)).one()
     vault = ReviewVault(settings.master_key_bytes)
+    # Approved between D236 and D245: that note, word for word.
+    second = ApprovalText(name=NAME, wording=2)
+    record.wrapped_key, record.sealed = vault.seal(record.id, second)
+    db.commit()
+    assert NOTE_2D.removesuffix(".") + " or specialist review." in texts()
+
     record.wrapped_key, record.sealed = vault.seal(record.id, NameOnly(name=NAME))
     db.commit()
     assert report(client, scan)["review"]["approved"] is True
@@ -458,6 +471,33 @@ def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
 
     edit(client, scan, "The outline is smooth.")  # ends the approval: the current words again
     assert NOTE_2D in texts() and volume not in texts()
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        card(input_type=InputType.IMAGE_2D),
+        card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR),
+        card(label=TumorLabel.NO_TUMOR),
+    ],
+    ids=["2d", "2d no tumor", "3d no tumor"],
+)
+def test_a_place_or_size_in_an_edit_still_cannot_be_verified(
+    client: TestClient, db: Session, store: FileStore, user: User, facts: FactsCard
+) -> None:  # D245: the rows are gone, the check is not
+    scan = reported(client, db, store, user, facts)
+    for claim in (
+        "The lesion is in the left hemisphere.",
+        "The lesion lies in the frontal lobe.",
+        "The lesion has a volume of 24 mL.",
+    ):
+        saved = edit(client, scan, claim)
+        if saved.status_code == 409:  # "Save anyway"
+            saved = edit(client, scan, claim, confirm=True)
+        assert saved.status_code == 200, saved.text
+        shown = report(client, scan)["document"]["findings"][0]
+        assert shown["text"] == claim
+        assert shown["check"]["status"] == "cannot_verify", claim
 
 
 # ---------------------------------------------------------------- the trail
@@ -496,10 +536,13 @@ def test_a_researcher_reads_the_report_but_cannot_review_it(
     user.role = UserRole.RESEARCHER  # admins too: tests/test_permissions.py
     db.commit()
     assert report(client, scan)["review"]["can_review"] is False
+    assert all(DRAFT_MARK in page for page in pdf_text(client, scan))  # nobody can approve it: D246
     assert client.get(f"/scans/{scan.id}/report/trail").status_code == 403
     assert client.get("/scans/atlas-regions").status_code == 403
     assert edit(client, scan, "The outline is smooth.").status_code == 403
     assert approve(client, scan).status_code == 403
+    back = client.post(f"/scans/{scan.id}/report/approval/went-back", json={"version": "0.0"})
+    assert back.status_code == 403
 
 
 def test_nobody_else_reaches_a_report(
@@ -517,6 +560,7 @@ def test_nobody_else_reaches_a_report(
         client.get(f"/scans/{scan.id}/report/trail"),
         client.post(f"/scans/{scan.id}/report/edits", json=body),
         approve(client, scan, "0.0"),
+        client.post(f"/scans/{scan.id}/report/approval/went-back", json={"version": "0.0"}),
     ):
         assert (response.status_code, response.json()["detail"]) == (404, SCAN_NOT_FOUND)
 
@@ -551,7 +595,7 @@ def test_edits_and_approvals_are_exported_counted_and_deleted(
     edit(client, scan, WRONG_SIDE, confirm=True)
     edit(client, scan, None, index=1)
     identify(client, scan)
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
 
     printed: list[str] = []
     status = run(
@@ -582,6 +626,158 @@ def test_edits_and_approvals_are_exported_counted_and_deleted(
     assert db.scalars(select(ReportApprovalRecord)).all() == []
 
 
+# ---------------------------------------------------------------- the warning before approving
+
+
+def warning_events(db: Session) -> list[tuple[object, object]]:
+    db.expire_all()
+    found = [e for e in audit_events(db) if e.event_type == "report.approval_warning"]
+    assert all(set(e.details) == {"scan_id", "report_id", "kinds", "choice"} for e in found)
+    return [(e.details["kinds"], e.details["choice"]) for e in found]
+
+
+def send_approval(api: TestClient, scan: Scan, **more: object) -> dict:  # type: ignore[type-arg]
+    version = report(api, scan)["review"]["version"]
+    body = {"name": NAME, "version": version, **more}
+    answer = api.post(f"/scans/{scan.id}/report/approval", json=body)
+    assert answer.status_code == 200, answer.text
+    return dict(answer.json())
+
+
+@pytest.mark.parametrize(
+    ("facts", "sentence", "kind", "warning"),
+    [
+        (
+            card(label=TumorLabel.NO_TUMOR, confidence=0.98),
+            "Tumor detected in the scan.",
+            "tumor_presence",
+            "Your edit says a tumor is present; the analysis found no tumor (98%).",
+        ),
+        (
+            card(confidence=0.93),
+            "This is a meningioma.",
+            "tumor_type",
+            "Your edit names meningioma; the analysis found glioma (93%).",
+        ),
+        (
+            card(confidence=0.6),
+            "No tumor is seen.",
+            "tumor_presence",
+            "Your edit says there is no tumor; the analysis found glioma (60%, uncertain).",
+        ),
+    ],
+)
+def test_an_edit_against_the_analysis_asks_before_approving_and_never_blocks(
+    client: TestClient,
+    db: Session,
+    store: FileStore,
+    user: User,
+    facts: FactsCard,
+    sentence: str,
+    kind: str,
+    warning: str,
+) -> None:  # D247
+    scan = reported(client, db, store, user, facts)
+    identify(client, scan)
+    first = edit(client, scan, sentence).json()
+    assert first["saved"] is False and len(first["warnings"]) == 1  # "Save anyway"
+    assert edit(client, scan, sentence, confirm=True).json()["saved"] is True
+
+    for _ in range(2):  # asked again without an answer: one warning, one entry
+        assert send_approval(client, scan) == {"approved": False, "warnings": [warning]}
+    assert report(client, scan)["review"]["approved"] is False
+    assert warning_events(db) == [(kind, "shown")]
+
+    version = report(client, scan)["review"]["version"]
+    back = f"/scans/{scan.id}/report/approval/went-back"
+    for _ in range(2):  # the second one finds no open warning
+        assert client.post(back, json={"version": version}).status_code == 204
+    assert report(client, scan)["review"]["approved"] is False
+    assert client.post(back, json={"version": "9.9"}).status_code == 409
+
+    assert send_approval(client, scan)["approved"] is False
+    assert send_approval(client, scan, confirm=True) == {"approved": True, "warnings": []}
+    assert report(client, scan)["review"]["approved"] is True
+    choices = ["shown", "went_back", "shown", "approved"]
+    assert warning_events(db) == [(kind, choice) for choice in choices]
+
+    final = client.get(f"/scans/{scan.id}/report/trail").json()["final"]
+    assert [(w["warnings"], w["choice"]) for w in final["approval_warnings"]] == [
+        ([warning], "Went back"),
+        ([warning], "Approved anyway"),
+    ]
+    # The log has neither the sentence nor the warning, and the table keeps them encrypted.
+    log = json.dumps([e.details for e in audit_events(db)])
+    assert sentence not in log and "Your edit" not in log
+    for row in db.execute(text("SELECT * FROM report_approval_warnings")).mappings():
+        assert all(b"Your edit" not in bytes(v) for v in row.values() if isinstance(v, bytes))
+
+
+def test_confirming_without_having_been_asked_is_recorded_too(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:  # D247
+    scan = reported(client, db, store, user)
+    identify(client, scan)
+    edit(client, scan, "This is a meningioma.", confirm=True)
+    assert send_approval(client, scan, confirm=True)["approved"] is True
+    assert warning_events(db) == [("tumor_type", "shown"), ("tumor_type", "approved")]
+
+
+def test_when_the_checks_disagree_the_warning_has_no_percentage(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:  # D191
+    scan = reported(client, db, store, user, disagree_card())
+    analysis = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id)).one()
+    analysis.model_details = {"files": [], "presence": {"result": "checks_disagree"}}
+    db.commit()
+    identify(client, scan)
+    edit(client, scan, "This is a meningioma.", confirm=True)
+    assert send_approval(client, scan)["warnings"] == [
+        "Your edit names meningioma; the two checks of the analysis disagree."
+    ]
+
+
+@pytest.mark.parametrize("sentence", ["The outline is smooth.", None])
+def test_other_edits_and_removed_sentences_ask_nothing(
+    client: TestClient, db: Session, store: FileStore, user: User, sentence: str | None
+) -> None:
+    scan = reported(client, db, store, user)
+    identify(client, scan)
+    edit(client, scan, sentence, index=1)
+    assert send_approval(client, scan) == {"approved": True, "warnings": []}
+    assert warning_events(db) == []
+
+
+def test_a_contradiction_that_was_edited_away_asks_nothing(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = reported(client, db, store, user)
+    identify(client, scan)
+    edit(client, scan, "This is a meningioma.", confirm=True)
+    assert send_approval(client, scan)["approved"] is False
+    edit(client, scan, "The outline is smooth.")
+    assert send_approval(client, scan)["approved"] is True
+    final = client.get(f"/scans/{scan.id}/report/trail").json()["final"]
+    assert [w["choice"] for w in final["approval_warnings"]] == ["No answer"]
+
+
+def test_warnings_are_exported_counted_and_deleted(
+    client: TestClient, db: Session, store: FileStore, user: User
+) -> None:
+    scan = reported(client, db, store, user)
+    identify(client, scan)
+    edit(client, scan, "This is a meningioma.", confirm=True)
+    send_approval(client, scan, confirm=True)
+    assert review_counts(db)["warnings before approving, then approved"] == 1
+    exported = client.post("/auth/me/export", json={"password": PASSWORD})
+    archive = ZipFile(BytesIO(exported.content))
+    name = next(n for n in archive.namelist() if n.endswith("report_review.json"))
+    (row,) = json.loads(archive.read(name))["warnings_before_approving"]
+    assert row["choice"] == "approved" and "meningioma" in row["warnings"][0]
+    assert client.delete(f"/scans/{scan.id}").status_code == 204
+    assert db.scalar(text("SELECT count(*) FROM report_approval_warnings")) == 0
+
+
 def test_the_summary_counts_reports_to_review_and_approved(
     client: TestClient, make_api: ApiFactory, db: Session, store: FileStore, user: User
 ) -> None:  # D231
@@ -597,11 +793,11 @@ def test_the_summary_counts_reports_to_review_and_approved(
     scan, second = reported(client, db, store, user), reported(client, db, store, user)
     assert counts() == (2, 0)
     identify(client, scan)
-    assert approve(client, scan).status_code == 204
+    assert approve(client, scan).status_code == 200
     assert counts() == (1, 1)
     identify(client, scan, **PATIENT, age=45)  # ends the approval, whose row stays
     assert counts() == (2, 0)
-    assert approve(client, scan).status_code == 204  # a second row for the same report
+    assert approve(client, scan).status_code == 200  # a second row for the same report
     assert counts() == (1, 1)
 
     other = make_api(storage_dir=store.root)

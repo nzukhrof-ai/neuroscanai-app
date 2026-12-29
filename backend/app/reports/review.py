@@ -17,6 +17,10 @@ Section = Literal["findings", "impression"]
 SECTIONS: tuple[Section, Section] = ("findings", "impression")
 
 NOT_REVIEWED = "AI draft, not yet reviewed"
+# On the page and the PDF until the report is approved; the PDF has the mark across every page too,
+# because it leaves the app (D246).
+DRAFT_BANNER = "AI draft, not reviewed or approved. Not for clinical use."
+DRAFT_MARK = "DRAFT \N{EM DASH} NOT APPROVED"
 
 
 class EditText(BaseModel):
@@ -41,9 +45,25 @@ class Edit:
     status_after: SentenceStatus | None
 
 
+WarningChoice = Literal["approved", "went_back"]
+WARNING_CHOICES: tuple[WarningChoice, WarningChoice] = ("approved", "went_back")
+
+
+@dataclass(frozen=True)
+class ApprovalWarning:
+    """Shown before approving, because an edit contradicts the analysis (D247)."""
+
+    at: datetime
+    texts: list[str]
+    kinds: str  # "tumor_presence", "tumor_type", or both with a comma
+    choice: WarningChoice | None  # None: the window was closed without an answer
+
+
 # How the app words a shown report. An approval keeps the wording that was approved (D236).
 FIRST_WORDING = 1
-CURRENT_WORDING = 2  # a 2D image has one note instead of its side and volume sentences
+# 2: a 2D image has one note instead of its side and volume sentences (D236). 3: the note is
+# shorter, and there is none without a tumor (D245).
+CURRENT_WORDING = 3
 
 _TWO_FULL_STOPS = re.compile(r"(?<!\.)\.\.(?!\.)")
 
@@ -65,6 +85,7 @@ class Review:
     version: str = "0.0"  # of what is on the screen: the edits and the patient details
     can_review: bool = False
     edits: tuple[Edit, ...] = ()
+    approval_warnings: tuple[ApprovalWarning, ...] = ()
     approval: Approval | None = None
     suggested_name: str | None = None
     editor: str | None = None  # the account; only the owner of a scan can edit

@@ -5,7 +5,6 @@ import type { Evaluations } from "../../lib/api/evaluations";
 import type {
   AnalyzerInfo,
   PatientDetails,
-  LatestPatient,
   PatientShown,
   ReportTrail,
   ScanListItem,
@@ -17,7 +16,7 @@ import type {
 import { headMesh } from "./synthetic-mesh";
 import { headRegions, headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
-import { NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
+import { DRAFT_BANNER, NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
@@ -201,6 +200,7 @@ export interface FakeUser {
   role: "clinician" | "researcher" | "admin";
   two_factor_enabled: boolean;
   has_password: boolean;
+  photo_changed_at: string | null;
 }
 
 type Reply = { status: number; body?: unknown; file?: Buffer; headers?: Record<string, string> };
@@ -219,7 +219,11 @@ export class FakeApi {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
+    photo_changed_at: null,
   };
+  /** What the API made of the uploaded photo: here the upload itself. */
+  photo: Buffer | null = null;
+  private photoChanges = 0;
   signedIn = false;
   accessValid = true;
   /** Set when the Google callback would have sent the browser to a link or sign-up step. */
@@ -245,7 +249,7 @@ export class FakeApi {
   history: ScanListItem[] = [];
   /** GET /scans/dashboard: scans whose patient details are damaged, and the latest 3D scan (null: none). */
   damagedPatients = new Set<string>();
-  latest3d: { scan: unknown; patient: LatestPatient } | null = null;
+  latest3d: { scan: unknown; patient: PatientShown } | null = null;
   approvedReports = 0;
   /** GET /scans/{id}/report; null: none was asked for. */
   report: ScanReport | null = null;
@@ -599,8 +603,16 @@ export class FakeApi {
     review.changed += 1;
     review.approved = false; // an edit ends an approval (D213)
     review.status = this.trail.final.status = NOT_REVIEWED;
+    this.report!.draft_banner = DRAFT_BANNER;
     document.limitations = ["This is an AI-generated draft for decision support."];
     return json(200, { saved: true, warnings });
+  }
+
+  /** As backend/app/reports/type_words.py, for the one type the tests write (D247). */
+  private approvalWarnings(): string[] {
+    const { findings, impression } = this.report!.document!;
+    const wrong = [...findings, ...impression].some(({ text, edited }) => edited && /meningioma/.test(text));
+    return wrong ? ["Your edit names meningioma; the analysis found glioma (61%, uncertain)."] : [];
   }
 
   private async answer(call: string, request: Request): Promise<Reply> {
@@ -685,6 +697,19 @@ export class FakeApi {
         if ("status" in body) return body as Reply;
         const full_name = String(body.full_name ?? "").replace(/\s+/g, " ").trim() || null;
         this.user = { ...this.user, full_name };
+        return json(200, this.user);
+      }
+
+      case "GET /auth/me/photo":
+        return this.session() ?? (this.photo ? { status: 200, file: this.photo } : json(404, { detail: "There is no profile photo." }));
+
+      case "PUT /auth/me/photo":
+      case "DELETE /auth/me/photo": {
+        const refused = this.session();
+        if (refused) return refused;
+        this.photo = request.method() === "PUT" ? request.postDataBuffer() : null;
+        this.photoChanges += 1;
+        this.user = { ...this.user, photo_changed_at: this.photo ? `2026-12-15T10:00:0${this.photoChanges}Z` : null };
         return json(200, this.user);
       }
 
@@ -788,6 +813,7 @@ export class FakeApi {
         if (this.report?.review?.approved) {
           this.report.review.approved = false; // printed on the approved report, so it ends the approval (D213)
           this.report.review.status = NOT_REVIEWED;
+          this.report.draft_banner = DRAFT_BANNER;
         }
         return json(200, details);
       }
@@ -818,16 +844,34 @@ export class FakeApi {
       case `POST /scans/${SCAN_ID}/report/approval`: {
         const refused = this.session();
         if (refused) return refused;
-        const body = this.body(request, ["name", "version"]);
+        const body = this.body(request, ["name", "version", "confirm"]);
         if ("status" in body) return body as Reply;
         const review = this.report?.review;
         if (!review || body.version !== review.version) return json(409, { detail: REPORT_CHANGED });
         if (!this.patient?.name || !this.patient.patient_id) return json(409, { detail: NO_PATIENT });
+        const warnings = this.approvalWarnings();
+        const asked = this.trail.final.approval_warnings;
+        if (warnings.length > 0) {
+          if (asked.at(-1)?.choice !== "No answer") {
+            asked.push({ at: "15 December 2026, 10:19 (UTC)", by: this.user.email, warnings, choice: "No answer" });
+          }
+          if (!body.confirm) return json(200, { approved: false, warnings });
+          asked.at(-1)!.choice = "Approved anyway";
+        }
         review.approved = true;
         review.suggested_name = String(body.name);
         review.status = `Reviewed and approved by ${review.suggested_name} on 15 December 2026, 10:20 (UTC)`;
         this.trail.final.status = review.status;
+        this.report!.draft_banner = null;
         this.report!.document!.limitations = [LIMITATION_APPROVED];
+        return json(200, { approved: true, warnings: [] });
+      }
+
+      case `POST /scans/${SCAN_ID}/report/approval/went-back`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const last = this.trail.final.approval_warnings.at(-1);
+        if (last?.choice === "No answer") last.choice = "Went back";
         return { status: 204 };
       }
 

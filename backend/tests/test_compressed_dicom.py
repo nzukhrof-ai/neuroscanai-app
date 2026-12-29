@@ -298,4 +298,4 @@ def test_a_deflated_file_is_read_but_a_deflate_bomb_is_not() -> None:
     assert same.image == clean_upload(UploadFormat.DICOM, plain).image
     bomb = deflated(plain, extra=bytes(8 * 1024**2))
     assert len(bomb) < 64 * 1024 and zlib.crc32(bomb)
-    assert refusal(bomb) is ErrorCode.ARCHIVE_UNSAFE
+    assert refusal(bomb) is ErrorCode.ARCHIVE_COMPRESSION

@@ -8,6 +8,7 @@ import type {
   SentenceCheck,
   ShownCheck,
 } from "../../lib/api/scans";
+import { NOTE_2D, NOTE_2D_NO_TYPE } from "../../lib/results/texts";
 
 const OUTLINE = "The tumor outline is in: left hemisphere.";
 const NO_CLAIM: SentenceCheck = {
@@ -34,6 +35,7 @@ function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" |
 }
 
 export const NOT_REVIEWED = "AI draft, not yet reviewed";
+export const DRAFT_BANNER = "AI draft, not reviewed or approved. Not for clinical use.";
 
 /** As a clinician sees their own report before doing anything with it (D212, D213). */
 export function reviewOf(changes: Partial<ReportReview> = {}): ReportReview {
@@ -174,6 +176,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     fallback: null,
     test_model:
       "Made with a test model: result, report text. It has no medical meaning.",
+    draft_banner: changes.review?.approved ? null : DRAFT_BANNER,
     test_banner: null,
     document: null,
     review: reviewOf(),
@@ -200,10 +203,7 @@ export function olderReport(): ScanReport {
   });
 }
 
-export const NOTE_2D =
-  "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D study or specialist review.";
-
-export const NOTE_2D_NO_TYPE = "This is a single 2D image. Side, region and volume need a 3D study or specialist review.";
+export { NOTE_2D, NOTE_2D_NO_TYPE };
 
 /** About a 2D image: no location claim anywhere, and the reason. */
 export function report2d(): ScanReport {
@@ -252,6 +252,7 @@ export function trailOf(changes: Partial<ReportTrail> = {}): ReportTrail {
         { label: "Second most likely", value: "Meningioma (30%)" },
         { label: "Whole tumor volume, with edema", value: "41 mL" },
       ],
+      limit: null,
     },
     passages: {
       note: null,
@@ -352,6 +353,7 @@ export function trailOf(changes: Partial<ReportTrail> = {}): ReportTrail {
           })),
       ),
       history: [],
+      approval_warnings: [],
     },
     ...changes,
   };
@@ -363,6 +365,16 @@ export const NO_WRITER = "Written from fixed sentences because the local AI writ
 /** About a 2D image, written with fixed sentences: steps 2 to 4 are one line (D236). */
 export function trail2d(line = NO_WRITER): ReportTrail {
   return trailOf({
+    facts: {
+      note: trailOf().facts.note,
+      given: [
+        { label: "Scan", value: "Single 2D image" },
+        { label: "Tumor type", value: "Glioma (93% confidence)" },
+        { label: "Certainty", value: "Certain" },
+      ],
+      also_measured: [{ label: "Outlined area", value: "2.0% of the image" }],
+      limit: NOTE_2D,
+    },
     passages: { note: line, passages: [] },
     draft: { note: line, sentences: [], reply: null },
     safety_filter: { note: line, removed: [] },

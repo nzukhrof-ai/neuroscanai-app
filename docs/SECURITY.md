@@ -55,6 +55,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Size limits: 2D 20 MB, 3D 500 MB. Zip: max file count, max uncompressed size, compression-ratio check (zip bombs), no `../` paths.
   A `.nii.gz` may pass the ratio only while it unpacks to at most 128 MB (an all-zero T2, D181).
 - Parsing happens in the worker with time and memory limits, never in the web process.
+- A 3D study is checked for being a brain before any other model runs (D249). It stops files that are plainly no brain and is no proof: two of eight made-up shapes got through, and no
+  real scan of another body part was tested.
 - DICOM de-identification (DICOM PS3.15 Basic Profile) before anything is stored: names, IDs, dates, institution removed.
   Burned-in text warning shown if the image type commonly has it.
 - Compressed DICOM (D226): JPEG baseline, JPEG lossless, JPEG-LS and JPEG 2000 only, decoded in the same sandboxed child with its time and
@@ -68,6 +70,9 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
   number is left out. Patient, study and series identifiers are only compared, as hashes with a random key that is used once and not stored.
   All limits above stay, and an upload may hold at most 50 series. The audit log has counts only.
 - EXIF and metadata stripped from PNG/JPEG.
+- Profile photo (D248): PNG or JPEG by magic bytes, at most 5 MB. Decoded in a separate process without secrets, with a time limit and (on Linux) a memory limit, never in the web process.
+  Only a new JPEG made from the pixels is stored; the original is not kept.
+- A refused zip gets the one reason that applies (D244). The safety checks of every file come before any check of what is in it.
 
 ## 9. Encryption
 - In transit: HTTPS with TLS 1.2 or higher. Development uses a local certificate (mkcert) behind Caddy.
@@ -77,8 +82,9 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Sensitive database fields (e.g. TOTP secrets) encrypted at column level.
 - Patient details (D207): one AES-256-GCM value per scan in the table `patient_details`, with its own random data key, wrapped by a key
   derived from the master key. Both are bound to the scan, and every save makes a new data key.
-- Report edits and approvals (D212, D213): one AES-256-GCM value per row in `report_edits` and `report_approvals`, each with its own data key wrapped by a
+- Report edits, approvals and warnings before approving (D212, D213, D247): one AES-256-GCM value per row in `report_edits`, `report_approvals` and `report_approval_warnings`, each with its own data key wrapped by a
   key derived from the master key and bound to the row.
+- Profile photo (D248): one AES-256-GCM value per account in `profile_photos`, with its own data key wrapped by a key derived from the master key. Both are bound to the user.
 - Deleting a user deletes their data keys too, so any leftover copies cannot be read.
 
 ## 10. Denial of service
@@ -99,7 +105,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Where: only in the table `patient_details`, encrypted (section 9). Not in the scan file, facts card, stored report, logs or file names.
 - Who sees them: only the clinician who uploaded the scan. Admins do not; another user's request answers 404.
 - Where they are shown: in the header and Clinical indication of the report and its PDF, added when it is opened; in the form that changes them;
-  the patient ID in History; name and ID on the Dashboard of the user who uploaded the scan (D231), and the referring doctor of the latest 3D scan (D232); in the owner's data export, labelled as identifying a person.
+  the patient ID in History; name and ID on the Dashboard of the user who uploaded the scan (D231); in the owner's data export, labelled as identifying a person.
   Each loaded page of History or the Dashboard that shows any writes one audit entry.
 - Pre-filling: the browser reads the tags of the first DICOM slice and fills in the form for the clinician to check. Nothing is sent by that. The
   details go to the server on their own, after the scan was accepted. An error reply names the field and never repeats a value.
@@ -111,10 +117,16 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Optional, up to 120 characters, typed by the user and not checked. Shown to the user only: top bar, dashboard, profile page. In the data export; deleted with the account.
 - The audit log records that it changed (`account.name_changed`), never the name. No AI step gets it.
 
+### Profile photo (D248)
+- Optional. Shown to the user only: dashboard and Settings. In the data export; deleted with the account. No AI step gets it.
+- The audit log records that it was added, changed or removed, nothing about the picture.
+
 ### Report edits and approvals (D212, D213)
 - Who: only the owner of the scan, with a verified email and the clinician role. Researchers and admins read a report of their own, nothing more.
 - Edits are only ever added. The AI's own text is never changed, and each edit keeps the old and new sentence, both statuses and the warnings that were shown.
 - The server refuses an approval while the patient's name or ID is missing or cannot be read (D224). It opens the details for this in memory only.
+- An edit that contradicts the analysis on the tumor is asked about before approving (D247). The answer is kept; it never blocks.
+- Until it is approved, a report and every page of its PDF are marked as a draft (D246). Researchers and admins cannot approve, so theirs always are.
 - The typed name on an approval is not proof of identity; the account behind it is in the audit log.
 - A damaged edit blocks the report instead of showing the AI's sentence as if nobody had changed it.
 - No AI step reads them. Deleted with the scan or the account; in the owner's data export.
@@ -122,7 +134,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ## 12. Audit log
 - Logged: login success/failure, 2FA changes, uploads, analyses, report views, downloads, deletions, admin actions, and patient details
   added, viewed, changed or deleted (scan, field names and where shown; never a value).
-- Report edited, approved, approval removed: ids, number of edits and warnings, and what ended the approval. Never a sentence or a name.
+- Report edited, approved, approval removed: ids, number of edits and warnings, the kind of warning before approving and the choice, and what ended the approval. Never a sentence or a name.
 - Processing record (D221): `scan.finished` and `report.finished` also name the processor (CPU or GPU), the time of each step and one checksum over the
   model files. No patient data. In full only in the owner's data export; never on a clinical page.
 - 3D model of the 3D view: built, or not built with a fixed reason code. Opening it is `scan.file_viewed` with the file `mesh`.

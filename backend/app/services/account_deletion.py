@@ -1,9 +1,10 @@
 """Deleting one's own account with everything in it (SECURITY.md section 11, D124).
 
 One transaction removes the user row; the database removes everything that points to it: scans,
-results, reports, patient details, stored files with their keys, sessions, recovery codes, email
-links and the linked Google account. The encrypted files are removed from disk after that. One that
-cannot be removed now is unreadable without its key, and the worker's cleanup removes it later.
+results, reports, patient details, the profile photo, stored files with their keys, sessions,
+recovery codes, email links and the linked Google account. The encrypted files are removed from disk
+after that. One that cannot be removed now is unreadable without its key, and the worker's cleanup
+removes it later.
 
 The audit log stays, as the privacy notice says. It names the user only by a random id, which then
 leads to nothing.

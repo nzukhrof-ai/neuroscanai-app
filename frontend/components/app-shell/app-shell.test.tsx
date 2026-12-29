@@ -26,6 +26,7 @@ const CLINICIAN: User = {
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
+  photo_changed_at: null,
 };
 const ADMIN: User = { ...CLINICIAN, email: "admin@example.com", role: "admin", two_factor_enabled: true };
 

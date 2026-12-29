@@ -20,7 +20,15 @@ from app.core import permissions
 from app.core.local_time import zone_of
 from app.core.permissions import Action
 from app.reports.trail import trail_out
-from app.schemas.review import FIELD_ERRORS, NOT_VALID, ApprovalIn, EditIn, EditSavedOut
+from app.schemas.review import (
+    FIELD_ERRORS,
+    NOT_VALID,
+    ApprovalIn,
+    ApprovalOut,
+    EditIn,
+    EditSavedOut,
+    GoBackIn,
+)
 from app.schemas.trail import TrailOut
 from app.services import report_review as service
 from app.services import reports as report_service
@@ -118,7 +126,7 @@ def edit_report(
 
 @router.post(
     "/{scan_id}/report/approval",
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=ApprovalOut,
     responses={403: {}, 404: {}, 409: {}, 422: {}, 429: {}, 500: {}},
 )
 def approve_report(
@@ -130,12 +138,14 @@ def approve_report(
     reviews: ReviewVaultDep,
     patients: PatientVaultDep,
     limiter: LimiterDep,
-) -> None:
+) -> ApprovalOut:
     """Approve the report as it reads now. Refused while the patient's name or ID is missing (D224).
-    An edit, or a change of the patient details, removes the approval again."""
+    An edit, or a change of the patient details, removes the approval again. When a sentence the
+    clinician changed contradicts the analysis on whether there is a tumor or on its type, nothing
+    is approved until the same request comes with `confirm` true (D247)."""
     try:
         with report_errors(scan_id):
-            service.approve(
+            warnings = service.approve(
                 db,
                 store,
                 reviews,
@@ -145,8 +155,40 @@ def approve_report(
                 scan_id=scan_id,
                 name=approval.name,
                 version=approval.version,
+                confirmed=approval.confirm,
             )
     except service.ReportChangedError:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=CHANGED) from None
     except service.PatientNotIdentifiedError:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_PATIENT) from None
+    return ApprovalOut(approved=not warnings, warnings=warnings)
+
+
+@router.post(
+    "/{scan_id}/report/approval/went-back",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={403: {}, 404: {}, 409: {}, 422: {}, 429: {}, 500: {}},
+)
+def go_back_from_approval(
+    scan_id: uuid.UUID,
+    answer: GoBackIn,
+    current: CurrentSessionDep,
+    db: DbDep,
+    store: FileStoreDep,
+    reviews: ReviewVaultDep,
+    limiter: LimiterDep,
+) -> None:
+    """The clinician read the warning before approving and chose not to approve (D247)."""
+    try:
+        with report_errors(scan_id):
+            service.go_back(
+                db,
+                store,
+                reviews,
+                limiter,
+                user=current.user,
+                scan_id=scan_id,
+                version=answer.version,
+            )
+    except service.ReportChangedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=CHANGED) from None

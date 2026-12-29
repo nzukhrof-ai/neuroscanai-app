@@ -1,4 +1,4 @@
-import { Lock, Mail, Shield, User as UserIcon, type LucideIcon } from "lucide-react";
+import { Mail, Shield, User as UserIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useId, type ReactNode } from "react";
 
@@ -27,16 +27,12 @@ export function AccountCard({ user }: { user: User }) {
       <h2 id={id} className="text-title font-semibold text-text">
         Account
       </h2>
-      <ul className="grid flex-1 gap-3 sm:grid-cols-2 min-[87.5rem]:grid-cols-4">
+      <ul className="grid flex-1 gap-3 sm:grid-cols-2 min-[87.5rem]:grid-cols-3">
         <Box icon={Mail} colour="bg-badge-blue" term="Email">
           {user.email}
         </Box>
         <Box icon={UserIcon} colour="bg-badge-green" term="Role">
           {roleLabel(user.role)}
-        </Box>
-        {/* has_password says nothing about a linked Google account, so only the password is named. */}
-        <Box icon={Lock} colour="bg-badge-purple" term="Password">
-          {user.has_password ? "Set" : "None, signs in with Google"}
         </Box>
         <Box icon={Shield} colour="bg-badge-brown" term="Two-factor authentication">
           {user.two_factor_enabled ? (

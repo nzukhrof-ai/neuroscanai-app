@@ -17,6 +17,7 @@ const USER: User = {
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
+  photo_changed_at: null,
 };
 
 function WhenSignedIn() {

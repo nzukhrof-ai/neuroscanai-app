@@ -53,6 +53,8 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
         "patient_details",
         "report_edits",
         "report_approvals",
+        "report_approval_warnings",
+        "profile_photos",
     } <= tables
     assert _schema_differences(engine) == []
 

@@ -1381,6 +1381,21 @@ In simple words: a small tumor near the sella now gets a side and the sellar reg
 - [ ] **On Ayesha's laptop or Kaggle**: the 28 pituitary test cases (`ml/evaluation/location/README.md`).
 - [ ] Nobody has marked the true sella or middle in any scan, so the error against the truth is not known. Ten scans marked by a radiologist would settle it.
 
+## The owner's change list, part C (2026-12-29, branch `fixes-owner-final`)
+
+In simple words: small fixes on the dashboard and in Settings, a profile photo, clear reasons for refused zips, drafts that say so, and a first check that a 3D scan shows a brain. No model was trained again.
+Decisions D243 to D249, migrations 0017 and 0018.
+- [x] A, C, E: "Change password" in Settings sends the reset email; no password tile and no referring doctor on the dashboard; step numbers of the trail are read once (D243).
+- [x] F: a refused zip names its one real reason, also "several cases" for a DICOM zip of several patients (D244).
+- [x] G: 2D results have one line instead of side, region and volume (D245).
+- [x] I: a report that is not approved is marked as a draft, on the page and on every page of the PDF; so are all PDFs of researchers (D246).
+- [x] D: a question before approving an edit that contradicts the analysis (D247).
+- [x] B: profile photo (D248).
+- [x] H: 3D scans are checked for being a brain, with 0.5 (D249). **It stops only what is plainly no brain: two of eight made-up shapes got through.**
+- [ ] **Not tested for H**: a real scan that is not a brain MRI, and a raw 3D scan with its skull. PIT_51 and PIT_29 on Ayesha's laptop would settle the second.
+
+Before using it: `uv run alembic upgrade head` in `backend`, then restart the API and the worker.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

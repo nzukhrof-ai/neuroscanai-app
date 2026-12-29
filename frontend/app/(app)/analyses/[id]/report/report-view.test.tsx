@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { niftiGz } from "@/e2e/support/synthetic-images";
-import { olderReport, reportOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
+import { olderReport, reportOf, reviewOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
 import { ApiError } from "@/lib/api/errors";
 import { DETAILS_UNREADABLE, NO_REPORT_DETAIL, type FactsCard, type PatientDetails, type Scan, type ScanReport } from "@/lib/api/scans";
 import * as files from "@/lib/download";
@@ -188,7 +188,10 @@ describe("a finished report", () => {
     open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, test_banner: null }) });
     await theReport();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByRole("note")).toBeNull();
+    // Only the draft banner, until it is approved (D246).
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+      "AI draft, not reviewed or approved. Not for clinical use.",
+    ]);
   });
 
   it("prints markup as text", async () => {
@@ -209,6 +212,57 @@ describe("a finished report", () => {
     await theReport();
     const plain = row("The tumor is in the left hemisphere.");
     expect(plain.getAllByRole("paragraph")).toHaveLength(1); // the sentence alone: no mark, no label
+  });
+});
+
+describe("the draft banner (D246)", () => {
+  const banner = "AI draft, not reviewed or approved. Not for clinical use.";
+
+  it("stands above the report until it is approved", async () => {
+    open({ [CALL]: () => reportOf() });
+    await theReport();
+    expect(screen.getByText(banner)).toBeDefined();
+  });
+
+  it("is gone once it is approved", async () => {
+    open({ [CALL]: () => reportOf({ review: reviewOf({ approved: true, status: "Reviewed and approved by Dr. Example" }) }) });
+    await theReport();
+    expect(screen.queryByText(banner)).toBeNull();
+  });
+});
+
+describe("approving an edit that contradicts the analysis (D247)", () => {
+  const APPROVAL = `POST /scans/${ID}/report/approval`;
+  const BACK = `${APPROVAL}/went-back`;
+  const warning = "Your edit names meningioma; the analysis found glioma (93%).";
+  const ready = () => reportOf({ review: reviewOf({ needs_patient_details: false, suggested_name: "Dr. Example" }) });
+
+  async function ask(answers: Record<string, unknown>[]) {
+    const api = open({ [CALL]: ready, [APPROVAL]: () => answers.shift(), [BACK]: () => undefined });
+    await theReport();
+    fireEvent.click(screen.getByRole("button", { name: "Approve report" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    await screen.findByText(`${warning} Approve anyway?`);
+    return api;
+  }
+  const confirms = (api: Awaited<ReturnType<typeof ask>>) =>
+    api.sent(APPROVAL).map(({ body }) => (body as { confirm: boolean }).confirm);
+
+  it("asks once more, and 'Approve anyway' approves", async () => {
+    const api = await ask([{ approved: false, warnings: [warning] }, { approved: true, warnings: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve anyway" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirms(api)).toEqual([false, true]);
+    expect(api.sent(BACK)).toHaveLength(0);
+  });
+
+  it.each(["button", "Escape"])("'Go back' approves nothing and is recorded: %s", async (how) => {
+    const api = await ask([{ approved: false, warnings: [warning] }]);
+    if (how === "button") fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    else fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirms(api)).toEqual([false]);
+    expect(api.sent(BACK).map(({ body }) => body)).toEqual([{ version: "0.0" }]);
   });
 });
 

@@ -213,6 +213,26 @@ function Final({ final }: { final: Trail["final"] }) {
           ))}
         </ol>
       </div>
+      {final.approval_warnings.length > 0 ? (
+        <div className="grid gap-2">
+          <h3 className="text-13 font-medium text-text">Warnings before approving</h3>
+          <ol className="grid gap-3">
+            {final.approval_warnings.map(({ at, by, warnings, choice }, index) => (
+              <li key={index} className="grid gap-1 border-l-2 border-border pl-3 text-13">
+                <p className="break-words text-muted">
+                  {at}, {by}
+                </p>
+                {warnings.map((warning) => (
+                  <p key={warning} className="break-words text-text">
+                    {warning}
+                  </p>
+                ))}
+                <p className="text-text">Choice: {choice}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -253,7 +273,6 @@ function FixedSentences({ trail, line }: { trail: Trail; line: string }) {
 function StepNumber({ number }: { number: number | string }) {
   return (
     <span
-      aria-hidden="true"
       className={cn(
         "flex size-8.5 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
         number === MAIN_STEP
@@ -261,7 +280,12 @@ function StepNumber({ number }: { number: number | string }) {
           : "border-control-border bg-control text-control-text",
       )}
     >
-      {number}
+      {/* Read and copied once, as "1. " before the name (D243). The dot has no size instead of being
+          hidden: a hidden one is a block of its own, and is read as "1 . ". */}
+      <span>
+        {number}
+        <span className="text-[0px]">. </span>
+      </span>
     </span>
   );
 }
@@ -286,7 +310,6 @@ function Step({ name, number, title, summary, plain = false, children }: {
           <Accordion.Trigger className="group flex w-full items-center gap-3.5 rounded-lg px-4 py-4.5 text-left sm:px-5.5">
             <StepNumber number={number} />
             <span className={cn("min-w-0 flex-1 text-text group-hover:underline", plain ? "text-sm" : "text-base font-semibold")}>
-              <span className="sr-only">{number}. </span>
               {title}
             </span>
             <span className="text-right text-sm text-muted">{summary}</span>
@@ -315,6 +338,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
     >
       <Step name="facts" number={1} title="Measured facts" summary="">
         <Facts title="Given to the report writer" facts={facts.given} />
+        {facts.limit ? <Note>{facts.limit}</Note> : null}
         <Note>{facts.note}</Note>
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
       </Step>

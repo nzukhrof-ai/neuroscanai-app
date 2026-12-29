@@ -23,6 +23,7 @@ from app.core.tokens import read_access_token
 from app.db.session import get_db
 from app.models import User
 from app.services.patient_details import PatientVault
+from app.services.profile_photo import PhotoVault
 from app.services.review_store import ReviewVault
 from app.services.sessions import session_active
 from app.services.storage import FileStore
@@ -97,6 +98,18 @@ def get_review_vault(settings: SettingsDep) -> ReviewVault:
 
 
 ReviewVaultDep = Annotated[ReviewVault, Depends(get_review_vault)]
+
+
+@lru_cache
+def _photo_vault(master_key: bytes) -> PhotoVault:
+    return PhotoVault(master_key)
+
+
+def get_photo_vault(settings: SettingsDep) -> PhotoVault:
+    return _photo_vault(settings.master_key_bytes)
+
+
+PhotoVaultDep = Annotated[PhotoVault, Depends(get_photo_vault)]
 
 
 def get_google(request: Request) -> GoogleClient | None:

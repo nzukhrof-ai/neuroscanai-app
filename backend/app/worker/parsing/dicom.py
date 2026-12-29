@@ -18,6 +18,7 @@ the decoded pixels.
 import dataclasses
 import io
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
@@ -81,6 +82,12 @@ def identity_of(ds: Dataset) -> SeriesIdentity:
         series=str(ds.get("SeriesInstanceUID", "") or "").strip(),
         frame=str(ds.get("FrameOfReferenceUID", "") or "").strip(),
     )
+
+
+def refuse_several_patients(identities: Iterable[SeriesIdentity]) -> None:
+    """Two different patient IDs are two cases (D244). A missing ID says nothing."""
+    if len({identity.patient for identity in identities} - {""}) > 1:
+        raise ParseError(ErrorCode.SEVERAL_CASES)
 
 
 def place_of(ds: Dataset, rows: int, columns: int) -> Place:
@@ -275,6 +282,7 @@ def volume_from_dicom(files: list[bytes]) -> Volume:
     if not slices:
         raise ParseError(ErrorCode.NO_IMAGE_DATA)
     # One series records one patient, study and coordinate system; anything else is not one series.
+    refuse_several_patients(s.identity for s in slices)
     if len({s.identity for s in slices}) > 1:
         raise ParseError(ErrorCode.MULTIPLE_SERIES)
     volume = _single(slices[0]) if len(slices) == 1 else _series(slices)
