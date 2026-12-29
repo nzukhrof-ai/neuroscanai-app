@@ -34,6 +34,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.failures import FailureReport
 from app.inference.contract import Finding
 from app.models import InputType
 from app.worker.errors import ErrorCode
@@ -83,6 +84,7 @@ class ChildReport(BaseModel):
 
     ok: bool
     error_code: ErrorCode | None = None
+    error: FailureReport | None = None  # an unexpected error, for the log; without its text (D255)
     input_type: InputType | None = None
     burned_in_text: bool = False
     orientation_missing: bool = False

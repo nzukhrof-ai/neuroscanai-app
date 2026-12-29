@@ -93,6 +93,9 @@ def run_job(
                 analyzer=analyzer,
                 two_d=two_d,
                 three_d=three_d,
+                make_room=three_d.make_room_to_read
+                if isinstance(three_d, Study3dService)
+                else None,
             )
     except Exception:
         logger.exception("%s %s: unexpected error", "report" if is_report else "scan", job_id)

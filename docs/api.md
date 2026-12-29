@@ -496,8 +496,8 @@ for the audit log and the export.
 
 The facts card's `volume_ml` is the tumor core volume. A 3D study fails with `model_unavailable` when the 3D model
 files are not set up or fail their checks; for a raw scan (skull still there) the brain mask model counts too (D239). It fails with
-`not_enough_memory` when the server has too little free memory, before or during the analysis (D238; before that it was reported as
-`too_large_to_process`), and with `brain_not_found` when no plausible brain is found in a raw scan (D239).
+`not_enough_memory` when the server has too little free memory, before or during the analysis (D238) or while the files are read (D255; before that it was
+reported as `too_large_to_process`, `unreadable` or `worker_failed`), and with `brain_not_found` when no plausible brain is found in a raw scan (D239).
 
 A 2D upload fails with `The analysis model is not available on this server. Ask the administrator to check the model
 files, then upload the scan again.` when the model files are missing or fail their checks (`model_unavailable`); never

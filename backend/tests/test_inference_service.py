@@ -293,6 +293,29 @@ def test_too_little_memory_is_said_before_the_study_starts(  # D238
     assert "900 MB of memory free" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("answers", "released", "warned"),
+    [([PLENTY], 0, False), ([LITTLE, PLENTY], 1, False), ([LITTLE], 1, True)],
+)
+def test_the_report_model_goes_before_a_file_is_read_when_memory_is_short(  # D255
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answers: list[FreeMemory],
+    released: int,
+    warned: bool,
+) -> None:
+    monkeypatch.setattr(inference_client, "WAIT_FOR_MEMORY_SECONDS", 0.0)
+    left, calls = list(answers), []
+    service = _fake_3d(
+        "good",
+        memory=lambda: left.pop(0) if len(left) > 1 else left[0],
+        before_study=lambda: calls.append(1),
+    )
+    service.make_room_to_read()  # never refuses
+    assert len(calls) == released
+    assert ("little memory to read an upload: 900 MB free" in caplog.text) is warned
+
+
 def test_memory_that_comes_back_a_moment_later_is_waited_for() -> None:
     answers = [LITTLE, PLENTY]
     service = _fake_3d("good", memory=lambda: answers.pop(0) if len(answers) > 1 else answers[0])

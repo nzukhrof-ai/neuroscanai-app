@@ -11,13 +11,16 @@ import nibabel as nib
 import numpy as np
 import pytest
 
+from app.core import failures
+from app.core.memory import FreeMemory
 from app.inference.analyzer import AnalysisInput, Analyzer, AnalyzerOutput
 from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
 from app.inference.mock import MockAnalyzer
 from app.inference.registry import REAL_3D_ANALYZER
 from app.models import InputType, UploadFormat
-from app.worker import child
+from app.worker import child, limits
 from app.worker.errors import ErrorCode
+from app.worker.parsing import nifti as nifti_reader
 from app.worker.parsing.clean import ImageFormat, clean_study, clean_upload
 from app.worker.protocol import (
     MAX_HEADER_BYTES,
@@ -227,13 +230,66 @@ def test_child_turns_unexpected_errors_into_unreadable(monkeypatch: pytest.Monke
     assert b"SYNTHETIC" not in output
     report, _ = decode(output)
     assert report.error_code is ErrorCode.UNREADABLE
+    assert report.error is not None and report.error.type == "RuntimeError"  # for the log (D255)
+    assert report.error.message == ""
 
+
+# (platform, free MB): only a process that hit its own limit (Linux) may blame the file's size.
+@pytest.mark.parametrize(
+    ("platform", "free_mb", "code"),
+    [
+        ("win32", 200, ErrorCode.NOT_ENOUGH_MEMORY),
+        ("win32", 20_000, ErrorCode.NOT_ENOUGH_MEMORY),
+        ("linux", 200, ErrorCode.NOT_ENOUGH_MEMORY),
+        ("linux", 20_000, ErrorCode.TOO_LARGE_TO_PROCESS),
+    ],
+)
+def test_no_memory_while_reading_voxels_is_never_a_damaged_file(  # D255
+    monkeypatch: pytest.MonkeyPatch, platform: str, free_mb: int, code: ErrorCode
+) -> None:
     def no_memory(*_: object) -> None:
         raise MemoryError
 
-    monkeypatch.setattr(child, "clean_upload", no_memory)
-    report, _ = decode(child.run(UploadFormat.PNG, b""))
-    assert report.error_code is ErrorCode.TOO_LARGE_TO_PROCESS
+    monkeypatch.setattr(nifti_reader, "check_affine", no_memory)
+    monkeypatch.setattr(sys, "platform", platform)
+    for module in (child, failures):  # both ask; neither may ask the real system here
+        monkeypatch.setattr(module, "free_memory", lambda: FreeMemory(free_mb, free_mb))
+    formats = (UploadFormat.NIFTI_GZ, UploadFormat.NIFTI_GZ)
+    answer = child.run_study(formats, None, pack_inputs(list(synthetic.study_niftis())))
+    report, _ = decode(answer)
+    assert report.error_code is code
+    assert report.error is not None and report.error.type == "MemoryError"
+    assert report.error.free_mb == free_mb
+
+
+@pytest.mark.parametrize("t2", ["normal", "empty"])
+def test_a_brats_size_study_passes_every_limit(t2: str) -> None:  # D255
+    """The real child with the real limits, as the worker runs it."""
+    shape = (240, 240, 155)
+    second = (
+        synthetic.brats_volume(2)
+        if t2 == "normal"
+        else synthetic.gz(nib.Nifti1Image(np.zeros(shape, np.int16), np.eye(4)).to_bytes())
+    )
+    result = run_sandboxed(
+        "app.worker.child",
+        ["study", "nifti_gz", "nifti_gz", REAL_3D_ANALYZER],
+        pack_inputs([synthetic.brats_volume(1), second]),
+        timeout_seconds=limits.TIMEOUT_3D_SECONDS,
+        memory_bytes=limits.MEMORY_LIMIT_BYTES,
+    )
+    assert result.outcome is Outcome.FINISHED
+    report, files = decode(result.stdout)
+    assert (report.ok, report.error_code, report.volume_shape) == (True, None, shape)
+    assert report.t2_empty is (t2 == "empty")
+    assert len(files["t1c_voxels"]) == len(files["t2_voxels"]) == 240 * 240 * 155 * 4
+
+
+def test_a_gzip_bomb_is_still_refused_with_the_real_limits() -> None:
+    bomb = synthetic.gz(bytes(200 * limits.MB))  # about 0.2 MB that unpacks 1000:1
+    formats = (UploadFormat.NIFTI_GZ, UploadFormat.NIFTI_GZ)
+    report, _ = decode(child.run_study(formats, None, pack_inputs([bomb, bomb])))
+    assert report.error_code is ErrorCode.ARCHIVE_COMPRESSION
 
 
 class _Exploding(Analyzer):
@@ -263,7 +319,8 @@ def test_a_failing_or_inconsistent_analyzer_is_a_fixed_code(analyzer: Analyzer) 
     output = _study(analyzer)
     assert b"SYNTHETIC" not in output
     report, files = decode(output)
-    assert report == ChildReport(ok=False, error_code=ErrorCode.ANALYSIS_FAILED)
+    assert (report.ok, report.error_code) == (False, ErrorCode.ANALYSIS_FAILED)
+    assert report.finding is None
     assert files == {}  # not even the clean image
 
 

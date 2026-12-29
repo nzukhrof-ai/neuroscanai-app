@@ -3243,3 +3243,14 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - New tests read the list of routes from the app: each is signed-in only (except 16 named ones), each route of a scan answers a second account with the same 404 as for a missing scan, and each admin route refuses the other roles.
   A new route is covered without anybody remembering it.
 - ZAP: the passive baseline steps with the "bare" image, because the full image needs more free space than drive C: had. No active attacks.
+
+**D255. Too little memory is named as that, and room is made before a file is read** (extends D196 and D238).
+- One BraTS case (240 x 240 x 155) failed three times on 2026-12-29 with three messages: "too large to process", "could not be read", "could not be processed". All three were the same
+  thing: the computer had no memory left to hand out (Windows event 2004 at 21:02:49), with the report model holding 5.5 GB. No size limit was involved; the limits date from 14 and 24 December and allow
+  17 times as many voxels.
+- The unchanged reading process on a valid case, with a fixed amount of memory: 150 MB gave `unreadable`, 250 to 300 MB `too_large_to_process`, 330 to 450 MB ended it without an answer (`worker_failed`), 480 MB and more worked.
+- **Room first.** D196 made room only before the 3D models, after the files were read. Now the report model also leaves memory before any upload is read when less than 1500 MB is free. This step never refuses a scan.
+- **The right name.** Memory running out in the reading process is `not_enough_memory`. `too_large_to_process` is left for a process that hits its own limit (Linux only) while the computer has memory. A process that
+  ends without an answer while less than 1500 MB is free counts as `not_enough_memory` too.
+- **In the log.** The kind of error, the place in the code, the exit code and the free memory; never the error's text, which could quote the file. Before, nothing was logged, so the three real errors can only be shown by
+  repeating them.

@@ -264,6 +264,17 @@ def study_niftis(*, shape: tuple[int, ...] = (6, 7, 5), **changes: object) -> tu
     return t1c, t2
 
 
+def brats_volume(seed: int) -> bytes:
+    """A made-up volume of the size and kind of a real BraTS file (.nii.gz): 240 x 240 x 155 voxels
+    of 1 mm, whole numbers, noise inside a head-sized ellipsoid and zeros around it."""
+    shape = (240, 240, 155)
+    x, y, z = np.ogrid[-1:1:240j, -1:1:240j, -1:1:155j]
+    inside = (x / 0.6) ** 2 + (y / 0.75) ** 2 + (z / 0.85) ** 2 < 1
+    noise = np.random.default_rng(seed).normal(600, 120, shape).clip(1, 4000)
+    data = np.where(inside, noise, 0).astype(np.int16)
+    return gzip.compress(bytes(nib.Nifti1Image(data, np.eye(4)).to_bytes()), 1, mtime=0)
+
+
 def empty_t2(shape: tuple[int, int, int] = (6, 7, 5), value: float = 0.0) -> bytes:
     """A T2 (.nii.gz) on the grid of study_niftis whose voxels all have one value (D181)."""
     image = nib.Nifti1Image.from_bytes(nifti(shape, offset=1000.0))
