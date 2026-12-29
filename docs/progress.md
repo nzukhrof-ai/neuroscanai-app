@@ -1404,7 +1404,7 @@ In simple words: accounts and sessions are harder to misuse, and every item of S
 - [x] C: "Remember this device for 30 days" for the two-factor code (D252).
 - D: **postponed until after the FYP.** Pull request #46 (Dependabot, Python packages) changes the libraries the 3D models run on (`torch`, `nnunetv2`, `SimpleITK`), and they stay as they are before the
   open house (owner's decision, 2026-12-29). The pull request stays open. Its backend check fails on GitHub; the cause was not looked into.
-- [ ] E: the newest audit entry is signed, outside the database.
+- [x] E: the newest audit entry is signed, outside the database (D253). Check: `uv run python -m app.cli audit-verify`.
 - [ ] F: security review, `docs/security_review.md`.
 - [ ] G: master key rotation and two-factor for everybody are listed as later work.
 

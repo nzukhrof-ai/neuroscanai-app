@@ -39,6 +39,8 @@ copy .env.example .env            # macOS/Linux: cp .env.example .env
 #    Back it up OUTSIDE the repository, for example in a password manager. Without it, everything
 #    it encrypted is unreadable (every user would have to set up the authenticator app again).
 #    Never commit it, never paste it into a chat or an issue.
+#    AUDIT_HEAD_KEY signs the newest audit log entry (D253). Random like SESSION_SECRET, a different one on
+#    every computer. Check the log any time, from backend/: uv run python -m app.cli audit-verify
 
 #    Add lines to .env with an editor or Add-Content, not with ">>": in Windows PowerShell 5.1
 #    ">>" writes UTF-16, and the settings reader cannot see such a line.

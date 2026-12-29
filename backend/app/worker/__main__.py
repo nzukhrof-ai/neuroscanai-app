@@ -10,7 +10,8 @@ keep it loaded (D168).
 
 Takes one job at a time from the Redis queues: scans to analyse (app/worker/process.py), then
 reports to write (app/worker/report_job.py). Sweeps at
-start-up and every minute (app/worker/sweep.py). Several workers may run at once: a scan is
+start-up and every minute (app/worker/sweep.py), and then signs the newest audit entry
+(app/services/audit_head.py). Several workers may run at once: a scan is
 claimed in the database, so it is never processed twice. Stop with Ctrl+C. Logs name scans by id
 only, never by anything from the file.
 """
@@ -34,6 +35,7 @@ from app.reports.interfaces import ReportWriter
 from app.reports.llm_writer import LlmReportWriter
 from app.reports.registry import make_writer
 from app.services import job_queue
+from app.services.audit_head import AuditHead
 from app.services.storage import FileStore
 from app.worker.inference_client import (
     STUDY_NEEDS_MB,
@@ -167,11 +169,15 @@ def _loop(
     writer: ReportWriter,
 ) -> None:
     last_sweep = 0.0
+    audit_head = AuditHead(settings.storage_dir, settings.audit_head_key.get_secret_value())
+    if not audit_head.enabled:
+        logger.warning("AUDIT_HEAD_KEY is not set: the newest audit entry is not signed")
     while True:
         try:
             if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
                 with sessions() as db:
                     sweep(db, store, redis)
+                audit_head.keep_signed(sessions)  # D253
                 last_sweep = time.monotonic()
             item = redis.client.brpop(queues, timeout=WAIT_SECONDS)
         except RedisError:

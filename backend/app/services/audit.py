@@ -7,8 +7,8 @@ The first entry's prev_hash is 32 zero bytes.
 Known limit: the chain detects changed, inserted or removed entries in the middle, but deleting
 the newest entries leaves a shorter chain that is still valid. The trigger blocks DELETE for the
 app's normal path. The hashes have no key, so someone with full rights on the database could also
-change an entry and write all later ones anew. Keeping the latest hash outside the database is a
-later improvement that finds both (D119, D126).
+change an entry and write all later ones anew. Both show against the signed copy of the newest
+entry, kept outside the database (audit_head.py, D253).
 """
 
 import hashlib
@@ -227,12 +227,15 @@ class ChainCheck:
     first_broken_id: int | None = None
 
 
-def verify_chain(db: Session) -> ChainCheck:
-    """Recompute every hash in order. Reports the first entry that does not match."""
-    expected_prev = GENESIS_HASH
+def verify_chain(db: Session, *, after: tuple[int, bytes] | None = None) -> ChainCheck:
+    """Recompute every hash in order. Reports the first entry that does not match.
+    `after`: only the entries that follow this one (its id and hash)."""
+    after_id, expected_prev = after or (0, GENESIS_HASH)
     checked = 0
     # Streams rows in batches; "with" closes the server-side cursor even when we stop early.
     stmt = select(AuditLog).order_by(AuditLog.id).execution_options(yield_per=500)
+    if after is not None:
+        stmt = stmt.where(AuditLog.id > after_id)
     with db.execute(stmt).scalars() as rows:
         for row in rows:
             recomputed = compute_entry_hash(

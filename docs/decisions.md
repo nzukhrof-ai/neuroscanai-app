@@ -3224,3 +3224,12 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - **Never for admins** (agreed): asking has no effect, and becoming an admin forgets the devices.
 - Forgotten on: a new password, turning off or resetting two-factor, "Sign out of all devices", "Forget all devices" in Settings. A locked account stays locked on a remembered device too.
 - The audit log says when a device was remembered, when all were forgotten, and which sign-ins used one (`method: remembered_device`).
+
+**D253. The newest audit entry is signed, outside the database** (the improvement named in D119 and D126).
+- The hash chain does not show that the newest entries were deleted, nor that somebody with full rights on the database wrote the whole log anew. So the worker writes the id and hash of the newest entry to
+  `STORAGE_DIR/audit_head.json` every minute, signed with HMAC-SHA256 and `AUDIT_HEAD_KEY` from `.env`.
+- Before signing, the entry signed last must still be there with the same hash, and everything after it must fit together. If not, the old file stays as evidence, nothing new is signed, and the worker logs an error.
+- `uv run python -m app.cli audit-verify` checks the whole log and the signed entry; exit code 1 if anything is wrong or could not be checked. `audit-sign --start-over` is for a new database or a new key.
+- **What it cannot show**: changes within the last minute; changes by somebody who has both the key and the file (on one laptop that is the owner of the laptop); the file put back to an older valid one. A deleted file is
+  started again, and "signing since" in it shows when. A copy on another machine would close this; that is later work.
+- Without the key nothing is signed and everything else works. The button "Check the log" on the admin page still checks the chain only.

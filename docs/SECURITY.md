@@ -142,8 +142,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
   model files. No patient data. In full only in the owner's data export; never on a clinical page.
 - 3D model of the 3D view: built, or not built with a fixed reason code. Opening it is `scan.file_viewed` with the file `mesh`.
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
-  Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
-  entry after a change with full database rights, is not noticed.
+- The newest entry is signed every minute with `AUDIT_HEAD_KEY` and kept outside the database (D253), so deleted newest entries and a log written anew show too. Check: `uv run python -m app.cli audit-verify`.
+  Known limits: the last minute; somebody who has the key and the file; the file put back to an older one.
 - Logs never contain passwords, tokens, keys or patient-identifying data.
 
 ## 13. LLM-specific
