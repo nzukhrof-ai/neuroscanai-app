@@ -13,6 +13,7 @@ import struct
 import nibabel as nib
 import numpy as np
 
+from app.core.failures import is_out_of_memory
 from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.volume import Volume, check_affine, check_shape
 
@@ -42,6 +43,8 @@ def read_nifti(data: bytes) -> Volume:
     except ParseError:
         raise
     except Exception as exc:  # nibabel raises many kinds of errors on damaged files
+        if is_out_of_memory(exc):  # says nothing about the file (D255)
+            raise
         raise ParseError(ErrorCode.UNREADABLE) from exc
     if voxels.size != shape[0] * shape[1] * shape[2]:
         raise ParseError(ErrorCode.UNREADABLE)

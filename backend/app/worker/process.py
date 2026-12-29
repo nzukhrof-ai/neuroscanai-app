@@ -40,6 +40,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.crypto import DecryptionError
+from app.core.memory import FreeMemory, free_memory
 from app.core.processing import Stopwatch, combined_sha256, times_text
 from app.core.time import utcnow
 from app.inference.contract import (
@@ -285,6 +286,27 @@ def _fail_if_processing(
     _fail(db, store, scan, error)
 
 
+def _crash_code(scan_id: uuid.UUID, result: SandboxResult, free: FreeMemory) -> ErrorCode:
+    """The reading process ended without a usable answer, and it cannot say why. With little memory
+    left on the computer, that is the reason (D255): it may not even have been able to start."""
+    logger.error(
+        "scan %s: reading ended without an answer (%s, exit code %s); free memory %s MB",
+        scan_id,
+        result.outcome.value,
+        result.exit_code,
+        free.allocatable_mb,
+    )
+    crashed = result.outcome is Outcome.CRASHED
+    if crashed and not free.allows(limits.READ_NEEDS_MB):
+        return ErrorCode.NOT_ENOUGH_MEMORY
+    return ErrorCode.WORKER_FAILED
+
+
+def _log_child_error(scan_id: uuid.UUID, report: ChildReport) -> None:
+    if report.error is not None:
+        logger.error("scan %s: reading the file failed: %s", scan_id, report.error)
+
+
 def process_scan(
     db: Session,
     store: FileStore,
@@ -295,19 +317,23 @@ def process_scan(
     two_d: TwoDAnalysis | None = None,
     three_d: ThreeDAnalysis | None = None,
     sandbox: Sandbox = run_sandboxed,
+    make_room: Callable[[], None] | None = None,
+    memory: Callable[[], FreeMemory] = free_memory,
 ) -> None:
     """`analyzer` is the one for 3D studies: REAL_3D_ANALYZER (the worker) has them analysed by
     `three_d`, the 3D inference process (D178); a stand-in such as the mock runs in the parsing
     child (tests). `two_d` analyses 2D images (D152). Without `two_d` every 2D scan, and
     without `three_d` every real 3D study, fails with `model_unavailable`: there is no fallback
-    to a mock."""
+    to a mock. `make_room` frees memory before a file is read (D255)."""
     if not claim(db, scan_id):
         return  # already taken by another worker, finished, or gone
     scan = db.get(Scan, scan_id)
     if scan is None:
         return
+    if make_room is not None:
+        make_room()
     if scan.study_3d:
-        waiting = _look_for_series(db, store, scan, sandbox)
+        waiting = _look_for_series(db, store, scan, sandbox, memory)
         if isinstance(waiting, ErrorCode):
             _fail_if_processing(db, store, scan_id, waiting)
             return
@@ -373,12 +399,13 @@ def process_scan(
         _fail(db, store, scan, ErrorCode.TIMEOUT)
         return
     if result.outcome is Outcome.CRASHED or decoded is None:
-        _fail(db, store, scan, ErrorCode.WORKER_FAILED)
+        _fail(db, store, scan, _crash_code(scan_id, result, memory()))
         return
     report, files = decoded
     started = time.perf_counter()
 
     if not report.ok:
+        _log_child_error(scan_id, report)
         _fail(db, store, scan, report.error_code or ErrorCode.UNREADABLE)
         return
     image = files.get("image")
@@ -543,7 +570,11 @@ def _refuse_2d(
 
 
 def _series_in(
-    store: FileStore, stored: StoredFile, sandbox: Sandbox, key: str
+    store: FileStore,
+    stored: StoredFile,
+    sandbox: Sandbox,
+    key: str,
+    memory: Callable[[], FreeMemory],
 ) -> tuple[tuple[SeriesInfo, ...], dict[str, bytes]] | ErrorCode:
     """What the sandboxed child found in one upload."""
     content = _read(store, stored, MAX_3D_BYTES)
@@ -559,12 +590,13 @@ def _series_in(
     if result.outcome is Outcome.TIMEOUT:
         return ErrorCode.TIMEOUT
     if result.outcome is Outcome.CRASHED:
-        return ErrorCode.WORKER_FAILED
+        return _crash_code(stored.scan_id, result, memory())
     try:
         report, files = decode(result.stdout)
     except ProtocolError:
-        return ErrorCode.WORKER_FAILED
+        return _crash_code(stored.scan_id, result, memory())
     if not report.ok:
+        _log_child_error(stored.scan_id, report)
         return report.error_code or ErrorCode.UNREADABLE
     series = report.series or ()
     usable = {s.number for s in series if s.problem is None}
@@ -582,7 +614,11 @@ def _series_in(
 
 
 def _look_for_series(
-    db: Session, store: FileStore, scan: Scan, sandbox: Sandbox
+    db: Session,
+    store: FileStore,
+    scan: Scan,
+    sandbox: Sandbox,
+    memory: Callable[[], FreeMemory],
 ) -> bool | ErrorCode:
     """True when the user must choose: the scan then waits, with one raw file per usable series.
     False when each upload is one series, as after the choice."""
@@ -596,7 +632,7 @@ def _look_for_series(
     for stored in files:
         if stored.upload_format is not UploadFormat.DICOM_ZIP:
             continue
-        answer = _series_in(store, stored, sandbox, key)
+        answer = _series_in(store, stored, sandbox, key, memory)
         if not _still_processing(db, scan_id):  # deleted meanwhile, for example
             return True
         _set_step(db, scan_id, CHECKING_FILES)
@@ -612,7 +648,7 @@ def _look_for_series(
     settled: SettledFile | None = None
     for stored in files:
         if stored not in several:
-            answer = found.get(stored) or _series_in(store, stored, sandbox, key)
+            answer = found.get(stored) or _series_in(store, stored, sandbox, key, memory)
             if isinstance(answer, ErrorCode):
                 return answer
             settled = SettledFile(series=answer[0][0])

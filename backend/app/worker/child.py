@@ -26,7 +26,8 @@ If a damaged or hostile file ever took over a parser, there would be nothing her
 The parent (app/worker/sandbox.py) adds a time limit and, on Linux, a memory limit; both cover
 the analysis too.
 
-Errors are reported only as fixed codes. Nothing from the file, and no traceback, is ever printed.
+Errors are reported only as fixed codes, and for an unexpected one its kind, the place in the code
+and the free memory, for the worker's log (D255). Never its text, which could quote the file.
 """
 
 import re
@@ -35,10 +36,13 @@ from typing import BinaryIO
 
 import numpy as np
 
+from app.core.failures import describe, is_out_of_memory
+from app.core.memory import free_memory
 from app.inference.analyzer import Analyzer, check_output
 from app.inference.real2d.slices import model_slice
 from app.inference.registry import ANALYZERS, REAL_3D_ANALYZER, get_analyzer
 from app.models import InputType, UploadFormat
+from app.worker import limits
 from app.worker.errors import ErrorCode, ParseError
 from app.worker.parsing.clean import ImageFormat, clean_study, clean_upload
 from app.worker.parsing.series import list_series
@@ -60,26 +64,38 @@ def _failed(code: ErrorCode) -> bytes:
     return encode(ChildReport(ok=False, error_code=code), {})
 
 
+def _broke(exc: Exception, otherwise: ErrorCode) -> bytes:
+    """An unexpected error. Running out of memory is told apart from a bad file (D255)."""
+    code = _out_of_memory_code() if is_out_of_memory(exc) else otherwise
+    error = describe(exc).model_copy(update={"message": ""})
+    return encode(ChildReport(ok=False, error_code=code, error=error), {})
+
+
+def _out_of_memory_code() -> ErrorCode:
+    """The scan is too large only when it hit this process's own limit while the computer still had
+    more than that (Linux). Otherwise the computer is short of memory, whatever the file."""
+    own_limit = sys.platform == "linux"
+    if own_limit and free_memory().allows(limits.MEMORY_LIMIT_BYTES // limits.MB):
+        return ErrorCode.TOO_LARGE_TO_PROCESS
+    return ErrorCode.NOT_ENOUGH_MEMORY
+
+
 def run(upload_format: UploadFormat, data: bytes) -> bytes:
     """One upload. Only a 2D image is accepted; it is not analysed here."""
     try:
         cleaned = clean_upload(upload_format, data)
     except ParseError as exc:
         return _failed(exc.code)
-    except MemoryError:
-        return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
-    except Exception:  # any other parser failure: the file could not be read
-        return _failed(ErrorCode.UNREADABLE)
+    except Exception as exc:  # any other parser failure: the file could not be read
+        return _broke(exc, ErrorCode.UNREADABLE)
 
     if cleaned.input_type is InputType.IMAGE_2D:
         try:
             picture = model_slice(
                 cleaned.analysis_input, from_volume=cleaned.image_format is not ImageFormat.PNG
             )
-        except MemoryError:
-            return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
-        except Exception:
-            return _failed(ErrorCode.ANALYSIS_FAILED)
+        except Exception as exc:
+            return _broke(exc, ErrorCode.ANALYSIS_FAILED)
         rows, columns = picture.shape
         x, y, z = cleaned.analysis_input.pixels.shape
         report = ChildReport(
@@ -113,10 +129,8 @@ def run_study(
         )
     except ParseError as exc:
         return _failed(exc.code)
-    except MemoryError:
-        return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
-    except Exception:
-        return _failed(ErrorCode.UNREADABLE)
+    except Exception as exc:
+        return _broke(exc, ErrorCode.UNREADABLE)
     del inputs
     images = {"image": study.t1c_image}
     if study.t2_image is not None:
@@ -145,8 +159,8 @@ def run_study(
                 "t1c_voxels": t1c_voxels.tobytes(),
                 "t2_voxels": t2_voxels.tobytes(),
             }
-        except MemoryError:
-            return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
+        except MemoryError as exc:
+            return _broke(exc, ErrorCode.UNREADABLE)
         return encode(report, files)
 
     try:
@@ -157,10 +171,8 @@ def run_study(
             files["mask"] = nifti_gz(
                 output.mask, study.affine, orientation_known=study.orientation_known
             )
-    except MemoryError:
-        return _failed(ErrorCode.TOO_LARGE_TO_PROCESS)
-    except Exception:  # the analyzer failed, or its output does not fit the image
-        return _failed(ErrorCode.ANALYSIS_FAILED)
+    except Exception as exc:  # the analyzer failed, or its output does not fit the image
+        return _broke(exc, ErrorCode.ANALYSIS_FAILED)
 
     report = ChildReport(
         ok=True,
@@ -184,11 +196,8 @@ def run_series(upload_format: UploadFormat, key: bytes, data: bytes, out: Binary
     except ParseError as exc:
         out.write(_failed(exc.code))
         return
-    except MemoryError:
-        out.write(_failed(ErrorCode.TOO_LARGE_TO_PROCESS))
-        return
-    except Exception:
-        out.write(_failed(ErrorCode.UNREADABLE))
+    except Exception as exc:
+        out.write(_broke(exc, ErrorCode.UNREADABLE))
         return
     out.write(header)
     for content in files.values():

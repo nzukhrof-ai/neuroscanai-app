@@ -52,7 +52,7 @@ from app.worker.inference_protocol import (
     read_reply,
     write_message,
 )
-from app.worker.limits import GB
+from app.worker.limits import GB, READ_NEEDS_MB
 from app.worker.sandbox import BACKEND_DIR, _linux_limits, minimal_env
 
 logger = logging.getLogger(__name__)
@@ -480,16 +480,33 @@ class Study3dService(_ModelProcess):
         room = self.running and not self._shared_gpu and self._memory().holds(needed)
         if not room and self._before_study is not None:
             self._before_study()
+        if not self._wait_for(needed):
+            logger.error(
+                "3D models: not started, %s MB of memory free and %s MB needed",
+                self._memory().allocatable_mb,
+                needed,
+            )
+            raise InferenceError(ErrorCode.NOT_ENOUGH_MEMORY)
+
+    def _wait_for(self, needed_mb: int) -> bool:
         deadline = time.monotonic() + WAIT_FOR_MEMORY_SECONDS
-        while not self._memory().allows(needed):
+        while not self._memory().allows(needed_mb):
             if time.monotonic() >= deadline:
-                logger.error(
-                    "3D models: not started, %s MB of memory free and %s MB needed",
-                    self._memory().allocatable_mb,
-                    needed,
-                )
-                raise InferenceError(ErrorCode.NOT_ENOUGH_MEMORY)
+                return False
             time.sleep(1)
+        return True
+
+    def make_room_to_read(self) -> None:
+        """Before any uploaded file is read (D255): the reading process needs memory too, and the
+        report model may hold all of it. Never refuses: a small file may still fit."""
+        if self._memory().allows(READ_NEEDS_MB):
+            return
+        if self._before_study is not None:
+            self._before_study()
+        if not self._wait_for(READ_NEEDS_MB):
+            logger.warning(
+                "little memory to read an upload: %s MB free", self._memory().allocatable_mb
+            )
 
     def close_if_short(self, needed_mb: int) -> None:
         """Before the report model needs `needed_mb`: ends the process if that much is not free, or

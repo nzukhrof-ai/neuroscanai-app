@@ -1408,6 +1408,14 @@ In simple words: accounts and sessions are harder to misuse, and every item of S
 - [x] F: security review with scanners and OWASP ZAP, `docs/security_review.md`: seven gaps fixed, eight open points listed (D254).
 - [x] G: master key rotation and two-factor for everybody are listed as later work, each with why it waits.
 
+## One BraTS case, three different errors (2026-12-29)
+
+In simple words: the file was fine; the laptop had no memory left, and the app gave three wrong reasons for it. Decision D255.
+- [x] The report model leaves memory before an upload is read, not only before the 3D models.
+- [x] Too little memory is always told as that, and the reason is in the worker's log.
+- [x] Tests with a BraTS-size study (240 x 240 x 155) through the real reading process, and a zip bomb against the real limits.
+- [ ] Not looked at: the profile photo's reading process has the same weak spot (`photo_child.py`: any error is "could not be read").
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

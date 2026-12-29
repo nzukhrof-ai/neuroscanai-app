@@ -31,3 +31,6 @@ MAX_VOLUME_VOXELS = 160_000_000
 TIMEOUT_2D_SECONDS = 30
 TIMEOUT_3D_SECONDS = 180
 MEMORY_LIMIT_BYTES = 3 * GB  # RLIMIT_AS, Linux only (D54)
+# Free memory wanted on the computer before a file is read (D255). A 240 x 240 x 155 study takes up
+# to 550 MB in the child and about 300 MB in the worker; the rest is for larger scans.
+READ_NEEDS_MB = 1500

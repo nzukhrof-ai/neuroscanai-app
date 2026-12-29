@@ -21,6 +21,8 @@ from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.failures import FailureReport
+from app.core.memory import FreeMemory
 from app.core.rate_limit import RedisContext
 from app.core.time import utcnow
 from app.inference.contract import FactsCard, Finding, Hemisphere, Region, TumorLabel
@@ -52,6 +54,7 @@ from tests.helpers import add_user, audit_events, store_queued_scan
 from tests.synthetic import IDENTIFYING
 
 MASTER = bytes(range(32))
+PLENTY = FreeMemory(20_000, 30_000)
 
 
 @pytest.fixture
@@ -379,12 +382,73 @@ def test_every_outcome_ends_in_a_final_state_without_the_quarantine(
     code: ErrorCode,
 ) -> None:
     scan = _upload(db, store, redis, user, synthetic.png())
-    process.process_scan(db, store, scan.id, sandbox=sandbox)
+    process.process_scan(db, store, scan.id, sandbox=sandbox, memory=lambda: PLENTY)
     db.refresh(scan)
     assert scan.status is status
     assert scan.error_code == code
     assert db.scalars(select(StoredFile)).all() == []
     assert _on_disk(store) == []
+
+
+def _zip_study(db: Session, store: FileStore, redis: RedisContext, user: User) -> Scan:
+    t1c, t2 = (synthetic.series_zip(f()) for f in (synthetic.dicom_series, synthetic.t2_series))
+    return _study(db, store, redis, user, t1c, t2)
+
+
+@pytest.mark.parametrize("zipped", [False, True])  # True: it ends while looking for the series
+def test_a_reader_that_dies_without_memory_is_not_blamed_on_the_file(  # D255
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    caplog: pytest.LogCaptureFixture,
+    zipped: bool,
+) -> None:
+    scan = (
+        _zip_study(db, store, redis, user)
+        if zipped
+        else _study(db, store, redis, user, *synthetic.study_niftis())
+    )
+    process.process_scan(
+        db, store, scan.id, sandbox=_fake(Outcome.CRASHED), memory=lambda: FreeMemory(600, 50)
+    )
+    db.refresh(scan)
+    assert scan.status is ScanStatus.FAILED
+    assert scan.error_code == ErrorCode.NOT_ENOUGH_MEMORY
+    assert "reading ended without an answer" in caplog.text
+    assert "free memory 50 MB" in caplog.text
+
+
+def test_why_a_file_could_not_be_read_is_logged(  # D255
+    db: Session,
+    store: FileStore,
+    redis: RedisContext,
+    user: User,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    error = FailureReport(type="MemoryError", where="app/x.py:1 f", message="", free_mb=50)
+    answer = encode(ChildReport(ok=False, error_code=ErrorCode.NOT_ENOUGH_MEMORY, error=error), {})
+    scan = _study(db, store, redis, user, *synthetic.study_niftis())
+    process.process_scan(db, store, scan.id, sandbox=_fake(Outcome.FINISHED, answer))
+    db.refresh(scan)
+    assert scan.error_code == ErrorCode.NOT_ENOUGH_MEMORY
+    assert "MemoryError at app/x.py:1 f" in caplog.text and "free memory 50 MB" in caplog.text
+
+
+def test_room_is_made_before_the_file_is_read(  # D255
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    order: list[str] = []
+
+    def sandbox(*_: object, **__: object) -> SandboxResult:
+        order.append("read")
+        return SandboxResult(Outcome.TIMEOUT)
+
+    scan = _study(db, store, redis, user, *synthetic.study_niftis())
+    process.process_scan(
+        db, store, scan.id, sandbox=sandbox, make_room=lambda: order.append("room")
+    )
+    assert order == ["room", "read"]
 
 
 # ---------------------------------------------------------------- analysis (fake child)
