@@ -187,7 +187,8 @@ class ModelFileOut(BaseModel):
 
 
 class GateOut(BaseModel):
-    """The gatekeeper's answer: a brain MRI if probability >= threshold."""
+    """The gatekeeper's answer: a brain MRI if probability >= threshold. For a 3D study the middle
+    one of five slices, with a threshold of its own (D249)."""
 
     probability: float
     threshold: float
@@ -288,7 +289,7 @@ class ChecksDisagreeOut(BaseModel):
 
 class _StoredDetails(BaseModel):
     """analyses.model_details as written by app/inference/real2d/predict.py (presence and outline
-    since D185) and app/inference/real3d/predict.py (no gate, D183; segmentation, volumes,
+    since D185) and app/inference/real3d/predict.py (gate since D249; segmentation, volumes,
     location)."""
 
     model_config = ConfigDict(extra="ignore")

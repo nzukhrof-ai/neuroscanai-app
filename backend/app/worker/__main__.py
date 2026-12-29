@@ -132,6 +132,7 @@ def main() -> None:
         settings.seg3d_model_dir,
         settings.cls3d_model_dir,
         settings.hdbet_model_dir,
+        settings.gate2_model_dir,
         device=settings.inference_device,
         mirroring=settings.inference_mirroring,
         before_study=writer.release if isinstance(writer, LlmReportWriter) else None,

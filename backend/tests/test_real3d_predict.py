@@ -3,6 +3,7 @@ settings and the GPU fallback. nnU-Net and the classifier are replaced by fakes;
 atlas of the mask-facts tests stands in for SRI24. Synthetic volumes only."""
 
 import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,12 +14,22 @@ from scipy import ndimage
 
 from app.cgvm import registration, sella
 from app.cgvm.registration import Alignment
-from app.inference.contract import Hemisphere, Region, TumorLabel
+from app.inference.analyzer import AnalysisInput
+from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
+from app.inference.real2d.slices import model_slice
 from app.inference.real3d import predict
 from app.inference.real3d.classifier_input import CUBE, classifier_cube
+from app.inference.real3d.gate import (
+    THRESHOLD_3D,
+    Gate,
+    check_brain,
+    load_gate_3d,
+    middle_slices,
+)
 from app.inference.real3d.loading import Classifier
 from app.inference.real3d.postprocess import MIN_PIECE_ML, remove_specks, voxel_ml
+from app.models import InputType
 from tests.test_cgvm_mask_facts import ATLAS, LEFT_FRONT, SHAPE, box
 
 # ------------------------------------------------------------------ cleaning (postprocess.py)
@@ -248,7 +259,7 @@ def test_a_tumor_gets_type_side_regions_and_the_core_volume(
     assert result.details["volumes"] == {"tumor_core_ml": 0.22, "whole_tumor_ml": 1.0}
     assert result.details["segmentation"]["setting"] == "C"  # the CPU default (D241)
     assert result.details["brain_mask"] == {"used": False}
-    assert result.details["gate"] is None  # no image gate for 3D (D183)
+    assert result.details["gate"] is None  # these models have none (evaluation scripts)
     assert result.details["image_check"] == "No image gate for 3D; file and shape checks only."
     assert result.details["location"]["verified"] is True
     assert result.details["classifier"]["calibrated"] is True
@@ -369,6 +380,66 @@ def test_a_raw_scan_is_masked_before_anything_sees_it(monkeypatch: pytest.Monkey
     assert image.all()  # the scan itself is not changed
     assert result.details["brain_mask"]["used"] is True
     assert result.details["processing"]["steps"][0]["step"] == "brain_mask"
+
+
+class _Scores(torch.nn.Module):
+    """A gatekeeper that gives the slices these probabilities, one after the other."""
+
+    def __init__(self, *scores: float) -> None:
+        super().__init__()
+        self.scores = list(scores)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.logit(torch.tensor([[self.scores.pop(0)]], dtype=torch.float64))
+
+
+@pytest.mark.parametrize(
+    ("scores", "accepted"),
+    [((0.9, 0.9, 0.51, 0.1, 0.1), True), ((0.99, 0.99, 0.49, 0.49, 0.1), False)],
+)
+def test_a_study_goes_on_when_three_of_five_slices_look_like_a_brain(  # D249
+    monkeypatch: pytest.MonkeyPatch, scores: tuple[float, ...], accepted: bool
+) -> None:
+    fakes = Fakes(monkeypatch, left_frontal())
+    models = predict.Models(_Files(), _Files(), None, Gate(_Scores(*scores), ()))  # type: ignore[arg-type]
+    image = _volume(SHAPE)
+    steps: list[str] = []
+    result = predict.analyze_study(
+        models, image, image, EYE, True, steps.append, predict.Options("cpu"), ATLAS
+    )
+    gate = result.details["gate"]
+    assert gate["accepted"] is accepted and gate["threshold"] == THRESHOLD_3D == 0.5
+    assert gate["scores"] == pytest.approx(scores)
+    assert (gate["probability"] >= gate["threshold"]) is accepted  # what the API gives
+    assert result.details["processing"]["steps"][0]["step"] == "brain_check"
+    if accepted:
+        assert result.finding.label is TumorLabel.GLIOMA and result.details["image_check"] is None
+    else:  # no other model ran, and nothing is said about the scan
+        assert result.finding == Finding(is_brain_mri=False)
+        assert not fakes.segment_calls and not fakes.classify_calls and steps == []
+        assert result.labels.shape == SHAPE and not result.labels.any()
+
+
+def test_the_gate_sees_the_middle_slices_as_a_dicom_slice_is_seen() -> None:
+    volume = np.zeros((8, 10, 40), dtype=np.float32)
+    volume[:, :, 10:31] = np.random.default_rng(0).normal(100, 20, (8, 10, 21))  # 10 to 30
+    pictures = middle_slices(volume)
+    assert len(pictures) == 5
+    for z, picture in zip((18, 19, 20, 21, 22), pictures, strict=True):
+        one = AnalysisInput(InputType.IMAGE_2D, volume[:, :, z : z + 1], None)
+        np.testing.assert_array_equal(picture, model_slice(one, from_volume=True))
+
+
+def test_an_empty_volume_is_no_brain() -> None:
+    accepted, numbers = check_brain(Gate(_Scores(), ()), np.zeros((4, 4, 4), dtype=np.float32))
+    assert not accepted and numbers["scores"] == [] and numbers["probability"] == 0
+
+
+def test_without_the_gatekeepers_file_the_3d_models_do_not_start(tmp_path: Path) -> None:
+    for folder, reason in ((None, "not_configured"), (tmp_path, "file_missing")):
+        with pytest.raises(ModelUnavailableError) as raised:
+            load_gate_3d(folder)
+        assert raised.value.reason.value == reason
 
 
 def test_a_raw_scan_without_the_brain_mask_model_gets_no_result(

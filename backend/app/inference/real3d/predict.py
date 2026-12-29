@@ -1,7 +1,8 @@
 """The real 3D analysis: nnU-Net ensemble, cleaning, location, classifier (D171, D176, D178).
 
-0. A raw scan (with skull and background) first gets the brain mask step its training cases had:
-   HD-BET and a 26 mm margin (brain.py, D239). A scan whose skull is already removed skips it.
+0. Is it a brain MRI? The 2D gatekeeper on five middle slices (gate.py, D249). Refused: nothing else
+   runs. Then a raw scan (with skull and background) gets the brain mask step its training cases
+   had: HD-BET and a 26 mm margin (brain.py, D239). A scan without its skull skips it.
 1. Segmentation: nnU-Net's own preprocessing and sliding window (step 0.5, Gaussian weighting) with
    both folds. Mirroring follows INFERENCE_MIRRORING (D241): by default setting A (all 3 axes, as
    validated) on a GPU and setting C (none) on the CPU. A GPU that runs out of memory: the scan is
@@ -46,6 +47,7 @@ from app.inference.contract import MAX_REGIONS, Finding, Hemisphere, Region, Tum
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
 from app.inference.real3d.brain import find_brain, is_raw, with_margin
 from app.inference.real3d.classifier_input import classifier_cube
+from app.inference.real3d.gate import Gate, check_brain
 from app.inference.real3d.loading import BrainMask, Classifier, Segmentation
 from app.inference.real3d.manifest import ANALYZER_NAME, BRAIN_MARGIN_MM, CLASS_ORDER
 from app.inference.real3d.postprocess import (
@@ -73,7 +75,7 @@ SETTING_C = SegSetting("C", "2 folds, no mirroring", 2, ())
 SEGMENTING, CLASSIFYING, MEASURING = "segmenting", "classifying", "measuring"
 
 
-# The 2D gatekeeper refused a real glioma case in the trial on 3D scans, so it is not used (D183).
+# Stored with a result that was made without the gate: before D249, and by evaluation scripts.
 IMAGE_CHECK = "No image gate for 3D; file and shape checks only."
 
 
@@ -91,6 +93,7 @@ class Models:
     segmentation: Segmentation
     classifier: Classifier
     brain_mask: BrainMask | None = None  # None: HDBET_MODEL_DIR is empty
+    gate: Gate | None = None  # the 3D process always has one; evaluation scripts may not
 
 
 @dataclass(frozen=True)
@@ -351,6 +354,21 @@ def _analyze(
     note: str | None = None
     watch = Stopwatch()
 
+    gate: dict[str, Any] | None = None
+    if models.gate is not None:
+        started = time.perf_counter()
+        accepted, gate = check_brain(models.gate, t1c)
+        watch.add("brain_check", time.perf_counter() - started)
+        if not accepted:
+            refused: dict[str, Any] = {
+                "analyzer": ANALYZER_NAME,
+                "files": [r.as_json() for r in models.gate.files],
+                "gate": gate,
+                "processing": {"device": "cpu", "steps": watch.steps},
+            }
+            nothing = np.zeros(t1c.shape, dtype=np.uint8)
+            return Real3dResult(Finding(is_brain_mri=False), nothing, refused)
+
     progress(SEGMENTING)
     brain: npt.NDArray[np.bool_] = t1c != 0
     brain_details: dict[str, Any] = {"used": False}
@@ -397,6 +415,8 @@ def _analyze(
     files = (*models.segmentation.files, *models.classifier.files)
     if models.brain_mask is not None and brain_details["used"]:
         files += models.brain_mask.files
+    if models.gate is not None:
+        files += models.gate.files
     details: dict[str, Any] = {
         "analyzer": ANALYZER_NAME,
         "files": [r.as_json() for r in files],
@@ -423,8 +443,8 @@ def _analyze(
         },
         "location": None,
         "classifier": None,
-        "gate": None,
-        "image_check": IMAGE_CHECK,
+        "gate": gate,
+        "image_check": IMAGE_CHECK if gate is None else None,
         # The same list the stopwatch goes on filling (D221).
         "processing": {"device": device.type, "steps": watch.steps},
     }

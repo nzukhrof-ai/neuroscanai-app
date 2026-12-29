@@ -48,6 +48,18 @@ test("a skull-stripped image: the reason and the image itself, no result and no 
   expect(api.count(`GET /scans/${SCAN_ID}/mask`)).toBe(0);
 });
 
+test("a 3D study that does not look like a brain: the reason and its slices, no result and no outline (D249)", async ({ page, api }) => {
+  api.use3dStudy({ dims: [40, 48, 26], spacing: [4.5, 4.5, 7] });
+  const error = "We could not confirm this is a brain MRI. Check the file, or try another series from the same examination.";
+  Object.assign(api.scan, { status: "rejected", error, refusal: "not_brain_mri", facts: null });
+  await page.goto(PAGE);
+  await expect(page.getByRole("heading", { level: 1, name: "Scan not accepted" })).toBeVisible();
+  await expect(page.getByText(error)).toBeVisible();
+  await expect(page.getByTestId("image-layer").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Result" })).toHaveCount(0);
+  expect(api.count(`GET /scans/${SCAN_ID}/mask`)).toBe(0);
+});
+
 test("a suspected tumor that could not be outlined: uncertain, no type, no confidence", async ({ page, api }) => {
   const reason = "A tumor is suspected but could not be outlined, so its type cannot be determined.";
   Object.assign(api.scan, { uncertain: "Uncertain \u2014 specialist review recommended", uncertain_reason: reason });

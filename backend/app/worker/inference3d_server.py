@@ -1,5 +1,6 @@
 """The 3D inference process (D178):
-`python -m app.worker.inference3d_server <seg dir> <cls dir> <hd-bet dir> <device> <mirroring>`.
+`python -m app.worker.inference3d_server <seg> <cls> <hd-bet> <gate> <device> <mirroring>`
+(the first four are folders).
 
 Started by the worker on its first 3D study and kept running, so the models (about 500 MB, about a
 minute to check and load) are loaded once per worker. Like the 2D process (inference_server.py) it
@@ -156,17 +157,21 @@ def serve(
 
 
 def main() -> int:
-    if len(sys.argv) != 6:
+    if len(sys.argv) != 7:
         return 2
+    from app.inference.real3d.gate import load_gate_3d
     from app.inference.real3d.loading import load_brain_mask, load_classifier, load_segmentation
     from app.inference.real3d.predict import Models, Options
 
-    seg_dir, cls_dir, brain_dir = (_folder(argument) for argument in sys.argv[1:4])
-    options = Options(device=sys.argv[4], mirroring=sys.argv[5])
+    seg_dir, cls_dir, brain_dir, gate_dir = (_folder(argument) for argument in sys.argv[1:5])
+    options = Options(device=sys.argv[5], mirroring=sys.argv[6])
 
     def load() -> Models:
         return Models(
-            load_segmentation(seg_dir), load_classifier(cls_dir), load_brain_mask(brain_dir)
+            load_segmentation(seg_dir),
+            load_classifier(cls_dir),
+            load_brain_mask(brain_dir),
+            load_gate_3d(gate_dir),
         )
 
     return serve(load, sys.stdin.buffer, sys.stdout.buffer, options=options)

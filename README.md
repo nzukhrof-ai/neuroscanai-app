@@ -73,7 +73,7 @@ uv run python -m app.worker
 # the repository: set GATE2_MODEL_DIR, CLS4_MODEL_DIR and CLS2D_CROP_MODEL_DIR in .env to the folders that
 # hold them, and SEG2D_MODEL_PATH to the outline model's file (examples in .env.example). The worker loads
 # them once at start-up (about 40 s); one image then takes about 5 s on a CPU. Without all four every 2D upload fails with "The analysis model is not available on this server".
-# 3D studies (T1C + T2) are analysed by the real 3D models: set SEG3D_MODEL_DIR and CLS3D_MODEL_DIR (see
+# 3D studies (T1C + T2) are analysed by the real 3D models: set GATE2_MODEL_DIR, SEG3D_MODEL_DIR and CLS3D_MODEL_DIR (see
 # .env.example), and HDBET_MODEL_DIR for scans that still show the skull ("Brain mask for raw 3D scans" below). They load
 # at start-up when enough memory is free, otherwise at the first 3D study. On a CPU one study takes 2 to 8 minutes.
 # With an NVIDIA graphics card: see "3D models on an NVIDIA graphics card" below.

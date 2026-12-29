@@ -1081,6 +1081,22 @@ def _real_3d(
     )
 
 
+def test_a_3d_study_that_does_not_look_like_a_brain_is_refused_and_can_be_looked_at(  # D249
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _nifti_scan(db, store, redis, user)
+    _real_3d(db, scan, store, FakeThreeD(Finding(is_brain_mri=False), labels=b""))
+    db.refresh(scan)
+    assert (scan.status, scan.error_code) == (ScanStatus.REJECTED, ErrorCode.NOT_BRAIN_MRI)
+    kinds = {f.kind for f in db.scalars(select(StoredFile).where(StoredFile.scan_id == scan.id))}
+    assert kinds == {FileKind.IMAGE}  # no outline, no 3D model, and no raw upload
+    [analysis] = db.scalars(select(Analysis).where(Analysis.scan_id == scan.id))
+    assert analysis.facts["is_brain_mri"] is False
+    assert all(
+        v is None for k, v in analysis.facts.items() if k not in ("input_type", "is_brain_mri")
+    )
+
+
 def test_a_real_3d_study_is_analysed_by_the_3d_models(
     db: Session,
     store: FileStore,

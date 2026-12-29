@@ -1,7 +1,45 @@
-case,slice_40,slice_45,slice_50,slice_55,slice_60,slices_accepted,case_accepted,threshold
-GLI_01666_000,0.99471,0.98943,0.99697,0.99796,0.99971,2,False,0.99755
-MEN_01431_000,0.99886,0.99815,0.99958,0.99943,0.99839,5,True,0.99755
-PIT_90,0.99864,0.99901,0.99856,0.99945,0.99936,5,True,0.99755
-GLI_00000_000,0.99934,0.99899,0.99834,0.99565,0.99862,4,True,0.99755
-MEN_00010_000,0.99813,0.99803,0.99890,0.99906,0.99942,5,True,0.99755
-PIT_101,0.99849,0.99926,0.99974,0.99961,0.99967,5,True,0.99755
+kind,volume,slice_40,slice_45,slice_50,slice_55,slice_60,passed_0.99755,accepted_0.99755,passed_0.5,accepted_0.5
+real,GLI_01666_000,0.99471,0.98943,0.99697,0.99796,0.99971,2,False,5,True
+real,MEN_01431_000,0.99886,0.99815,0.99958,0.99943,0.99839,5,True,5,True
+real,PIT_90,0.99864,0.99901,0.99856,0.99945,0.99936,5,True,5,True
+real,GLI_00000_000,0.99934,0.99899,0.99834,0.99565,0.99862,4,True,5,True
+real,MEN_00010_000,0.99813,0.99803,0.99890,0.99906,0.99942,5,True,5,True
+real,PIT_101,0.99849,0.99926,0.99974,0.99961,0.99967,5,True,5,True
+altered,"GLI_01666_000, sagittal as axial",0.99595,0.99288,0.99893,0.99209,0.99596,1,False,5,True
+altered,"GLI_01666_000, coronal as axial",0.97996,0.89316,0.98688,0.99144,0.99607,0,False,5,True
+altered,"GLI_01666_000, upside down",0.99793,0.99459,0.99735,0.99339,0.98252,1,False,5,True
+altered,"GLI_01666_000, 5 voxel slices from the side",0.80633,0.57639,0.63527,0.95005,0.99391,0,False,5,True
+altered,"GLI_01666_000, cut tight",0.99433,0.98937,0.98780,0.99874,0.99187,1,False,5,True
+altered,"MEN_01431_000, sagittal as axial",0.99981,0.99933,0.99925,0.99959,0.99973,5,True,5,True
+altered,"MEN_01431_000, coronal as axial",0.99796,0.98582,0.99566,0.99331,0.99692,1,False,5,True
+altered,"MEN_01431_000, upside down",0.99796,0.99946,0.99922,0.98974,0.99553,3,True,5,True
+altered,"MEN_01431_000, 5 voxel slices from the side",0.91501,0.79297,0.98710,0.98201,0.95839,0,False,5,True
+altered,"MEN_01431_000, cut tight",0.99872,0.99440,0.99817,0.99637,0.98794,2,False,5,True
+altered,"PIT_90, sagittal as axial",0.99988,0.99959,0.99988,0.99967,0.99973,5,True,5,True
+altered,"PIT_90, coronal as axial",0.99738,0.99615,0.99727,0.99764,0.99906,2,False,5,True
+altered,"PIT_90, upside down",0.99933,0.99941,0.99944,0.99916,0.99934,5,True,5,True
+altered,"PIT_90, 5 voxel slices from the side",0.97740,0.98730,0.98064,0.99451,0.99758,1,False,5,True
+altered,"PIT_90, cut tight",0.99879,0.99942,0.99880,0.99955,0.99958,5,True,5,True
+altered,"GLI_00000_000, sagittal as axial",0.99714,0.99841,0.99946,0.99972,0.99753,3,True,5,True
+altered,"GLI_00000_000, coronal as axial",0.99769,0.98822,0.98572,0.99745,0.99646,1,False,5,True
+altered,"GLI_00000_000, upside down",0.99884,0.99775,0.99740,0.99892,0.99810,4,True,5,True
+altered,"GLI_00000_000, 5 voxel slices from the side",0.97665,0.98320,0.98188,0.98945,0.98628,0,False,5,True
+altered,"GLI_00000_000, cut tight",0.99664,0.99809,0.99088,0.98681,0.99490,1,False,5,True
+altered,"MEN_00010_000, sagittal as axial",0.99857,0.99916,0.99890,0.99923,0.99921,5,True,5,True
+altered,"MEN_00010_000, coronal as axial",0.99731,0.99378,0.97481,0.98622,0.99728,0,False,5,True
+altered,"MEN_00010_000, upside down",0.99876,0.99828,0.99784,0.99410,0.99729,3,True,5,True
+altered,"MEN_00010_000, 5 voxel slices from the side",0.97541,0.96940,0.94415,0.98029,0.99709,0,False,5,True
+altered,"MEN_00010_000, cut tight",0.99893,0.99903,0.99769,0.99891,0.99737,4,True,5,True
+altered,"PIT_101, sagittal as axial",0.99993,0.99996,0.99993,0.99993,0.99996,5,True,5,True
+altered,"PIT_101, coronal as axial",0.99976,0.99981,0.99963,0.99982,0.99965,5,True,5,True
+altered,"PIT_101, upside down",0.99974,0.99976,0.99973,0.99967,0.99983,5,True,5,True
+altered,"PIT_101, 5 voxel slices from the side",0.99320,0.98176,0.99755,0.99844,0.99779,2,False,5,True
+altered,"PIT_101, cut tight",0.99913,0.99933,0.99973,0.99984,0.99982,5,True,5,True
+made up,noise,0.00298,0.00261,0.00402,0.00314,0.00334,0,False,0,False
+made up,smooth noise,0.00012,0.00017,0.00026,0.00009,0.00016,0,False,0,False
+made up,gradient,0.00341,0.00341,0.00341,0.00341,0.00341,0,False,0,False
+made up,box,0.00671,0.00671,0.00671,0.00671,0.00671,0,False,0,False
+made up,ball,0.18166,0.16343,0.20182,0.16343,0.18166,0,False,0,False
+made up,bottle,0.61846,0.61389,0.66425,0.66514,0.58350,0,False,5,True
+made up,two legs,0.11696,0.11878,0.10283,0.14309,0.11738,0,False,0,False
+made up,trunk,0.47054,0.53991,0.45933,0.54279,0.53810,0,False,3,True
