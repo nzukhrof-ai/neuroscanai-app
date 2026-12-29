@@ -280,9 +280,12 @@ function StepNumber({ number }: { number: number | string }) {
           : "border-control-border bg-control text-control-text",
       )}
     >
-      {number}
-      {/* Read and copied once, as "1. " before the name (D243). */}
-      <span className="sr-only">. </span>
+      {/* Read and copied once, as "1. " before the name (D243). The dot has no size instead of being
+          hidden: a hidden one is a block of its own, and is read as "1 . ". */}
+      <span>
+        {number}
+        <span className="text-[0px]">. </span>
+      </span>
     </span>
   );
 }
