@@ -15,6 +15,8 @@ export interface User {
   role: Role;
   two_factor_enabled: boolean;
   has_password: boolean;
+  /** When the profile photo last changed; null without one (D248). */
+  photo_changed_at: string | null;
 }
 
 /** What confirms the owner again: the password (if there is one) and, with the app on, a code. */
@@ -136,6 +138,14 @@ export function authApi(client: ApiClient = apiClient()) {
     /** An empty text removes the name. */
     saveFullName: async (full_name: string) =>
       (await call<User>("PUT", "/auth/me/name", { body: { full_name } })).data,
+
+    /** Your own photo, always a JPEG; there is no address for anybody else's (D248). */
+    photo: async (signal?: AbortSignal) => client.download("/auth/me/photo", signal),
+
+    /** A PNG or JPEG of at most 5 MB. The API stores a new, square picture of it. */
+    savePhoto: async (file: Blob) => (await client.upload<User>("/auth/me/photo", file, { method: "PUT" })).data,
+
+    removePhoto: async () => (await call<User>("DELETE", "/auth/me/photo")).data,
 
     /** The account with everything in it. There is no undo. */
     deleteAccount: async (proof: OwnerProof) => {

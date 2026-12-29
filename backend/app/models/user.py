@@ -13,13 +13,15 @@ from sqlalchemy import (
     String,
     Uuid,
     func,
+    select,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, validates
+from sqlalchemy.orm import Mapped, column_property, mapped_column, validates
 
 from app.core.emails import normalize_email
 from app.core.time import utcnow
 from app.db.base import Base
+from app.models.profile_photo import ProfilePhotoRecord
 
 
 class UserRole(StrEnum):
@@ -92,3 +94,13 @@ class User(Base):
     @property
     def has_totp(self) -> bool:
         return self.totp_enabled_at is not None
+
+
+# When the profile photo last changed, null without one (D248). Read with the user; the photo itself
+# never is.
+User.photo_changed_at = column_property(
+    select(ProfilePhotoRecord.updated_at)
+    .where(ProfilePhotoRecord.user_id == User.id)
+    .correlate_except(ProfilePhotoRecord)
+    .scalar_subquery()
+)

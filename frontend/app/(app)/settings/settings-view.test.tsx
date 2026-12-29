@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/settings",
 }));
 
-const USER = { id: "u1", email: "clinician@example.com", full_name: null, role: "clinician", two_factor_enabled: false, has_password: true };
+const USER = { id: "u1", email: "clinician@example.com", full_name: null, role: "clinician", two_factor_enabled: false, has_password: true, photo_changed_at: null };
 
 function WhenSignedIn({ card }: { card?: SettingsCard }) {
   const { user } = useSession();
@@ -49,13 +49,13 @@ describe("the settings page", () => {
   it("has every section on one page, your name first", async () => {
     await open();
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      "Your name", "Two-factor authentication", "Password", "Sessions", "Theme", "Download your data", "Delete your account",
+      "Your profile", "Two-factor authentication", "Password", "Sessions", "Theme", "Download your data", "Delete your account",
     ]);
     expect(document.activeElement).toBe(document.body);
   });
 
   it.each([
-    ["profile", "Your name"],
+    ["profile", "Your profile"],
     ["security", "Two-factor authentication"],
     ["data", "Download your data"],
   ] as const)("an older address puts the focus on its card: %s", async (card, name) => {

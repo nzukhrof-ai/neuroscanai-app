@@ -200,6 +200,7 @@ export interface FakeUser {
   role: "clinician" | "researcher" | "admin";
   two_factor_enabled: boolean;
   has_password: boolean;
+  photo_changed_at: string | null;
 }
 
 type Reply = { status: number; body?: unknown; file?: Buffer; headers?: Record<string, string> };
@@ -218,7 +219,11 @@ export class FakeApi {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
+    photo_changed_at: null,
   };
+  /** What the API made of the uploaded photo: here the upload itself. */
+  photo: Buffer | null = null;
+  private photoChanges = 0;
   signedIn = false;
   accessValid = true;
   /** Set when the Google callback would have sent the browser to a link or sign-up step. */
@@ -692,6 +697,19 @@ export class FakeApi {
         if ("status" in body) return body as Reply;
         const full_name = String(body.full_name ?? "").replace(/\s+/g, " ").trim() || null;
         this.user = { ...this.user, full_name };
+        return json(200, this.user);
+      }
+
+      case "GET /auth/me/photo":
+        return this.session() ?? (this.photo ? { status: 200, file: this.photo } : json(404, { detail: "There is no profile photo." }));
+
+      case "PUT /auth/me/photo":
+      case "DELETE /auth/me/photo": {
+        const refused = this.session();
+        if (refused) return refused;
+        this.photo = request.method() === "PUT" ? request.postDataBuffer() : null;
+        this.photoChanges += 1;
+        this.user = { ...this.user, photo_changed_at: this.photo ? `2026-12-15T10:00:0${this.photoChanges}Z` : null };
         return json(200, this.user);
       }
 

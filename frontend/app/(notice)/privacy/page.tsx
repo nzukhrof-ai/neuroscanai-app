@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 // SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
 // must match what the system does (docs/decisions.md); change this page when that changes.
-const UPDATED = "27 December 2026";
+const UPDATED = "29 December 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -48,6 +48,7 @@ export default function PrivacyPage() {
           items={[
             "Your email address and the role you chose (clinician or researcher).",
             "Your full name, only if you enter it in Settings. Only you see it.",
+            "Your profile photo, only if you add one. It is stored encrypted, as a new picture without the place, camera and other details in the file. Only you see it.",
             "Your password, only as a one-way hash that cannot be turned back into the password.",
             "Two-factor settings: the authenticator secret, encrypted, and your recovery codes as one-way hashes.",
             "If you sign in with Google: your Google account number and the email address Google gives us.",
@@ -94,7 +95,7 @@ export default function PrivacyPage() {
         <p>
           Sign-ins, failed sign-ins, password and two-factor changes, uploads, analyses, report views,
           when patient details are added, viewed, changed or deleted (never what they say),
-          when a report is edited or approved (never the text or the name), downloads, deletions and administrator actions are recorded with the time and, for
+          when a report is edited or approved (never the text or the name), when your name or photo changes (never what they are), downloads, deletions and administrator actions are recorded with the time and, for
           sign-in events, the network (IP) address. The log helps find misuse. It cannot be changed,
           and it is kept after an account is deleted. It then names the account only by a random number that
           leads to nothing. It never holds passwords, codes, scan content
@@ -104,7 +105,7 @@ export default function PrivacyPage() {
           Administrators can read this log and see the list of accounts: email address, role, and
           whether the address is confirmed and two-factor authentication is on. They can change your
           role and reset two-factor authentication; you get an email when they do. They cannot open
-          your scans, results, reports or patient details.
+          your scans, results, reports, patient details or profile photo.
         </p>
       </Section>
 

@@ -58,6 +58,7 @@ from app.services import reports as report_service
 from app.services import scans as scan_service
 from app.services.audit import AuditEvent, own_security_log, record_event
 from app.services.patient_details import PatientVault, details_to_show
+from app.services.profile_photo import PhotoVault, read_photo
 from app.services.review_store import ReviewVault, read_review, review_for_export
 from app.services.storage import FileStore, FileTooLargeError
 
@@ -90,6 +91,7 @@ README = f"""NeuroScanAI: your data
 
 What is inside
 - account.json: your account, a linked Google account, and your sessions.
+- photo.jpg: your profile photo, if you added one.
 - security-log.json: your sign-ins, failed sign-ins, password and two-factor changes and earlier
   downloads of your data, with the network (IP) address where it was recorded. Failed sign-ins and
   locks have no address: it may belong to somebody else.
@@ -108,7 +110,8 @@ What is inside
                       and why. Not a report: it can contain wrong statements. Do not use it.
     report_review.json   your edits of the report, with the sentence before and after, and your
                       approvals with the name you entered. "report" in report.json is the text as
-                      it was drafted; "document" in it and report.pdf have your edits.
+                      it was drafted; "document" in it and report.pdf have your edits. Warnings
+                      before approving and what you chose are in it too.
 
 Before you use the files
 - Results and reports made with a test model say so in result.json and report.json. They have no
@@ -425,6 +428,7 @@ def export_own_data(
     store: FileStore,
     vault: PatientVault,
     reviews: ReviewVault,
+    photos: PhotoVault,
     limiter: RateLimiter,
     *,
     user: User,
@@ -436,6 +440,12 @@ def export_own_data(
     limiter.hit(EXPORTS_PER_USER, str(user.id))
     account = _account(db, user)
     security_log = own_security_log(db, user.id)
+    photo = None
+    try:
+        photo = read_photo(db, photos, user)
+    except DecryptionError:
+        logger.error("export: a profile photo failed its check")
+        account["photo_could_not_be_read"] = True
     scans = db.scalars(
         select(Scan).where(Scan.owner_id == user.id).order_by(Scan.created_at, Scan.id)
     ).all()
@@ -454,6 +464,8 @@ def export_own_data(
         yield out.add("README.txt", README.encode("utf-8"))
         yield out.add("account.json", _json({"exported_at": _iso(now), **account}))
         yield out.add("security-log.json", _json(security_log))
+        if photo is not None:
+            yield out.add("photo.jpg", photo)
         for parts in everything:
             yield from _scan_folder(out, store, parts)
         yield out.finish()

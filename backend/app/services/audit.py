@@ -89,6 +89,9 @@ class AuditEvent(StrEnum):
     PATIENT_DETAILS_VIEWED = "patient.details_viewed"
     PATIENT_DETAILS_CHANGED = "patient.details_changed"
     PATIENT_DETAILS_DELETED = "patient.details_deleted"
+    PHOTO_ADDED = "account.photo_added"  # D248: nothing about the picture
+    PHOTO_CHANGED = "account.photo_changed"
+    PHOTO_REMOVED = "account.photo_removed"
     NAME_CHANGED = "account.name_changed"  # D231: that it changed, never the name
     DATA_EXPORTED = "account.data_exported"  # M7: the zip with everything of one user
     ACCOUNT_DELETED = "account.deleted"  # M7: by its owner; the entries about it stay

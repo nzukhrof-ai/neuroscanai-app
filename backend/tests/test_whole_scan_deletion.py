@@ -96,6 +96,7 @@ def test_everything_about_a_scan_is_exported_and_then_deleted(
     assert kinds == ["image", "image", "mask", "mesh", "report"]
     about_accounts = {
         "users", "refresh_tokens", "email_tokens", "recovery_codes", "external_identities",
+        "profile_photos",
     }  # fmt: skip
     for table in {t.name for t in Base.metadata.sorted_tables} - about_accounts - {"audit_log"}:
         assert rows(db)[table] > before[0][table], f"{table} is not covered: extend the test"
