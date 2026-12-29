@@ -3200,7 +3200,7 @@ Items A to I, asked for by Zukhrof, the owner. No model was trained again. Migra
 
 ## M8 security (2026-12-29)
 
-Asked for by Zukhrof, the owner. The main rule: nothing here adds a required step to sign-up or sign-in for anyone but admins. Migrations 0019 to 0021.
+Asked for by Zukhrof, the owner. The main rule: nothing here adds a required step to sign-up or sign-in for anyone but admins. Migrations 0019 to 0021. New setting `AUDIT_HEAD_KEY`.
 
 **D250. Two-factor: required for admins, suggested to the others.**
 - Admins: `set-role` still refuses an account without two-factor, Settings still does not turn it off for an admin, and the database still refuses such an account. New: the permission module refuses the
@@ -3234,3 +3234,12 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - **What it cannot show**: changes within the last minute; changes by somebody who has both the key and the file (on one laptop that is the owner of the laptop); the file put back to an older valid one. A deleted file is
   started again, and "signing since" in it shows when. A copy on another machine would close this; that is later work.
 - Without the key nothing is signed and everything else works. The button "Check the log" on the admin page still checks the chain only.
+
+**D254. Security review, and what it changed** (`docs/security_review.md`).
+- Requests other than uploads may have at most 1 MB. Before, anybody could fill the server's memory through `/auth/login`.
+- The API's access log leaves out what follows the "?" of an address (Google's one-time code, the admin's search by email). Database errors leave out the values.
+- HSTS is sent by the API when `APP_ENV=production`, for one year. Not on localhost, where it would force every other local port onto HTTPS (D35). Pages and API share one address, so it covers both.
+- Every form says `method="post"`, so that a password never lands in the address when the page's script has not loaded yet.
+- New tests read the list of routes from the app: each is signed-in only (except 16 named ones), each route of a scan answers a second account with the same 404 as for a missing scan, and each admin route refuses the other roles.
+  A new route is covered without anybody remembering it.
+- ZAP: the passive baseline steps with the "bare" image, because the full image needs more free space than drive C: had. No active attacks.

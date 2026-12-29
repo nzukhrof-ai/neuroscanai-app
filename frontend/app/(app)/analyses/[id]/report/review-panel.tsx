@@ -127,7 +127,7 @@ function Sentence({ sentence, ...props }: SentenceProps & { sentence: Editable }
           </Button>
         </div>
       ) : (
-        <form onSubmit={submit} className="grid gap-2">
+        <form method="post" onSubmit={submit} className="grid gap-2">
           <label htmlFor={box} className="text-13 font-medium text-text">
             New sentence
           </label>

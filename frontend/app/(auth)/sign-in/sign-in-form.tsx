@@ -135,7 +135,7 @@ export function SignInForm({
           </Alert>
         ) : null}
 
-        <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
+        <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
           <Field
             label="Email"
             type="email"

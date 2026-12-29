@@ -1405,7 +1405,7 @@ In simple words: accounts and sessions are harder to misuse, and every item of S
 - D: **postponed until after the FYP.** Pull request #46 (Dependabot, Python packages) changes the libraries the 3D models run on (`torch`, `nnunetv2`, `SimpleITK`), and they stay as they are before the
   open house (owner's decision, 2026-12-29). The pull request stays open. Its backend check fails on GitHub; the cause was not looked into.
 - [x] E: the newest audit entry is signed, outside the database (D253). Check: `uv run python -m app.cli audit-verify`.
-- [ ] F: security review, `docs/security_review.md`.
+- [x] F: security review with scanners and OWASP ZAP, `docs/security_review.md`: seven gaps fixed, eight open points listed (D254).
 - [x] G: master key rotation and two-factor for everybody are listed as later work, each with why it waits.
 
 ## Requirements for later milestones

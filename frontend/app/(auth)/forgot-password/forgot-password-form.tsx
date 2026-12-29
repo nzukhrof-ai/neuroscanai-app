@@ -60,7 +60,7 @@ export function ForgotPasswordForm() {
       description="Enter the email address of your account. We will send you a link to choose a new password."
       footer={footer}
     >
-      <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
+      <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
         {problem ? (
           <Alert tone="error">
             <AlertDescription className="text-text">{problem}</AlertDescription>

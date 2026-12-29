@@ -59,7 +59,7 @@ export function CheckEmail() {
         </Link>
       }
     >
-      <form noValidate onSubmit={(event) => void resend(event)} className="grid gap-4">
+      <form method="post" noValidate onSubmit={(event) => void resend(event)} className="grid gap-4">
         <p className="text-13 text-muted">No email? Check your spam folder, or ask for a new link.</p>
         {sent ? (
           <Alert tone="success">

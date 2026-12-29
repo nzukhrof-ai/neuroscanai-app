@@ -77,7 +77,7 @@ export function Accounts() {
         Admins see accounts, never scans or reports. Admin accounts are made, changed and removed on the command line
         only.
       </p>
-      <form role="search" onSubmit={search} className="flex flex-wrap items-center gap-2">
+      <form method="post" role="search" onSubmit={search} className="flex flex-wrap items-center gap-2">
         <Label htmlFor="account-email">Email</Label>
         <Input
           id="account-email"

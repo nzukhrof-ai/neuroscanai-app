@@ -42,7 +42,7 @@ export function Profile() {
   return (
     <SectionCard title="Your profile" anchor={CARDS.profile}>
       <div className="mt-3.5">{user ? <PhotoEditor user={user} /> : null}</div>
-      <form onSubmit={(event) => void save(event)} className="mt-4.5 grid justify-items-start gap-4 border-t border-border pt-4.5">
+      <form method="post" onSubmit={(event) => void save(event)} className="mt-4.5 grid justify-items-start gap-4 border-t border-border pt-4.5">
         <div className="w-full max-w-md">
           <Field
             label="Full name"
