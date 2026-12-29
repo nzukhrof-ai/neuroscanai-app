@@ -23,7 +23,7 @@ For the open house on Saturday 2 January 2027. Follow the numbers from top to bo
 
 ## Part A. Once
 
-Keep a page in your password manager called "NeuroScanAI server". These go in it: GitHub token, tunnel token, Brevo login and key,
+Keep a page in your password manager called "NeuroScanAI server". These go in it: tunnel token, Brevo login and key,
 Google client ID and secret, link to the models zip, backup passphrase.
 
 ### A1. Cloudflare account and the domain
@@ -70,13 +70,17 @@ The tunnel connects the domain to whatever server runs our script. You make it o
 
 Until a server runs, https://neuroscanai.space shows **error 1033**. That is right.
 
-### A3. GitHub token (read only)
+### A3. GitHub token: not needed now
+
+The repository is public (30 December 2026), so the server can download the code without a token. **Skip this part.** Only if you make the
+repository private one day:
 
 1. Sign in to GitHub as `nzukhrof-ai`. Open **Settings > Developer settings > Personal access tokens > Fine-grained tokens**.
 2. **Generate new token**. Name: `server read only`. Expiration: 7 days.
 3. **Repository access: Only select repositories**, choose `neuroscanai-app`.
 4. **Permissions > Repository permissions > Contents: Read-only**. Nothing else ("Metadata: Read-only" is added by itself).
-5. Generate, copy the token (`github_pat_...`) into your password manager.
+5. Generate, copy the token (`github_pat_...`) into your password manager. In B3 paste it at the first question. Line 3 of B3 needs it too:
+   `curl -fsSL -H "Authorization: Bearer THE-TOKEN" -H "Accept: application/vnd.github.raw+json" -o setup_server.sh "https://api.github.com/repos/nzukhrof-ai/neuroscanai-app/contents/deploy/setup_server.sh?ref=m9-server"`
 
 ### A4. The models zip
 
@@ -195,15 +199,11 @@ Have your password manager open. One line at a time:
    tmux new -A -s setup
    ```
    This keeps the installation alive when the browser tab closes. If you lose the window: open the terminal again and paste the same line.
-3. Paste this line, then paste the **GitHub token** (hidden) and press Enter:
+3. ```
+   curl -fsSL -o setup_server.sh https://raw.githubusercontent.com/nzukhrof-ai/neuroscanai-app/m9-server/deploy/setup_server.sh
    ```
-   read -rsp "GitHub token: " GH_TOKEN; export GH_TOKEN; echo
-   ```
+   No message is good.
 4. ```
-   curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw+json" -o setup_server.sh "https://api.github.com/repos/nzukhrof-ai/neuroscanai-app/contents/deploy/setup_server.sh?ref=m9-server"
-   ```
-   No message is good. "404" or "401" means that the token is wrong: do line 3 again.
-5. ```
    bash setup_server.sh
    ```
 
@@ -212,6 +212,7 @@ Then it asks its questions, all at the start:
 
 | Question | Answer |
 |---|---|
+| GitHub token (hidden) | only Enter (A3) |
 | Link to the models zip | from A4 |
 | Cloudflare tunnel token (hidden) | from A2 |
 | Brevo SMTP login (hidden) | from A5, or only Enter to skip |
@@ -222,10 +223,10 @@ Then it asks its questions, all at the start:
 After "That was all" it runs by itself. Most of the time is downloads. At the end it analyses one made-up scan, prints the seconds of
 every step, shows the status and says **FINISHED**.
 
-Did a step fail, or did you skip or mistype something? Run line 5 again. It keeps everything and asks what to change; Enter keeps what is
-there. If the terminal is new, run line 3 first.
+Did a step fail, or did you skip or mistype something? Run line 4 again. It keeps everything and asks what to change; Enter keeps what is
+there.
 
-6. Is there a backup from an earlier event? Restore it now (D3).
+5. Is there a backup from an earlier event? Restore it now (D3).
 
 ### B4. Check it like a visitor
 
@@ -282,14 +283,14 @@ do not work this way.
 
 | When | What |
 |---|---|
-| The day before | Look at the RunPod credit, that Brevo and the domain are fine, that the GitHub token has not expired. Charge Ayesha's laptop and test F |
+| The day before | Look at the RunPod credit, that Brevo and the domain are fine. Charge Ayesha's laptop and test F |
 | **2 hours before** | B2 and B3 on a new server, then D3 (restore) |
 | 1 hour before | `status.sh` says "Everything is fine". B4 steps 1, 2, 4 and 6 |
 | 15 minutes before | Analyse one demo case, so that everything is warm. Leave one finished result open in a tab |
 | While presenting | Leave the server alone. One scan is analysed at a time; others wait in line. For visitors: make accounts, use demo scans only |
 | Every 2 hours | `status.sh` |
 | At the end | D1 backup, **download it**, compare the size, then D4 terminate |
-| Afterwards | Set the models link back to "Restricted". Delete the GitHub token. Look at Billing |
+| Afterwards | Set the models link back to "Restricted". Look at Billing |
 
 Everybody on the same Wi-Fi counts as one address, so the limits for each address are five times higher than on a laptop (50 new accounts
 in one hour). If "Too many requests" appears anyway, use a phone's hotspot or see E.
@@ -359,7 +360,7 @@ Do not repair for longer than 20 minutes before an event.
 | "This GPU has ... MB" or no NVIDIA GPU | Terminate, take a GPU from the table |
 | "PyTorch works on this GPU" failed | The card is too old or broken. Another server |
 | "Only ... GB of disk are free" | Terminate, container disk 80 GB (B2 step 5) |
-| "code from GitHub" failed | Token wrong or expired, or without access to the repository (A3). Run again |
+| "code from GitHub" failed | Run it again. Every time? The repository was made private: make a token (A3) and paste it at the first question |
 | "download and unpack" failed | The link is not open for "Anyone with the link", or Google Drive says that the file was downloaded too often: upload it to Dropbox and use that link |
 | "Models are missing or damaged" | The list names the part. Make the zip again (A4) |
 | Another line of setup failed | Usually the internet. Run `bash setup_server.sh` again |

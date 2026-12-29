@@ -12,7 +12,10 @@ import sys
 import zipfile
 from pathlib import Path
 
-from app.core.config import REPO_ROOT, get_settings
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+
+from app.core.config import REPO_ROOT, Settings
+from dotenv import dotenv_values
 from find_models import PARTS, find_library, find_part
 
 
@@ -24,12 +27,16 @@ def main() -> int:
         sys.exit(f"{target} exists already. Choose another name, or delete it first.")
     if target.is_relative_to(REPO_ROOT):
         sys.exit("Choose a place outside the repository.")
-    settings = get_settings()
+    # Only the folders are needed, so a mistake in another line of .env does not matter here.
+    settings = dotenv_values(REPO_ROOT / ".env")
+    index = settings.get("RAG_INDEX_DIR")
+    rag = REPO_ROOT / index if index else Settings.model_fields["rag_index_dir"].default
     todo: list[tuple[Path, str]] = []
     for setting, name, files in PARTS:
-        folder = getattr(settings, setting.lower())
-        if folder is None:
+        value = settings.get(setting)
+        if not value:
             sys.exit(f"{setting} is empty in .env")
+        folder = Path(value)
         if setting == "SEG2D_MODEL_PATH":
             folder = folder.parent
         found, problems = find_part([folder / f.relative for f in files], files)
@@ -37,7 +44,7 @@ def main() -> int:
             sys.exit(f"{name}: {'; '.join(problems)}")
         todo += [(folder / f.relative, f"{name}/{f.relative}") for f in files]
         print(f"  OK  {name}")
-    library, problems = find_library([settings.rag_index_dir / "chunks.jsonl"])
+    library, problems = find_library([rag / "chunks.jsonl"])
     if library is None:
         sys.exit(f"RAG library: {'; '.join(problems)}")
     todo += [

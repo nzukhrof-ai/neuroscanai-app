@@ -9,10 +9,14 @@ NS=/opt/neuroscan
 step() { printf '\n######## %s\n' "$*"; }
 fail() {
   printf 'TEST FAILED: %s\n' "$*"
-  for f in "$NS"/logs/{setup,api,worker,web,caddy}.log; do
+  local f text
+  text="$(for f in "$NS"/logs/{setup,api,worker,web,caddy}.log; do
     echo "--- $f"
-    tail -n 40 "$f" 2>/dev/null || true
-  done
+    tail -n 30 "$f" 2>/dev/null | cut -c1-300 || true
+  done)"
+  echo "$text"
+  # Also as a note on the run's page.
+  echo "::error title=$(tr -d ':,' <<<"$*")::${text//$'\n'/%0A}"
   exit 1
 }
 trap 'fail "line $LINENO"' ERR
@@ -37,8 +41,6 @@ gpu "NVIDIA GeForce RTX 3070, 8192, 580.95.05" 13.0
 stops "has 8192 MB and the app needs at least 12 GB"
 gpu "NVIDIA GeForce RTX 4090, 24564, 550.127.05" 12.4
 stops "driver 550.127.05 is too old"
-gpu "NVIDIA GeForce RTX 4090, 24564, 580.95.05" 13.0
-stops "The first time the token is needed"
 rm -f /usr/local/bin/nvidia-smi
 
 export NS_NO_GPU=1 GH_TOKEN="" TUNNEL_TOKEN="" SMTP_USERNAME="" MODELS_URL=""
@@ -64,8 +66,9 @@ step "a visitor"
 visitor() { "$NS/app/backend/.venv/bin/python" "$here/account.py" "$@"; }
 visitor register first@example.com "Quiet-harbour-71-lantern"
 sql() { runuser -u postgres -- psql -d "$(setting POSTGRES_DB)" -p "$(setting POSTGRES_PORT)" -qAt <<<"$1"; }
-sql "SELECT to_jsonb(a)::text FROM audit_log a" | grep -q "203.0.113.77" || fail "the visitor's address is not the one of Cloudflare"
-if sql "SELECT to_jsonb(a)::text FROM audit_log a" | grep -q "198.51.100.1"; then fail "X-Forwarded-For was believed"; fi
+audit="$(sql "SELECT to_jsonb(a)::text FROM audit_log a")"
+grep -qF "203.0.113.77" <<<"$audit" || fail "the visitor's address is not the one of Cloudflare"
+if grep -qF "198.51.100.1" <<<"$audit"; then fail "X-Forwarded-For was believed"; fi
 
 step "backup, a change, restore"
 export NS_BACKUP_PASSPHRASE="only for this test 123"
@@ -77,7 +80,7 @@ visitor login second@example.com "Silver-meadow-38-compass"
 NS_RESTORE_YES=1 bash "$NS/app/deploy/restore.sh" "$backup"
 visitor login first@example.com "Quiet-harbour-71-lantern"
 if visitor login second@example.com "Silver-meadow-38-compass"; then fail "the account made after the backup is still there"; fi
-[ -z "$(ls "$NS/run" | grep -E '^(backup|restore)\.' || true)" ] || fail "an opened backup was left behind"
+if compgen -G "$NS/run/backup.*" || compgen -G "$NS/run/restore.*"; then fail "an opened backup was left behind"; fi
 
 step "second run keeps everything"
 GOOGLE_CLIENT_ID="" bash "$here/../setup_server.sh"
@@ -92,7 +95,10 @@ sleep 2
 if curl -fsS -m 5 http://127.0.0.1:18080/health; then fail "it still answers after stop.sh"; fi
 if pgrep -u neuroscan -a; then fail "a program was left running"; fi
 bash "$NS/app/deploy/start.sh"
-for _ in $(seq 60); do curl -fsS -m 5 http://127.0.0.1:18080/health && break || sleep 1; done
+for _ in $(seq 60); do
+  if curl -fsS -m 5 http://127.0.0.1:18080/health; then break; fi
+  sleep 1
+done
 visitor login first@example.com "Quiet-harbour-71-lantern"
 programs
 printf '\nALL TESTS OF THE INSTALLATION PASSED\n'

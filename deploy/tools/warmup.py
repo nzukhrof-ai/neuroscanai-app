@@ -1,6 +1,6 @@
 """One 3D analysis with its report on the running server, so that the models are warm and we know it works.
 
-    uv run python ../deploy/tools/warmup.py --url http://127.0.0.1:18080      (from backend/)
+    uv run python ../deploy/tools/warmup.py --port 18080      (from backend/)
 
 It goes the way of a real visitor: signs in, uploads a T1C and a T2, waits for the result, asks for the
 report. The scan is drawn (make_warmup_scan.py), the account is made for this and deleted at the end with
@@ -8,12 +8,11 @@ everything in it. Prints how long every step took. Exit code 1 if something fail
 """
 
 import argparse
+import http.client
 import json
 import secrets
 import sys
 import time
-import urllib.error
-import urllib.request
 import uuid
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -40,26 +39,27 @@ class Api:
     """The few calls needed. Python's own cookie jar would not send Secure cookies over this
     computer's plain HTTP, so the cookies are kept by hand."""
 
-    def __init__(self, url: str) -> None:
-        self.url, self.cookies, self.csrf = url.rstrip("/"), dict[str, str](), ""
+    def __init__(self, port: int) -> None:
+        self.port, self.cookies, self.csrf = port, dict[str, str](), ""
 
     def call(
         self, method: str, path: str, body: bytes | None = None, kind: str = ""
     ) -> Any:
-        request = urllib.request.Request(self.url + path, data=body, method=method)
-        request.add_header(
-            "Cookie", "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-        )
-        request.add_header("X-CSRF-Token", self.csrf)
+        sent = {
+            "Cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items()),
+            "X-CSRF-Token": self.csrf,
+        }
         if kind:
-            request.add_header("Content-Type", kind)
+            sent["Content-Type"] = kind
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=120)
         try:
-            with urllib.request.urlopen(request, timeout=120) as reply:
-                text, headers = reply.read(), reply.headers
-        except urllib.error.HTTPError as exc:
-            raise SystemExit(
-                f"{method} {path}: HTTP {exc.code} {exc.read()[:300]!r}"
-            ) from None
+            connection.request(method, path, body, sent)
+            reply = connection.getresponse()
+            text, headers = reply.read(), reply.headers
+        finally:
+            connection.close()
+        if reply.status >= 400:
+            raise SystemExit(f"{method} {path}: HTTP {reply.status} {text[:300]!r}")
         for line in headers.get_all("Set-Cookie") or []:
             self.cookies |= {k: m.value for k, m in SimpleCookie(line).items()}
         return json.loads(text) if text else None
@@ -134,8 +134,8 @@ def delete_everything(session: Session, store: FileStore, user_id: uuid.UUID) ->
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--url", required=True)
-    api = Api(parser.parse_args().url)
+    parser.add_argument("--port", type=int, required=True)
+    api = Api(parser.parse_args().port)
     settings = get_settings()
     store = FileStore(settings.storage_dir, settings.master_key_bytes)
     engine = make_engine(str(settings.database_url))

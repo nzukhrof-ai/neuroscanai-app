@@ -150,7 +150,7 @@ jobs:
         with:
           persist-credentials: false
       - name: ShellCheck
-        run: shellcheck -x deploy/*.sh
+        run: shellcheck -x deploy/*.sh deploy/tests/*.sh
 
   semgrep:
     name: Semgrep (static security analysis)

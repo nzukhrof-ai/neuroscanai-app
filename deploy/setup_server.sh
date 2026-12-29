@@ -142,12 +142,7 @@ if [ -f "$ENV_FILE" ]; then again=" [Enter = keep what is there]"; fi
 skip="${again:- [Enter = skip]}"
 
 say "Questions (text marked hidden does not appear while you paste it; that is normal)"
-if [ -d "$APP/.git" ]; then
-  ask_hidden GH_TOKEN "GitHub token, hidden [Enter = keep the code that is here]"
-else
-  ask_hidden GH_TOKEN "GitHub token, hidden"
-  [ -n "$GH_TOKEN" ] || [ -n "$NS_NO_GPU" ] || die "The first time the token is needed (runbook, \"GitHub token\")."
-fi
+ask_hidden GH_TOKEN "GitHub token, hidden [Enter = none, the repository is public]"
 if [ -f "$NS_HOME/models/checked" ]; then
   ask MODELS_URL "Link to the models zip [Enter = keep the models that are here]"
 else
@@ -271,9 +266,7 @@ get_code() {
   "${git[@]}" -C "$APP" log -1 --format='installed: %h %s'
 }
 say "The code"
-if [ -n "$GH_TOKEN" ] || [ ! -d "$APP/.git" ]; then
-  run "code from GitHub, branch $NS_BRANCH" get_code
-fi
+run "code from GitHub, branch $NS_BRANCH" get_code
 unset GH_TOKEN
 
 # From here on the helpers of the repository are used (they define the same say, ok and die).
@@ -439,7 +432,7 @@ loaded() { grep -q "3D models loaded (GPU" "$LOGS/worker.log"; }
 run "3D models on the GPU" wait_until 600 loaded
 
 say "One 3D analysis with a report, on a made-up scan"
-if ! (cd "$APP/backend" && "${AS_APP[@]}" .venv/bin/python ../deploy/tools/warmup.py --url "$LOCAL_URL"); then
+if ! (cd "$APP/backend" && "${AS_APP[@]}" .venv/bin/python ../deploy/tools/warmup.py --port "$PORT_CADDY"); then
   bash "$APP/deploy/status.sh" || true
   die "The first analysis failed. Look at: tail -n 50 $LOGS/worker.log   Then the runbook, \"When a step fails\"."
 fi

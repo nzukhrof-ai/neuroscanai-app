@@ -5,16 +5,15 @@
 Checks on the way what a browser relies on: secure cookies, HSTS, the session after signing in.
 """
 
+import http.client
 import json
 import re
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from http.cookies import SimpleCookie
 
-URL = "http://127.0.0.1:18080"
+PORT = 18080
 LAST_EMAIL = "/opt/neuroscan/app/deploy/last_email.sh"
 jar: dict[str, str] = {}
 
@@ -22,11 +21,12 @@ jar: dict[str, str] = {}
 def call(
     method: str, path: str, csrf: str = "", body: object = None
 ) -> tuple[int, object]:
-    request = urllib.request.Request(
-        URL + path,
-        method=method,
-        data=None if body is None else json.dumps(body).encode(),
-        headers={
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+    connection.request(
+        method,
+        path,
+        None if body is None else json.dumps(body),
+        {
             "Content-Type": "application/json",
             "X-CSRF-Token": csrf,
             "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()),
@@ -34,10 +34,7 @@ def call(
             "X-Forwarded-For": "198.51.100.1",
         },
     )
-    try:
-        reply = urllib.request.urlopen(request, timeout=60)
-    except urllib.error.HTTPError as error:
-        reply = error
+    reply = connection.getresponse()
     assert reply.headers.get_all("Strict-Transport-Security") == ["max-age=31536000"], (
         path
     )

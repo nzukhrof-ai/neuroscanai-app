@@ -36,6 +36,8 @@ class Settings(BaseSettings):
         # .env also holds values for docker-compose and the frontend; ignore those here.
         extra="ignore",
         frozen=True,
+        # A mistake in .env is told without the value: it could be a key, and logs keep it.
+        hide_input_in_errors=True,
     )
 
     app_env: Literal["development", "test", "production"] = "development"

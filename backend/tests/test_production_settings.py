@@ -66,3 +66,12 @@ def test_only_the_public_address_may_call_from_another_page(
     assert "max-age=31536000" in client.get("/health").headers["strict-transport-security"]
     other = client.options("/auth/login", headers={"Origin": "https://localhost:8443", **asked})
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_a_mistake_in_env_is_told_without_the_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two lines of .env run together: the text of the error must not show the key behind it.
+    monkeypatch.setenv("INFERENCE_MIRRORING", "autoAUDIT_HEAD_KEY=not-a-real-key")
+    with pytest.raises(ValidationError) as told:
+        Settings(_env_file=None)
+    assert "inference_mirroring" in str(told.value)
+    assert "not-a-real-key" not in str(told.value)
