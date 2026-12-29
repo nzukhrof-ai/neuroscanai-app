@@ -72,6 +72,14 @@ audit="$(sql "SELECT to_jsonb(a)::text FROM audit_log a")"
 grep -qF "203.0.113.77" <<<"$audit" || fail "the visitor's address is not the one of Cloudflare"
 if grep -qF "198.51.100.1" <<<"$audit"; then fail "X-Forwarded-For was believed"; fi
 
+step "the warm-up signs in, uploads, and leaves nothing behind (without models the analysis must fail)"
+if said="$(cd "$NS/app/backend" && runuser -u neuroscan -- .venv/bin/python ../deploy/tools/warmup.py --port 18080 2>&1)"; then
+  fail "the warm-up cannot succeed without models"
+fi
+echo "$said"
+grep -q "The analysis ended with: failed" <<<"$said" || fail "the warm-up stopped too early $said"
+[ "$(sql "SELECT count(*) FROM users")" = 1 ] || fail "the warm-up left its account behind"
+
 step "backup, a change, restore"
 export NS_BACKUP_PASSPHRASE="only for this test 123"
 bash "$NS/app/deploy/backup.sh"
