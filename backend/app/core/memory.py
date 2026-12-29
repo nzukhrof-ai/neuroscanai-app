@@ -48,9 +48,12 @@ class _MemoryStatus(ctypes.Structure):
 def _windows() -> FreeMemory:
     if sys.platform != "win32":
         return FreeMemory()
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:  # not really Windows (a test that fakes the platform): unknown
+        return FreeMemory()
     status = _MemoryStatus()
     status.dwLength = ctypes.sizeof(status)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+    if not windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         return FreeMemory()
     return FreeMemory(int(status.ullAvailPhys) // _MB, int(status.ullAvailPageFile) // _MB)
 

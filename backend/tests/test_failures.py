@@ -1,6 +1,9 @@
 """What is logged about an error in a model process (app/core/failures.py), and how much memory is
 free (app/core/memory.py), D238."""
 
+import ctypes
+import sys
+
 import pytest
 
 from app.core.failures import MAX_TEXT, FailureReport, clean_text, describe, is_out_of_memory
@@ -78,3 +81,11 @@ def test_linux_counts_swap_as_allocatable() -> None:
 
 def test_an_unknown_amount_never_refuses_a_scan_but_preloads_nothing() -> None:
     assert FreeMemory().allows(5000) and not FreeMemory().holds(5000)
+
+
+def test_free_memory_is_unknown_when_windows_cannot_be_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delattr(ctypes, "windll", raising=False)  # as on Linux
+    assert free_memory() == FreeMemory(None, None)

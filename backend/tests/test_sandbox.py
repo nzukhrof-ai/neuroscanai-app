@@ -11,6 +11,7 @@ import nibabel as nib
 import numpy as np
 import pytest
 
+from app.core import failures
 from app.core.memory import FreeMemory
 from app.inference.analyzer import AnalysisInput, Analyzer, AnalyzerOutput
 from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
@@ -251,12 +252,14 @@ def test_no_memory_while_reading_voxels_is_never_a_damaged_file(  # D255
 
     monkeypatch.setattr(nifti_reader, "check_affine", no_memory)
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(child, "free_memory", lambda: FreeMemory(free_mb, free_mb))
+    for module in (child, failures):  # both ask; neither may ask the real system here
+        monkeypatch.setattr(module, "free_memory", lambda: FreeMemory(free_mb, free_mb))
     formats = (UploadFormat.NIFTI_GZ, UploadFormat.NIFTI_GZ)
     answer = child.run_study(formats, None, pack_inputs(list(synthetic.study_niftis())))
     report, _ = decode(answer)
     assert report.error_code is code
     assert report.error is not None and report.error.type == "MemoryError"
+    assert report.error.free_mb == free_mb
 
 
 @pytest.mark.parametrize("t2", ["normal", "empty"])
