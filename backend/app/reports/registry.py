@@ -61,7 +61,9 @@ def make_writer(settings: Settings, *, client: LocalModel | None = None) -> Repo
     if settings.report_writer == MockReportWriter.name:
         return MockReportWriter()
     model: LocalModel = client or LocalOllama(
-        settings.ollama_host, timeout_s=settings.report_llm_timeout_s
+        settings.ollama_host,
+        timeout_s=settings.report_llm_timeout_s,
+        keep_alive=settings.report_llm_keep_alive,
     )
     embed_model, index_dir = settings.embed_model, settings.rag_index_dir
 

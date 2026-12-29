@@ -78,3 +78,32 @@ def test_settings_parse_trusted_proxies(settings: Settings) -> None:
 def test_settings_refuse_a_bad_proxy_entry(settings: Settings) -> None:
     with pytest.raises(ValueError, match="does not appear to be an IPv4 or IPv6"):
         Settings(_env_file=None, trusted_proxies="127.0.0.1, caddy")
+
+
+def tunnel_request(peer: str, *visitor: str, forwarded: str = "1.2.3.4") -> Request:
+    headers = [(b"cf-connecting-ip", value.encode()) for value in visitor]
+    headers.append((b"x-forwarded-for", forwarded.encode()))
+    return Request(
+        {"type": "http", "method": "GET", "path": "/", "headers": headers, "client": (peer, 1)}
+    )
+
+
+@pytest.mark.parametrize(
+    ("peer", "visitor", "expected"),
+    [
+        ("10.0.0.5", ["198.51.100.1"], "198.51.100.1"),
+        ("10.0.0.5", ["2001:db8::7"], "2001:db8::7"),
+        ("203.0.113.9", ["198.51.100.1"], "203.0.113.9"),  # not the tunnel: not believed
+        ("10.0.0.5", [], "10.0.0.5"),  # never X-Forwarded-For instead
+        ("10.0.0.5", ["not-an-ip"], "10.0.0.5"),
+        ("10.0.0.5", ["198.51.100.1", "1.1.1.1"], "10.0.0.5"),
+    ],
+)
+def test_behind_the_tunnel_the_visitor_is_in_cf_connecting_ip(  # D256
+    peer: str, visitor: list[str], expected: str
+) -> None:
+    assert client_ip(tunnel_request(peer, *visitor), PROXY, "cf-connecting-ip") == expected
+
+
+def test_cf_connecting_ip_is_ignored_unless_it_is_asked_for() -> None:
+    assert client_ip(tunnel_request("10.0.0.5", "198.51.100.1"), PROXY) == "1.2.3.4"

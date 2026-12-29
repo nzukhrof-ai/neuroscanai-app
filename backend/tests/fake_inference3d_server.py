@@ -1,5 +1,6 @@
 """A stand-in 3D inference process: speaks the protocol of app/worker/inference3d_server.py without
-torch. `python -m tests.fake_inference3d_server <mode> ...`. Modes: good, gpu_4gb, gpu_24gb,
+torch. `python -m tests.fake_inference3d_server <mode> ...`. Modes: good, gpu_4gb, gpu_12gb,
+gpu_16gb, gpu_24gb,
 no_start, crash, and the failures below."""
 
 import sys
@@ -27,7 +28,7 @@ def main() -> int:
         error = told("OSError", "The paging file is too small")
         write_message(out, {"ready": False, "reason": "load_failed", "error": error})
         return 0
-    gpu = {"gpu_4gb": 4096, "gpu_24gb": 24576}.get(mode)
+    gpu = {"gpu_4gb": 4096, "gpu_12gb": 12288, "gpu_16gb": 15360, "gpu_24gb": 24576}.get(mode)
     write_message(out, {"ready": True, **({"gpu_mb": gpu} if gpu else {})})
     while True:
         try:

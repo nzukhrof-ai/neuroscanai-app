@@ -42,6 +42,7 @@ from app.cgvm.mask_facts import GridError, Involvement, MaskFacts, Scheme, mask_
 from app.cgvm.orientation import is_axis_aligned
 from app.cgvm.placement import Placement, placed_facts
 from app.core.failures import describe, is_out_of_memory
+from app.core.memory import BOTH_STAY_GPU_MB
 from app.core.processing import Stopwatch
 from app.inference.contract import MAX_REGIONS, Finding, Hemisphere, Region, TumorLabel
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
@@ -139,6 +140,24 @@ def leave_gpu(models: Models) -> None:
         if part is not None and part.network is not None:
             part.network.to("cpu")
     torch.cuda.empty_cache()
+
+
+def stays_on_gpu(device: torch.device) -> bool:
+    """A card of 16 GB or more keeps the networks between studies: the report model fits beside them
+    (D257). A smaller one is cleared after every study."""
+    if device.type != "cuda":
+        return False
+    total = torch.cuda.get_device_properties(device).total_memory
+    return total // (1024 * 1024) >= BOTH_STAY_GPU_MB
+
+
+def clear_gpu(models: Models, device: torch.device) -> None:
+    """After a step or a study: the working memory goes back to the card, and on a small card the
+    networks leave it too."""
+    if stays_on_gpu(device):
+        torch.cuda.empty_cache()
+    else:
+        leave_gpu(models)
 
 
 def _predictor(model: Segmentation, setting: SegSetting, device: torch.device) -> nnUNetPredictor:
@@ -322,7 +341,8 @@ def analyze_study(
     options: Options | None = None,
     atlas: Atlas | None = None,
 ) -> Real3dResult:
-    """One study; afterwards nothing of the models is left on the GPU, also after an error."""
+    """One study; afterwards the GPU is cleared, also after an error. Only a card of 16 GB or more
+    keeps the networks (`clear_gpu`)."""
     options = options or Options()
     device = choose_device(options.device)
     try:
@@ -331,7 +351,7 @@ def analyze_study(
         )
     finally:
         if device.type == "cuda":
-            leave_gpu(models)
+            clear_gpu(models, device)
 
 
 def _analyze(
@@ -387,7 +407,7 @@ def _analyze(
             setting = options.setting(device)
             brain = find_brain(models.brain_mask, t1c, zooms3, device, setting.mirroring_axes)
         if device.type == "cuda":
-            leave_gpu(models)  # room for the outline on a 4 GB card
+            clear_gpu(models, device)  # room for the outline on a 4 GB card
         kept = with_margin(brain, zooms3, BRAIN_MARGIN_MM)
         t1c, t2 = t1c * kept, t2 * kept
         brain_details = {

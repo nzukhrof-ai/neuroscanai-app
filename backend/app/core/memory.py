@@ -13,6 +13,10 @@ from pathlib import Path
 
 _MB = 1024 * 1024
 
+# A GPU with at least this much memory holds the 3D models and the report model for good (D257).
+# Cards sold as 16 GB report 15,000 to 16,400 MB.
+BOTH_STAY_GPU_MB = 15_000
+
 
 @dataclass(frozen=True)
 class FreeMemory:

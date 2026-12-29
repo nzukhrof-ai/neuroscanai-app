@@ -6,6 +6,10 @@ blocked. Behind a trusted proxy we read the header from the right: the proxy app
 it saw, so the rightmost address that is not itself a trusted proxy is the real client. Entries
 further left were sent by the client and are ignored.
 
+Behind a Cloudflare Tunnel (CLIENT_IP_HEADER=cf-connecting-ip, D256) the visitor is in
+CF-Connecting-IP, which Cloudflare always writes itself. It is believed under the same condition,
+and X-Forwarded-For is then not read at all.
+
 Uvicorn must run with --no-proxy-headers, so it does not rewrite the client address itself.
 """
 
@@ -30,11 +34,18 @@ def _is_trusted(address: IPv4Address | IPv6Address, trusted: Sequence[IPNetwork]
     return any(address in network for network in trusted)
 
 
-def client_ip(request: Request, trusted: Sequence[IPNetwork]) -> str:
+def client_ip(
+    request: Request, trusted: Sequence[IPNetwork], header: str = "x-forwarded-for"
+) -> str:
     peer = request.client.host if request.client else ""
     peer_address = _parse(peer)
     if peer_address is None or not _is_trusted(peer_address, trusted):
         return peer or UNKNOWN_CLIENT
+
+    if header != "x-forwarded-for":
+        values = request.headers.getlist(header)
+        address = _parse(values[0]) if len(values) == 1 else None
+        return peer if address is None else str(address)
 
     hops = [hop for value in request.headers.getlist("x-forwarded-for") for hop in value.split(",")]
     for hop in reversed(hops):

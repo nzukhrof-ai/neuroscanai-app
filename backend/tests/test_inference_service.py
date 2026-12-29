@@ -328,7 +328,8 @@ def test_memory_that_comes_back_a_moment_later_is_waited_for() -> None:
 @pytest.mark.parametrize(
     ("mode", "memory", "turns"),
     [("good", PLENTY, 1), ("good", FreeMemory(1000, 20_000), 2),
-     ("gpu_4gb", PLENTY, 2), ("gpu_24gb", PLENTY, 1)],
+     ("gpu_4gb", PLENTY, 2), ("gpu_12gb", PLENTY, 1), ("gpu_24gb", PLENTY, 1),
+     ("gpu_12gb", FreeMemory(1000, 20_000), 2), ("gpu_16gb", FreeMemory(1000, 20_000), 1)],
 )  # fmt: skip
 def test_the_report_model_goes_only_when_there_is_no_room_for_both(  # D241
     mode: str, memory: FreeMemory, turns: int
@@ -346,7 +347,14 @@ def test_the_report_model_goes_only_when_there_is_no_room_for_both(  # D241
 
 @pytest.mark.parametrize(
     ("mode", "memory", "stays"),
-    [("good", PLENTY, True), ("good", LITTLE, False), ("gpu_4gb", PLENTY, False)],
+    [
+        ("good", PLENTY, True),
+        ("good", LITTLE, False),
+        ("gpu_4gb", PLENTY, False),
+        ("gpu_12gb", LITTLE, False),
+        ("gpu_16gb", LITTLE, True),
+        ("gpu_24gb", LITTLE, True),
+    ],
 )
 def test_the_3d_process_goes_before_a_report_when_memory_is_short(  # D238
     mode: str, memory: FreeMemory, stays: bool
@@ -365,3 +373,25 @@ def test_a_gpu_process_has_no_address_space_limit() -> None:
     """CUDA reserves more address space than any useful limit (Linux, the rented server)."""
     assert Study3dService(None, None, device="cpu")._memory_limit is not None
     assert Study3dService(None, None, device="cuda")._memory_limit is None
+
+
+def test_on_a_16_gb_card_both_models_stay_loaded(monkeypatch: pytest.MonkeyPatch) -> None:  # D257
+    """Scan, report, scan, report: one process all the time, and the report model never sent away
+    once the process runs, also when the computer's own memory is short."""
+    released: list[int] = []
+    service = _fake_3d("gpu_16gb", before_study=lambda: released.append(1))
+    monkeypatch.setattr(inference_client, "WAIT_FOR_MEMORY_SECONDS", 0.0)
+    try:
+        assert service.start() is True
+        process = service._process
+        service._memory = lambda: FreeMemory(1000, 20_000)
+        for _ in range(2):
+            service.make_room_to_read()
+            service.analyze_study(ONE_VOXEL, lambda step: None)
+            service.close_if_short(6500)
+        service._memory = lambda: LITTLE
+        service.make_room_to_read()
+        assert service._process is process and service.running
+        assert released == []
+    finally:
+        service.close()

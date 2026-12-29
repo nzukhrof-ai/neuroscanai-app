@@ -4,7 +4,8 @@ atlas of the mask-facts tests stands in for SRI24. Synthetic volumes only."""
 
 import json
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -199,6 +200,7 @@ class Fakes:
         monkeypatch.setattr(predict, "classify", classify)
         monkeypatch.setattr(registration, "align", align)
         monkeypatch.setattr(predict, "leave_gpu", lambda models: None)
+        monkeypatch.setattr(predict, "stays_on_gpu", lambda device: False)  # a small card
         monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
 
 
@@ -589,3 +591,17 @@ def test_a_scan_that_lies_on_the_atlas_is_measured_as_before(
     result = run(labels)
     assert result.finding.hemisphere is Hemisphere.LEFT
     assert "placement" not in result.details["location"]
+
+
+@pytest.mark.parametrize(("total_mb", "moved"), [(4096, 1), (12288, 1), (15360, 0), (24576, 0)])
+def test_a_16_gb_card_keeps_the_networks(  # D257
+    monkeypatch: pytest.MonkeyPatch, total_mb: int, moved: int
+) -> None:
+    left: list[str] = []
+    emptied: list[str] = []
+    card = SimpleNamespace(total_memory=total_mb * 1024 * 1024)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda device: card)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: emptied.append("cache"))
+    monkeypatch.setattr(predict, "leave_gpu", lambda models: left.append("gpu"))
+    predict.clear_gpu(cast(Any, None), torch.device("cuda"))
+    assert (len(left), len(emptied)) == (moved, 1 - moved)

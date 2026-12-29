@@ -62,7 +62,7 @@ def _google_client(settings: Settings) -> GoogleClient | None:
     return GoogleClient(
         client_id=settings.google_client_id,
         client_secret=settings.google_client_secret.get_secret_value(),
-        redirect_uri=str(settings.google_redirect_uri),
+        redirect_uri=settings.google_callback,
         http=httpx2.Client(timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=False),
     )
 

@@ -29,7 +29,7 @@ from contextlib import AbstractContextManager
 
 from sqlalchemy.orm import Session
 
-from app.core.mailer import Mailer, OutgoingEmail, SmtpMailer, send_quietly
+from app.core.mailer import Mailer, OutgoingEmail, make_mailer, send_quietly
 from app.models import UserRole
 from app.services import admin_tools, two_factor
 from app.services.accounts import find_user
@@ -153,7 +153,7 @@ def main() -> int:  # pragma: no cover - wiring only; run() is tested
         return run(
             sys.argv[1:],
             session_factory=lambda: Session(bind=engine),
-            mailer=SmtpMailer(settings.smtp_host, settings.smtp_port, settings.mail_from),
+            mailer=make_mailer(settings),
             origin=settings.cors_origin,
             store=FileStore(settings.storage_dir, settings.master_key_bytes),
             audit_head_key=settings.audit_head_key.get_secret_value(),

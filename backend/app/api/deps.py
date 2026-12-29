@@ -17,7 +17,7 @@ from app.core.client_ip import client_ip
 from app.core.config import Settings
 from app.core.crypto import FieldCipher
 from app.core.google_oidc import GoogleClient
-from app.core.mailer import Mailer, SmtpMailer
+from app.core.mailer import Mailer, make_mailer
 from app.core.rate_limit import RateLimiter, RedisContext
 from app.core.tokens import read_access_token
 from app.db.session import get_db
@@ -128,15 +128,15 @@ def get_redis(settings: SettingsDep) -> RedisContext:
 RedisDep = Annotated[RedisContext, Depends(get_redis)]
 
 
-def get_limiter(redis: RedisDep) -> RateLimiter:
-    return RateLimiter(redis)
+def get_limiter(redis: RedisDep, settings: SettingsDep) -> RateLimiter:
+    return RateLimiter(redis, shared_network_factor=settings.shared_network_factor)
 
 
 LimiterDep = Annotated[RateLimiter, Depends(get_limiter)]
 
 
 def get_mailer(settings: SettingsDep) -> Mailer:
-    return SmtpMailer(settings.smtp_host, settings.smtp_port, settings.mail_from)
+    return make_mailer(settings)
 
 
 MailerDep = Annotated[Mailer, Depends(get_mailer)]
@@ -151,7 +151,7 @@ SleepDep = Annotated[Sleep, Depends(get_sleep)]
 
 
 def get_client_ip(request: Request, settings: SettingsDep) -> str:
-    return client_ip(request, settings.trusted_proxy_networks)
+    return client_ip(request, settings.trusted_proxy_networks, settings.client_ip_header)
 
 
 ClientIpDep = Annotated[str, Depends(get_client_ip)]

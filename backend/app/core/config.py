@@ -6,9 +6,17 @@ The app refuses to start if a required value is missing or has the wrong type.
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.crypto import decode_master_key
@@ -37,9 +45,20 @@ class Settings(BaseSettings):
     smtp_host: str = Field(default="localhost", min_length=1)
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     mail_from: str = Field(default="no-reply@neuroscan.local", min_length=3)
+    # A real mail server (D256). Empty user name = no sign-in, as Mailpit wants. starttls: port 587;
+    # tls: port 465. A password is never sent over an unencrypted connection.
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_security: Literal["none", "starttls", "tls"] = "none"
     # Reverse proxies whose X-Forwarded-For header is believed (comma-separated IPs or networks).
     # Empty means: trust no proxy, use the address of whoever connected.
     trusted_proxies: str = ""
+    # Which header of a trusted proxy names the visitor. cf-connecting-ip: only behind a Cloudflare
+    # Tunnel, which sets it itself (D256).
+    client_ip_header: Literal["x-forwarded-for", "cf-connecting-ip"] = "x-forwarded-for"
+    # Multiplies the limits per IP address, for an event where everybody shares one network. The
+    # limits per account and the lockout stay as they are (D256).
+    shared_network_factor: int = Field(default=1, ge=1, le=20)
     # Signs session tokens (JWT) and CSRF tokens. Random, at least 32 characters, never committed.
     session_secret: SecretStr = Field(min_length=32)
     # Encrypts sensitive database fields (TOTP secrets) and, from M3, the keys of stored files.
@@ -51,8 +70,9 @@ class Settings(BaseSettings):
     # Sign in with Google (OAuth client from Google Cloud Console). Both empty = feature off.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
-    # Must match the redirect URI registered in Google Cloud Console exactly.
-    google_redirect_uri: AnyHttpUrl = AnyHttpUrl("https://localhost:8443/auth/google/callback")
+    # Must match the redirect URI registered in Google Cloud Console exactly. Empty: made from
+    # FRONTEND_ORIGIN (`google_callback`).
+    google_redirect_uri: AnyHttpUrl | None = None
     # Where encrypted scan, mask and quarantine files are kept (git-ignored). Files are named by
     # random id only; without MASTER_KEY and the database they cannot be read.
     storage_dir: Path = REPO_ROOT / "storage"
@@ -103,9 +123,25 @@ class Settings(BaseSettings):
     # One report call (D168). A tumor card took about 380 s on a laptop CPU (D167) and about 20 s
     # on a 4 GB laptop GPU; past this limit the report is written with labelled fixed sentences.
     report_llm_timeout_s: float = Field(default=600.0, gt=0, le=1800)
+    # How long Ollama keeps the report model loaded after a request (D168). "-1m" = for good, for a
+    # server whose GPU holds everything (D257).
+    report_llm_keep_alive: str = Field(default="30m", pattern=r"^(-1|[1-9][0-9]{0,3})(s|m|h)$")
     # The reference library index from ml/rag/build_index.py: chunks.jsonl and vectors.npz (D165).
     # Holds paper text: git-ignored, built locally. A relative path is taken from the repo root.
     rag_index_dir: Path = REPO_ROOT / "ml" / "rag"
+
+    @field_validator("google_redirect_uri", mode="before")
+    @classmethod
+    def _empty_redirect_uri(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _safe_combinations(self) -> Self:
+        if self.smtp_password.get_secret_value() and self.smtp_security == "none":
+            raise ValueError("SMTP_PASSWORD needs SMTP_SECURITY=starttls or tls")
+        if self.app_env == "production" and self.frontend_origin.scheme != "https":
+            raise ValueError("FRONTEND_ORIGIN must start with https:// in production")
+        return self
 
     @field_validator("rag_index_dir", mode="before")
     @classmethod
@@ -213,6 +249,13 @@ class Settings(BaseSettings):
         if "change-me" in raw:
             raise ValueError("still has the example value; set it or leave it empty")
         return value
+
+    @property
+    def google_callback(self) -> str:
+        """Where Google sends the browser back to."""
+        if self.google_redirect_uri is not None:
+            return str(self.google_redirect_uri)
+        return f"{self.cors_origin}/auth/google/callback"
 
     @property
     def google_enabled(self) -> bool:

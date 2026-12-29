@@ -64,3 +64,10 @@ def test_unreachable_redis_refuses_instead_of_allowing() -> None:
     dead = Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.5, socket_timeout=0.5)
     with pytest.raises(RedisUnavailableError):
         RateLimiter(RedisContext(dead)).hit(LIMIT, "a")
+
+
+def test_a_shared_network_raises_only_the_limits_per_address(redis: RedisContext) -> None:  # D256
+    limiter = RateLimiter(redis, clock=lambda: 1_000_000.0, shared_network_factor=3)
+    per_ip, per_email = Limit("some-ip", 2, 60), Limit("some-email", 2, 60)
+    assert [limiter.allow(per_ip, "a") for _ in range(7)] == [True] * 6 + [False]
+    assert [limiter.allow(per_email, "a") for _ in range(3)] == [True, True, False]

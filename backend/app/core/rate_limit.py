@@ -43,13 +43,26 @@ class Limit:
     max_hits: int
     window_seconds: int
 
+    @property
+    def per_address(self) -> bool:
+        """Counts an IP address, not an account."""
+        return self.name.endswith("-ip")
+
 
 def email_subject(email: str) -> str:
     return hashlib.sha256(normalize_email(email).encode("utf-8")).hexdigest()
 
 
 class RateLimiter:
-    def __init__(self, redis: RedisContext, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        redis: RedisContext,
+        clock: Callable[[], float] = time.time,
+        *,
+        shared_network_factor: int = 1,
+    ) -> None:
+        """`shared_network_factor` multiplies the limits per IP address only (D256)."""
+        self._factor = shared_network_factor
         self._redis = redis
         self._clock = clock
 
@@ -65,7 +78,8 @@ class RateLimiter:
             count = int(pipe.execute()[0])
         except RedisError as exc:
             raise RedisUnavailableError from exc
-        if count > limit.max_hits:
+        allowed = limit.max_hits * (self._factor if limit.per_address else 1)
+        if count > allowed:
             raise RateLimitedError(retry_after=limit.window_seconds - now % limit.window_seconds)
 
     def allow(self, limit: Limit, subject: str) -> bool:

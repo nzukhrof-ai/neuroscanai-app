@@ -40,7 +40,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import JsonValue
 
-from app.core.memory import FreeMemory, free_memory
+from app.core.memory import BOTH_STAY_GPU_MB, FreeMemory, free_memory
 from app.inference.contract import Finding, TumorLabel
 from app.inference.real2d.manifest import ANALYZER_NAME
 from app.inference.real3d.manifest import ANALYZER_NAME as ANALYZER_3D_NAME
@@ -475,9 +475,17 @@ class Study3dService(_ModelProcess):
     def _shared_gpu(self) -> bool:
         return self.gpu_mb is not None and self.gpu_mb < SHARED_GPU_MB
 
+    @property
+    def _both_stay(self) -> bool:
+        """The GPU holds the 3D models and the report model for good (D257): neither is ever sent
+        away for the other. Known once the process has started."""
+        return self.gpu_mb is not None and self.gpu_mb >= BOTH_STAY_GPU_MB
+
     def _make_room(self) -> None:
         needed = STUDY_NEEDS_LOADED_MB if self.running else STUDY_NEEDS_MB
-        room = self.running and not self._shared_gpu and self._memory().holds(needed)
+        room = self._both_stay or (
+            self.running and not self._shared_gpu and self._memory().holds(needed)
+        )
         if not room and self._before_study is not None:
             self._before_study()
         if not self._wait_for(needed):
@@ -501,7 +509,7 @@ class Study3dService(_ModelProcess):
         report model may hold all of it. Never refuses: a small file may still fit."""
         if self._memory().allows(READ_NEEDS_MB):
             return
-        if self._before_study is not None:
+        if self._before_study is not None and not self._both_stay:
             self._before_study()
         if not self._wait_for(READ_NEEDS_MB):
             logger.warning(
@@ -511,6 +519,8 @@ class Study3dService(_ModelProcess):
     def close_if_short(self, needed_mb: int) -> None:
         """Before the report model needs `needed_mb`: ends the process if that much is not free, or
         if they share a small GPU (D238, D241). The next study starts it again."""
+        if self._both_stay:
+            return
         if self.running and (self._shared_gpu or not self._memory().holds(needed_mb)):
             logger.info("3D models: process closed to make room in memory")
             self.close()
