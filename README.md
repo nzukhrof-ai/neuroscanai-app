@@ -95,6 +95,10 @@ backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pr
 
 Test emails arrive in Mailpit: http://localhost:8025
 
+## On a rented server
+
+`deploy/RUNBOOK.md` leads from an empty rented GPU computer to the public website, with backup and restore.
+
 ## Brain mask for raw 3D scans
 
 The 3D models learned from scans without a skull. A raw 3D scan (a whole head) therefore first goes through HD-BET, which finds the

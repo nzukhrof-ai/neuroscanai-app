@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## M0 — repository setup (done, on main)
 
@@ -1415,6 +1415,15 @@ In simple words: the file was fine; the laptop had no memory left, and the app g
 - [x] Too little memory is always told as that, and the reason is in the worker's log.
 - [x] Tests with a BraTS-size study (240 x 240 x 155) through the real reading process, and a zip bomb against the real limits.
 - [ ] Not looked at: the profile photo's reading process has the same weak spot (`photo_child.py`: any error is "could not be read").
+
+## M9, a rented server for the open house (2026-12-30, branch `m9-server`)
+
+In simple words: one script turns a rented GPU computer into our website at https://neuroscanai.space. Decisions D256 and D257.
+- [x] Installer, start, stop, status, backup, restore, and a runbook for a beginner (`deploy/RUNBOOK.md`).
+- [x] Settings for a public address, real emails and Cloudflare's visitor address; page `/about`; privacy notice for the server.
+- [x] From 16 GB of graphics memory on, the 3D models and the report model stay loaded together.
+- [x] CI installs the server on a fresh Ubuntu 22.04 and 24.04, without a GPU.
+- [ ] Practice run on a real GPU with the tunnel, real emails and Google (owner, 2026-12-30). Report and steps: `docs/m9_server_plan.md`.
 
 ## Requirements for later milestones
 

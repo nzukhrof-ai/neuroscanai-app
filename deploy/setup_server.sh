@@ -428,8 +428,9 @@ if [ -n "$NS_NO_GPU" ]; then
   echo "   Test without a GPU: no warm-up. Done."
   exit 0
 fi
-loaded() { grep -q "3D models loaded (GPU" "$LOGS/worker.log"; }
-run "3D models on the GPU" wait_until 600 loaded
+# "3D models: ..." is a problem, or too little free memory now: then the analysis below loads them, or says why not.
+loading_done() { grep -qE "3D models( loaded|:)" "$LOGS/worker.log"; }
+run "3D models" wait_until 600 loading_done
 
 say "One 3D analysis with a report, on a made-up scan"
 if ! (cd "$APP/backend" && "${AS_APP[@]}" .venv/bin/python ../deploy/tools/warmup.py --port "$PORT_CADDY"); then
