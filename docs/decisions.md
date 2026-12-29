@@ -3126,3 +3126,74 @@ The final code on the 4 BraTS cases with an expert outline: whole brain 2.4 / 5.
   has MEN_00071, the tilted scan of D240 (both sides, frontal lobe).
 - Not run yet: the 28 pituitary test cases. `ml/evaluation/location/pituitary_location.py` does it on Ayesha's laptop or Kaggle (README beside it). Until then nothing can be said about how many of them get a side and region.
 - Results from before this decision keep the location they were given.
+
+## The owner's change list, part C (2026-12-29)
+
+Items A to I, asked for by Zukhrof, the owner. No model was trained again. Migrations 0017 and 0018.
+
+**D243. Dashboard and Settings: change password, no password tile, no referring doctor** (items A, C, E; replaces D232).
+- Settings has a "Password" card. "Change password" sends the same email as "Forgot password": a link that works once, for 30 minutes, after which every device is signed out. No new way to change a password, so
+  no new way to attack one. An account made with Google reads "Set a password".
+- The dashboard's account card no longer has the password tile: it only ever said "Set".
+- "Referred by" is gone from the dashboard, and the API no longer sends the name there. It stays in the report header and the PDF.
+- The number of each Report trail step is in the page's text once, so a screen reader and a copy have it once.
+
+**D244. A refused zip names its one real reason** (item F).
+- `archive_unsafe` was one text for four different things. Now: paths or links that lead outside (`archive_paths`), a password (`archive_password`), an archive inside (`archive_nested`), extreme compression
+  (`archive_compression`). Old results keep the old code and text.
+- **Several cases in one zip** (`several_cases`): "This zip holds several cases. Upload one case folder at a time." For NIfTI case folders and, as the owner decided, for a DICOM zip with more than one patient
+  ID. A missing ID says nothing, so files without one are not refused for it. One case as NIfTI files is `zip_of_nifti`.
+- The safety checks of every file still come first: a dangerous zip is refused as dangerous, not as "several cases".
+
+**D245. 2D results: one line instead of side, region and volume** (item G; changes D236).
+- "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D study." replaces three rows that could only say "cannot verify". Without a tumor there is neither the line nor the rows.
+- **Only the display changed.** The facts card is the same, and a place or size that a clinician writes into a 2D report is still marked "Cannot verify".
+- Reports approved before keep the words that were approved (`CURRENT_WORDING` 3).
+
+**D246. A report that is not approved is marked as a draft** (item I).
+- PDF: "DRAFT — NOT APPROVED" across every page and a red line at the top, "AI draft, not reviewed or approved. Not for clinical use." The page has the same line. The PDFs in the data export too.
+- **Researchers and admins cannot approve, so their PDFs are always drafts** (owner's decision).
+- Whatever is not known to be approved is a draft. The audit entry of a download says whether it was one.
+
+**D247. A question before approving an edit that contradicts the analysis** (item D; extends D214).
+- "Your edit names meningioma; the analysis found glioma (93%). Approve anyway?", with "Approve anyway" and "Go back". The same when an edit says there is a tumor and none was found, or the other way round.
+- It asks and never blocks: the clinician decides, and the analysis can be wrong. Only sentences the clinician changed are looked at.
+- The warning and the choice are kept, encrypted, and shown in the Report trail. The audit log has the kind of warning and the choice, never the words.
+- It is a word check, not a model. It can miss an unusual way of saying something; "lesion" alone does not count as a tumor.
+
+**D248. Profile photo** (item B; replaces "no photos" of D231).
+- Optional. Added, changed and removed in Settings or by clicking the picture on the dashboard. Only its owner ever gets it: the address `/auth/me/photo` has no id in it.
+- PNG or JPEG by the first bytes, at most 5 MB. **The upload is decoded in a separate process without secrets**, with a time and memory limit, and never in the web process. What is stored is a new JPEG of at most
+  512 x 512 made from the pixels only, so place, camera, comments and anything hidden behind the picture are gone. The original is not kept.
+- That process is started by the API, not the worker, so that the photo is there at once. The API has several threads, so the process sets its own memory limit instead of the API doing it between fork and exec.
+  On Windows there is no memory limit (D54). At most two photos are decoded at a time.
+- One AES-256-GCM value per account in `profile_photos`, with its own data key bound to the user. Deleted with the account; `photo.jpg` in the data export.
+- The audit log says added, changed or removed, nothing about the picture. 30 changes an hour.
+
+**D249. A 3D study is checked for being a brain, with 0.5** (item H; replaces D183).
+- The 2D gatekeeper looks at five middle axial slices of the T1C before anything else runs. The study goes on when at least 3 of the 5 score 0.5 or more. Otherwise: "We could not confirm this is a brain MRI.", as for 2D; the
+  cleaned images are kept so that the user can look at them, and no other model runs.
+- **0.5 is the owner's decision.** The strict 2D threshold (0.99755) refused a real glioma study, which is why D183 had no gate. 0.5 is the middle of the gatekeeper's own scale and was not fitted to these cases.
+- Scores per study (`ml/evaluation/seg3d/gate_trial.py`, all numbers in `results/gate_trial.csv`):
+
+| Volume | Lowest and highest slice score | Slices passed at 0.99755 | Slices passed at 0.5 | With 0.5 |
+|---|---|---|---|---|
+| GLI_01666_000 | 0.98943 to 0.99971 | 2 of 5: refused | 5 of 5 | accepted |
+| GLI_00000_000 | 0.99565 to 0.99934 | 4 of 5 | 5 of 5 | accepted |
+| MEN_01431_000 | 0.99815 to 0.99958 | 5 of 5 | 5 of 5 | accepted |
+| MEN_00010_000 | 0.99803 to 0.99942 | 5 of 5 | 5 of 5 | accepted |
+| PIT_90 | 0.99856 to 0.99945 | 5 of 5 | 5 of 5 | accepted |
+| PIT_101 | 0.99849 to 0.99974 | 5 of 5 | 5 of 5 | accepted |
+| The same six, each changed in 5 ways (axes in another order, upside down, 5 mm slices, cut tight) | 0.57639 to 0.99996 | 16 of 30 refused | 5 of 5 each | 30 of 30 accepted |
+| Made up: noise, smooth noise, gradient, box | 0.00009 to 0.00671 | 0 of 5 each | 0 of 5 each | refused |
+| Made up: ball | 0.16343 to 0.20182 | 0 of 5 | 0 of 5 | refused |
+| Made up: two legs | 0.10283 to 0.14309 | 0 of 5 | 0 of 5 | refused |
+| Made up: trunk | 0.45933 to 0.54279 | 0 of 5 | 3 of 5 | **accepted, wrongly** |
+| Made up: bottle | 0.58350 to 0.66514 | 0 of 5 | 5 of 5 | **accepted, wrongly** |
+
+- **No real scan that is not a brain MRI was tested**: no knee, no abdomen, no CT. The made-up volumes are simple shapes, and two of the eight get through. So the check stops files that are plainly no brain; it is **no
+  proof that a 3D upload is a brain MRI**, and nothing may say so.
+- **No raw 3D scan (with its skull) was tested either**: all six cases have the skull removed, and there is no raw one on this laptop. The 2D gatekeeper learned from pictures with a skull, so a refusal is not expected, but it is
+  not measured. PIT_51 and PIT_29 on Ayesha's laptop would show it.
+- The gatekeeper's file is now needed for 3D too (`GATE2_MODEL_DIR`). Without it a 3D study fails with "model not available"; it is never skipped silently.
+- The score, the threshold and the five slice scores are in the stored details and the data export; the page does not show them (D179). Older results keep "No image gate for 3D".

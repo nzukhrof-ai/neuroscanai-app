@@ -67,8 +67,8 @@ Key screens
   - Latest 3D scan: a turning brain with a Pause button and always "Illustration, not this patient's scan". Buttons with icons load the patient's own axial and sagittal slice.
     The High/Low bar is titled "Model confidence". Below: result, confidence, volume, "Open result". Uncertain and "Checks disagree" have the same words as everywhere.
   - Recent analyses: patient name with the ID under it, scan, result, confidence, report, one "Open" button. Light has a dark blue title bar (#13234A). On a phone the table scrolls in its box.
-  - The user: a grey figure (no photos), full name, "Referred by (latest 3D scan)" if known (D232), role, analyses this month, and for clinicians the reports to review and approved.
-  - Account: four boxes with icons: email, role, password, two-factor authentication.
+  - The user: the own photo or a grey figure, a button that opens the choice of a photo (D248), full name, role, analyses this month, and for clinicians the reports to review and approved.
+  - Account: three boxes with icons: email, role, two-factor authentication (D243).
 - New analysis (D228): one page with a step bar: Scan type, Upload, Patient details, Analyse. A chosen file is shown with its name, size and "Change file".
   A bar pinned to the bottom of the page shows the chosen file and "Analyse scan". Nothing is uploaded before that button is pressed.
   Two cards side by side from 1024px (D233): scan type with upload, and patient details. The bar is rounded, dark blue in light; during the upload it has the progress, the
@@ -76,7 +76,7 @@ Key screens
 - A running analysis (D229): live steps on the same page (MRI check, Outline, Tumor type, Report, Claim check), then the result by itself. "View result now" goes on
   without waiting for the report. The turning brain on the left, the running card and the steps on the right, both ending level (D233); on a narrow screen the brain comes last.
   The brain is decoration: the page is complete without its picture. The patient's name is not shown here.
-- Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A refused 2D image stays visible beside it.
+- Scan not accepted, Analysis failed (D233): one card with an icon, the reason, "New analysis" and "Delete scan". A scan refused as "no brain MRI" (2D or 3D, D249) or as skull-stripped stays visible beside it.
 - Before sign-in (D235): one card in the middle, 915px wide. In it on the left the brain illustration (52%, a small gap to the card's edge) with the slogan on two lines, on the right the
   form without a box of its own. Under the card the disclaimer and the Privacy notice link. Below 1000px only the form, in the same card.
   At the top the product name, and on the right a small theme choice (System, Light, Dark), the same choice as in Settings and the account menu; the privacy notice has it too.
@@ -84,7 +84,7 @@ Key screens
   file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
   Google button keeps Google's own look. The privacy notice stays one text column.
 - History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
-- Settings (D235): all sections on one page. Left: Your name, Two-factor authentication, Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
+- Settings (D235): all sections on one page. Left: Your profile (photo and name, D248), Two-factor authentication, Password (D243), Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
   column below 1024px. The older addresses (/settings/profile, /settings/security, /settings/data) open it with the keyboard focus on their card. Theme is the same choice as in the account menu.
 - The viewer's height follows the window (D236): the picture takes what the controls leave, so the picture, the slice slider and the window and level sliders fit without
   scrolling at 1366 x 768 and larger. Below 820px of height its buttons are 36px and the page title is 24. On a phone the picture is 320px high.
@@ -102,10 +102,12 @@ Key screens
   Matches the measured volume, Location contradicted, Cannot verify, or a plain dash for no claim.
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. A report without any mark has no status column and no card about marks (D236).
+  A 2D result has one line in place of side, region and volume; without a tumor it has neither (D245).
   A 2D report has one note at the end of its findings instead of sentences about side, region and volume, and its PDF fits on one page. The report does not say which sentences were edited; the Report trail does. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
   Beside it (D234): "Key image", the slice where the outline is largest with its lines and the measured values, never a coloured region; and "What the marks mean", with the
   API's own sentences. The key image loads after the report, and nothing waits for it. On a phone the report comes first.
+- Until it is approved, a red line stands above the report, and the PDF has it too, with "DRAFT — NOT APPROVED" across every page (D246).
 - Under the title: "AI draft, not yet reviewed" or "Reviewed and approved by <name> on <date>" (D213), the same on the PDF. Without the patient's name and ID,
   "Approve report" says what is missing and offers "Edit patient details" (D224).
 - Report trail (D211): a second tab beside the report, for clinicians only. Six steps that open and close: measured facts, reference passages, first
@@ -114,7 +116,7 @@ Key screens
   a word for its state (Waiting, Running, Done, Skipped, Stopped). A step that was not needed says why.
 - Research page (D219, D228): the last item of the menu, for researchers and admins only. The only page that names the models.
   Say what the system does; no lists of limitations. The evidence slice has the tumor in cyan and the named place in light blue.
-- Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway".
+- Review and edit (D212): doubtful sentences first, with their reason. A warning appears under the sentence, with "Save anyway". "Approve report" asks once more when an edit contradicts the analysis on the tumor: "Approve anyway" or "Go back" (D247).
 - Patient details (D207): one form of seven optional fields, on the upload page and in "Edit patient details" on the
   report page. Filled-in values from a DICOM file are named and must be checked. History shows the patient ID only (D208), the Dashboard name and ID (D231).
 - Uncertain results: amber banner "Uncertain — specialist review recommended".
