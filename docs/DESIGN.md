@@ -85,6 +85,7 @@ Key screens
   file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
   Google button keeps Google's own look. The privacy notice stays one text column.
 - History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
+- Every signed-in page, after 28 minutes without activity (D251): a dialog "You'll be signed out in 2 minutes" with one button, "Stay signed in". After signing out, the sign-in page says why.
 - Settings (D235): all sections on one page. Left: Your profile (photo and name, D248), Two-factor authentication, Password (D243), Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
   column below 1024px. The older addresses (/settings/profile, /settings/security, /settings/data) open it with the keyboard focus on their card. Theme is the same choice as in the account menu.
 - The viewer's height follows the window (D236): the picture takes what the controls leave, so the picture, the slice slider and the window and level sliders fit without

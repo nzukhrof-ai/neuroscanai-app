@@ -938,6 +938,9 @@ export class FakeApi {
         return this.startSession();
       }
 
+      case "POST /auth/activity":
+        return this.session() ?? { status: 204 };
+
       case "POST /auth/logout":
         this.signedIn = false;
         return { status: 204 };

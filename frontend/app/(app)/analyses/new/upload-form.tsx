@@ -17,6 +17,7 @@ import { scansApi } from "@/lib/api/scans";
 import { detailsFrom, FIELD_LABELS, isEmpty } from "@/lib/patient/form";
 import { usePatientForm } from "@/lib/patient/use-patient-form";
 import { wantReport } from "@/lib/results/auto-report";
+import { useHoldSession } from "@/lib/session/idle-watch";
 import { useSession } from "@/lib/session/session-provider";
 import type { Selection } from "@/lib/upload/selection";
 import { useUpload } from "@/lib/upload/use-upload";
@@ -120,6 +121,7 @@ export function UploadForm({ zipper }: { zipper?: Zipper }) {
 
   const filledIn = patient.fromFile.map((field) => FIELD_LABELS[field]).join(", ");
   const locked = busy || after.step === "saving" || after.step === "opening";
+  useHoldSession(locked); // signing out for no activity would cancel the upload (D251)
   /** The button is always in view and a wrong field may not be, so the page goes there. */
   function canSend(): boolean {
     if (check()) return true;

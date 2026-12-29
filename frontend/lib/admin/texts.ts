@@ -97,6 +97,7 @@ const VALUES: Record<string, string> = {
   "device:cpu": "CPU",
   "device:cuda": "GPU",
   "device:cuda and cpu": "GPU and CPU",
+  "reason:no_activity": "no activity",
   "reason:no_surface": "no surface could be made from the outline",
   "reason:file_unreadable": "a stored file could not be read",
   "reason:file_missing": "the image is missing",

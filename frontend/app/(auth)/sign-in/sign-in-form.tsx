@@ -23,11 +23,14 @@ export function codeStepPath(next: string | null): string {
 export function SignInForm({
   next,
   sessionEnded,
+  idle = false,
   accountDeleted = false,
   googleError,
 }: {
   next: string | null;
   sessionEnded: boolean;
+  /** Signed out after 30 minutes without activity (D251). */
+  idle?: boolean;
   accountDeleted?: boolean;
   googleError: string | null;
 }) {
@@ -95,6 +98,13 @@ export function SignInForm({
         {sessionEnded && !problem ? (
           <Alert tone="info">
             <AlertDescription className="text-text">Your session has ended. Sign in again.</AlertDescription>
+          </Alert>
+        ) : null}
+        {idle && !problem ? (
+          <Alert tone="info">
+            <AlertDescription className="text-text">
+              You were signed out after 30 minutes without activity. Sign in again.
+            </AlertDescription>
           </Alert>
         ) : null}
         {accountDeleted && !problem ? (

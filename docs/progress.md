@@ -1400,7 +1400,7 @@ Before using it: `uv run alembic upgrade head` in `backend`, then restart the AP
 
 In simple words: accounts and sessions are harder to misuse, and every item of SECURITY.md was checked. Nobody but admins gets a new required step. Decisions from D250.
 - [x] A: admin pages need two-factor; a banner suggests it to the others, never to Google accounts (D250).
-- [ ] B: sign-out after 30 minutes without activity.
+- [x] B: sign-out after 30 minutes without activity, on the page and on the server (D251).
 - [ ] C: "Remember this device for 30 days" for the two-factor code.
 - D: **postponed until after the FYP.** Pull request #46 (Dependabot, Python packages) changes the libraries the 3D models run on (`torch`, `nnunetv2`, `SimpleITK`), and they stay as they are before the
   open house (owner's decision, 2026-12-29). The pull request stays open. Its backend check fails on GitHub; the cause was not looked into.

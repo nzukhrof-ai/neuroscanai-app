@@ -86,6 +86,11 @@ export function authApi(client: ApiClient = apiClient()) {
     loginCode: async (code: string) =>
       (await call<User>("POST", "/auth/login/2fa", { body: { code }, ...noRefresh })).data,
 
+    /** The user did something: keeps the session from ending without activity (D251). */
+    reportActivity: async () => {
+      await call<undefined>("POST", "/auth/activity");
+    },
+
     logout: async () => {
       await call<undefined>("POST", "/auth/logout", noRefresh);
     },

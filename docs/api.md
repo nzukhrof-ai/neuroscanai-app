@@ -157,6 +157,10 @@ Body: `{"password", "code", "confirm": true}`, see "Confirming the owner". Delet
 file and key, at once and without undo (D124). 204, clears the session cookies; every other session ends too. The owner gets an
 email. 403 for admins, who give up that role first. In the audit log as `account.deleted`.
 
+### `POST /auth/activity`
+The user did something with mouse, keyboard or touch (D251). No body. 204, or 401. The page sends it at most once a minute. Only this keeps a session from ending without activity: 32 minutes after
+the last one (or after signing in) every request answers 401 and `POST /auth/refresh` ends the session. Other requests and refreshes do not count.
+
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.
 

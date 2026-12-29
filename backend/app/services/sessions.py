@@ -9,6 +9,12 @@ checks that the family is still active, so logout takes effect at once.
 Refresh tokens are 256-bit random, stored only as SHA-256, valid 7 days from their issue, but never
 past 30 days from the login that started the session (absolute maximum age): after that the user
 signs in again, however active they were.
+
+A session also ends without activity (D251). The page signs out after 30 minutes without mouse,
+keyboard or touch, and reports real activity here at most once a minute. IDLE_LIMIT is the server's
+own limit for when the page cannot do it (closed laptop, copied cookies): a little longer, so the
+page always comes first. Other requests, such as asking again whether an analysis is done, do not
+count as activity.
 """
 
 import hashlib
@@ -28,6 +34,7 @@ from app.services.audit import AuditEvent, record_event
 
 REFRESH_TOKEN_TTL = timedelta(days=7)
 MAX_SESSION_AGE = timedelta(days=30)
+IDLE_LIMIT = timedelta(minutes=32)
 _USER_AGENT_MAX = 255
 
 
@@ -52,6 +59,7 @@ def _issue(
     secret: str,
     now: datetime,
     session_started: datetime,
+    last_active: datetime,
 ) -> IssuedTokens:
     raw = secrets.token_urlsafe(32)
     expires_at = min(now + REFRESH_TOKEN_TTL, session_started + MAX_SESSION_AGE)
@@ -62,6 +70,7 @@ def _issue(
             token_hash=_hash(raw),
             created_at=now,
             expires_at=expires_at,
+            last_active_at=last_active,
             user_agent=(user_agent or None) and user_agent[:_USER_AGENT_MAX],
         )
     )
@@ -91,6 +100,7 @@ def start_session(
         secret=secret,
         now=now,
         session_started=now,
+        last_active=now,
     )
     db.commit()
     return issued
@@ -134,6 +144,16 @@ def rotate(
         )
         db.commit()
         return None
+    if row.last_active_at <= now - IDLE_LIMIT:
+        _revoke_family(db, row.family_id, now)
+        record_event(
+            db,
+            AuditEvent.LOGGED_OUT,
+            actor_user_id=row.user_id,
+            details={"session": str(row.family_id), "ip": ip, "reason": "no_activity"},
+        )
+        db.commit()
+        return None
     started = session_started_at(db, row.family_id)
     if row.expires_at <= now or started is None or started + MAX_SESSION_AGE <= now:
         db.rollback()
@@ -152,17 +172,19 @@ def rotate(
         secret=secret,
         now=now,
         session_started=started,
+        last_active=row.last_active_at,  # renewing the session is not activity
     )
     db.commit()
     return issued
 
 
 def session_active(db: Session, *, user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
-    """True while the session (family) is not revoked and not expired.
+    """True while the session (family) is not revoked, not expired and not idle for too long.
 
     Every refresh token's expiry is capped at the session's 30-day maximum age, so once that passes
     no unexpired token is left and the access token stops working at once, not 15 minutes later.
     """
+    now = utcnow()
     return bool(
         db.scalar(
             select(
@@ -170,11 +192,22 @@ def session_active(db: Session, *, user_id: uuid.UUID, session_id: uuid.UUID) ->
                     RefreshToken.family_id == session_id,
                     RefreshToken.user_id == user_id,
                     RefreshToken.revoked_at.is_(None),
-                    RefreshToken.expires_at > utcnow(),
+                    RefreshToken.expires_at > now,
+                    RefreshToken.last_active_at > now - IDLE_LIMIT,
                 )
             )
         )
     )
+
+
+def mark_active(db: Session, *, session_id: uuid.UUID) -> None:
+    """The page reports real use: mouse, keyboard or touch (D251)."""
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.family_id == session_id, RefreshToken.revoked_at.is_(None))
+        .values(last_active_at=utcnow())
+    )
+    db.commit()
 
 
 def end_session_by_refresh_token(db: Session, *, raw: str, ip: str) -> bool:

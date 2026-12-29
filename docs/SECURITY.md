@@ -28,6 +28,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Both in cookies: HttpOnly, Secure, SameSite=Strict. Never in localStorage.
 - Refresh tokens rotate on every use and are stored hashed. Reuse of an old token revokes the whole session family.
 - CSRF protection on every state-changing request (double-submit token).
+- Signed out after 30 minutes without mouse, keyboard or touch, with a warning at 28 (D251). The server has its own limit of 32 minutes. A running analysis goes on.
 - Logout revokes the session server-side. "Sign out of all devices" button.
 
 ## 5. Access control

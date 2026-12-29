@@ -26,6 +26,8 @@ class RefreshToken(Base):
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
+    # The last real use of the session (D251); the same in every token of the family.
+    last_active_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
     # Shown in a future "your sessions" list; truncated, never trusted.
     user_agent: Mapped[str | None] = mapped_column(String(255))
 

@@ -3207,3 +3207,12 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
   admin pages' requests if an admin's two-factor is off anyway, and the page links to Settings.
 - Clinicians and researchers: optional, with one line on the dashboard, "Turn on two-factor (recommended)". Closing it is stored with the account (`users.two_factor_tip_dismissed_at`), so it stays closed in every browser.
 - An account linked to Google never sees it, also when it has a password too. The API decides this (`suggest_two_factor` in `GET /auth/me`).
+
+**D251. Signed out after 30 minutes without activity.**
+- Only mouse, keyboard and touch count. What the page asks by itself (is the analysis done, renewing the session) does not. All tabs share the time of the last activity, so work in one keeps the others.
+- At 28 minutes: "You'll be signed out in 2 minutes" and "Stay signed in". From then on only an answer counts, not a moved mouse. At 30 the page signs out and the session is revoked on the server.
+- **The server has its own limit, 32 minutes** (`refresh_tokens.last_active_at`, migration 0020), for when the page cannot do it: a closed laptop, a closed browser, a copied cookie. The page reports activity at most once a
+  minute (`POST /auth/activity`). So somebody who closes the browser and comes back later than that signs in again; before, the session stayed for up to 7 days.
+- A running upload may finish first; afterwards there are at least 3 minutes before the warning. An analysis runs in the worker and goes on after signing out; its result is in History. The report is asked for by the page, so if
+  nobody is signed in when the analysis ends, History offers "Write report".
+- The token lifetimes did not change: access token 15 minutes, refresh token 7 days, a session at most 30 days.

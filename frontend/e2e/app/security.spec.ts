@@ -69,7 +69,7 @@ test.describe("security settings", () => {
     // The secret never left the site: no request went anywhere else.
     expect(elsewhere).toEqual([]);
     // Every POST carried the CSRF header (the fake refuses one without it).
-    expect(api.calls.filter((call) => call.startsWith("POST"))).toEqual([
+    expect(api.calls.filter((call) => call.startsWith("POST") && call !== "POST /auth/activity")).toEqual([
       "POST /auth/2fa/setup",
       "POST /auth/2fa/confirm",
       "POST /auth/2fa/confirm",

@@ -340,6 +340,13 @@ def refresh(
     return response
 
 
+@router.post("/activity", status_code=status.HTTP_204_NO_CONTENT)
+def activity(current: CurrentSessionDep, db: DbDep) -> Response:
+    """The user did something: the page calls this at most once a minute (D251)."""
+    sessions.mark_active(db, session_id=current.session_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(request: Request, db: DbDep, settings: SettingsDep, ip: ClientIpDep) -> Response:
     """End this session on the server and clear the cookies. Safe to call when signed out."""
