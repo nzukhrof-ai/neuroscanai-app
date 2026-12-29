@@ -64,4 +64,5 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           OMP_NUM_THREADS: "4"
+          PYTHONPATH: "."
         run: uv run python ../deploy/tests/cuda_limit.py

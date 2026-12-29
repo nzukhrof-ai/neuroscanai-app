@@ -58,7 +58,9 @@ programs() {
   local said
   said="$(bash "$NS/app/deploy/status.sh")" || true # without models it says so and ends with 1
   echo "$said"
-  if grep PROBLEM <<<"$said" | grep -v "models "; then fail "a program does not run"; fi
+  local bad
+  bad="$(grep '^ *PROBLEM' <<<"$said" | grep -v "D models " || true)"
+  [ -z "$bad" ] || fail "a program does not run $bad"
 }
 programs
 
