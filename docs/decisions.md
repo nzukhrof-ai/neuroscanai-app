@@ -3216,3 +3216,11 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - A running upload may finish first; afterwards there are at least 3 minutes before the warning. An analysis runs in the worker and goes on after signing out; its result is in History. The report is asked for by the page, so if
   nobody is signed in when the analysis ends, History offers "Write report".
 - The token lifetimes did not change: access token 15 minutes, refresh token 7 days, a session at most 30 days.
+
+**D252. "Remember this device for 30 days" on the two-factor code step.**
+- Off unless ticked. It skips the code, never the password or Google. The 30 days are fixed; using the device does not extend them.
+- The cookie `__Host-ns_device` is signed (HMAC, own key derived from `SESSION_SECRET`), HttpOnly and Secure. The server keeps only a SHA-256 of its random part (`trusted_devices`, migration 0021).
+- **SameSite=Lax, not Strict**: after "Sign in with Google" the browser comes back from another site, and a Strict cookie would not be sent. The cookie alone signs nobody in.
+- **Never for admins** (agreed): asking has no effect, and becoming an admin forgets the devices.
+- Forgotten on: a new password, turning off or resetting two-factor, "Sign out of all devices", "Forget all devices" in Settings. A locked account stays locked on a remembered device too.
+- The audit log says when a device was remembered, when all were forgotten, and which sign-ins used one (`method: remembered_device`).

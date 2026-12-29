@@ -83,8 +83,15 @@ export function authApi(client: ApiClient = apiClient()) {
       return signInResult(status, data);
     },
 
-    loginCode: async (code: string) =>
-      (await call<User>("POST", "/auth/login/2fa", { body: { code }, ...noRefresh })).data,
+    /** `remember_device`: this browser skips the code for 30 days; no effect for admins (D252). */
+    loginCode: async (code: string, remember_device: boolean) =>
+      (await call<User>("POST", "/auth/login/2fa", { body: { code, remember_device }, ...noRefresh })).data,
+
+    rememberedDevices: async () => (await call<{ count: number }>("GET", "/auth/2fa/devices")).data.count,
+
+    forgetDevices: async () => {
+      await call<undefined>("DELETE", "/auth/2fa/devices");
+    },
 
     /** The user did something: keeps the session from ending without activity (D251). */
     reportActivity: async () => {

@@ -152,6 +152,12 @@ CurrentPassword = Annotated[str | None, Field(default=None, min_length=1, max_le
 
 class LoginCodeIn(StrictModel):
     code: Code
+    # Skip the code on this browser for 30 days (D252). Has no effect for admins.
+    remember_device: bool = False
+
+
+class RememberedDevicesOut(BaseModel):
+    count: int
 
 
 class TwoFactorSetupIn(StrictModel):

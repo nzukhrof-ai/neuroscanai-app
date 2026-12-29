@@ -36,7 +36,7 @@ function base(overrides: Partial<User> = {}): User {
 }
 
 async function renderPage(handlers: Record<string, Handler> = {}) {
-  const api = fakeApi({ "GET /auth/me": () => user, ...handlers });
+  const api = fakeApi({ "GET /auth/me": () => user, "GET /auth/2fa/devices": () => ({ count: 0 }), ...handlers });
   render(
     <SessionProvider client={api.client}>
       <SecuritySettings />
@@ -312,5 +312,38 @@ describe("sessions", () => {
     const dialog = screen.getByRole("dialog", { name: "Sign out of all devices?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Sign out everywhere" }));
     await waitFor(() => expect(api.sent("POST /auth/logout-all")).toHaveLength(1));
+  });
+});
+
+describe("remembered devices (D252)", () => {
+  const LIST = "GET /auth/2fa/devices";
+  const FORGET = "DELETE /auth/2fa/devices";
+
+  it("shows how many there are and forgets them all", async () => {
+    user = base({ two_factor_enabled: true });
+    const api = await renderPage({ [LIST]: () => ({ count: 2 }), [FORGET]: () => undefined });
+    expect(await screen.findByText(/^2 devices sign in without a code/)).toBeDefined();
+    click("Forget all devices");
+    expect(await screen.findByText(/All devices are forgotten/)).toBeDefined();
+    expect(api.sent(FORGET)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Forget all devices" })).toBeNull();
+  });
+
+  it("says when it failed, and can be tried again", async () => {
+    user = base({ two_factor_enabled: true });
+    await renderPage({ [LIST]: () => ({ count: 1 }), [FORGET]: refuse(500, "Something went wrong.") });
+    expect(await screen.findByText(/^1 device signs in without a code/)).toBeDefined();
+    click("Forget all devices");
+    expect(await screen.findByText(/The devices were not forgotten/)).toBeDefined();
+    expect(screen.getByRole("button", { name: "Forget all devices" })).toBeDefined();
+  });
+
+  it("is not there for admins, nor without two-factor", async () => {
+    const api = await renderPage();
+    expect(api.sent(LIST)).toHaveLength(0);
+    cleanup();
+    user = base({ role: "admin", two_factor_enabled: true });
+    const admin = await renderPage();
+    expect(admin.sent(LIST)).toHaveLength(0);
   });
 });

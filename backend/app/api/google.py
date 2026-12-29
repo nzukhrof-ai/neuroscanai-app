@@ -24,6 +24,7 @@ from app.api.auth import (
     code_challenge_for,
     code_required_response,
     open_session,
+    remembered_device,
 )
 from app.api.cookies import (
     GOOGLE_FLOW_COOKIE,
@@ -162,7 +163,7 @@ def callback(
 
     if result.user_id is None:
         raise RuntimeError("Google sign-in decided without a user")
-    if result.needs_code:
+    if result.needs_code and not remembered_device(request, db, settings, result.user_id, ip):
         challenge = code_challenge_for(db, redis, result.user_id)
         response = _to_frontend(settings, "/sign-in/code")
         set_login_code_cookie(response, challenge, CHALLENGE_TTL_SECONDS)
@@ -236,7 +237,9 @@ def link(
     PendingSteps(redis).delete(raw)
     if result.user_id is None:
         raise RuntimeError("link succeeded without a user")
-    if result.outcome is FinishOutcome.CODE_REQUIRED:
+    if result.outcome is FinishOutcome.CODE_REQUIRED and not remembered_device(
+        request, db, settings, result.user_id, ip
+    ):
         needs_code = code_required_response(
             code_challenge_for(db, redis, result.user_id), background
         )

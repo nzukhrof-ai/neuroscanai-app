@@ -4,9 +4,10 @@ All need a signed-in session and the CSRF header. Turning it off and new recover
 the password again and a current code (app/services/two_factor.py explains why).
 """
 
-from fastapi import APIRouter, BackgroundTasks, status
+from fastapi import APIRouter, BackgroundTasks, Response, status
 from fastapi.responses import JSONResponse
 
+from app.api.cookies import clear_device_cookie
 from app.api.deps import (
     CipherDep,
     ClientIpDep,
@@ -21,12 +22,13 @@ from app.core.rate_limit import Limit
 from app.schemas.auth import (
     MessageOut,
     RecoveryCodesOut,
+    RememberedDevicesOut,
     TwoFactorChangeIn,
     TwoFactorConfirmIn,
     TwoFactorSetupIn,
     TwoFactorSetupOut,
 )
-from app.services import two_factor
+from app.services import trusted_devices, two_factor
 from app.services.two_factor import Outcome, Result
 
 router = APIRouter(prefix="/auth/2fa", tags=["two-factor"])
@@ -214,3 +216,18 @@ def recovery_codes(
     if result.outcome is not Outcome.OK:
         return refusal(result, background)
     return RecoveryCodesOut(recovery_codes=result.recovery_codes, detail=SAVE_CODES)
+
+
+@router.get("/devices", response_model=RememberedDevicesOut)
+def remembered_devices(current: CurrentSessionDep, db: DbDep) -> RememberedDevicesOut:
+    """How many browsers may skip the code (D252)."""
+    return RememberedDevicesOut(count=trusted_devices.count(db, current.user.id))
+
+
+@router.delete("/devices", status_code=status.HTTP_204_NO_CONTENT)
+def forget_devices(current: CurrentSessionDep, db: DbDep, ip: ClientIpDep) -> Response:
+    """Every browser must enter the code again. It only takes rights away, so no password."""
+    trusted_devices.forget_on_request(db, user_id=current.user.id, ip=ip)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_device_cookie(response)
+    return response

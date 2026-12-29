@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from app.core.time import utcnow
 from app.core.tokens import create_access_token
 from app.models import RefreshToken, User
+from app.services import trusted_devices
 from app.services.audit import AuditEvent, record_event
 
 REFRESH_TOKEN_TTL = timedelta(days=7)
@@ -264,8 +265,9 @@ def revoke_others(db: Session, *, user_id: uuid.UUID, keep_session_id: uuid.UUID
 
 
 def end_all_sessions(db: Session, *, user_id: uuid.UUID, ip: str) -> int:
-    """Sign out of all devices."""
+    """Sign out of all devices. They are also forgotten: the next sign-in asks for the code."""
     count = revoke_all(db, user_id=user_id)
+    trusted_devices.forget_all(db, user_id)
     record_event(
         db, AuditEvent.LOGGED_OUT_ALL, actor_user_id=user_id, details={"revoked": count, "ip": ip}
     )

@@ -152,7 +152,7 @@ describe("code step", () => {
     type("Code", " 123456 ");
     submit("Verify");
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/settings"));
-    expect(api.sent("POST /auth/login/2fa")[0]!.body).toEqual({ code: "123456" });
+    expect(api.sent("POST /auth/login/2fa")[0]!.body).toEqual({ code: "123456", remember_device: false });
   });
 
   it("sends the user back to the password step when the challenge has ended", async () => {

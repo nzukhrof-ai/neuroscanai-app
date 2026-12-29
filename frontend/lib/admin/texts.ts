@@ -33,6 +33,8 @@ const EVENT_NAMES: Record<string, string> = {
   "auth.2fa_disabled": "Two-factor turned off",
   "auth.recovery_codes_regenerated": "New recovery codes made",
   "auth.recovery_code_used": "Recovery code used",
+  "auth.device_remembered": "Device remembered for 30 days",
+  "auth.devices_forgotten": "All devices forgotten",
   "auth.google_linked": "Google account linked",
   "account.data_exported": "Own data downloaded",
   "account.name_changed": "Full name changed",

@@ -1,7 +1,8 @@
 """Session and CSRF cookies (SECURITY.md section 4).
 
-All are Secure and SameSite=Strict; the session cookies are also HttpOnly, so page scripts cannot
-read them. "__Host-" cookies are bound to this exact host and path "/" (no subdomain can set them).
+All are Secure and SameSite=Strict (two are Lax, see below); the session cookies are also HttpOnly,
+so page scripts cannot read them. "__Host-" cookies are bound to this exact host and path "/" (no
+subdomain can set them).
 The refresh cookie is sent only to /auth, the only place it is needed ("__Secure-" because
 "__Host-" requires path "/").
 """
@@ -11,6 +12,7 @@ from fastapi import Response
 from app.core.time import utcnow
 from app.core.tokens import ACCESS_TOKEN_TTL
 from app.services.sessions import REFRESH_TOKEN_TTL, IssuedTokens
+from app.services.trusted_devices import DEVICE_TTL
 
 ACCESS_COOKIE = "__Host-ns_access"
 REFRESH_COOKIE = "__Secure-ns_refresh"
@@ -25,6 +27,9 @@ GOOGLE_FLOW_COOKIE = "__Host-ns_google_flow"
 GOOGLE_FLOW_PATH = "/"
 # The "link with password" or "finish sign-up" step after Google (Strict: read by the page's fetch).
 GOOGLE_PENDING_COOKIE = "__Host-ns_google_pending"
+# "Remember this device for 30 days" (D252). Lax for the same reason as the Google flow cookie: the
+# callback decides whether to ask for the code. It never signs anybody in by itself.
+DEVICE_COOKIE = "__Host-ns_device"
 REFRESH_PATH = "/auth"
 CSRF_TTL_SECONDS = int(REFRESH_TOKEN_TTL.total_seconds())
 
@@ -124,3 +129,19 @@ def clear_google_pending_cookie(response: Response) -> None:
     response.delete_cookie(
         GOOGLE_PENDING_COOKIE, path="/", secure=True, httponly=True, samesite="strict"
     )
+
+
+def set_device_cookie(response: Response, value: str) -> None:
+    response.set_cookie(
+        DEVICE_COOKIE,
+        value,
+        max_age=int(DEVICE_TTL.total_seconds()),
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_device_cookie(response: Response) -> None:
+    response.delete_cookie(DEVICE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")

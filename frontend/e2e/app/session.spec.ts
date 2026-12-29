@@ -13,11 +13,18 @@ test("sign in with the code step", async ({ page, api, allow401 }) => {
 
   await expect(page).toHaveURL(/\/sign-in\/code/);
   await page.getByLabel("Code").fill(APP_CODE);
+  const remember = page.getByRole("checkbox", { name: "Remember this device for 30 days" });
+  await expect(remember).not.toBeChecked(); // only when asked for (D252)
+  await remember.check();
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   // The older address leads to its card, which has the keyboard focus (D235).
   await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByRole("region", { name: "Two-factor authentication" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Forget all devices" }).click();
+  await expect(page.getByText("All devices are forgotten.")).toBeVisible();
+  expect(api.rememberedDevices).toBe(0);
 });
 
 test("two tabs with an expired access token send exactly one refresh (D32)", async ({

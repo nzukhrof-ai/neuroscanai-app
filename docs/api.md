@@ -27,6 +27,8 @@ For whoever builds the frontend (M4) or tests the API by hand. The reasons behin
 
 All are `Secure`, and `SameSite=Strict` except the Google flow cookie.
 
+`__Host-ns_device` (HttpOnly, SameSite=Lax, path `/`, 30 days): only after "Remember this device" (D252). Lax because Google's callback comes from another site.
+
 ### CSRF (D29)
 
 Every `POST`, `PUT`, `PATCH` and `DELETE` must send header `X-CSRF-Token` with the CSRF token,
@@ -97,6 +99,9 @@ hyphens do not matter). Needs the `__Host-ns_login_code` cookie from the passwor
 Wrong codes count toward the same delay and lockout as wrong passwords (D41). A code is accepted
 from 30 seconds before to 30 seconds after the phone's current one, and only once. Signing in with a
 recovery code uses it up and emails the owner. Limit: 50 per 15 minutes per IP.
+
+Optional `"remember_device": true` (default false, D252): also sets `__Host-ns_device` for 30 days. On that browser `POST /auth/login`, `POST /auth/google/link` and Google's callback then sign in
+without asking for the code. The password (or Google) is always asked for. No effect for admins.
 
 ### `POST /auth/refresh`
 No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared): sign in again.
@@ -207,6 +212,9 @@ Body: `{"password", "code"}`. 200 with 10 new codes; the old ones stop working. 
 ### `POST /auth/2fa/disable`
 Body: `{"password", "code"}` (a recovery code works too). 200 `{"message"}`: off, recovery codes
 deleted, other sessions ended, email sent. 403 for admins (they must keep it on).
+
+### `GET` and `DELETE /auth/2fa/devices`
+D252. `GET`: `{"count": 1}`, the browsers that skip the code. `DELETE`: forgets them all, 204; no password, because it only takes rights away.
 
 ## Sign in with Google
 
