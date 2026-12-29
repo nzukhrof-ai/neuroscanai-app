@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { niftiGz } from "@/e2e/support/synthetic-images";
 import type { FactsCard, Scan } from "@/lib/api/scans";
 import { isReportWanted, wantReport } from "@/lib/results/auto-report";
-import { classificationLine, elapsedText, percent } from "@/lib/results/texts";
+import { classificationLine, elapsedText, NOTE_2D, noteFor2d, percent } from "@/lib/results/texts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { fakeApi, refuse, type Handler } from "@/lib/testing/fake-client";
 
@@ -247,6 +247,19 @@ describe("a scan that comes from New analysis (D229)", () => {
   });
 });
 
+describe("the line in place of side, region and volume (D245)", () => {
+  const facts = scan().facts as FactsCard;
+  const type = (label: string) => ({ ...facts, tumor_type: { label, confidence: null, uncertain: true } }) as FactsCard;
+
+  it.each([
+    ["a type", facts, false, NOTE_2D],
+    ["the checks disagree", facts, true, "This is a single 2D image. Side, region and volume need a 3D study."],
+    ["no type", type("cannot_determine"), false, "This is a single 2D image. Side, region and volume need a 3D study."],
+    ["no tumor", { ...facts, tumor_present: false } as FactsCard, false, null],
+    ["a 3D scan", { ...facts, input_type: "3d_volume" } as FactsCard, false, null],
+  ])("%s", (_, card, disagree, line) => expect(noteFor2d(card, disagree)).toBe(line));
+});
+
 describe("a finished 2D scan", () => {
   it("shows the facts, with the disclaimer inside the result itself", async () => {
     open({ [CALL]: () => scan(), ...FILES });
@@ -259,8 +272,10 @@ describe("a finished 2D scan", () => {
     ).toBe("93");
     expect(within(result).getByText("93%")).toBeDefined();
     expect(within(result).getByText(DISCLAIMER)).toBeDefined();
-    expect(within(result).getAllByText("Cannot verify")).toHaveLength(2); // hemisphere and regions
-    expect(within(result).getByText("Cannot measure")).toBeDefined();
+    // Instead of empty rows for side, regions and volume: one line (D245).
+    expect(within(result).queryByRole("term")).toBeNull();
+    expect(within(result).queryByText(/^Cannot/)).toBeNull();
+    expect(within(result).getByText(NOTE_2D)).toBeDefined();
     expect(within(result).queryByText("Uncertain")).toBeNull();
     expect(screen.getByText("This result was made by a test model. It has no medical meaning.")).toBeDefined();
     expect(screen.queryByText("Text in the image")).toBeNull();

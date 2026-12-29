@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from pypdf import PdfReader
@@ -25,7 +26,7 @@ from app.api.report_review import (
 from app.api.scans import SCAN_NOT_FOUND
 from app.cli import run
 from app.core.config import Settings
-from app.inference.contract import FactsCard
+from app.inference.contract import FactsCard, TumorLabel
 from app.models import (
     Analysis,
     InputType,
@@ -41,7 +42,7 @@ from app.reports.mock import MockReportWriter
 from app.reports.review import NOT_REVIEWED
 from app.schemas.review import FIELD_ERRORS
 from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
-from app.services.review_store import ReviewVault
+from app.services.review_store import ApprovalText, ReviewVault
 from app.services.storage import FileStore
 from app.worker.report_job import process_report
 from tests.conftest import ApiFactory, Outbox
@@ -449,6 +450,12 @@ def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
 
     record = db.scalars(select(ReportApprovalRecord)).one()
     vault = ReviewVault(settings.master_key_bytes)
+    # Approved between D236 and D245: that note, word for word.
+    second = ApprovalText(name=NAME, wording=2)
+    record.wrapped_key, record.sealed = vault.seal(record.id, second)
+    db.commit()
+    assert NOTE_2D.removesuffix(".") + " or specialist review." in texts()
+
     record.wrapped_key, record.sealed = vault.seal(record.id, NameOnly(name=NAME))
     db.commit()
     assert report(client, scan)["review"]["approved"] is True
@@ -458,6 +465,33 @@ def test_a_2d_report_approved_before_the_new_wording_keeps_its_words(
 
     edit(client, scan, "The outline is smooth.")  # ends the approval: the current words again
     assert NOTE_2D in texts() and volume not in texts()
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        card(input_type=InputType.IMAGE_2D),
+        card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR),
+        card(label=TumorLabel.NO_TUMOR),
+    ],
+    ids=["2d", "2d no tumor", "3d no tumor"],
+)
+def test_a_place_or_size_in_an_edit_still_cannot_be_verified(
+    client: TestClient, db: Session, store: FileStore, user: User, facts: FactsCard
+) -> None:  # D245: the rows are gone, the check is not
+    scan = reported(client, db, store, user, facts)
+    for claim in (
+        "The lesion is in the left hemisphere.",
+        "The lesion lies in the frontal lobe.",
+        "The lesion has a volume of 24 mL.",
+    ):
+        saved = edit(client, scan, claim)
+        if saved.status_code == 409:  # "Save anyway"
+            saved = edit(client, scan, claim, confirm=True)
+        assert saved.status_code == 200, saved.text
+        shown = report(client, scan)["document"]["findings"][0]
+        assert shown["text"] == claim
+        assert shown["check"]["status"] == "cannot_verify", claim
 
 
 # ---------------------------------------------------------------- the trail

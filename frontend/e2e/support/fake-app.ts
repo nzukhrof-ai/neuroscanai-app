@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import type { BrowserContext, Route } from "@playwright/test";
 
-import type { PatientDetails, ReportTrail, Scan, ScanListItem, ScanReport } from "../../lib/api/scans";
+import type { FactsCard, PatientDetails, ReportTrail, Scan, ScanListItem, ScanReport } from "../../lib/api/scans";
+import { noteFor2d } from "../../lib/results/texts";
 import { FakeApi, madeUpAccounts, madeUpLog, SCAN_ID, type FakeUser } from "./fake-api";
 import { madeUpEvaluations } from "./synthetic-evaluations";
 import { greyPng, headPixels, pngMask, tumorPixels } from "./synthetic-images";
-import { FIXED_BY_DESIGN, NOT_REVIEWED, NOTE_2D, NOTE_2D_NO_TYPE, reportOf, TEST_DETAILS, trail2d, trailOf } from "./synthetic-report";
+import { FIXED_BY_DESIGN, NOT_REVIEWED, reportOf, TEST_DETAILS, trail2d, trailOf } from "./synthetic-report";
 
 // The whole app on made-up data, for "npm run dev:fake" (development only). FakeApi knows one scan,
 // so there is one FakeApi per result and a small router in front of them:
@@ -83,15 +84,14 @@ function plainReport(api: FakeApi, findings: string[], impression: string[], giv
     uncertain_reason: api.scan.uncertain_reason,
     checks_disagree: api.scan.checks_disagree,
   });
+  const limit = noteFor2d(api.scan.facts as FactsCard, Boolean(api.scan.checks_disagree));
   if (api.scan.input_type === "2d_image") {
     report.document!.examination = "MRI brain, single 2D image";
     report.document!.technique = ["One 2D image was analysed.", "Its MRI sequence is not recorded."];
-    // As backend/app/reports/layout.py (D236): one note instead of what a 2D image cannot say.
-    const { tumor_present, tumor_type } = api.scan.facts;
-    const typed = tumor_present && tumor_type?.label !== "cannot_determine" && !api.scan.checks_disagree;
+    // As backend/app/reports/layout.py (D236, D245): one note instead of what a 2D image cannot say.
     report.document!.findings = [
       ...report.document!.findings.filter(({ text }) => !/cannot be (verified for this scan|measured on a 2D image)\.$/.test(text)),
-      { text: typed ? NOTE_2D : NOTE_2D_NO_TYPE, check: null, place: null, edited: false },
+      ...(limit ? [{ text: limit, check: null, place: null, edited: false }] : []),
     ];
   }
   const { findings: shownFindings, impression: shownImpression } = report.document!;
@@ -106,6 +106,7 @@ function plainReport(api: FakeApi, findings: string[], impression: string[], giv
       note: trailOf().facts.note,
       given: Object.entries(given).map(([label, value]) => ({ label, value })),
       also_measured: [],
+      limit,
     },
     check: { note: "No sentence of this report names a location that could be checked.", sentences: [] },
     final: { status: NOT_REVIEWED, sentences, history: [] },

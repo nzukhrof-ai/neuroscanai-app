@@ -152,7 +152,7 @@ def _location_reason(facts: FactsCard | None, scan: Scan) -> str | None:
     return None
 
 
-def _type_assessed(facts: FactsCard | None, disagree: ChecksDisagreeOut | None) -> bool:
+def type_assessed(facts: FactsCard | None, disagree: ChecksDisagreeOut | None) -> bool:
     """The report gives a tumor type: not without a tumor, not when the type could not be
     determined (D186), and not when the checks disagree (D191)."""
     if facts is None or not facts.tumor_present or facts.tumor_type is None or disagree:
@@ -272,7 +272,8 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             patient_unreadable=opened.patient_unreadable,
             approved=out.review.approved,
             wording=opened.review.wording,
-            type_assessed=_type_assessed(facts, out.checks_disagree),
+            type_assessed=type_assessed(facts, out.checks_disagree),
+            tumor_present=facts is None or facts.tumor_present is not False,
         )
         if out.checker.mock:
             out.checker_notice = EARLIER_CHECKER_NOTICE

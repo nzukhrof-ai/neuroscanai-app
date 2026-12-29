@@ -18,6 +18,7 @@ class FactsStep(BaseModel):
     note: str
     given: list[Fact]  # what the report writer received
     also_measured: list[Fact]  # beside it, never given to the report writer
+    limit: str | None  # what a single 2D image cannot give, instead of empty rows (D245)
 
 
 class PassageOut(BaseModel):

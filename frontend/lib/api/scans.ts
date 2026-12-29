@@ -308,7 +308,7 @@ export interface TrailEdit {
 
 /** GET /scans/{id}/report/trail (D211). Every text is ready to show and names no model. */
 export interface ReportTrail {
-  facts: { note: string; given: Fact[]; also_measured: Fact[] };
+  facts: { note: string; given: Fact[]; also_measured: Fact[]; limit: string | null };
   passages: {
     note: string | null;
     passages: {

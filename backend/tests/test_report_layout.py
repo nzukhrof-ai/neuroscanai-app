@@ -190,11 +190,10 @@ def test_the_prompt_did_not_change() -> None:
     [
         (card(input_type=InputType.IMAGE_2D), None, NOTE_2D),
         (card(input_type=InputType.IMAGE_2D, confidence=0.6), None, NOTE_2D),
-        (card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR), None, NOTE_2D_NO_TYPE),
         (suspected_card(), None, NOTE_2D_NO_TYPE),
         (disagree_card(), "checks_disagree", NOTE_2D_NO_TYPE),
     ],
-    ids=["certain", "uncertain", "no tumor", "suspected", "disagree"],
+    ids=["certain", "uncertain", "suspected", "disagree"],
 )
 def test_a_2d_report_has_one_true_note_instead_of_what_it_cannot_say(
     facts: Any, presence: str | None, note: str
@@ -204,6 +203,14 @@ def test_a_2d_report_has_one_true_note_instead_of_what_it_cannot_say(
     assert texts[-1] == note and document(out).findings[-1].check is None
     assert len(texts) > 1 and not SAID_BY_THE_2D_NOTE & set(texts)
     assert ("tumor type is assessed" in note) is (note == NOTE_2D)
+
+
+@pytest.mark.parametrize("input_type", list(InputType))
+def test_without_a_tumor_nothing_is_said_about_a_place(input_type: InputType) -> None:  # D245
+    facts = card(input_type=input_type, label=TumorLabel.NO_TUMOR)
+    texts = " ".join(s.text for s in document(opened(facts, mock_report(facts))).findings)
+    assert "No tumor" in texts
+    assert not any(word in texts.lower() for word in ("side", "region", "volume", "2d image"))
 
 
 def test_the_note_covers_what_every_writer_says_about_a_2d_image() -> None:
@@ -216,6 +223,12 @@ def test_the_note_covers_what_every_writer_says_about_a_2d_image() -> None:
     ]
     stored = {text for report in reports for text in report.findings if "cannot be" in text}
     assert stored | {NO_LOCATION_SENTENCE} == SAID_BY_THE_2D_NOTE
+
+
+@pytest.mark.parametrize("typed", [True, False])
+def test_the_second_wording_had_its_note_without_a_tumor_too(typed: bool) -> None:
+    note = layout.note_2d(tumor_present=False, type_assessed=typed, wording=2)
+    assert note is not None and note.endswith("need a 3D study or specialist review.")
 
 
 def test_a_3d_report_keeps_its_sentence_about_the_location() -> None:
@@ -233,7 +246,7 @@ def test_two_full_stops_become_one(written: str, shown: str) -> None:
     assert one_full_stop(written) == shown
 
 
-@pytest.mark.parametrize("wording", [FIRST_WORDING, CURRENT_WORDING])
+@pytest.mark.parametrize("wording", [FIRST_WORDING, 2, CURRENT_WORDING])
 def test_an_approved_report_keeps_the_words_that_were_approved(wording: int) -> None:  # D236
     facts = card(input_type=InputType.IMAGE_2D)
     findings = ["It suggests a glioma..", "The volume cannot be measured on a 2D image."]
@@ -252,5 +265,6 @@ def test_an_approved_report_keeps_the_words_that_were_approved(wording: int) -> 
     if wording == FIRST_WORDING:
         assert texts == findings and LIMITATION_2D in made.limitations
     else:
-        assert texts == ["It suggests a glioma.", NOTE_2D]
+        ending = " or specialist review." if wording == 2 else "."  # D245
+        assert texts == ["It suggests a glioma.", NOTE_2D.removesuffix(".") + ending]
         assert LIMITATION_2D not in made.limitations

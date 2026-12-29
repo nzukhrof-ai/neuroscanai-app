@@ -315,6 +315,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
     >
       <Step name="facts" number={1} title="Measured facts" summary="">
         <Facts title="Given to the report writer" facts={facts.given} />
+        {facts.limit ? <Note>{facts.limit}</Note> : null}
         <Note>{facts.note}</Note>
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
       </Step>

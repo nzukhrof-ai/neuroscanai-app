@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/lib/api/client";
 import type { Scan } from "@/lib/api/scans";
-import { locationFacts, noOutlineText } from "@/lib/results/texts";
+import { locationFacts, noOutlineText, noteFor2d } from "@/lib/results/texts";
 import { useScan } from "@/lib/results/use-scan";
 import { useScanImage, type ScanPicture } from "@/lib/results/use-scan-image";
 import { imagePicture, slicePicture, type OutlinedPicture, type SlicePicture } from "@/lib/viewer/slice-picture";
@@ -147,6 +147,7 @@ export function KeyImage({ client, id }: { client: ApiClient; id: string }) {
   const facts = scan?.facts
     ? locationFacts(scan.facts, scan.analyzer?.volumes ?? null, scan.analyzer?.outline_area_percent ?? null)
     : [];
+  const note = scan?.facts ? noteFor2d(scan.facts, Boolean(scan.checks_disagree)) : null;
   return (
     <section
       aria-labelledby={title}
@@ -167,6 +168,7 @@ export function KeyImage({ client, id }: { client: ApiClient; id: string }) {
           ))}
         </dl>
       ) : null}
+      {note ? <p className="text-13 text-muted">{note}</p> : null}
     </section>
   );
 }

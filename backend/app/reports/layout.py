@@ -35,14 +35,13 @@ CLOSING_SENTENCES = frozenset(
 
 LIMITATION_2D = "Side and region cannot be determined from a single 2D image."
 # One note instead of those the writers put in every 2D report (D236). It says that the type is
-# assessed only when the report gives one.
+# assessed only when the report gives one. Not without a tumor: then nothing needs a place (D245).
 NOTE_2D = (
     "This is a single 2D image: the tumor type is assessed. Side, region and volume need a 3D "
-    "study or specialist review."
+    "study."
 )
-NOTE_2D_NO_TYPE = (
-    "This is a single 2D image. Side, region and volume need a 3D study or specialist review."
-)
+NOTE_2D_NO_TYPE = "This is a single 2D image. Side, region and volume need a 3D study."
+_OR_REVIEW = " or specialist review."  # how both ended in the second wording (D236)
 # What that note says too (app/reports/mock.py, llm_writer.py); the stored report keeps them.
 SAID_BY_THE_2D_NOTE = frozenset(
     {
@@ -197,6 +196,14 @@ def _shown(
     ]
 
 
+def note_2d(*, tumor_present: bool, type_assessed: bool, wording: int) -> str | None:
+    """The one line about what a single 2D image cannot give, in the words of `wording`."""
+    note = NOTE_2D if type_assessed else NOTE_2D_NO_TYPE
+    if wording < 3:
+        return note.removesuffix(".") + _OR_REVIEW
+    return note if tumor_present else None
+
+
 def report_document(
     scan: Scan,
     *,
@@ -209,6 +216,7 @@ def report_document(
     approved: bool = False,
     wording: int = CURRENT_WORDING,
     type_assessed: bool = False,
+    tumor_present: bool = True,
 ) -> ReportDocument:
     """`patient` comes in only here, when the report is shown: writing and checking it never have
     it (D207). `wording`: an approved report keeps the one that was approved (D236).
@@ -219,11 +227,10 @@ def report_document(
     findings = _shown(sentences, "findings", tidy=tidy)
     impression = _shown(sentences, "impression", tidy=tidy)
     if tidy and scan.input_type is InputType.IMAGE_2D:
-        note = NOTE_2D if type_assessed else NOTE_2D_NO_TYPE
-        findings = [
-            *_shown(sentences, "findings", left_out=SAID_BY_THE_2D_NOTE),
-            ShownSentence(text=note, check=None),
-        ]
+        note = note_2d(tumor_present=tumor_present, type_assessed=type_assessed, wording=wording)
+        findings = _shown(sentences, "findings", left_out=SAID_BY_THE_2D_NOTE)
+        if note:
+            findings.append(ShownSentence(text=note, check=None))
         impression = _shown(sentences, "impression", left_out=SAID_BY_THE_2D_NOTE)
     return ReportDocument(
         header=_header(patient, patient_unreadable, finished_at, zone),

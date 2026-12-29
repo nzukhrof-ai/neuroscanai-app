@@ -43,7 +43,9 @@ class Edit:
 
 # How the app words a shown report. An approval keeps the wording that was approved (D236).
 FIRST_WORDING = 1
-CURRENT_WORDING = 2  # a 2D image has one note instead of its side and volume sentences
+# 2: a 2D image has one note instead of its side and volume sentences (D236). 3: the note is
+# shorter, and there is none without a tumor (D245).
+CURRENT_WORDING = 3
 
 _TWO_FULL_STOPS = re.compile(r"(?<!\.)\.\.(?!\.)")
 
