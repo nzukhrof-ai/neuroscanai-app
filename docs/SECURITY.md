@@ -17,7 +17,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - 2FA required for admin accounts, optional (encouraged) for others. Without it an admin gets no admin page or API (D250).
 - No SMS codes (weak against SIM swap, and costs money).
 - "Remember this device for 30 days" (D252): off unless ticked, skips only the code, never for admins. Signed, HttpOnly, Secure cookie; only a hash on the server. Forgotten on a new password, when
-  2FA is turned off or reset, on "Sign out of all devices" and on "Forget all devices".
+  2FA is turned off or reset, on an account lock, on "Sign out of all devices" and on "Forget all devices".
 
 ## 3. Sign in with Google
 - OpenID Connect via Authlib with PKCE, state and nonce checks; verify the ID token signature, issuer, audience and expiry.

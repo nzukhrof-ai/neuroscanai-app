@@ -2,8 +2,8 @@
 
 The cookie holds "<random>.<HMAC of random>"; the database only the SHA-256 of the random part. The
 30 days are fixed, not renewed by use. All devices are forgotten when the password changes, when
-two-factor is turned off or reset, on "Sign out of all devices", and on request in Settings. Who may
-use one is decided in services/two_factor.py.
+two-factor is turned off or reset, when the account is locked, on "Sign out of all devices", and on
+request in Settings. Who may use one is decided in services/two_factor.py.
 
 Nothing here commits, except `forget_on_request`.
 """

@@ -191,7 +191,16 @@ def test_what_else_forgets_the_devices(
     assert devices(db) == []
 
 
-def test_a_locked_account_stays_locked(
+def test_a_lock_forgets_the_devices(api: TestClient, db: Session, owner: User, secret: str) -> None:
+    sign_in(api, db, owner, secret, remember=True)
+    owner.failed_login_count = 9
+    db.commit()
+    assert password_step(api, owner, "not the password at all") == 401  # the tenth: locked
+    assert password_step(api, owner) == 429
+    assert devices(db) == []
+
+
+def test_a_device_does_not_open_a_locked_account(
     api: TestClient, db: Session, owner: User, secret: str
 ) -> None:
     sign_in(api, db, owner, secret, remember=True)

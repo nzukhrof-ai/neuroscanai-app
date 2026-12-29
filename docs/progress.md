@@ -1406,7 +1406,7 @@ In simple words: accounts and sessions are harder to misuse, and every item of S
   open house (owner's decision, 2026-12-29). The pull request stays open. Its backend check fails on GitHub; the cause was not looked into.
 - [x] E: the newest audit entry is signed, outside the database (D253). Check: `uv run python -m app.cli audit-verify`.
 - [ ] F: security review, `docs/security_review.md`.
-- [ ] G: master key rotation and two-factor for everybody are listed as later work.
+- [x] G: master key rotation and two-factor for everybody are listed as later work, each with why it waits.
 
 ## Requirements for later milestones
 
@@ -1544,20 +1544,12 @@ Not scheduled yet; picked up once M7, Phase 3 and M8 are done.
     under the button is weaker, so the checkbox moves to the welcome step.
 - **Master key rotation script** (SECURITY.md section 9; left out of M3 because security features are
   frozen, D53): re-wrap every file data key and re-encrypt the TOTP secrets with a new MASTER_KEY in
-  one transaction; the files themselves do not change.
-- **Outside record of the audit log** (owner's decision, 2026-12-16; D13, D119): save the newest entry's hash, signed,
-  outside the database, so that deleting the newest entries, or rewriting all later ones after a change, is noticed too (D126). Left out of M7 because security is frozen.
+  one transaction; the files themselves do not change. It waits because a mistake in it would make every stored scan unreadable, and the key has not leaked.
 - **Worker in Docker** for the open-house packaging (D54): a Linux container, so the parser's memory
   limit also applies on Windows laptops.
-- **"Remember this device for 30 days" for two-factor sign-in** (owner's request, 2026-12-19):
-  - After a correct authenticator or recovery code, an unticked checkbox lets the user trust this browser for 30 days:
-    a signed, httpOnly, Secure, SameSite=Strict cookie; only a hash of it is stored server-side.
-  - It skips only the 2FA code; the password or Google sign-in is still required.
-  - All remembered devices are revoked on password change or reset, 2FA reset or turned off, "Sign out of all devices"
-    and account lock.
-  - Admins are always asked for the code.
-  - Settings > Security lists remembered devices, with "Forget this device" and "Forget all devices".
-  - Audit events for remembering, using and forgetting a device, and the same rate limits as 2FA.
+- **Two-factor for all users**: required only for admins today (D250). It waits because the open-house judges make their own accounts, and nothing may add a step to their sign-up or sign-in.
+- **A list of remembered devices** with "Forget this device" for a single one (D252 has "Forget all devices"). It waits because forgetting all does the same job in one step.
+- **A copy of the signed audit entry on another machine** (D253). It waits because the app runs on one laptop, so there is no second machine to keep it.
 
 ## Waiting on the owner
 

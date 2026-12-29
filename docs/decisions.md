@@ -3222,7 +3222,8 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - The cookie `__Host-ns_device` is signed (HMAC, own key derived from `SESSION_SECRET`), HttpOnly and Secure. The server keeps only a SHA-256 of its random part (`trusted_devices`, migration 0021).
 - **SameSite=Lax, not Strict**: after "Sign in with Google" the browser comes back from another site, and a Strict cookie would not be sent. The cookie alone signs nobody in.
 - **Never for admins** (agreed): asking has no effect, and becoming an admin forgets the devices.
-- Forgotten on: a new password, turning off or resetting two-factor, "Sign out of all devices", "Forget all devices" in Settings. A locked account stays locked on a remembered device too.
+- Forgotten on: a new password, turning off or resetting two-factor, an account lock, "Sign out of all devices", "Forget all devices" in Settings.
+- Of the owner's note of 2026-12-19, a list of single devices with "Forget this device" is not built: only the number and "Forget all devices".
 - The audit log says when a device was remembered, when all were forgotten, and which sign-ins used one (`method: remembered_device`).
 
 **D253. The newest audit entry is signed, outside the database** (the improvement named in D119 and D126).

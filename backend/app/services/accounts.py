@@ -42,6 +42,7 @@ from app.core.rate_limit import (
 )
 from app.core.time import utcnow
 from app.models import EmailToken, EmailTokenPurpose, User, UserRole
+from app.services import trusted_devices
 from app.services.account_emails import (
     VERIFY_LINK_HOURS,
     account_exists_email,
@@ -328,6 +329,7 @@ def record_failed_attempt(
     if duration is not None:
         minutes = int(duration.total_seconds() // 60)
         user.locked_until = utcnow() + duration
+        trusted_devices.forget_all(db, user.id)  # somebody is guessing: ask for the code again
         record_event(
             db,
             AuditEvent.ACCOUNT_LOCKED,
