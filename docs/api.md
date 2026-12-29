@@ -455,12 +455,13 @@ refused. Both are empty or null for the mock and older results. `outline_area_pe
 pieces; null without an outline, D186). Never show the scores or the names on a page: they belong in the audit log and the
 export. cls4 only says "tumor" or "no tumor" since D185; its own guess of the type is not in this answer.
 
-For the real 3D models (D178) `gate` is null (no image gate for 3D, D183) and three more fields are set:
+For the real 3D models (D178) `gate` is null (no image gate for 3D, D183) and three more fields are set. `setting` is A (2 folds, 3-axis
+mirroring), B (left-right mirroring) or C (no mirroring); which one follows `INFERENCE_MIRRORING` (D241):
 ```json
-{"segmentation": {"setting": "B", "description": "2 folds, left-right mirroring", "device": "cpu",
+{"segmentation": {"setting": "C", "description": "2 folds, no mirroring", "device": "cpu",
                   "note": "text to show when the GPU ran out of memory and the CPU ran the scan, or null"},
  "volumes": {"tumor_core_ml": 44.3, "whole_tumor_ml": 57.6},
- "location_note": "text to show when side and regions cannot be verified because the scan is not on the atlas grid or its T2 is empty or missing, or null"}
+ "location_note": "text to show when side and regions cannot be verified because the scan's position could not be matched to the brain atlas, or not exactly enough for this tumor (D240), or its T2 is empty or missing, or null"}
 ```
 Real models of both kinds also give every class with its probability, most likely first, for the line "Most likely glioma
 (62%); meningioma also possible (30%)." (D175, D179):
@@ -472,7 +473,9 @@ null when no classifier ran, for 2D also when no tumor was found or outlined. Do
 for the audit log and the export.
 
 The facts card's `volume_ml` is the tumor core volume. A 3D study fails with `model_unavailable` when the 3D model
-files are not set up or fail their checks, and is rejected with `too_large_to_process` when it runs out of memory.
+files are not set up or fail their checks; for a raw scan (skull still there) the brain mask model counts too (D239). It fails with
+`not_enough_memory` when the server has too little free memory, before or during the analysis (D238; before that it was reported as
+`too_large_to_process`), and with `brain_not_found` when no plausible brain is found in a raw scan (D239).
 
 A 2D upload fails with `The analysis model is not available on this server. Ask the administrator to check the model
 files, then upload the scan again.` when the model files are missing or fail their checks (`model_unavailable`); never

@@ -1,18 +1,25 @@
 """The real 3D analysis: nnU-Net ensemble, cleaning, location, classifier (D171, D176, D178).
 
+0. A raw scan (with skull and background) first gets the brain mask step its training cases had:
+   HD-BET and a 26 mm margin (brain.py, D239). A scan whose skull is already removed skips it.
 1. Segmentation: nnU-Net's own preprocessing and sliding window (step 0.5, Gaussian weighting) with
-   both folds. Setting A (mirroring on all 3 axes, as validated) on a GPU, setting B (left-right
-   mirroring only, about 6 min on this laptop, D174) on the CPU. A GPU that runs out of memory: the
-   scan is run once more on the CPU with setting B; the details say so. nnU-Net's data order is
-   (z, y, x), so the RAS volume is transposed and left-right is mirroring axis 2.
+   both folds. Mirroring follows INFERENCE_MIRRORING (D241): by default setting A (all 3 axes, as
+   validated) on a GPU and setting C (none) on the CPU. A GPU that runs out of memory: the scan is
+   run once more on the CPU; the details say so. nnU-Net's data order is (z, y, x), so the RAS
+   volume is transposed and left-right is mirroring axis 2.
 2. Specks under 0.1 mL removed; a whole tumor under 0.1 mL is "no tumor" (postprocess.py). Its
    confidence is 1 - the largest whole-tumor probability nnU-Net gave any voxel, so a removed piece
    the model was sure about makes the "no tumor" uncertain instead of hiding it.
-3. Side and regions: mask_facts on the SRI24 grid (D139 to D141), the Dataset501 scheme (the
-   tumor core; the whole tumor if the core is under 1 mL), the same measurement the CGVM checker
-   makes. Another grid, or a file without orientation: cannot_verify, and the reason is stored.
+3. Side and regions: the brain is aligned to the SRI24 atlas (registration.py, D240). A scan that
+   already lies there is measured as it is: mask_facts (D139 to D141), the Dataset501 scheme (the
+   tumor core; the whole tumor if the core is under 1 mL). Any other: placed_facts, which counts
+   only what holds for every position within the alignment's error. The CGVM checker makes the same
+   measurement with the stored placement. No good alignment, or a file without orientation:
+   cannot_verify, and the reason is stored.
 4. Classifier on the 96 mm cube round the predicted tumor (classifier_input.py), the cube and its
    left-right flip, logits averaged, divided by the temperature, then softmax: calibrated (D180).
+
+After the study the networks leave the GPU, so the report model has room there (D241).
 
 This module imports torch and nnU-Net: only the 3D inference process imports it.
 """
@@ -27,13 +34,19 @@ import numpy.typing as npt
 import torch
 from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 
-from app.cgvm.atlas import Atlas
-from app.cgvm.mask_facts import EmptyMaskError, GridError, Involvement, Scheme, mask_facts
+from app.cgvm import registration
+from app.cgvm.atlas import Atlas, load_atlas
+from app.cgvm.mask_facts import GridError, Involvement, MaskFacts, Scheme, mask_facts
+from app.cgvm.orientation import is_axis_aligned
+from app.cgvm.placement import placed_facts
+from app.core.failures import describe, is_out_of_memory
 from app.core.processing import Stopwatch
 from app.inference.contract import MAX_REGIONS, Finding, Hemisphere, Region, TumorLabel
+from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
+from app.inference.real3d.brain import find_brain, is_raw, with_margin
 from app.inference.real3d.classifier_input import classifier_cube
-from app.inference.real3d.loading import Classifier, Segmentation
-from app.inference.real3d.manifest import ANALYZER_NAME, CLASS_ORDER
+from app.inference.real3d.loading import BrainMask, Classifier, Segmentation
+from app.inference.real3d.manifest import ANALYZER_NAME, BRAIN_MARGIN_MM, CLASS_ORDER
 from app.inference.real3d.postprocess import (
     MIN_PIECE_ML,
     MIN_TUMOR_ML,
@@ -52,6 +65,7 @@ class SegSetting:
 
 SETTING_A = SegSetting("A", "2 folds, mirroring on 3 axes (as validated)", 2, (0, 1, 2))
 SETTING_B = SegSetting("B", "2 folds, left-right mirroring", 2, (2,))
+SETTING_C = SegSetting("C", "2 folds, no mirroring", 2, ())
 
 # Steps the page shows while a 3D scan runs (scans.progress_step), in this order. Removing the
 # specks belongs to segmenting; side, regions and volumes to measuring.
@@ -66,13 +80,30 @@ class LocationReason:
     """Why no side or region is given for a 3D result (stored in the details, shown on the page)."""
 
     ORIENTATION_MISSING = "orientation_missing"
-    NOT_ATLAS_GRID = "not_atlas_grid"
+    NOT_ATLAS_GRID = "not_atlas_grid"  # results from before D240 only
+    NOT_ALIGNED = "not_aligned"  # the brain could not be aligned to the atlas well enough
+    POSITION_NOT_EXACT = "position_not_exact"  # aligned, but the side depends on the exact position
 
 
 @dataclass(frozen=True)
 class Models:
     segmentation: Segmentation
     classifier: Classifier
+    brain_mask: BrainMask | None = None  # None: HDBET_MODEL_DIR is empty
+
+
+@dataclass(frozen=True)
+class Options:
+    """INFERENCE_DEVICE and INFERENCE_MIRRORING (D241)."""
+
+    device: str = "auto"  # auto, cpu, cuda
+    mirroring: str = "auto"  # auto, on, off
+
+    def setting(self, device: torch.device) -> SegSetting:
+        gpu = device.type == "cuda"
+        if self.mirroring == "off" or (self.mirroring == "auto" and not gpu):
+            return SETTING_C
+        return SETTING_A if gpu else SETTING_B
 
 
 @dataclass(frozen=True)
@@ -85,8 +116,25 @@ class Real3dResult:
 Progress = Callable[[str], None]
 
 
-def choose_device() -> torch.device:
-    return torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+def choose_device(wanted: str = "auto") -> torch.device:
+    """auto: the GPU if torch can use one. cuda without a usable GPU is an error, not a silent run
+    on the CPU."""
+    if wanted == "cpu":
+        return torch.device("cpu")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if wanted == "cuda":
+        raise ModelUnavailableError(UnavailableReason.DEVICE_UNAVAILABLE, ANALYZER_NAME)
+    return torch.device("cpu")
+
+
+def leave_gpu(models: Models) -> None:
+    """The networks go back to normal memory and the GPU's is given back, for the report model."""
+    parts = (models.segmentation, models.classifier, models.brain_mask)
+    for part in parts:
+        if part is not None and part.network is not None:
+            part.network.to("cpu")
+    torch.cuda.empty_cache()
 
 
 def _predictor(model: Segmentation, setting: SegSetting, device: torch.device) -> nnUNetPredictor:
@@ -143,10 +191,6 @@ def segment(
     return np.ascontiguousarray(labels, dtype=np.uint8), float(whole.max(initial=0.0))
 
 
-def _is_out_of_memory(exc: BaseException) -> bool:
-    return isinstance(exc, torch.cuda.OutOfMemoryError) or "out of memory" in str(exc).lower()
-
-
 def classify(
     classifier: Classifier, cube: npt.NDArray[np.float32], device: torch.device
 ) -> list[float]:
@@ -162,29 +206,16 @@ def classify(
     return [float(p) for p in probabilities]
 
 
-def _location(
-    labels: npt.NDArray[np.uint8],
-    affine: npt.NDArray[np.float64],
-    orientation_known: bool,
-    atlas: Atlas | None,
+def _cannot_verify(
+    reason: str, **more: Any
 ) -> tuple[Hemisphere, tuple[Region, ...], dict[str, Any]]:
-    """Side and involved regions from mask_facts, or cannot_verify with the reason."""
-    if not orientation_known:
-        return (
-            Hemisphere.CANNOT_VERIFY,
-            (),
-            {"verified": False, "reason": LocationReason.ORIENTATION_MISSING},
-        )
-    try:
-        facts = mask_facts(labels, affine, Scheme.DATASET501, atlas=atlas)
-    except GridError:
-        return (
-            Hemisphere.CANNOT_VERIFY,
-            (),
-            {"verified": False, "reason": LocationReason.NOT_ATLAS_GRID},
-        )
-    except EmptyMaskError:  # not expected: a tumor of at least 0.1 mL was found
-        raise
+    return Hemisphere.CANNOT_VERIFY, (), {"verified": False, "reason": reason, **more}
+
+
+def location_from(
+    facts: MaskFacts, **more: Any
+) -> tuple[Hemisphere, tuple[Region, ...], dict[str, Any]]:
+    """Side and involved regions for the facts card, from a measured outline."""
     involved = sorted(
         (r for r in facts.regions if r.overall.status is Involvement.INVOLVED),
         key=lambda r: -r.overall.fraction,
@@ -203,8 +234,58 @@ def _location(
             "part": facts.part.value,
             "part_note": facts.part_note,
             "regions_left_out": max(0, len(involved) - MAX_REGIONS),
+            **more,
         },
     )
+
+
+def _location(
+    labels: npt.NDArray[np.uint8],
+    affine: npt.NDArray[np.float64],
+    orientation_known: bool,
+    atlas: Atlas | None,
+    t1c: npt.NDArray[np.float32],
+    brain: npt.NDArray[np.bool_],
+    zooms: tuple[float, float, float],
+) -> tuple[Hemisphere, tuple[Region, ...], dict[str, Any]]:
+    """Side and involved regions, or cannot_verify with the reason. EmptyMaskError is not expected:
+    a tumor of at least 0.1 mL was found."""
+    if not orientation_known:
+        return _cannot_verify(LocationReason.ORIENTATION_MISSING)
+    atlas = atlas if atlas is not None else load_atlas()
+    on_grid = (
+        labels.shape == atlas.shape
+        and bool(np.allclose(zooms, atlas.spacing_mm, atol=0.01))
+        and is_axis_aligned(affine)
+    )
+    try:
+        found = registration.align(t1c, brain, zooms, on_grid=on_grid)
+    except RuntimeError as exc:
+        if is_out_of_memory(exc):
+            raise
+        failure = describe(exc)
+        return _cannot_verify(
+            LocationReason.NOT_ALIGNED,
+            misplaced=on_grid,
+            alignment={"error": f"{failure.type}: {failure.message}"},
+        )
+    more: dict[str, Any] = {"alignment": found.as_json(), "misplaced": False}
+    facts: MaskFacts
+    if found.fits_as_stored:
+        try:
+            facts = mask_facts(labels, affine, Scheme.DATASET501, atlas=atlas)
+        except GridError:  # on_grid was checked with the same rules
+            return _cannot_verify(LocationReason.NOT_ALIGNED, **more)
+    else:
+        more["misplaced"] = on_grid
+        placement = found.placement
+        if placement is None:
+            return _cannot_verify(LocationReason.NOT_ALIGNED, **more)
+        more["placement"] = placement.as_json()
+        facts = placed_facts(labels, affine, Scheme.DATASET501, placement, atlas=atlas)
+        if facts.side is Hemisphere.CANNOT_VERIFY:
+            return _cannot_verify(LocationReason.POSITION_NOT_EXACT, **more)
+    return location_from(facts, **more)
 
 
 def analyze_study(
@@ -214,36 +295,91 @@ def analyze_study(
     affine: npt.NDArray[np.float64],
     orientation_known: bool,
     progress: Progress = lambda step: None,
-    device: torch.device | None = None,
+    options: Options | None = None,
     atlas: Atlas | None = None,
+) -> Real3dResult:
+    """One study; afterwards nothing of the models is left on the GPU, also after an error."""
+    options = options or Options()
+    device = choose_device(options.device)
+    try:
+        return _analyze(
+            models, t1c, t2, affine, orientation_known, progress, device, options, atlas
+        )
+    finally:
+        if device.type == "cuda":
+            leave_gpu(models)
+
+
+def _analyze(
+    models: Models,
+    t1c: npt.NDArray[np.float32],
+    t2: npt.NDArray[np.float32],
+    affine: npt.NDArray[np.float64],
+    orientation_known: bool,
+    progress: Progress,
+    device: torch.device,
+    options: Options,
+    atlas: Atlas | None,
 ) -> Real3dResult:
     """The study on the T1C's grid (both volumes RAS, as the parsing child cleaned them)."""
     if t1c.ndim != 3 or t1c.shape != t2.shape:
         raise ValueError("the T1C and the T2 must be 3D volumes on the same grid")
     zooms = tuple(float(z) for z in np.linalg.norm(affine[:3, :3], axis=0))
     zooms3 = (zooms[0], zooms[1], zooms[2])
-    device = device or choose_device()
-    setting = SETTING_A if device.type == "cuda" else SETTING_B
+    setting = options.setting(device)
     note: str | None = None
+    watch = Stopwatch()
 
     progress(SEGMENTING)
+    brain: npt.NDArray[np.bool_] = t1c != 0
+    brain_details: dict[str, Any] = {"used": False}
+    if is_raw(t1c, voxel_ml(zooms3)):
+        if models.brain_mask is None:
+            raise ModelUnavailableError(UnavailableReason.NOT_CONFIGURED, "hd-bet")
+        started = time.perf_counter()
+        axes = setting.mirroring_axes
+        try:
+            brain = find_brain(models.brain_mask, t1c, zooms3, device, axes)
+        except RuntimeError as exc:
+            if device.type != "cuda" or not is_out_of_memory(exc):
+                raise
+            leave_gpu(models)
+            device, note = torch.device("cpu"), "gpu_out_of_memory"
+            setting = options.setting(device)
+            brain = find_brain(models.brain_mask, t1c, zooms3, device, setting.mirroring_axes)
+        if device.type == "cuda":
+            leave_gpu(models)  # room for the outline on a 4 GB card
+        kept = with_margin(brain, zooms3, BRAIN_MARGIN_MM)
+        t1c, t2 = t1c * kept, t2 * kept
+        brain_details = {
+            "used": True,
+            "margin_mm": BRAIN_MARGIN_MM,
+            "brain_ml": round(int(brain.sum()) * voxel_ml(zooms3)),
+            "kept_ml": round(int(kept.sum()) * voxel_ml(zooms3)),
+        }
+        watch.add("brain_mask", time.perf_counter() - started)
+
     started = time.perf_counter()
     try:
         raw, top_probability = segment(models.segmentation, t1c, t2, zooms3, setting, device)
     except RuntimeError as exc:
-        if device.type != "cuda" or not _is_out_of_memory(exc):
+        if device.type != "cuda" or not is_out_of_memory(exc):
             raise
-        torch.cuda.empty_cache()
-        device, setting, note = torch.device("cpu"), SETTING_B, "gpu_out_of_memory"
+        leave_gpu(models)
+        device, note = torch.device("cpu"), "gpu_out_of_memory"
+        setting = options.setting(device)
         raw, top_probability = segment(models.segmentation, t1c, t2, zooms3, setting, device)
     seconds = time.perf_counter() - started
 
     cleaned = remove_specks(raw, voxel_ml(zooms3))  # part of "segmenting" on the page
-    watch = Stopwatch()
     watch.add("outline", time.perf_counter() - started)
+    files = (*models.segmentation.files, *models.classifier.files)
+    if models.brain_mask is not None and brain_details["used"]:
+        files += models.brain_mask.files
     details: dict[str, Any] = {
         "analyzer": ANALYZER_NAME,
-        "files": [r.as_json() for r in (*models.segmentation.files, *models.classifier.files)],
+        "files": [r.as_json() for r in files],
+        "brain_mask": brain_details,
         "segmentation": {
             "setting": setting.key,
             "description": setting.description,
@@ -283,15 +419,17 @@ def analyze_study(
     try:
         probabilities = classify(models.classifier, cube, device)
     except RuntimeError as exc:
-        if device.type != "cuda" or not _is_out_of_memory(exc):
+        if device.type != "cuda" or not is_out_of_memory(exc):
             raise
-        torch.cuda.empty_cache()
+        leave_gpu(models)
         probabilities = classify(models.classifier, cube, torch.device("cpu"))
         details["segmentation"]["note"] = note or "gpu_out_of_memory_classifier"
     watch.add("tumor_type", time.perf_counter() - started)
     progress(MEASURING)
     with watch.step("location"):
-        hemisphere, regions, location = _location(cleaned.labels, affine, orientation_known, atlas)
+        hemisphere, regions, location = _location(
+            cleaned.labels, affine, orientation_known, atlas, t1c, brain, zooms3
+        )
     details["location"] = location
 
     best = max(range(len(probabilities)), key=probabilities.__getitem__)

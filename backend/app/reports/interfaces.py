@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.cgvm.placement import Placement
 from app.inference.contract import FactsCard
 from app.reports.contract import (
     Checks,
@@ -66,6 +67,10 @@ class MaskFile:
     # The 3D study had no usable T2: the outline may be in the wrong place, so no side or region is
     # checked against it (D184).
     t2_unusable: bool = False
+    # Where the scan lies on the brain atlas, when it had to be aligned to it (D240).
+    placement: Placement | None = None
+    # On the atlas grid by its header, but the brain is somewhere else, and it could not be aligned.
+    misplaced: bool = False
 
 
 class ReportChecker(ABC):

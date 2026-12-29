@@ -224,8 +224,11 @@ def test_the_cross_check(tumor: float, outlined: float, expected: Presence) -> N
 # ---------------------------------------------------------------- the skull check
 
 
-def _head(*, skull: bool, background: int = 0, size: int = 300) -> npt.NDArray[np.uint8]:
-    """A round head: with a skull, a bright scalp and a dark ring lie around the brain."""
+def _head(
+    *, skull: bool, background: int = 0, size: int = 300, bright_rim: bool = False
+) -> npt.NDArray[np.uint8]:
+    """A round head: with a skull, a bright scalp and a dark ring lie around the brain. A bright
+    rim without a skull is the fluid round a stripped brain on T2."""
     rows, columns = np.mgrid[:size, :size]
     r = np.hypot(rows - size / 2, columns - size / 2) / (size / 2)
     noise = np.random.default_rng(0).normal(0, 4, (size, size))
@@ -234,6 +237,8 @@ def _head(*, skull: bool, background: int = 0, size: int = 300) -> npt.NDArray[n
     if skull:
         image[(r >= 0.66) & (r < 0.75)] = 15
         image[(r >= 0.75) & (r < 0.8)] = 220
+    if bright_rim:
+        image[(r >= 0.72) & (r < 0.8)] = 220
     result: npt.NDArray[np.uint8] = np.clip(image, 0, 255).astype(np.uint8)
     return result
 
@@ -242,18 +247,33 @@ def test_a_head_without_its_skull_is_noticed() -> None:
     check = check_skull(_head(skull=False))
     assert check.skull_stripped is True
     assert check.black_background == 1.0
-    assert check.edge_ratio is not None and check.edge_ratio < 1.4
-    assert check.dark_ring is not None and check.dark_ring < 0.25
+    assert check.dark_ring is not None and check.dark_ring < 0.15
+
+
+def test_a_bright_rim_is_not_taken_for_a_scalp() -> None:
+    """T2 of a stripped brain: the old rule let these through (D238)."""
+    check = check_skull(_head(skull=False, bright_rim=True))
+    assert check.edge_ratio is not None and check.edge_ratio > 1.4
+    assert check.skull_stripped is True
 
 
 def test_a_head_with_its_skull_is_not() -> None:
     check = check_skull(_head(skull=True))
     assert check.skull_stripped is False
-    assert check.edge_ratio is not None and check.edge_ratio > 1.4
-    assert check.dark_ring is not None and check.dark_ring > 0.25
+    assert check.dark_ring is not None and check.dark_ring > 0.15
 
 
-def test_all_three_signs_are_needed() -> None:
+def test_a_picture_with_some_background_that_is_not_black_is_not_refused() -> None:
+    """A normal picture that the old limit (95% black) refused had 95.03% (D238)."""
+    picture = _head(skull=False)
+    outside = np.flatnonzero(picture == 0)
+    picture.ravel()[outside[: len(outside) * 4 // 100]] = 8  # 96% black, under HEAD_ABOVE
+    check = check_skull(picture)
+    assert check.black_background == pytest.approx(0.96, abs=0.005)
+    assert check.skull_stripped is False
+
+
+def test_both_signs_are_needed() -> None:
     # A known miss (D188): no skull, but the background is not black.
     grey = check_skull(_head(skull=False, background=6))
     assert grey.skull_stripped is False and grey.black_background == 0.0

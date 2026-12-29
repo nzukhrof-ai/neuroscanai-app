@@ -4,7 +4,7 @@ Where the build stands, what was agreed, and what is next. Updated at the end of
 Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLAUDE.md`,
 `docs/SECURITY.md` and `docs/DESIGN.md`.
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ## M0 — repository setup (done, on main)
 
@@ -1358,6 +1358,20 @@ In simple words: the viewer fits in the window, the 3D view shows a clear brain,
 - [x] "1 in 125" is gone from the page of a scan that was not accepted. "Change file" has a test.
 - [x] What gets the focus never stays partly under the top bar, also in Firefox (D237; the bug was there before this branch).
 
+## AI pipeline fixes and speed (2026-12-29, branch `fixes-pipeline-speed`)
+
+In simple words: failures say why, raw 3D scans work, a side or region is only named when it is sure, and 3D scans are faster. No model was trained again. Decisions D238 to D241.
+- [x] #17, #16: every failure of a model process is in the log without patient data; memory is checked first; a report gets its memory back and one more try.
+- [x] #20: new skull rule. Fresh slices: 237 of 240 stripped ones refused (145 before), 0 of 90 with skull refused (10 before). **3 are missed; the owner decides whether the limits change.**
+- [x] #15: raw 3D scans get a brain mask (HD-BET and 26 mm). PIT_51 has no stray pieces any more.
+- [x] #13: scans that do not lie on the atlas are aligned; what is not sure within the error is "cannot verify". MEN_00071 is a test case.
+- [x] #11, #21: `INFERENCE_DEVICE`, `INFERENCE_MIRRORING`, PyTorch for NVIDIA cards as an option, models loaded at start-up when memory allows.
+- [ ] **On Ayesha's laptop**: `docs/gpu_timing.md` (four runs, about half an hour). Until then the times for a graphics card are estimates.
+- [ ] After her numbers: keep mirroring on a card, or turn it off.
+- [ ] M9: the same setup on a rented GPU server with 24 GB (README, "3D models on an NVIDIA graphics card"); not tried yet.
+
+Before using it: `uv sync`, install the brain mask model and add `HDBET_MODEL_DIR` to `.env` (README), then restart the API and the worker.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.
@@ -1418,7 +1432,7 @@ Agreed during M1; each must be met (and tested) in the milestone named.
   2026-12-20): the real checker measures only masks on the SRI24 grid (D139, D144 rule 6); every other upload gets
   "cannot verify" for all its claims. Each 3D upload must be registered to SRI24 (and skull-stripped as BraTS is) before
   segmentation, so the mask lands on the atlas grid, or the mask is mapped there afterwards. BraTS-preprocessed files are
-  already there. Needed before the app switches to the real checker.
+  already there. Needed before the app switches to the real checker. Met in "AI pipeline fixes and speed" (D239, D240): the mask is mapped.
 - **Stored mask keeps its labels** (owner, 2026-12-20; D145): with the real segmentation model the mask is stored in the
   Dataset501 scheme (1 tumor core, 2 edema), not 0/1, so CGVM measures the tumor core. Until then the whole tumor.
 - **Report writer and CGVM**: both plug into `backend/app/reports/registry.py` (D106, D107). The RAG package's report

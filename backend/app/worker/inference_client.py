@@ -20,8 +20,12 @@ on the first study and kept running, with the same treatment. A study runs for m
 instead of one time limit the process repeats its current step about every 30 s; the worker gives
 each message MESSAGE_GAP_3D_SECONDS and the whole study REQUEST_TIMEOUT_3D_SECONDS, and passes each
 step on (the page shows it; it also tells the stale-scan sweep the scan is alive).
+
+A failure is always logged with its reason (D238): what the process says went wrong (cleaned, no
+text of a file), or its exit code when it died, and how much memory was free.
 """
 
+import contextlib
 import logging
 import subprocess  # nosec B404  # fixed argument list, no shell; see InferenceService._spawn
 import sys
@@ -36,6 +40,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import JsonValue
 
+from app.core.memory import FreeMemory, free_memory
 from app.inference.contract import Finding, TumorLabel
 from app.inference.real2d.manifest import ANALYZER_NAME
 from app.inference.real3d.manifest import ANALYZER_NAME as ANALYZER_3D_NAME
@@ -62,7 +67,15 @@ THREADS = "4"  # app.worker.inference_server.INFERENCE_THREADS, before torch is 
 SERVER_3D_MODULE = "app.worker.inference3d_server"
 MESSAGE_GAP_3D_SECONDS = 180.0  # the process repeats its step every 30 s
 REQUEST_TIMEOUT_3D_SECONDS = 45 * 60.0  # setting B takes about 6 min on this laptop's CPU (D174)
-MEMORY_LIMIT_3D_BYTES = 16 * GB  # Linux only; peak use about 3.6 GB on the CPU (D174)
+MEMORY_LIMIT_3D_BYTES = 16 * GB  # Linux only; peak use 4.9 GB, raw scans 5.4 GB (D238)
+
+# What must still be free before a study starts: the process with its models and a study took up to
+# 4850 MB (Windows, 28 December 2026); about 1500 MB of that are there once the models are loaded.
+STUDY_NEEDS_MB = 5000
+STUDY_NEEDS_LOADED_MB = 3500
+WAIT_FOR_MEMORY_SECONDS = 20.0  # Ollama gives its memory back a moment after it says so
+# A GPU with less than this has no room for the outline models and the report model together.
+SHARED_GPU_MB = 12_000
 
 T = TypeVar("T")
 
@@ -112,17 +125,19 @@ class _ModelProcess:
     """Starting, stopping and timing one long-lived model process (2D or 3D)."""
 
     _label = "2D models"
-    _memory_limit = MEMORY_LIMIT_BYTES
+    _memory_limit: int | None = MEMORY_LIMIT_BYTES
 
     def __init__(
         self,
         model_paths: tuple[Path | None, ...],
         *,
+        options: tuple[str, ...] = (),
         module: str,
         startup_timeout: float,
         retry_after: float,
     ) -> None:
-        self._args = [str(path or "") for path in model_paths]
+        self._args = [*(str(path or "") for path in model_paths), *options]
+        self.gpu_mb: int | None = None  # of the GPU the running process uses
         self._module = module
         self._startup_timeout = startup_timeout
         self._retry_after = retry_after
@@ -133,7 +148,8 @@ class _ModelProcess:
 
     def _spawn(self) -> subprocess.Popen[bytes]:
         env = model_env()
-        preexec = _linux_limits(self._memory_limit) if sys.platform == "linux" else None
+        limited = sys.platform == "linux" and self._memory_limit is not None
+        preexec = _linux_limits(self._memory_limit or 0) if limited else None
         return subprocess.Popen(  # noqa: S603  # nosec B603  # fixed list, no shell
             [sys.executable, "-E", "-s", "-m", self._module, *self._args],
             stdin=subprocess.PIPE,
@@ -157,7 +173,7 @@ class _ModelProcess:
         try:
             ready = self._timed(lambda: read_ready(self._stdout()), self._startup_timeout)
         except (_TimeoutError, InferenceProtocolError):
-            logger.error("%s: the inference process did not start properly", self._label)
+            logger.error("%s: the process did not start properly; %s", self._label, self._end())
             self._give_up()
             return False
         if not ready.ready:
@@ -166,10 +182,14 @@ class _ModelProcess:
                 self._label,
                 ready.reason,
             )
+            if ready.error is not None:
+                logger.error("%s: %s", self._label, ready.error)
             self._give_up()
             return False
         self._failed_at = None
-        logger.info("%s loaded", self._label)
+        self.gpu_mb = ready.gpu_mb
+        where = "CPU" if self.gpu_mb is None else f"GPU with {self.gpu_mb} MB"
+        logger.info("%s loaded (%s)", self._label, where)
         return True
 
     def close(self) -> None:
@@ -185,6 +205,17 @@ class _ModelProcess:
             process.wait()
         if process.stdout:
             process.stdout.close()
+
+    def _end(self) -> str:
+        """How a process that stopped answering ended, for the log. A process that the system ends
+        for lack of memory says nothing itself."""
+        code = None
+        if self._process is not None:
+            with contextlib.suppress(subprocess.TimeoutExpired):  # still running
+                code = self._process.wait(timeout=2)
+        free = free_memory().allocatable_mb
+        ended = "still running" if code is None else f"exit code {code}"
+        return f"{ended}, free memory {'unknown' if free is None else f'{free} MB'}"
 
     def _give_up(self) -> None:
         self._kill()
@@ -291,10 +322,11 @@ class InferenceService(_ModelProcess):
             logger.warning("2D models: a picture took longer than %s s", self._request_timeout)
             raise InferenceError(ErrorCode.TIMEOUT) from None
         except (InferenceProtocolError, OSError, ValueError):
-            logger.warning("2D models: the inference process stopped or answered nonsense")
+            logger.warning("2D models: the process stopped or answered nonsense; %s", self._end())
             self._kill()
             raise InferenceError(ErrorCode.ANALYSIS_FAILED) from None
         if not reply.ok or reply.details is None:
+            logger.error("2D models: a picture failed: %s", reply.error or "no reason given")
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
         if reply.refusal is not None:
             return TwoDResult(ANALYZER_NAME, None, reply.details, refusal=ErrorCode(reply.refusal))
@@ -352,32 +384,47 @@ class ThreeDAnalysis(Protocol):
     ) -> ThreeDResult: ...
 
 
+_CODES_3D = {
+    "out_of_memory": ErrorCode.NOT_ENOUGH_MEMORY,
+    "brain_not_found": ErrorCode.BRAIN_NOT_FOUND,
+    "model_unavailable": ErrorCode.MODEL_UNAVAILABLE,
+}
+
+
 class Study3dService(_ModelProcess):
     """The 3D models: the nnU-Net ensemble and the 3D classifier (D171, D178)."""
 
     _label = "3D models"
-    _memory_limit = MEMORY_LIMIT_3D_BYTES
 
     def __init__(
         self,
         seg_dir: Path | None,
         classifier_dir: Path | None,
+        brain_mask_dir: Path | None = None,
         *,
+        device: str = "auto",
+        mirroring: str = "auto",
         module: str = SERVER_3D_MODULE,
         startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
         message_gap: float = MESSAGE_GAP_3D_SECONDS,
         request_timeout: float = REQUEST_TIMEOUT_3D_SECONDS,
         retry_after: float = RETRY_AFTER_SECONDS,
         before_study: Callable[[], None] | None = None,
+        memory: Callable[[], FreeMemory] = free_memory,
     ) -> None:
-        """`before_study` runs before every study, to make room in memory (D196)."""
+        """`before_study` makes room in memory (D196). It runs before a study unless there is
+        already room for both: enough free memory, and a GPU that holds both (D241)."""
+        # A process that uses a GPU reserves far more address space than memory (CUDA).
+        self._memory_limit = MEMORY_LIMIT_3D_BYTES if device == "cpu" else None
         super().__init__(
-            (seg_dir, classifier_dir),
+            (seg_dir, classifier_dir, brain_mask_dir),
+            options=(device, mirroring),
             module=module,
             startup_timeout=startup_timeout,
             retry_after=retry_after,
         )
         self._before_study = before_study
+        self._memory = memory
         self._message_gap = message_gap
         self._request_timeout = request_timeout
 
@@ -387,8 +434,7 @@ class Study3dService(_ModelProcess):
         voxels = volumes.shape[0] * volumes.shape[1] * volumes.shape[2]
         if len(volumes.t1c) != voxels * 4 or len(volumes.t2) != voxels * 4:
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
-        if self._before_study is not None:
-            self._before_study()
+        self._make_room()
         self._ensure_running()
         header = {
             "shape": list(volumes.shape),
@@ -418,17 +464,47 @@ class Study3dService(_ModelProcess):
             logger.warning("3D models: a study took too long or the process stopped answering")
             raise InferenceError(ErrorCode.TIMEOUT) from None
         except (InferenceProtocolError, OSError, ValueError):
-            logger.warning("3D models: the inference process stopped or answered nonsense")
+            logger.warning("3D models: the process stopped or answered nonsense; %s", self._end())
             self._kill()
             raise InferenceError(ErrorCode.ANALYSIS_FAILED) from None
         return self._result(reply, labels, voxels)
 
+    @property
+    def _shared_gpu(self) -> bool:
+        return self.gpu_mb is not None and self.gpu_mb < SHARED_GPU_MB
+
+    def _make_room(self) -> None:
+        needed = STUDY_NEEDS_LOADED_MB if self.running else STUDY_NEEDS_MB
+        room = self.running and not self._shared_gpu and self._memory().holds(needed)
+        if not room and self._before_study is not None:
+            self._before_study()
+        deadline = time.monotonic() + WAIT_FOR_MEMORY_SECONDS
+        while not self._memory().allows(needed):
+            if time.monotonic() >= deadline:
+                logger.error(
+                    "3D models: not started, %s MB of memory free and %s MB needed",
+                    self._memory().allocatable_mb,
+                    needed,
+                )
+                raise InferenceError(ErrorCode.NOT_ENOUGH_MEMORY)
+            time.sleep(1)
+
+    def close_if_short(self, needed_mb: int) -> None:
+        """Before the report model needs `needed_mb`: ends the process if that much is not free, or
+        if they share a small GPU (D238, D241). The next study starts it again."""
+        if self.running and (self._shared_gpu or not self._memory().holds(needed_mb)):
+            logger.info("3D models: process closed to make room in memory")
+            self.close()
+
     @staticmethod
     def _result(reply: StudyReply, labels: bytes, voxels: int) -> ThreeDResult:
         if not reply.ok or reply.finding is None or reply.details is None:
-            if reply.reason == "out_of_memory":
-                raise InferenceError(ErrorCode.TOO_LARGE_TO_PROCESS)
-            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+            logger.error(
+                "3D models: a study failed (%s): %s",
+                reply.reason or "no reason",
+                reply.error or "nothing more given",
+            )
+            raise InferenceError(_CODES_3D.get(reply.reason or "", ErrorCode.ANALYSIS_FAILED))
         if labels and len(labels) != voxels:
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
         return ThreeDResult(ANALYZER_3D_NAME, reply.finding, reply.details, labels)

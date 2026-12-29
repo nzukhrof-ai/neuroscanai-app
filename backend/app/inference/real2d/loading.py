@@ -42,6 +42,7 @@ class UnavailableReason(StrEnum):
     NOT_CONFIGURED = "not_configured"  # the setting naming the folder is empty
     FILE_MISSING = "file_missing"
     CHECKSUM_MISMATCH = "checksum_mismatch"
+    DEVICE_UNAVAILABLE = "device_unavailable"  # INFERENCE_DEVICE=cuda without a usable GPU
     LOAD_FAILED = "load_failed"
     BAD_RESULTS_FILE = "bad_results_file"
 

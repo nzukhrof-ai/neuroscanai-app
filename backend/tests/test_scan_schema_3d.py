@@ -8,7 +8,9 @@ from app.models import Analysis, Scan, ScanStatus
 from app.schemas.scans import (
     GPU_OUT_OF_MEMORY_NOTICE,
     NO_T2_LOCATION_NOTICE,
+    NOT_ALIGNED_NOTICE,
     NOT_ATLAS_GRID_NOTICE,
+    POSITION_NOT_EXACT_NOTICE,
     analyzer_out,
     progress_text,
 )
@@ -97,7 +99,9 @@ def test_a_gpu_out_of_memory_rerun_is_shown_in_words() -> None:
 @pytest.mark.parametrize(
     ("reason", "note"),
     [
-        ("not_atlas_grid", NOT_ATLAS_GRID_NOTICE),
+        ("not_atlas_grid", NOT_ATLAS_GRID_NOTICE),  # results from before D240
+        ("not_aligned", NOT_ALIGNED_NOTICE),
+        ("position_not_exact", POSITION_NOT_EXACT_NOTICE),
         ("no_t2", NO_T2_LOCATION_NOTICE),
         ("orientation_missing", None),
         (None, None),

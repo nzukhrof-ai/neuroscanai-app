@@ -17,7 +17,8 @@ import numpy.typing as npt
 import pytest
 
 from app.cgvm.atlas import Side, label_value, load_atlas
-from app.inference.contract import Hemisphere, Region, TumorLabel
+from app.cgvm.placement import Placement
+from app.inference.contract import Finding, Hemisphere, Region, TumorLabel
 from app.rag.llm import LlmUnavailableError
 from app.reports.contract import StoredReport
 from tests.test_llm_writer import FakeModel, reply, writer
@@ -211,3 +212,38 @@ def test_a_full_run_needs_both_groups() -> None:
     with pytest.raises(SystemExit):
         rd.arguments(["--masks", "ground-truth", "--brats", "x"])
     assert rd.arguments(["--masks", "ground-truth", "--brats", "x", "--trial"]).trial
+
+
+def test_a_kept_outline_keeps_where_the_scan_lies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D240: without it the checker would judge a tilted scan where it does not lie."""
+    monkeypatch.setattr(rd, "RAW", tmp_path)
+    case = rd.Case("GLI_1", "brats", tmp_path)
+    placement = Placement(((1, 0, 0, 2.5), (0, 1, 0, 0), (0, 0, 1, 0)), (6.0, 12.0, 12.0))
+    target = rd.cache_file(case, "cpu")
+    target.parent.mkdir()
+    finding = Finding(
+        is_brain_mri=True,
+        label=TumorLabel.GLIOMA,
+        confidence=0.9,
+        hemisphere=Hemisphere.CANNOT_VERIFY,
+        regions=(),
+        volume_ml=1.0,
+    )
+    kept: dict[str, Any] = {
+        "labels": np.ones((10, 10, 10), dtype=np.uint8),
+        "affine": np.eye(4),
+        "known": True,
+        "t2_unusable": False,
+        "finding": finding.model_dump_json(),
+        "seconds": 1.0,
+    }
+    location = json.dumps({"placement": placement.as_json(), "misplaced": True})
+    np.savez_compressed(target, **kept, location=location)
+    mask = rd.from_models(case, "cpu", 0.7).mask
+    assert (mask.placement, mask.misplaced) == (placement, True)
+
+    np.savez_compressed(target, **kept)  # an outline kept before D240
+    mask = rd.from_models(case, "cpu", 0.7).mask
+    assert (mask.placement, mask.misplaced) == (None, False)

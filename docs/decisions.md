@@ -2489,7 +2489,7 @@ D177, which refused a missing T2).
   disagree, not "Pituitary tumor", 98%. High
   confidence here only means "if this area is a tumor, it looks like a pituitary one".
 
-**D188. Skull-stripped 2D images are refused** (owner's decision, 2026-12-25).
+**D188. Skull-stripped 2D images are refused** (owner's decision, 2026-12-25). *The rule and its limits below are replaced by D238.*
 - The 2D models learned from images with the skull. A slice without it gets no result, the reason in words and the image to look at.
 - `real2d/skull_check.py`; all three must hold: at least 95% of the background is black; the edge of the head is less than 1.4 times as
   bright as the brain (no bright scalp); less than 25% of the band under the edge is dark (no skull ring).
@@ -2997,3 +2997,74 @@ or database change.
 The scroll padding was right, but Firefox does not scroll at all when a part of the element can be seen already; more padding would only move that limit. So the frame round every signed-in page now
 brings what gets the focus fully into view (`use-focus-in-view.ts`). Not for a mouse press (what is clicked must not move), not in dialogs and menus, and not for areas higher than half the window.
 Tested on six pages in Chromium and Firefox with each control put half under the bar first. Pages before sign-in have no sticky bar.
+
+## AI pipeline fixes and speed (2026-12-29)
+
+Plan and the points below approved by Zukhrof, the owner. No model was trained again and no model file changed. The checker still never guesses.
+
+**D238. Failures are told, memory is checked, new skull rule** (#17, #16, #20).
+- **The 3D process threw its error text away (#17).** Three uploads of PIT_51 failed without a word in the log; Windows had recorded that it ran out of memory. Now every
+  failure of a model process is logged: kind of error, place in the code, a cleaned message, free memory (`core/failures.py`). Text that could come from a file is not logged. Too little
+  memory has its own message for the user (`not_enough_memory`) instead of "the scan is too large", and the free memory is checked before a study starts (5000 MB, or 3500 MB when the
+  models are loaded; the 3D process uses up to 4.9 GB, and 5.4 GB for a raw scan). The limit is not set to 5.4 GB, because that would turn away stripped scans that fit; a raw scan that runs out on the way gets the same
+  message.
+- **Reports with fixed sentences (#16).** 13 reports since 27 December fell back because Ollama could not get memory (`failed to allocate CPU buffer`) while the 3D models were loaded. Now the 3D process
+  is closed before a report when less than 6500 MB is free, and a language model that could not load gets room and one more try.
+- **Skull rule (#20; changes D188).** A 2D image counts as skull-stripped when at least 98% of the background is black (was 95%) and less than 15% of the band under the edge is dark
+  (was 25%). The brightness of the edge is no longer a condition: on T2 the fluid at the edge of a stripped brain is as bright as a scalp.
+
+| Images | Should be refused | Old rule refused | New rule refused |
+|---|---|---|---|
+| 240 stripped slices of the demo bundle (limits chosen on these) | all | 162 | 240 |
+| 12 demo images (limits chosen on these) | none | 1 | 0 |
+| 120 slices with skull of the bundle's pituitary scans (limits chosen on these) | none | 3 | 0 |
+| **Fresh:** 240 stripped slices of 4 other BraTS cases | all | 145 | **237** |
+| **Fresh:** 90 slices with skull of 2 other pituitary cases | none | 10 | **0** |
+
+  The 3 missed ones are a T1C slice of MEN_00010 (as PNG and as JPEG; dark band 15.5% and 15.1%) and a JPEG of a T2 slice of GLI_00000 (97.5% black). They lie just past the limits. The limits were **not** moved to
+  catch them: that would be choosing them on the test images. The fresh slices with skull come from scans cropped for training (26 mm margin), not from whole heads.
+
+**D239. Raw 3D scans get a brain mask first** (#15).
+- The 3D models learned from scans without a skull. The pituitary training cases were prepared with HD-BET plus a 26 mm margin (`ml/training/prep3d_kaggle.py`; plain HD-BET kept at least 99% of the tumor in
+  only 14.7% of the pituitary cases, 26 mm in 98.5%, numbers from the owner). The app now does exactly that. Before, it gave the model the whole head, and stray pieces outside the brain were outlined.
+- Only for raw scans: more than 2200 mL of the T1C is not zero. Stripped scans (BraTS) skip it.
+- A brain outside 500 to 2200 mL is not believed: the scan fails with `brain_not_found`. Without the model files raw scans fail with `model_unavailable`.
+- HD-BET's code is Apache-2.0 and its published model files are CC BY 4.0 (Zenodo 14445620, "HD-BET v1.5 parameters"). The `dataset.json` inside names the licence of the authors' own training scans as internal; those scans
+  are not part of the download. We load the files with our own checked loader (SHA-256, `weights_only`), so the `hd-bet` package is not a dependency.
+- Time on the owner's laptop (CPU, no mirroring): about 3 minutes (171 to 201 s).
+- As uploaded: PIT_51 has 1.7 mL tumor core and no stray pieces, before 28.8 mL core and 52.7 mL whole tumor. PIT_29 has 2.4 mL and no stray pieces. There is no expert outline for these two, so no Dice.
+- PIT_101 and PIT_90, with the brain mask step switched on for them too: Dice core 0.330 and 0.886, the same as without it.
+
+**D240. Scans are aligned to the atlas** (#13; replaces rule 6 of D144 for new results).
+- Before, side and regions were read straight off the atlas when a scan was on the BraTS grid, and refused otherwise. **MEN_00071 is on that grid but nods by about 29 degrees** (overlap with the atlas 0.82; 0.95 once
+  aligned), so its regions were wrong with full confidence: basal ganglia, corpus callosum and ventricles were named. Being on the grid is not proof of lying on the atlas.
+- Every scan with a tumor is now aligned to SRI24's tissue map (SimpleITK, Apache-2.0; a similarity transform: turning, moving, one size factor). It runs twice from different starts. Not used when the overlap is under 0.85 or the two
+  runs differ by more than 5 mm: "cannot verify". Only the position is computed; the scan and the outline are not changed.
+- **A scan on the atlas grid whose brain fits there as it is keeps its own position**, without the error below: that is how the rules were tuned and tested (D148). It fits when its overlap is at least 0.85 and not more
+  than 0.05 below that of the aligned brain.
+- **For every other scan the error of the alignment is allowed for:** 6 mm to the sides, 12 mm to the front or back and up or down. A side or region is given only if it is true at all 53 positions tried within that error; otherwise it is
+  "cannot verify", in the result and in the check of every report sentence.
+- Where 6 and 12 mm come from: the difference between the aligned and the stored position in 7 cases that lie well on the atlas. 95% of the brain is within 3.7 / 10.0 / 9.4 mm, 99% within 5.4 / 12.0 / 11.7 mm, the furthest point
+  7.0 / 14.2 / 14.7 mm. **Chosen on these same 7 cases**, so it shows the size of the error and is not proof for every scan.
+- Tried on 8 BraTS cases: for the 7 that lie well the aligned result never contradicted the stored one, it only said less at times. A pituitary tumor is small and close to several borders, so PIT_51 and PIT_29
+  get "cannot verify" although the sellar region is the likeliest (64% and 71%).
+- Results from before this decision keep the location they were given.
+- Time: 13 to 30 s on the CPU.
+
+**D241. Graphics card, mirroring, loading at start-up** (#11, #21; changes D174 and D176).
+- `INFERENCE_DEVICE` (auto, cpu, cuda) and `INFERENCE_MIRRORING` (auto, on, off). `auto` mirrors on a card (setting A, as validated) and **not on the CPU (setting C)**, which halves the time of the outline:
+
+| Case | Dice core, mirrored (B) | Dice core, not mirrored (C) | Dice whole, mirrored (B) | Dice whole, not mirrored (C) |
+|---|---|---|---|---|
+| GLI_00000 | 0.979 | 0.979 | 0.942 | 0.941 |
+| GLI_01666 | 0.758 | 0.762 | 0.920 | 0.922 |
+| MEN_00010 | 0.954 | 0.954 | 0.954 | 0.953 |
+| MEN_01431 | 0.889 | 0.897 | 0.781 | 0.787 |
+| PIT_90 | 0.889 | 0.886 | 0.891 | 0.888 |
+| PIT_101 | 0.323 | 0.330 | 0.335 | 0.337 |
+
+- `uv sync --extra cuda --no-group cpu` installs PyTorch for CUDA. A plain `uv sync` still gives the CPU version, also in CI. Both are the same PyTorch version (2.15.0) in one lock file. uv can only do this when the CPU version is a
+  default group that is left out by name, so the planned shorter command `uv sync --extra cuda` does not work.
+- The 3D models load when the worker starts, if there is memory for them and the report model together; otherwise at the first 3D study.
+- On a card under 12 GB the 3D models and the report model take turns. The 3D networks leave the card after each study in any case.
+- `ml/evaluation/speed/time_steps.py` prints the time of every step. The times for a graphics card are estimates until it has run on Ayesha's laptop (`docs/gpu_timing.md`).

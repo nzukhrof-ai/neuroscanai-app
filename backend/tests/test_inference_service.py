@@ -12,7 +12,9 @@ from typing import Any
 import numpy as np
 import pytest
 
+from app.core.memory import FreeMemory
 from app.inference.contract import Finding, TumorLabel
+from app.worker import inference_client
 from app.worker.errors import ErrorCode
 from app.worker.inference_client import (
     InferenceError,
@@ -127,6 +129,17 @@ def test_a_broken_answer_fails_the_scan(mode: str) -> None:
         service.close()
 
 
+def test_why_a_picture_failed_is_logged(caplog: pytest.LogCaptureFixture) -> None:  # D238
+    for mode, words in (("told", "MemoryError at app/"), ("crash", "exit code 3")):
+        service = _fake(mode)
+        try:
+            with pytest.raises(InferenceError):
+                service.analyze(BRIGHT)
+        finally:
+            service.close()
+        assert words in caplog.text
+
+
 def test_a_picture_that_is_not_2d_uint8_is_refused_before_sending() -> None:
     service = _fake("ready")
     try:
@@ -208,17 +221,124 @@ def test_the_real_3d_process_starts_with_its_small_environment(
     assert "not_configured" in caplog.text
 
 
+ONE_VOXEL = StudyVolumes(b"\0" * 4, b"\0" * 4, (1, 1, 1), tuple(np.eye(4).ravel()), True)
+PLENTY, LITTLE = FreeMemory(20_000, 30_000), FreeMemory(500, 900)
+
+
+def _fake_3d(mode: str, **options: Any) -> Study3dService:
+    options.setdefault("memory", lambda: PLENTY)
+    return Study3dService(Path(mode), None, module="tests.fake_inference3d_server", **options)
+
+
 def test_room_is_made_before_the_3d_models_load(monkeypatch: pytest.MonkeyPatch) -> None:  # D196
     order: list[str] = []
-    service = Study3dService(None, None, before_study=lambda: order.append("room"))
+    service = Study3dService(
+        None, None, before_study=lambda: order.append("room"), memory=lambda: PLENTY
+    )
 
     def no_models() -> None:
         order.append("models")
         raise InferenceError(ErrorCode.MODEL_UNAVAILABLE)
 
     monkeypatch.setattr(service, "_ensure_running", no_models)
-    voxel = b"\0" * 4
-    volumes = StudyVolumes(voxel, voxel, (1, 1, 1), tuple(np.eye(4).ravel()), True)
     with pytest.raises(InferenceError):
-        service.analyze_study(volumes, lambda step: None)
+        service.analyze_study(ONE_VOXEL, lambda step: None)
     assert order == ["room", "models"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "code", "logged"),
+    [
+        ("no_memory", ErrorCode.NOT_ENOUGH_MEMORY, "not enough memory: you tried to allocate"),
+        ("no_brain", ErrorCode.BRAIN_NOT_FOUND, "the brain mask holds 12 mL"),
+        ("no_hdbet", ErrorCode.MODEL_UNAVAILABLE, "hd-bet: not_configured"),
+        ("broken", ErrorCode.ANALYSIS_FAILED, "app/inference/real3d/predict.py:142 segment"),
+        ("crash", ErrorCode.ANALYSIS_FAILED, "exit code 3"),
+    ],
+)
+def test_a_failed_study_is_logged_with_its_reason(  # D238
+    caplog: pytest.LogCaptureFixture, mode: str, code: ErrorCode, logged: str
+) -> None:
+    service = _fake_3d(mode)
+    try:
+        with pytest.raises(InferenceError) as caught:
+            service.analyze_study(ONE_VOXEL, lambda step: None)
+    finally:
+        service.close()
+    assert caught.value.code is code
+    assert logged in caplog.text and "free memory" in caplog.text
+
+
+def test_a_failed_start_is_logged_with_its_reason(caplog: pytest.LogCaptureFixture) -> None:
+    service = _fake_3d("no_start")
+    try:
+        assert service.start() is False
+    finally:
+        service.close()
+    assert "load_failed" in caplog.text and "The paging file is too small" in caplog.text
+
+
+def test_too_little_memory_is_said_before_the_study_starts(  # D238
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(inference_client, "WAIT_FOR_MEMORY_SECONDS", 0.0)
+    released: list[str] = []
+    service = _fake_3d(
+        "good", memory=lambda: LITTLE, before_study=lambda: released.append("report model")
+    )
+    with pytest.raises(InferenceError) as caught:
+        service.analyze_study(ONE_VOXEL, lambda step: None)
+    assert caught.value.code is ErrorCode.NOT_ENOUGH_MEMORY
+    assert released == ["report model"] and not service.running
+    assert "900 MB of memory free" in caplog.text
+
+
+def test_memory_that_comes_back_a_moment_later_is_waited_for() -> None:
+    answers = [LITTLE, PLENTY]
+    service = _fake_3d("good", memory=lambda: answers.pop(0) if len(answers) > 1 else answers[0])
+    try:
+        assert service.analyze_study(ONE_VOXEL, lambda step: None).finding.confidence == 0.9
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize(
+    ("mode", "memory", "turns"),
+    [("good", PLENTY, 1), ("good", FreeMemory(1000, 20_000), 2),
+     ("gpu_4gb", PLENTY, 2), ("gpu_24gb", PLENTY, 1)],
+)  # fmt: skip
+def test_the_report_model_goes_only_when_there_is_no_room_for_both(  # D241
+    mode: str, memory: FreeMemory, turns: int
+) -> None:
+    """The first study starts the process, so room is always made then."""
+    released: list[int] = []
+    service = _fake_3d(mode, memory=lambda: memory, before_study=lambda: released.append(1))
+    try:
+        for _ in range(2):
+            service.analyze_study(ONE_VOXEL, lambda step: None)
+        assert len(released) == turns
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize(
+    ("mode", "memory", "stays"),
+    [("good", PLENTY, True), ("good", LITTLE, False), ("gpu_4gb", PLENTY, False)],
+)
+def test_the_3d_process_goes_before_a_report_when_memory_is_short(  # D238
+    mode: str, memory: FreeMemory, stays: bool
+) -> None:
+    service = _fake_3d(mode)
+    try:
+        assert service.start() is True
+        service._memory = lambda: memory
+        service.close_if_short(6500)
+        assert service.running is stays
+    finally:
+        service.close()
+
+
+def test_a_gpu_process_has_no_address_space_limit() -> None:
+    """CUDA reserves more address space than any useful limit (Linux, the rented server)."""
+    assert Study3dService(None, None, device="cpu")._memory_limit is not None
+    assert Study3dService(None, None, device="cuda")._memory_limit is None

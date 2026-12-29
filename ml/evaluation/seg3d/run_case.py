@@ -8,7 +8,8 @@ same cube WITHOUT the tumor-only masking (D176 point 2: one case only, not a mea
 
 Run from backend/ (PowerShell):
     uv run python ..\\ml\\evaluation\\seg3d\\run_case.py --t1c <t1c.nii.gz> --t2 <t2.nii.gz> `
-        [--label <seg.nii.gz> --scheme brats2023|dataset501] [--device cpu|cuda] [--no-mask-check]
+        [--label <seg.nii.gz> --scheme brats2023|dataset501] [--device cpu|cuda] `
+        [--mirroring auto|on|off] [--no-mask-check]
 """
 
 import argparse
@@ -24,7 +25,11 @@ import numpy as np
 import torch
 from app.core.config import get_settings
 from app.inference.real3d import classifier_input, predict
-from app.inference.real3d.loading import load_classifier, load_segmentation
+from app.inference.real3d.loading import (
+    load_brain_mask,
+    load_classifier,
+    load_segmentation,
+)
 from scipy import ndimage
 
 
@@ -48,6 +53,7 @@ def main() -> None:
         "--scheme", choices=["brats2023", "dataset501"], default="brats2023"
     )
     ap.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    ap.add_argument("--mirroring", choices=["auto", "on", "off"], default="auto")
     ap.add_argument("--no-mask-check", action="store_true")
     args = ap.parse_args()
     torch.set_num_threads(4)
@@ -56,6 +62,7 @@ def main() -> None:
     models = predict.Models(
         load_segmentation(settings.seg3d_model_dir),
         load_classifier(settings.cls3d_model_dir),
+        load_brain_mask(settings.hdbet_model_dir),
     )
     print(f"models checked and loaded in {time.perf_counter() - t0:.1f} s", flush=True)
     t1c, affine = read(args.t1c)
@@ -72,12 +79,19 @@ def main() -> None:
     result = predict.analyze_study(
         models, t1c, t2, affine, True,
         progress=lambda s: steps.append((s, round(time.perf_counter() - t0, 1))),
-        device=torch.device(args.device),
+        options=predict.Options(args.device, args.mirroring),
     )  # fmt: skip
     print(f"total {time.perf_counter() - t0:.1f} s; steps {steps}")
     finding, d = result.finding, result.details
     print(f"finding: {finding.model_dump(mode='json')}")
-    for key in ("segmentation", "cleaning", "volumes", "location", "classifier"):
+    for key in (
+        "brain_mask",
+        "segmentation",
+        "cleaning",
+        "volumes",
+        "location",
+        "classifier",
+    ):
         print(f"{key}: {d.get(key)}")
     if args.label:
         label, _ = read(args.label)

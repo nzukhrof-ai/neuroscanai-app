@@ -74,7 +74,9 @@ uv run python -m app.worker
 # hold them, and SEG2D_MODEL_PATH to the outline model's file (examples in .env.example). The worker loads
 # them once at start-up (about 40 s); one image then takes about 5 s on a CPU. Without all four every 2D upload fails with "The analysis model is not available on this server".
 # 3D studies (T1C + T2) are analysed by the real 3D models: set SEG3D_MODEL_DIR and CLS3D_MODEL_DIR (see
-# .env.example). They load at the first 3D study. On a CPU one study takes several minutes.
+# .env.example), and HDBET_MODEL_DIR for scans that still show the skull ("Brain mask for raw 3D scans" below). They load
+# at start-up when enough memory is free, otherwise at the first 3D study. On a CPU one study takes 2 to 8 minutes.
+# With an NVIDIA graphics card: see "3D models on an NVIDIA graphics card" below.
 
 # 5. Frontend (second terminal)
 cd frontend
@@ -90,6 +92,47 @@ backend\.venv\Scripts\pre-commit install     # macOS/Linux: backend/.venv/bin/pr
 ```
 
 Test emails arrive in Mailpit: http://localhost:8025
+
+## Brain mask for raw 3D scans
+
+The 3D models learned from scans without a skull. A raw 3D scan (a whole head) therefore first goes through HD-BET, which finds the
+brain; everything more than 26 mm away from it is left out, as in the training of the pituitary cases (D239). Scans whose skull is
+already removed (BraTS) skip this step and need no HD-BET.
+
+1. Download the model `release_v1.5.0.zip` from https://zenodo.org/records/14445620 (md5 `f97a36f89f8eb3071ff05c6f9ac66b56`).
+2. Unpack it into a folder of its own outside the repository, for example `D:\models\hdbet`. The folder must hold `dataset.json`,
+   `dataset_fingerprint.json`, `plans.json` and `fold_all\checkpoint_final.pth`.
+3. In `.env`: `HDBET_MODEL_DIR=D:\models\hdbet`, then restart the worker. It checks every file's SHA-256 before use.
+
+Without it a raw 3D scan fails with "The analysis model is not available on this server"; nothing is guessed. On the owner's laptop
+(CPU) the step takes about 3 minutes.
+
+HD-BET: code Apache-2.0, model files CC BY 4.0. Cite: Isensee F, Schell M, Pflueger I, et al. Automated brain extraction of
+multisequence MRI using artificial neural networks. Human Brain Mapping 2019;40:4952-4964. doi:10.1002/hbm.24750.
+
+## 3D models on an NVIDIA graphics card (optional)
+
+A plain `uv sync` installs the CPU version of PyTorch, and that is what CI uses. On a computer with an NVIDIA card, also a rented
+server (PowerShell, from `backend/`):
+
+```
+uv sync --extra cuda --no-group cpu    # PyTorch with CUDA, a download of a few GB; both options are needed
+$env:UV_NO_SYNC="1"                    # in every new terminal, before any "uv run"
+uv run python -c "import torch; print(torch.__version__, torch.cuda.is_available())"    # must end in: True
+```
+
+Without `UV_NO_SYNC` the next `uv run` quietly puts the CPU version back. On Linux it is `export UV_NO_SYNC=1`. To go back to the
+CPU: `uv sync`. The card needs a driver that supports CUDA 13.2 (`nvidia-smi` shows the version); if the last line says False, update it.
+
+| `.env` | Values | Meaning |
+|---|---|---|
+| `INFERENCE_DEVICE` | `auto` (default), `cpu`, `cuda` | `auto` uses the card when there is one. `cuda` refuses to start the 3D models without one, so a server never falls back to the slow CPU unnoticed |
+| `INFERENCE_MIRRORING` | `auto` (default), `on`, `off` | Outline the scan mirrored as well and average: slower, hardly any difference (D241). `auto` = on with a card, off on the CPU |
+
+The report model (Ollama) uses the same card. With less than 12 GB the 3D models and the report model take turns; with more, for example
+24 GB, both stay loaded. No other setting is needed.
+
+How long each step takes on a computer: `ml/evaluation/speed/time_steps.py`; the steps are in `docs/gpu_timing.md`.
 
 ## Try it: upload a scan and look at the result
 
@@ -172,6 +215,8 @@ uv run mypy app tests
 $env:RUN_REAL_MODELS="1"; uv run pytest tests/test_real2d_local.py
                                   # the real 2D model files on synthetic pictures (needs the .env folders above);
                                   # skipped otherwise, and in CI, which cannot hold the weights
+$env:DEMO_BUNDLE_DIR="<demo bundle>"; uv run pytest tests/test_cgvm_registration.py
+                                  # also aligns the real case MEN_00071 (skipped without the folder)
 
 cd frontend
 npm test

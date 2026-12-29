@@ -30,15 +30,21 @@ dependencies = [
     "scikit-image>=0.26",
     "scipy>=1.16",
     "segmentation-models-pytorch==0.6.0",
+    "simpleitk>=2.5",
     "sqlalchemy>=2.0",
     "timm>=1.0",
-    "torch>=2.6",
-    "torchvision>=0.21",
     "uvicorn[standard]>=0.50",
     "zxcvbn>=4.5",
 ]
 
+[project.optional-dependencies]
+# The 3D models on an NVIDIA GPU (D241): uv sync --extra cuda --no-group cpu
+# The same torch version as the CPU build in uv.lock; change both together.
+cuda = ["torch==2.15.0", "torchvision>=0.21"]
+
 [dependency-groups]
+# Installed by a plain "uv sync"; the cuda extra above replaces it.
+cpu = ["torch>=2.6", "torchvision>=0.21"]
 dev = [
     "bandit[toml]>=1.9",
     "jsonschema>=4.26.0",
@@ -55,20 +61,34 @@ dev = [
 ]
 
 [tool.uv]
-package = false
 # Only use package releases that are at least 7 days old (supply-chain safety, matches Dependabot).
+# Stays above "conflicts": Semgrep's check for it stops reading at the first bracket.
 exclude-newer = "7 days"
+package = false
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { extra = "cuda" }]]
 
-# The models run on the CPU (Phase 3, D152). PyPI's torch for Linux bundles CUDA (gigabytes);
-# PyTorch's own CPU index serves the same releases without it.
+# The models run on the CPU unless the cuda extra is chosen (D152, D241). PyPI's torch for Linux
+# bundles CUDA (gigabytes); PyTorch's own indexes serve the same releases for the CPU and for CUDA.
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
+torch = [
+  { index = "pytorch-cpu", group = "cpu" },
+  { index = "pytorch-cu132", extra = "cuda" },
+]
+torchvision = [
+  { index = "pytorch-cpu", group = "cpu" },
+  { index = "pytorch-cu132", extra = "cuda" },
+]
 
 # ---------- ruff (lint + format) ----------
 [tool.ruff]
@@ -103,7 +123,7 @@ python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
 # nibabel ships type information only for part of its API; calling the rest is fine.
-untyped_calls_exclude = ["nibabel"]
+untyped_calls_exclude = ["nibabel", "SimpleITK"]
 
 [[tool.mypy.overrides]]
 # scipy ships no type information; its results are converted to typed numpy arrays where used.

@@ -42,6 +42,7 @@ Report text, prompts and passages are never logged; only the kind of a drop or a
 import logging
 import math
 import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -51,7 +52,7 @@ from pydantic import ValidationError
 from app.inference.contract import FactsCard, Hemisphere
 from app.models import InputType
 from app.rag import checks as rag_checks
-from app.rag.llm import LlmUnavailableError, NotLocalError
+from app.rag.llm import LlmUnavailableError, ModelFailedError, NotLocalError
 from app.rag.prompt import (
     MAX_PROMPT_TOKENS,
     MODEL_OPTIONS,
@@ -102,6 +103,9 @@ _CALLS_IT_2D = re.compile(r"\b(?:2D|two-dimensional|single (?:image|slice))\b", 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]*[A-Z])")
 _CITATION = re.compile(r"\s*\[(?:chunk_\d{4}(?:\s*,\s*)?)+\]")
 _TYPES = {"glioma": "a glioma", "meningioma": "a meningioma", "pituitary": "a pituitary tumor"}
+
+
+RETRY_AFTER_S = 2.0  # after making room, before the one more try
 
 
 class ChatModel(Protocol):
@@ -366,6 +370,8 @@ class LlmReportWriter(ReportWriter):
         self._model = model
         self._library = library  # opened on first use, so a missing index means a fallback
         self._embed_model = embed_model
+        # Set by the worker: frees memory when the model could not be loaded (D238).
+        self.make_room: Callable[[], None] | None = None
 
     def warm(self) -> bool:
         """Load the model once, with the reports' num_ctx (D168). Called by the worker at start-up,
@@ -424,8 +430,9 @@ class LlmReportWriter(ReportWriter):
                 )
             )
         try:
-            draft = self.draft(facts)
-        except LlmUnavailableError:
+            draft = self._draft_with_room(facts)
+        except LlmUnavailableError as exc:
+            logger.warning("report model not available: %s", exc)
             return self._fallback(facts, FallbackReason.MODEL_UNAVAILABLE)
         except (FileNotFoundError, IndexMismatchError):
             return self._fallback(facts, FallbackReason.LIBRARY_UNAVAILABLE)
@@ -441,6 +448,18 @@ class LlmReportWriter(ReportWriter):
             raw_draft=draft.record(),
             passages=retrieved(draft.passages, draft.report.background),
         )
+
+    def _draft_with_room(self, facts: FactsCard) -> Draft:
+        """A model that failed on the server's side is asked once more after making room: Ollama
+        cannot load it while the 3D models fill the memory (D238)."""
+        try:
+            return self.draft(facts)
+        except ModelFailedError as exc:
+            logger.warning("report model failed, one more try with free memory: %s", exc)
+            if self.make_room is not None:
+                self.make_room()
+            time.sleep(RETRY_AFTER_S)
+            return self.draft(facts)
 
     def draft(self, facts: FactsCard) -> Draft:
         """Search, ask the model (one retry on invalid JSON), apply the app's rules."""

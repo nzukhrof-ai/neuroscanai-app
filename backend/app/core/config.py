@@ -78,6 +78,17 @@ class Settings(BaseSettings):
     # available"; there is no fallback to the mock.
     seg3d_model_dir: Path | None = None
     cls3d_model_dir: Path | None = None
+    # HD-BET's folder (D239), for the brain mask of raw 3D scans: plans.json, dataset.json,
+    # dataset_fingerprint.json and fold_all/checkpoint_final.pth. Empty: raw 3D scans fail with
+    # "model not available"; scans whose skull is already removed do not need it.
+    hdbet_model_dir: Path | None = None
+    # Where the 3D models run (D241). auto: an NVIDIA GPU if there is one and the CUDA packages are
+    # installed (uv sync --extra cuda), else the CPU. cuda: only the GPU; without one the 3D models
+    # do not start.
+    inference_device: Literal["auto", "cpu", "cuda"] = "auto"
+    # Mirroring the 3D scan while outlining (D241): 8 passes instead of 1 on a GPU (2 on the CPU).
+    # auto: on for a GPU, off for the CPU.
+    inference_mirroring: Literal["auto", "on", "off"] = "auto"
     # Who writes the report text (B5): "rag-report-1", the local LLM with the reference library,
     # labelled fixed sentences when it is not available; or "mock-report-1", the test writer.
     report_writer: Literal["rag-report-1", "mock-report-1"] = "rag-report-1"
@@ -156,6 +167,7 @@ class Settings(BaseSettings):
         "cls2d_crop_model_dir",
         "seg3d_model_dir",
         "cls3d_model_dir",
+        "hdbet_model_dir",
         mode="before",
     )
     @classmethod

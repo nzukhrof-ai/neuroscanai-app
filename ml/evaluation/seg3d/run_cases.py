@@ -64,7 +64,7 @@ def run(
     t2 = np.zeros_like(study.t2_voxels) if zero_t2 else study.t2_voxels
     result = predict.analyze_study(
         models, study.t1c.pixels, t2, study.affine, study.orientation_known,
-        device=torch.device("cpu"),
+        options=predict.Options("cpu", "on"),  # mirroring as in these results
     )  # fmt: skip
     done = time.perf_counter()
     label = np.rint(read(folder / case / f"{case}.nii.gz")[0]).astype(np.int16)

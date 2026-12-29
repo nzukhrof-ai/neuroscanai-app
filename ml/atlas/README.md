@@ -11,6 +11,7 @@ Run from the repository root:
 | 1 | `uv run --project backend python ml/atlas/download_sri24.py` | Fetches the 6 SRI24 files at a pinned commit, checks each SHA-256 |
 | 2 | `uv run --project backend python ml/atlas/build_regions.py` | Builds the map, flags and label table; the same input gives the same bytes |
 | 3 | `uv run --project backend python ml/atlas/render_figures.py` | Draws the slices in `docs/figures/` |
+| 4 | `uv run --project backend python ml/atlas/build_template.py` | Builds the tissue map that scans are aligned to (D240); the same input gives the same bytes |
 | - | `uv run --project backend python ml/atlas/check_alignment.py` | By hand, on one real BraTS case from `BRATS_DIR` in `.env`: does it line up with the map? Prints numbers only |
 
 No real patient data is ever written here or committed.

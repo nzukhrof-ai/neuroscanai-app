@@ -39,6 +39,21 @@ class Seg3dSpec:
 
 
 @dataclass(frozen=True)
+class BrainMaskSpec:
+    """HD-BET (D239): used on raw scans only, as the pituitary training cases were prepared."""
+
+    name: str
+    version: str
+    plans: ModelFile
+    dataset: ModelFile
+    fingerprint: ModelFile  # not read by inference, as for Seg3dSpec
+    weights: ModelFile
+    configuration: str
+    trainer_name: str
+    epochs: int
+
+
+@dataclass(frozen=True)
 class Cls3dSpec:
     name: str
     version: str
@@ -75,6 +90,35 @@ SEGMENTATION = Seg3dSpec(
     trainer_name="nnUNetTrainer_NSA250",
     epochs=250,
 )
+
+# HD-BET 2 (Isensee et al. 2019, doi 10.1002/hbm.24750), the weights the package hd-bet 2.0.1
+# downloads: Zenodo record 14445620, release_v1.5.0.zip, md5 f97a36f89f8eb3071ff05c6f9ac66b56
+# (checked on 2026-12-29, then these SHA-256 were recorded). Weights: CC BY 4.0.
+BRAIN_MASK = BrainMaskSpec(
+    name="hd-bet",
+    version="1.5.0",
+    plans=ModelFile(
+        "plans.json", "c4994d570255573277d57dfd2789a4c5c25dfe6c4c050625f1d186adbbcf8811"
+    ),
+    dataset=ModelFile(
+        "dataset.json", "aad907d0ec0abbd49da7eabacf640a768efd83e8e96e8b60322a2739b7de766a"
+    ),
+    fingerprint=ModelFile(
+        "dataset_fingerprint.json",
+        "4c94453a38206fe773cfb0a0223dbab39a495ae3bb9b8c485784ec86650825d7",
+    ),
+    weights=ModelFile(
+        "fold_all/checkpoint_final.pth",
+        "d31dc59b4c5fe0028070901870c44c0b526f48c507ce50804941344356df7b52",
+    ),
+    configuration="3d_fullres_1x1x1_ps96x192x192_bs8",
+    trainer_name="nnUNetTrainerDA5",
+    epochs=1000,
+)
+# Added round HD-BET's mask, the same for every scan: the margin chosen when the training data was
+# prepared (ml/training/prep3d_kaggle.py; it kept at least 99% of the tumor in 98.5% of the
+# pituitary cases, plain HD-BET in 14.7%).
+BRAIN_MARGIN_MM = 26.0
 
 CLASSIFIER = Cls3dSpec(
     name="cls3d-densenet121-tumoronly",

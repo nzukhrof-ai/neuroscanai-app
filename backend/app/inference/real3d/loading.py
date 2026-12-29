@@ -36,6 +36,7 @@ from numpy._core.multiarray import scalar as numpy_scalar
 
 from app.inference.real2d.loading import FileRecord, ModelUnavailableError, UnavailableReason
 from app.inference.real3d.manifest import (
+    BRAIN_MASK,
     CHANNELS,
     CLASS_ORDER,
     CLASSIFIER,
@@ -44,6 +45,7 @@ from app.inference.real3d.manifest import (
     REGIONS_CLASS_ORDER,
     SEGMENTATION,
     TEMPERATURE_TOLERANCE,
+    BrainMaskSpec,
     Cls3dSpec,
     ModelFile,
     Seg3dSpec,
@@ -55,6 +57,7 @@ MAX_JSON_FILE_BYTES = 2 * 1024 * 1024
 # The only non-tensor types a checkpoint may contain (numbers in nnU-Net's training log).
 _CHECKPOINT_SAFE_GLOBALS: list[Any] = [
     numpy_scalar,
+    (numpy_scalar, "numpy.core.multiarray.scalar"),  # its name before numpy 2 (HD-BET's file)
     np.dtype,
     np.dtypes.Float64DType,
     np.dtypes.Float32DType,
@@ -202,6 +205,69 @@ def load_segmentation(folder: Path | None, spec: Seg3dSpec = SEGMENTATION) -> Se
         trainer_name=spec.trainer_name,
         mirroring_axes=mirroring,
         files=records,
+    )
+
+
+@dataclass(frozen=True)
+class BrainMask:
+    """HD-BET: one network, one weight set (D239)."""
+
+    network: torch.nn.Module
+    weights: dict[str, torch.Tensor]
+    plans_manager: PlansManager
+    configuration_manager: ConfigurationManager
+    dataset_json: dict[str, Any]
+    trainer_name: str
+    files: tuple[FileRecord, ...]
+
+
+def load_brain_mask(folder: Path | None, spec: BrainMaskSpec = BRAIN_MASK) -> BrainMask | None:
+    """HD-BET from HDBET_MODEL_DIR, every file checked. None when the setting is empty: raw scans
+    then fail with "model not available", scans whose skull is already removed still run."""
+    if folder is None:
+        return None
+    plans = _json(_read_checked(folder, spec.name, spec.plans, MAX_JSON_FILE_BYTES), spec.name)
+    dataset = _json(_read_checked(folder, spec.name, spec.dataset, MAX_JSON_FILE_BYTES), spec.name)
+    _read_checked(folder, spec.name, spec.fingerprint, MAX_JSON_FILE_BYTES)
+    if dataset.get("labels") != {"background": 0, "brain": 1}:
+        raise ModelUnavailableError(UnavailableReason.BAD_RESULTS_FILE, spec.name)
+    checkpoint = _checkpoint(
+        _read_checked(folder, spec.name, spec.weights, MAX_MODEL_FILE_BYTES), spec.name
+    )
+    init_args = checkpoint.get("init_args")
+    weights = checkpoint.get("network_weights")
+    if (
+        checkpoint.get("trainer_name") != spec.trainer_name
+        or checkpoint.get("current_epoch") != spec.epochs
+        or not isinstance(init_args, dict)
+        or init_args.get("configuration") != spec.configuration
+        or not isinstance(weights, dict)
+    ):
+        raise ModelUnavailableError(UnavailableReason.LOAD_FAILED, spec.name)
+    try:
+        plans_manager = PlansManager(plans)
+        configuration = plans_manager.get_configuration(spec.configuration)
+        network = nnUNetTrainer.build_network_architecture(
+            plans_manager,
+            configuration,
+            determine_num_input_channels(plans_manager, configuration, dataset),
+            plans_manager.get_label_manager(dataset).num_segmentation_heads,
+            enable_deep_supervision=False,
+        )
+        network.load_state_dict(weights, strict=True)
+    except Exception as exc:
+        raise ModelUnavailableError(UnavailableReason.LOAD_FAILED, spec.name) from exc
+    return BrainMask(
+        network=_frozen(network),
+        weights=weights,
+        plans_manager=plans_manager,
+        configuration_manager=configuration,
+        dataset_json=dataset,
+        trainer_name=spec.trainer_name,
+        files=tuple(
+            FileRecord(spec.name, spec.version, item.relative, item.sha256)
+            for item in (spec.plans, spec.dataset, spec.fingerprint, spec.weights)
+        ),
     )
 
 

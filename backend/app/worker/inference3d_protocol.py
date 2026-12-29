@@ -8,7 +8,9 @@ Framing as the 2D process (inference_protocol.py): 4 bytes length | JSON header 
                HEARTBEAT_SECONDS while a step runs (the worker keeps the scan alive with it)
     reply:     {"ok": true, "finding": {...}, "details": {...}, "mask_bytes": N} then N bytes:
                the uint8 label map (0, 1 tumor core, 2 edema) on the T1C's grid; N is 0 without
-               a tumor. Or {"ok": false, "reason": "out_of_memory" | "failed"}.
+               a tumor. Or {"ok": false, "reason": "out_of_memory" | "brain_not_found" |
+               "model_unavailable" | "failed", "error": {...}}: what went wrong, for the log
+               (core/failures.py; no text of a file, D238).
 
 The worker treats every reply as untrusted: strict models, size caps, JSON only, nothing unpickled.
 """
@@ -20,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
+from app.core.failures import FailureReport
 from app.inference.contract import Finding
 from app.worker.inference_protocol import InferenceProtocolError, _read_exactly, read_header
 from app.worker.limits import MAX_VOLUME_SIDE, MAX_VOLUME_VOXELS
@@ -72,7 +75,8 @@ class StudyReply(BaseModel):
     finding: Finding | None = None
     details: dict[str, JsonValue] | None = None
     mask_bytes: int = Field(default=0, ge=0, le=MAX_VOLUME_VOXELS)
-    reason: Literal["out_of_memory", "failed"] | None = None
+    reason: Literal["out_of_memory", "brain_not_found", "model_unavailable", "failed"] | None = None
+    error: FailureReport | None = None
 
 
 def read_study_request(stream: IO[bytes]) -> tuple[StudyRequest, bytes, bytes]:
