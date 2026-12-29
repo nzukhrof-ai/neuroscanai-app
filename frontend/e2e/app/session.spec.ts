@@ -43,6 +43,8 @@ test("two tabs with an expired access token send exactly one refresh (D32)", asy
     await expect(tab.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   }
 
+  // Each tab reported its opening (D251), so no request is under way when the token expires.
+  await expect.poll(() => api.count("POST /auth/activity")).toBe(2);
   api.expireAccessToken();
   // Each tab asks GET /auth/me and the dashboard's lists again: several 401s across two tabs.
   await Promise.all([page.reload(), second.reload()]);
@@ -76,6 +78,8 @@ test("control: without the shared lock, two tabs would send two refreshes and lo
     await expect(tab.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   }
 
+  // Each tab reported its opening (D251), so no request is under way when the token expires.
+  await expect.poll(() => api.count("POST /auth/activity")).toBe(2);
   api.expireAccessToken();
   await Promise.all([page.reload(), second.reload()]);
   await expect.poll(() => api.count("POST /auth/refresh")).toBeGreaterThanOrEqual(2);

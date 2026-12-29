@@ -76,10 +76,8 @@ def count(db: Session, user_id: uuid.UUID) -> int:
 
 
 def forget_all(db: Session, user_id: uuid.UUID) -> int:
-    rows = db.scalars(
-        delete(TrustedDevice).where(TrustedDevice.user_id == user_id).returning(TrustedDevice.id)
-    )
-    return len(rows.all())
+    result = db.execute(delete(TrustedDevice).where(TrustedDevice.user_id == user_id))
+    return int(result.rowcount)  # type: ignore[attr-defined]
 
 
 def forget_on_request(db: Session, *, user_id: uuid.UUID, ip: str) -> None:

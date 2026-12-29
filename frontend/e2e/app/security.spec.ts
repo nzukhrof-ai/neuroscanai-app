@@ -104,6 +104,7 @@ test.describe("security settings", () => {
     api.signIn();
     await page.goto("/settings/security");
     await expect(page.getByRole("heading", { level: 2, name: "Two-factor authentication" })).toBeVisible();
+    await expect.poll(() => api.count("POST /auth/activity")).toBe(1); // sent on opening the page (D251)
     api.expireAccessToken();
 
     await page.getByRole("button", { name: "Turn on" }).click();
