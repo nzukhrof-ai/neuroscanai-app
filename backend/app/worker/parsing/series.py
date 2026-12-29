@@ -37,6 +37,7 @@ from app.worker.parsing.dicom import (
     place_of,
     read_file,
     read_slice,
+    refuse_several_patients,
     stack,
 )
 from app.worker.parsing.nifti import read_nifti
@@ -114,6 +115,7 @@ def _groups(data: bytes) -> dict[SeriesIdentity, _Group]:
         group = groups.get(identity)
         if group is None:
             if len(groups) == limits.MAX_SERIES:
+                refuse_several_patients([*groups, identity])
                 raise ParseError(ErrorCode.TOO_MANY_SERIES)
             group = _Group(_description(ds), _modality(ds), _date(ds))
             groups[identity] = group
@@ -128,6 +130,7 @@ def _groups(data: bytes) -> dict[SeriesIdentity, _Group]:
             group.problem = group.problem or exc.code
     if not groups:
         raise ParseError(ErrorCode.NO_IMAGE_DATA)
+    refuse_several_patients(groups)
     return groups
 
 

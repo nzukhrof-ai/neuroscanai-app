@@ -162,4 +162,4 @@ def check_deflated(blob: bytes) -> None:
     packed = blob[stream.tell() :]
     ceiling = min(limits.MAX_UNPACKED_BYTES, limits.MAX_COMPRESSION_RATIO * len(packed))
     if len(zlib.decompressobj(-zlib.MAX_WBITS).decompress(packed, ceiling + 1)) > ceiling:
-        raise ParseError(ErrorCode.ARCHIVE_UNSAFE)
+        raise ParseError(ErrorCode.ARCHIVE_COMPRESSION)
