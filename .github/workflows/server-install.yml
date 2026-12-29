@@ -1,0 +1,67 @@
+# Installs the rented-server setup (deploy/, D256) on a fresh Ubuntu, as RunPod gives it: a container, root, no
+# systemd. No GPU and no models here, so this does not test CUDA, the tunnel or real emails.
+name: Server install
+
+on:
+  push:
+    paths:
+      - "deploy/**"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - ".github/workflows/server-install.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install, use, back up, restore (Ubuntu ${{ matrix.ubuntu }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["22.04", "24.04"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A copy to clone from
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git -C "$RUNNER_TEMP/src" init -q --bare repo.git
+          git -C "$RUNNER_TEMP/src/repo.git" config receive.shallowUpdate true
+          git push -q "$RUNNER_TEMP/src/repo.git" HEAD:refs/heads/test
+      - name: Install and use
+        env:
+          UBUNTU: ${{ matrix.ubuntu }}
+        run: |
+          docker run --rm --init -v "$PWD/deploy:/deploy:ro" -v "$RUNNER_TEMP/src:/src:ro" "ubuntu:$UBUNTU" bash -c '
+            apt-get update -qq && apt-get install -qq -y git >/dev/null
+            git config --system --add safe.directory "*"
+            bash /deploy/tests/install_test.sh file:///src/repo.git test'
+
+  gpu-packages:
+    name: PyTorch for the GPU starts within the 2D limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install as on the server
+        working-directory: backend
+        run: uv sync --locked --python 3.11 --extra cuda --no-group cpu
+      - name: Work inside the address-space limit of the 2D process
+        working-directory: backend
+        env:
+          UV_NO_SYNC: "1"
+          OMP_NUM_THREADS: "4"
+        run: uv run python ../deploy/tests/cuda_limit.py

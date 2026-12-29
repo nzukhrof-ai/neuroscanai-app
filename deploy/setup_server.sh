@@ -56,7 +56,7 @@ run() {
   (
     set -Eeuo pipefail
     "$@"
-  ) >>"$LOG" 2>&1 </dev/null
+  ) >>"$LOG" 2>&1 </dev/null 9>&-  # 9: the app's programs, started below, must not hold the lock of this script
   code=$?
   set -e
   trap 'show_error "$LINENO"' ERR
@@ -210,7 +210,8 @@ install_redis() {
   local dir="$NS_HOME/downloads" file="redis-${REDIS_VERSION}.tar.gz"
   fetch "https://download.redis.io/releases/$file" -o "$dir/$file"
   (cd "$dir" && echo "$REDIS_SHA256  $file" | sha256sum -c - && tar -xzf "$file")
-  make -C "$dir/redis-${REDIS_VERSION}" -j "$(nproc)" MALLOC=libc
+  # Only the server: the modules in the same release need more tools, and the app does not use them.
+  make -C "$dir/redis-${REDIS_VERSION}/src" -j "$(nproc)" MALLOC=libc redis-server redis-cli
   install -m 755 "$dir/redis-${REDIS_VERSION}"/src/{redis-server,redis-cli} "$NS_HOME/bin/"
 }
 [ -x "$NS_HOME/bin/redis-server" ] || run "Redis" install_redis
@@ -339,7 +340,7 @@ fi
 
 # ---------------------------------------------------------------- 6. settings
 say "Settings and database"
-if ! pg_up; then pg_ctlcluster 16 main start >>"$LOG" 2>&1 || true; fi
+if ! pg_up; then pg_ctlcluster 16 main start >>"$LOG" 2>&1 9>&- || true; fi
 wait_until 30 pg_up || die "PostgreSQL did not start. See the files in /var/log/postgresql/"
 
 if [ ! -f "$ENV_FILE" ]; then

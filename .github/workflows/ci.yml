@@ -141,6 +141,17 @@ jobs:
       - name: Playwright (Next.js production server, fake API in the tests; see docs/decisions.md D91)
         run: npm run e2e
 
+  shellcheck:
+    name: ShellCheck (deploy scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ShellCheck
+        run: shellcheck -x deploy/*.sh
+
   semgrep:
     name: Semgrep (static security analysis)
     runs-on: ubuntu-latest

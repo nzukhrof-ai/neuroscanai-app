@@ -22,6 +22,11 @@ def quote(value: str) -> str:
     """As python-dotenv and pydantic-settings read it back."""
     if "\n" in value or "\r" in value:
         raise SystemExit("a setting must be one line")
+    if "${" in value:
+        # The app would read it as the name of another setting, and there is no way to write it otherwise.
+        raise SystemExit(
+            "a setting cannot contain ${ : make a new password or key without it"
+        )
     if PLAIN.fullmatch(value):
         return value
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
