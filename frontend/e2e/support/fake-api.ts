@@ -201,6 +201,7 @@ export interface FakeUser {
   two_factor_enabled: boolean;
   has_password: boolean;
   photo_changed_at: string | null;
+  suggest_two_factor: boolean;
 }
 
 type Reply = { status: number; body?: unknown; file?: Buffer; headers?: Record<string, string> };
@@ -219,7 +220,7 @@ export class FakeApi {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
-    photo_changed_at: null,
+    photo_changed_at: null, suggest_two_factor: false,
   };
   /** What the API made of the uploaded photo: here the upload itself. */
   photo: Buffer | null = null;
@@ -697,6 +698,13 @@ export class FakeApi {
         if ("status" in body) return body as Reply;
         const full_name = String(body.full_name ?? "").replace(/\s+/g, " ").trim() || null;
         this.user = { ...this.user, full_name };
+        return json(200, this.user);
+      }
+
+      case "POST /auth/me/dismiss-two-factor-tip": {
+        const refused = this.session();
+        if (refused) return refused;
+        this.user = { ...this.user, suggest_two_factor: false };
         return json(200, this.user);
       }
 

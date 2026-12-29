@@ -8,6 +8,7 @@ import { DoctorCard } from "@/components/dashboard/doctor-card";
 import { LatestScan } from "@/components/dashboard/latest-scan";
 import { NumberCard } from "@/components/dashboard/number-card";
 import { RecentAnalyses } from "@/components/dashboard/recent-analyses";
+import { TwoFactorTip } from "@/components/dashboard/two-factor-tip";
 import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/lib/api/client";
 import { scansApi, type ScanSummary } from "@/lib/api/scans";
@@ -49,6 +50,7 @@ export function Dashboard() {
 
   return (
     <div className="grid grid-cols-1 gap-4 min-[75rem]:grid-cols-[minmax(0,4fr)_minmax(0,5fr)]">
+      <TwoFactorTip />
       <div className="flex flex-col justify-between gap-4 pb-1">
         <div>
           <h1 className="text-[36px] leading-10 font-semibold tracking-tight text-text sm:text-greeting">

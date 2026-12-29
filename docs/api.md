@@ -105,11 +105,14 @@ No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared)
 theft and ends the session.
 
 ### `GET /auth/me`
-200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password", "photo_changed_at"}` or 401. `full_name` is null until the user enters one, `photo_changed_at` without a profile photo.
+200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password", "photo_changed_at", "suggest_two_factor"}` or 401. `suggest_two_factor`: show the dashboard's two-factor banner (D250). `full_name` is null until the user enters one, `photo_changed_at` without a profile photo.
 
 ### `PUT /auth/me/name`
 Body: `{"full_name": "Dr. Example"}`; null or an empty text removes it. Up to 120 characters. 200 with the same answer as `GET /auth/me`; 422 if it cannot be
 used, without repeating the value; 429 after 60 changes an hour. In the audit log as `account.name_changed`, without the name (D231).
+
+### `POST /auth/me/dismiss-two-factor-tip`
+Closes the dashboard's two-factor banner for good (D250). No body. 200 with the same answer as `GET /auth/me`.
 
 ### `GET`, `PUT` and `DELETE /auth/me/photo`
 Your own profile photo (D248); there is no address for anybody else's. `GET`: 200 `image/jpeg`, 404 without one, 500 when it is damaged (remove it, then add it again).

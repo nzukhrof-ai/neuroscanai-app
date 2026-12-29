@@ -90,6 +90,7 @@ class UserOut(BaseModel):
     # False for accounts created with Google; the settings page offers "set a password" (reset).
     has_password: bool
     photo_changed_at: datetime | None  # null: no photo (D248)
+    suggest_two_factor: bool  # show the dashboard's "Turn on two-factor" banner (D250)
 
 
 # What a refused name says. Fixed texts, so an error never repeats what was typed.

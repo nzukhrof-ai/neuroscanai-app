@@ -64,6 +64,7 @@ Layout
 Key screens
 - Dashboard (D231): titled "Good morning", "Good afternoon" or "Good evening", without a name, with History and New analysis under it. Beside it three counts, which lead to the
   filtered History; the marks under a count repeat its number. Two columns from 1200px, one below.
+  - Above everything, for clinicians and researchers without two-factor or Google: one line "Turn on two-factor (recommended)" with a close button. Closed once, it never returns (D250).
   - Latest 3D scan: a turning brain with a Pause button and always "Illustration, not this patient's scan". Buttons with icons load the patient's own axial and sagittal slice.
     The High/Low bar is titled "Model confidence". Below: result, confidence, volume, "Open result". Uncertain and "Checks disagree" have the same words as everywhere.
   - Recent analyses: patient name with the ID under it, scan, result, confidence, report, one "Open" button. Light has a dark blue title bar (#13234A). On a phone the table scrolls in its box.

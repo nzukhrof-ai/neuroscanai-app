@@ -3197,3 +3197,13 @@ Items A to I, asked for by Zukhrof, the owner. No model was trained again. Migra
   not measured. PIT_51 and PIT_29 on Ayesha's laptop would show it.
 - The gatekeeper's file is now needed for 3D too (`GATE2_MODEL_DIR`). Without it a 3D study fails with "model not available"; it is never skipped silently.
 - The score, the threshold and the five slice scores are in the stored details and the data export; the page does not show them (D179). Older results keep "No image gate for 3D".
+
+## M8 security (2026-12-29)
+
+Asked for by Zukhrof, the owner. The main rule: nothing here adds a required step to sign-up or sign-in for anyone but admins. Migrations 0019 to 0021.
+
+**D250. Two-factor: required for admins, suggested to the others.**
+- Admins: `set-role` still refuses an account without two-factor, Settings still does not turn it off for an admin, and the database still refuses such an account. New: the permission module refuses the
+  admin pages' requests if an admin's two-factor is off anyway, and the page links to Settings.
+- Clinicians and researchers: optional, with one line on the dashboard, "Turn on two-factor (recommended)". Closing it is stored with the account (`users.two_factor_tip_dismissed_at`), so it stays closed in every browser.
+- An account linked to Google never sees it, also when it has a password too. The API decides this (`suggest_two_factor` in `GET /auth/me`).

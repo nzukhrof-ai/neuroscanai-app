@@ -90,3 +90,15 @@ test("no 3D scan yet, and one patient's damaged details, leave the rest as it is
   const patients = page.getByRole("table", { name: "Recent analyses" }).getByRole("rowheader");
   await expect(patients).toHaveText(["Test Patient 0008TEST-0008", "Could not be read", "Test Patient 0006TEST-0006", "Not provided", "Test Patient 0004TEST-0004"]);
 });
+
+test("the two-factor tip is closed once and stays closed (D250)", async ({ page, api }) => {
+  api.user.suggest_two_factor = true;
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Turn on two-factor (recommended)" })).toBeVisible();
+  await page.getByRole("button", { name: "Do not show this again" }).click();
+  await expect(page.getByText("Turn on two-factor (recommended)")).toHaveCount(0);
+  await expect.poll(() => api.count("POST /auth/me/dismiss-two-factor-tip")).toBe(1);
+  await page.reload();
+  await expect(card(page)).toBeVisible();
+  await expect(page.getByText("Turn on two-factor (recommended)")).toHaveCount(0);
+});

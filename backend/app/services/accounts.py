@@ -421,6 +421,12 @@ def attempt_login(
     return LoginResult(LoginOutcome.SUCCESS, user_id=user.id)
 
 
+def dismiss_two_factor_tip(db: Session, *, user: User) -> None:
+    if user.two_factor_tip_dismissed_at is None:
+        user.two_factor_tip_dismissed_at = utcnow()
+        db.commit()
+
+
 def set_full_name(db: Session, limiter: RateLimiter, *, user: User, full_name: str | None) -> None:
     """Saving the same name again changes nothing. The log says that it changed, never the name."""
     limiter.hit(NAME_CHANGES_PER_USER, str(user.id))

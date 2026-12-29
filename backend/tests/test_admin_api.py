@@ -314,3 +314,26 @@ def test_everything_here_keeps_the_chain_whole(api: TestClient, db: Session, pro
     api.get(AUDIT)
     api.post(VERIFY)
     assert verify_chain(db).ok
+
+
+def test_an_admin_whose_two_factor_is_off_is_refused_everywhere(
+    api: TestClient, db: Session, admin: User
+) -> None:
+    """The database rule that forbids this state is taken away first, in this test only (D250)."""
+    db.execute(text("ALTER TABLE users DROP CONSTRAINT ck_users_admin_has_totp"))
+    admin.totp_enabled_at = None
+    db.commit()
+    proof = {"password": PASSWORD}
+    answers = [
+        api.get(USERS),
+        api.get(AUDIT),
+        api.post(VERIFY),
+        api.post(role_path(admin), json={**proof, "role": "researcher"}),
+        api.post(reset_path(admin), json=proof),
+    ]
+    assert [answer.status_code for answer in answers] == [403] * 5
+    assert {answer.json()["detail"] for answer in answers} == {
+        "Turn on two-factor authentication in Settings to use the admin pages."
+    }
+    assert api.get("/auth/me").status_code == 200
+    assert api.post("/auth/2fa/setup", json=proof).status_code == 200  # the way back in

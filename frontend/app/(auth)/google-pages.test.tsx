@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => 
 const EMAIL = "clinician@example.com";
 const PASSWORD = ["glacier", "violin", "tundra", "41"].join("-");
 const START_AGAIN = "This step has expired. Start again with Sign in with Google.";
-const USER: User = { id: "u1", email: EMAIL, full_name: null, role: "clinician", two_factor_enabled: false, has_password: true, photo_changed_at: null };
+const USER: User = { id: "u1", email: EMAIL, full_name: null, role: "clinician", two_factor_enabled: false, has_password: true, photo_changed_at: null, suggest_two_factor: false };
 
 function renderPage(handlers: Record<string, Handler>, page: ReactNode) {
   const api = fakeApi(handlers);

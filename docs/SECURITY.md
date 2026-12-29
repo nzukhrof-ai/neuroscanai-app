@@ -14,7 +14,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ## 2. Two-factor authentication
 - Authenticator app (TOTP, RFC 6238, pyotp). QR code at setup, confirm with a code before enabling.
 - 10 one-time recovery codes, shown once, stored hashed.
-- 2FA required for admin accounts, optional (encouraged) for others.
+- 2FA required for admin accounts, optional (encouraged) for others. Without it an admin gets no admin page or API (D250).
 - No SMS codes (weak against SIM swap, and costs money).
 
 ## 3. Sign in with Google

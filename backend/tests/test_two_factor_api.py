@@ -414,3 +414,30 @@ def test_unknown_fields_and_bad_codes_are_refused(api: TestClient, db: Session) 
     assert api.post("/auth/2fa/setup", json={"password": PASSWORD, "x": 1}).status_code == 422
     assert api.post("/auth/2fa/confirm", json={"code": "12"}).status_code == 422
     assert api.post("/auth/2fa/confirm", json={"code": "<script>"}).status_code == 422
+
+
+# ------------------------------------------------------------------ the dashboard's tip (D250)
+
+TIP = "/auth/me/dismiss-two-factor-tip"
+
+
+@pytest.mark.parametrize("role", [UserRole.CLINICIAN, UserRole.RESEARCHER])
+def test_the_tip_is_shown_until_it_is_closed_for_good(
+    make_api: ApiFactory, db: Session, role: UserRole
+) -> None:
+    add_user(db, role=role)
+    api = make_api()
+    assert sign_in(api).json()["suggest_two_factor"] is True
+    assert api.post(TIP).json()["suggest_two_factor"] is False
+    assert api.post(TIP).status_code == 200  # twice is harmless
+    other_browser = make_api()
+    assert sign_in(other_browser).json()["suggest_two_factor"] is False
+
+
+def test_no_tip_with_two_factor_on(api: TestClient, db: Session, clock: Clock) -> None:
+    enable(api, db, clock)
+    assert api.get("/auth/me").json()["suggest_two_factor"] is False
+
+
+def test_closing_the_tip_needs_a_session(api: TestClient) -> None:
+    assert api.post(TIP).status_code == 401

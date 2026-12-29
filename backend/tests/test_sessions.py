@@ -85,6 +85,7 @@ def test_me_after_login(api: TestClient, db: Session) -> None:
         "two_factor_enabled": False,
         "has_password": True,
         "photo_changed_at": None,
+        "suggest_two_factor": True,
     }
 
 

@@ -17,7 +17,7 @@ const USER: User = {
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
-  photo_changed_at: null,
+  photo_changed_at: null, suggest_two_factor: false,
 };
 const FIRST = "2026-12-29T10:00:00Z";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array<number>(60).fill(0)]);

@@ -13,6 +13,7 @@ import { AccountCard } from "./account-card";
 import { DoctorCard } from "./doctor-card";
 import { LatestScan } from "./latest-scan";
 import { RecentAnalyses } from "./recent-analyses";
+import { TwoFactorTip } from "./two-factor-tip";
 import { FRAME_MS, FRAMES } from "@/components/illustration/turning-brain";
 
 const PATIENT: PatientShown = { name: "Test Patient 0027", patient_id: "TEST-0027", unreadable: false };
@@ -231,7 +232,7 @@ describe("recent analyses", () => {
 describe("the user's card", () => {
   const USER: User = {
     id: "u1", email: "clinician@example.com", full_name: "Dr. Example", role: "clinician", two_factor_enabled: false, has_password: true,
-    photo_changed_at: null,
+    photo_changed_at: null, suggest_two_factor: false,
   };
   const SUMMARY: ScanSummary = { analysed_since: 5, active: 0, uncertain: 1, to_review: 1, approved: 3 };
   // The photo on the card is the signed-in user's (D248).
@@ -279,5 +280,39 @@ describe("the user's card", () => {
     expect(within(card).getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
       "Email", "Role", "Two-factor authentication",
     ]);
+  });
+});
+
+describe("the two-factor tip (D250)", () => {
+  const user = (suggest_two_factor: boolean) => ({ id: "u1", email: "clinician@example.com", role: "clinician", suggest_two_factor });
+  const show = (handlers: Parameters<typeof fakeApi>[0]) => {
+    const api = fakeApi(handlers);
+    render(
+      <SessionProvider client={api.client}>
+        <TwoFactorTip />
+      </SessionProvider>,
+    );
+    return api;
+  };
+
+  it("links to Settings, and closing it is saved with the account", async () => {
+    let suggest = true;
+    const { sent } = show({
+      "GET /auth/me": () => user(suggest),
+      "POST /auth/me/dismiss-two-factor-tip": () => user((suggest = false)),
+    });
+    const link = await screen.findByRole("link", { name: "Turn on two-factor (recommended)" });
+    expect(link.getAttribute("href")).toBe("/settings/security");
+    fireEvent.click(screen.getByRole("button", { name: "Do not show this again" }));
+    expect(screen.queryByRole("link")).toBeNull();
+    await act(async () => undefined);
+    expect(sent("POST /auth/me/dismiss-two-factor-tip")).toHaveLength(1);
+  });
+
+  it("is not there when the API does not suggest it (Google, two-factor on, closed before)", async () => {
+    const { sent } = show({ "GET /auth/me": () => user(false) });
+    await act(async () => undefined);
+    expect(sent("GET /auth/me")).toHaveLength(1);
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

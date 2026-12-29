@@ -40,6 +40,7 @@ def test_right_password_signs_in(api: TestClient, db: Session) -> None:
         "two_factor_enabled": False,
         "has_password": True,
         "photo_changed_at": None,
+        "suggest_two_factor": True,
     }
     assert [e.event_type for e in audit_events(db)] == ["auth.login_succeeded"]
 

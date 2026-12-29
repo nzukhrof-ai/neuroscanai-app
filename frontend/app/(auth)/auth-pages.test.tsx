@@ -28,7 +28,7 @@ const USER: User = {
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
-  photo_changed_at: null,
+  photo_changed_at: null, suggest_two_factor: false,
 };
 // Synthetic values, built so that no key-shaped string sits in the source (gitleaks), as in the
 // backend's tests. The link value has the shape of a real one: 43 URL-safe characters.

@@ -17,6 +17,8 @@ export interface User {
   has_password: boolean;
   /** When the profile photo last changed; null without one (D248). */
   photo_changed_at: string | null;
+  /** Show the dashboard's "Turn on two-factor" banner (D250). Never for accounts linked to Google. */
+  suggest_two_factor: boolean;
 }
 
 /** What confirms the owner again: the password (if there is one) and, with the app on, a code. */
@@ -138,6 +140,9 @@ export function authApi(client: ApiClient = apiClient()) {
     /** An empty text removes the name. */
     saveFullName: async (full_name: string) =>
       (await call<User>("PUT", "/auth/me/name", { body: { full_name } })).data,
+
+    /** Closes the dashboard's two-factor banner for good, in every browser (D250). */
+    dismissTwoFactorTip: async () => (await call<User>("POST", "/auth/me/dismiss-two-factor-tip")).data,
 
     /** Your own photo, always a JPEG; there is no address for anybody else's (D248). */
     photo: async (signal?: AbortSignal) => client.download("/auth/me/photo", signal),

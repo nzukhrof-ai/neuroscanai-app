@@ -408,7 +408,7 @@ export class FakeApp {
         role,
         two_factor_enabled: role === "admin", // required for admins (SECURITY.md section 2)
         has_password: true,
-        photo_changed_at: null,
+        photo_changed_at: null, suggest_two_factor: false,
       });
     account(1, CLINICIAN, "clinician", "Dr. Example");
     account(2, RESEARCHER, "researcher");

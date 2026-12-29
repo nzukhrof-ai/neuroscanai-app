@@ -30,7 +30,7 @@ function base(overrides: Partial<User> = {}): User {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
-    photo_changed_at: null,
+    photo_changed_at: null, suggest_two_factor: false,
     ...overrides,
   };
 }

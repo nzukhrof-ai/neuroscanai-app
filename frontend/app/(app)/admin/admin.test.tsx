@@ -86,6 +86,13 @@ describe("accounts", () => {
     expect(calls.filter(({ call }) => call.includes("/auth/admin"))).toEqual([]);
   });
 
+  it("sends an admin without two-factor to Settings, and asks the API for nothing (D250)", async () => {
+    const { calls } = open(<AdminPage />, {}, { ...ADMIN, two_factor_enabled: false });
+    expect(await screen.findByText("Turn on two-factor authentication to use the admin pages.")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Open Settings" }).getAttribute("href")).toBe("/settings/security");
+    expect(calls.filter(({ call }) => call.includes("/auth/admin"))).toEqual([]);
+  });
+
   it("offers no change for admins, and no reset without two-factor", async () => {
     open(<AdminPage />, {
       [USERS]: () => ({
