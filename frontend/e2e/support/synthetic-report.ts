@@ -35,6 +35,7 @@ function claim(changes: Partial<ClaimCheck> & Pick<ClaimCheck, "start" | "end" |
 }
 
 export const NOT_REVIEWED = "AI draft, not yet reviewed";
+export const DRAFT_BANNER = "AI draft, not reviewed or approved. Not for clinical use.";
 
 /** As a clinician sees their own report before doing anything with it (D212, D213). */
 export function reviewOf(changes: Partial<ReportReview> = {}): ReportReview {
@@ -175,6 +176,7 @@ export function reportOf(changes: Partial<ScanReport> = {}): ScanReport {
     fallback: null,
     test_model:
       "Made with a test model: result, report text. It has no medical meaning.",
+    draft_banner: changes.review?.approved ? null : DRAFT_BANNER,
     test_banner: null,
     document: null,
     review: reviewOf(),

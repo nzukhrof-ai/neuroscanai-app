@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { niftiGz } from "@/e2e/support/synthetic-images";
-import { olderReport, reportOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
+import { olderReport, reportOf, reviewOf, TEST_DETAILS, withPatient } from "@/e2e/support/synthetic-report";
 import { ApiError } from "@/lib/api/errors";
 import { DETAILS_UNREADABLE, NO_REPORT_DETAIL, type FactsCard, type PatientDetails, type Scan, type ScanReport } from "@/lib/api/scans";
 import * as files from "@/lib/download";
@@ -188,7 +188,10 @@ describe("a finished report", () => {
     open({ [CALL]: () => reportOf({ uncertain: null, contradicted: null, test_fault: null, test_model: null, test_banner: null }) });
     await theReport();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByRole("note")).toBeNull();
+    // Only the draft banner, until it is approved (D246).
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
+      "AI draft, not reviewed or approved. Not for clinical use.",
+    ]);
   });
 
   it("prints markup as text", async () => {
@@ -209,6 +212,22 @@ describe("a finished report", () => {
     await theReport();
     const plain = row("The tumor is in the left hemisphere.");
     expect(plain.getAllByRole("paragraph")).toHaveLength(1); // the sentence alone: no mark, no label
+  });
+});
+
+describe("the draft banner (D246)", () => {
+  const banner = "AI draft, not reviewed or approved. Not for clinical use.";
+
+  it("stands above the report until it is approved", async () => {
+    open({ [CALL]: () => reportOf() });
+    await theReport();
+    expect(screen.getByText(banner)).toBeDefined();
+  });
+
+  it("is gone once it is approved", async () => {
+    open({ [CALL]: () => reportOf({ review: reviewOf({ approved: true, status: "Reviewed and approved by Dr. Example" }) }) });
+    await theReport();
+    expect(screen.queryByText(banner)).toBeNull();
   });
 });
 

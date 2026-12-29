@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 import { SCAN_ID } from "../support/fake-api";
-import { NO_WRITER, NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
+import { DRAFT_BANNER, NO_WRITER, NOT_REVIEWED, reportOf, reviewOf, TEST_DETAILS, trail2d } from "../support/synthetic-report";
 import { expect, test } from "./fixtures";
 
 // The Report trail, editing and approving (D211 to D215), with made-up data against the fake API.
@@ -103,6 +103,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   api.patient = TEST_DETAILS;
   await page.goto(PAGE);
   await expect(status(page)).toHaveText(NOT_REVIEWED);
+  await expect(page.getByText(DRAFT_BANNER)).toBeVisible();
   await page.getByRole("button", { name: "Review and edit" }).click();
 
   // The doubtful ones come first, with their reason.
@@ -146,6 +147,7 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await dialog.getByRole("button", { name: "Approve" }).click();
   await expect(status(page)).toHaveText(/^Reviewed and approved by Dr\. Example Reviewer on /);
   await expect(page.getByRole("button", { name: "Approve report" })).toBeHidden();
+  await expect(page.getByText(DRAFT_BANNER)).toBeHidden();
   await expect(article(page)).toContainText(DISCLAIMER);
 
   const saving = page.waitForEvent("download");

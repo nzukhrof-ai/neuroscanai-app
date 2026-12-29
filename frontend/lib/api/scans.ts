@@ -377,6 +377,8 @@ export interface ScanReport {
   fallback: string | null;
   test_model: string | null;
   /** While a stand-in checks the reports: the banner's words. */
+  /** On every report until it is approved; the PDF has it too (D246). */
+  draft_banner: string | null;
   test_banner: string | null;
   /** Null until the status is done. */
   document: ReportSections | null;

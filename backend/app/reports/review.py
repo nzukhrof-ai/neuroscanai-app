@@ -17,6 +17,10 @@ Section = Literal["findings", "impression"]
 SECTIONS: tuple[Section, Section] = ("findings", "impression")
 
 NOT_REVIEWED = "AI draft, not yet reviewed"
+# On the page and the PDF until the report is approved; the PDF has the mark across every page too,
+# because it leaves the app (D246).
+DRAFT_BANNER = "AI draft, not reviewed or approved. Not for clinical use."
+DRAFT_MARK = "DRAFT \N{EM DASH} NOT APPROVED"
 
 
 class EditText(BaseModel):

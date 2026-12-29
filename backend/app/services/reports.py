@@ -235,7 +235,12 @@ def _open(
         db,
         event,
         actor_user_id=user.id,
-        details={"scan_id": str(scan.id), "report_id": str(record.id)},
+        details={
+            "scan_id": str(scan.id),
+            "report_id": str(record.id),
+            # A PDF leaves the app: whether it was marked as a draft (D246).
+            **({"draft": review.approval is None} if event is AuditEvent.REPORT_DOWNLOADED else {}),
+        },
     )
     patient, unreadable = None, False
     try:

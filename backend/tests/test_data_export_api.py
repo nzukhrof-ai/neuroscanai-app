@@ -40,6 +40,7 @@ from app.models import (
     UploadFormat,
     User,
 )
+from app.reports.review import DRAFT_MARK
 from app.schemas.scans import DISCLAIMER, ORIENTATION_NOTICE
 from app.services import data_export
 from app.services.audit import AuditEvent, record_event
@@ -203,6 +204,7 @@ def test_a_report_is_inside_as_data_and_as_pdf(
     assert report == shown  # with every notice and status of the page
     pages = PdfReader(io.BytesIO(archive.read(folder(scan) + "report.pdf"))).pages
     assert "Decision support only." in " ".join(page.extract_text() for page in pages)
+    assert all(DRAFT_MARK in " ".join(page.extract_text().split()) for page in pages)  # D246
 
 
 def test_the_raw_draft_is_in_the_export_and_nowhere_else(

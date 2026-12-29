@@ -16,7 +16,7 @@ import type {
 import { headMesh } from "./synthetic-mesh";
 import { headRegions, headStudy, headVolume, niftiGz, type HeadSize } from "./synthetic-images";
 import { NO_EVALUATIONS } from "./synthetic-evaluations";
-import { NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
+import { DRAFT_BANNER, NOT_REVIEWED, reportOf, trailOf, withPatient } from "./synthetic-report";
 
 // A fake of the NeuroScanAI API for the browser suite in CI (D91). It answers every API path of
 // the page's own address (D75), for every tab of a browser context, from one in-memory state,
@@ -598,6 +598,7 @@ export class FakeApi {
     review.changed += 1;
     review.approved = false; // an edit ends an approval (D213)
     review.status = this.trail.final.status = NOT_REVIEWED;
+    this.report!.draft_banner = DRAFT_BANNER;
     document.limitations = ["This is an AI-generated draft for decision support."];
     return json(200, { saved: true, warnings });
   }
@@ -787,6 +788,7 @@ export class FakeApi {
         if (this.report?.review?.approved) {
           this.report.review.approved = false; // printed on the approved report, so it ends the approval (D213)
           this.report.review.status = NOT_REVIEWED;
+          this.report.draft_banner = DRAFT_BANNER;
         }
         return json(200, details);
       }
@@ -826,6 +828,7 @@ export class FakeApi {
         review.suggested_name = String(body.name);
         review.status = `Reviewed and approved by ${review.suggested_name} on 15 December 2026, 10:20 (UTC)`;
         this.trail.final.status = review.status;
+        this.report!.draft_banner = null;
         this.report!.document!.limitations = [LIMITATION_APPROVED];
         return { status: 204 };
       }

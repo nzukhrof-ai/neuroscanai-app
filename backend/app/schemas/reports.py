@@ -19,6 +19,7 @@ from app.reports.contract import (
 from app.reports.layout import ReportDocument, report_document
 from app.reports.registry import checker_is_mock, writer_is_mock
 from app.reports.review import (
+    DRAFT_BANNER,
     NOT_REVIEWED,
     CurrentSentence,
     Review,
@@ -125,6 +126,7 @@ class ReportOut(BaseModel):
     fallback: str | None
     analyzer: ModelOut
     test_model: str | None
+    draft_banner: str | None  # until the report is approved (D246)
     test_banner: str | None  # while the checker is a stand-in
     document: ReportDocument | None  # the sections as shown (app/reports/layout.py)
     review: ReviewOut | None
@@ -237,6 +239,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
         fallback=None,
         analyzer=ModelOut(name=analysis.model_name, mock=is_mock(analysis.model_name)),
         test_model=None,
+        draft_banner=None,
         test_banner=test_banner(opened.content.checker if opened.content else None),
         document=None,
         review=None,
@@ -262,6 +265,7 @@ def report_out(opened: OpenedReport, zone: tzinfo = UTC) -> ReportOut:
             zone,
             identified=opened.patient is not None and opened.patient.identifies_patient(),
         )
+        out.draft_banner = None if out.review.approved else DRAFT_BANNER
         out.document = report_document(
             scan,
             sentences=sentences,

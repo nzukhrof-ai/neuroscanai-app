@@ -1,12 +1,14 @@
 """The report as a PDF. It leaves the app, so it carries every notice itself: the disclaimer, the
 "checking is simulated" banner and the test-model notice on every page, and at the top "uncertain"
-and a warning about contradicted sentences, which stay in the report, marked (D112).
+and a warning about contradicted sentences, which stay in the report, marked (D112). Until a
+clinician approves it, it is marked as a draft on every page (D246).
 
 ReportLab reads its paragraphs as markup, in which an <img> tag would open a file or an address.
 So text gets into a paragraph only through `_text`, which escapes it. Nothing is written to disk.
 """
 
 import html
+import math
 import threading
 import uuid
 from collections.abc import Iterator
@@ -16,6 +18,7 @@ from typing import Any
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     BaseDocTemplate,
@@ -32,7 +35,7 @@ from reportlab.platypus import (
 from app.reports.contract import SentenceStatus
 from app.reports.layout import HeaderField, ShownSentence
 from app.reports.printable import BOLD, REGULAR, drawable
-from app.reports.review import NOT_REVIEWED
+from app.reports.review import DRAFT_BANNER, DRAFT_MARK, NOT_REVIEWED
 from app.reports.wording import ShownCheck
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut
 
@@ -78,7 +81,7 @@ def _text(text: str, style: ParagraphStyle = _BODY) -> Paragraph:
     return Paragraph(html.escape(drawable(text)), style)
 
 
-def _box(lines: list[str], colors: tuple[str, str, str]) -> list[Flowable]:
+def _box(lines: list[str], colors: tuple[str, str, str], *, tight: bool = False) -> list[Flowable]:
     """A notice: the first line in bold, the others normal."""
     color, background, border = colors
     content = [_text(lines[0], _style(10, color, BOLD)), *(_text(line) for line in lines[1:])]
@@ -90,12 +93,12 @@ def _box(lines: list[str], colors: tuple[str, str, str]) -> list[Flowable]:
                 ("BOX", (0, 0), (-1, -1), 0.75, HexColor(border)),
                 ("LEFTPADDING", (0, 0), (-1, -1), 10),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 2 if tight else 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4 if tight else 8),
             ]
         )
     )
-    return [table, Spacer(1, 8)]
+    return [table, Spacer(1, 4 if tight else 8)]
 
 
 def _heading(text: str, *, tight: bool = False) -> list[Flowable]:
@@ -183,20 +186,41 @@ def _sentences(sentences: list[ShownSentence], *, marks: bool) -> Table:
     return table
 
 
+def _approved(out: ReportOut) -> bool:
+    """Whatever is not known to be approved is a draft."""
+    return out.review is not None and out.review.approved
+
+
+def _draw_draft_mark(canvas: Canvas, _doc: BaseDocTemplate) -> None:
+    """Across the whole page, over the text so no coloured box can hide it, and light enough to
+    read through (D246)."""
+    canvas.saveState()
+    canvas.setFillColor(HexColor(_RED[0]), alpha=0.16)
+    diagonal = math.hypot(_PAGE_WIDTH, _PAGE_HEIGHT)
+    size = 0.8 * diagonal / stringWidth(DRAFT_MARK, BOLD, 1)
+    canvas.setFont(BOLD, size)
+    canvas.translate(_PAGE_WIDTH / 2, _PAGE_HEIGHT / 2)
+    canvas.rotate(math.degrees(math.atan2(_PAGE_HEIGHT, _PAGE_WIDTH)))
+    canvas.drawCentredString(0, -size / 3, DRAFT_MARK)
+    canvas.restoreState()
+
+
 def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
     document = out.document
     if document is None:
         raise ValueError("only a finished report can be made into a PDF")
+    if not _approved(out):
+        yield from _box([DRAFT_BANNER], _RED, tight=True)
     yield _text("Brain MRI analysis report", _style(16, _INK, BOLD))
     yield Spacer(1, 4)
-    if out.review:  # whether a clinician stands behind this text (D213)
-        yield _text(out.review.status, _style(10, _INK if out.review.approved else _MUTED, BOLD))
+    if out.review and out.review.approved:  # the clinician who stands behind this text (D213)
+        yield _text(out.review.status, _style(10, _INK, BOLD))
         yield Spacer(1, 4)
     yield _text(f"Scan reference: {scan_id}", _SMALL)
-    yield Spacer(1, 10)
     marks = any(_has_mark(s) for s in [*document.findings, *document.impression])
+    yield Spacer(1, 10 if marks else 5)
     yield _header_table(document.header, tight=not marks)
-    yield Spacer(1, 10)
+    yield Spacer(1, 10 if marks else 7)
 
     # When the checks disagree, that is the headline (D191).
     disagree = out.checks_disagree
@@ -295,6 +319,9 @@ def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[byt
     body_bottom = footer_top + 12
     body_height = _PAGE_HEIGHT - 52 - top_height - 14 - body_bottom
     frame = Frame(_MARGIN, body_bottom, _WIDTH, body_height, 0, 0, 0, 0)
-    document.addPageTemplates([PageTemplate(frames=[frame], onPage=every_page)])
+    template = PageTemplate(frames=[frame], onPage=every_page)
+    if not _approved(out):
+        template.onPageEnd = _draw_draft_mark
+    document.addPageTemplates([template])
     document.build(list(_story(out, scan_id)))
     return buffer.getvalue(), document.page

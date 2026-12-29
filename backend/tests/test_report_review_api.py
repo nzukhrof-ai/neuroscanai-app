@@ -39,7 +39,7 @@ from app.models import (
 )
 from app.reports.layout import LIMITATION_2D, LIMITATION_AI, LIMITATION_APPROVED, NOTE_2D
 from app.reports.mock import MockReportWriter
-from app.reports.review import NOT_REVIEWED
+from app.reports.review import DRAFT_BANNER, DRAFT_MARK, NOT_REVIEWED
 from app.schemas.review import FIELD_ERRORS
 from app.schemas.scans import DISCLAIMER, UNCERTAIN_NOTICE
 from app.services.review_store import ApprovalText, ReviewVault
@@ -317,6 +317,8 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
     pages = pdf_text(client, scan)
     assert all(NOT_REVIEWED in page and DISCLAIMER in page for page in pages)
     assert LIMITATION_AI in " ".join(pages)
+    assert DRAFT_BANNER in pages[0] and all(DRAFT_MARK in page for page in pages)  # D246
+    assert report(client, scan)["draft_banner"] == DRAFT_BANNER
 
     new = "The tumor lies in the left frontal lobe."
     edit(client, scan, new)
@@ -324,7 +326,7 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
     assert approve(client, scan).status_code == 204
     assert approve(client, scan).status_code == 204  # again: nothing more happens
     body = report(client, scan)
-    assert body["review"]["approved"] is True
+    assert body["review"]["approved"] is True and body["draft_banner"] is None
     assert body["review"]["status"].startswith(f"Reviewed and approved by {NAME} on ")
     assert body["review"]["suggested_name"] == NAME
     assert body["document"]["limitations"] == [LIMITATION_APPROVED]
@@ -332,6 +334,9 @@ def test_approval_is_shown_everywhere_and_an_edit_removes_it(
     everything = " ".join(pages)
     assert body["review"]["status"] in everything and new in everything
     assert NOT_REVIEWED not in everything and LIMITATION_AI not in everything
+    assert DRAFT_BANNER not in everything and DRAFT_MARK not in everything
+    downloads = [e for e in audit_events(db) if e.event_type == "report.downloaded"]
+    assert [e.details["draft"] for e in downloads] == [True, False]
     assert all("Reviewed and approved" in page and DISCLAIMER in page for page in pages)
     row = db.execute(text("SELECT * FROM report_approvals")).mappings().one()
     assert all(NAME.encode() not in bytes(v) for v in row.values() if isinstance(v, bytes))
@@ -530,6 +535,7 @@ def test_a_researcher_reads_the_report_but_cannot_review_it(
     user.role = UserRole.RESEARCHER  # admins too: tests/test_permissions.py
     db.commit()
     assert report(client, scan)["review"]["can_review"] is False
+    assert all(DRAFT_MARK in page for page in pdf_text(client, scan))  # nobody can approve it: D246
     assert client.get(f"/scans/{scan.id}/report/trail").status_code == 403
     assert client.get("/scans/atlas-regions").status_code == 403
     assert edit(client, scan, "The outline is smooth.").status_code == 403
