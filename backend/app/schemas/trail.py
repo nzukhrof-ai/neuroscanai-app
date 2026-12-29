@@ -101,10 +101,20 @@ class EditOut(BaseModel):
     warnings: list[str]
 
 
+class ApprovalWarningOut(BaseModel):
+    """An edit contradicted the analysis when the report was to be approved (D247)."""
+
+    at: str
+    by: str
+    warnings: list[str]
+    choice: str
+
+
 class FinalStep(BaseModel):
     status: str  # "AI draft, not yet reviewed" or who approved it
     sentences: list[FinalSentence]
     history: list[EditOut]
+    approval_warnings: list[ApprovalWarningOut]
 
 
 class TrailOut(BaseModel):

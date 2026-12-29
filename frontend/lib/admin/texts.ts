@@ -52,6 +52,7 @@ const EVENT_NAMES: Record<string, string> = {
   "report.edited": "Report edited",
   "report.approved": "Report approved",
   "report.approval_removed": "Report approval removed",
+  "report.approval_warning": "Warning before approving",
   "patient.details_added": "Patient details added",
   "patient.details_viewed": "Patient details viewed",
   "patient.details_changed": "Patient details changed",

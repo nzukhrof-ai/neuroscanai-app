@@ -21,12 +21,22 @@ from app.models import (
     Analysis,
     PatientDetailsRecord,
     ReportApprovalRecord,
+    ReportApprovalWarningRecord,
     ReportEditRecord,
     ReportRecord,
     User,
 )
 from app.reports.contract import SentenceStatus
-from app.reports.review import FIRST_WORDING, SECTIONS, Approval, Edit, EditText, Review
+from app.reports.review import (
+    FIRST_WORDING,
+    SECTIONS,
+    WARNING_CHOICES,
+    Approval,
+    ApprovalWarning,
+    Edit,
+    EditText,
+    Review,
+)
 from app.services.audit import AuditEvent, record_event
 
 _WRAP_LABEL = b"neuroscanai review-key-wrap v1"
@@ -46,6 +56,14 @@ class ApprovalText(BaseModel):
     wording: int = FIRST_WORDING
 
 
+class ApprovalWarningText(BaseModel):
+    """The encrypted part of a warning before approving."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    texts: list[str]
+
+
 class ReviewVault:
     """Encrypts and decrypts what a clinician wrote; every row has its own key."""
 
@@ -61,7 +79,9 @@ class ReviewVault:
         return self._keys.encrypt(data_key, context=f"review.key:{row_id}"), sealed
 
     def open(
-        self, record: ReportEditRecord | ReportApprovalRecord, kind: type[_Content]
+        self,
+        record: ReportEditRecord | ReportApprovalRecord | ReportApprovalWarningRecord,
+        kind: type[_Content],
     ) -> _Content:
         """Raises DecryptionError; its text never holds anything of the content."""
         data_key = self._keys.decrypt(record.wrapped_key, context=f"review.key:{record.id}")
@@ -108,6 +128,28 @@ def edits_of(db: Session, vault: ReviewVault, user: User, report_id: uuid.UUID) 
     )
 
 
+def approval_warnings_of(
+    db: Session, vault: ReviewVault, user: User, report_id: uuid.UUID
+) -> tuple[ApprovalWarning, ...]:
+    records = db.scalars(
+        select(ReportApprovalWarningRecord)
+        .where(
+            ReportApprovalWarningRecord.report_id == report_id,
+            ReportApprovalWarningRecord.owner_id == user.id,
+        )
+        .order_by(ReportApprovalWarningRecord.shown_at)
+    )
+    return tuple(
+        ApprovalWarning(
+            at=r.shown_at,
+            texts=vault.open(r, ApprovalWarningText).texts,
+            kinds=r.kinds,
+            choice=next((c for c in WARNING_CHOICES if c == r.choice), None),
+        )
+        for r in records
+    )
+
+
 def _patient_changed_at(db: Session, user: User, scan_id: uuid.UUID) -> datetime | None:
     return db.scalar(
         select(PatientDetailsRecord.updated_at).where(
@@ -149,6 +191,7 @@ def read_review(
         version=f"{len(edits)}.{int(changed.timestamp() * 1_000_000) if changed else 0}",
         can_review=can_review,
         edits=edits,
+        approval_warnings=approval_warnings_of(db, vault, user, report_id),
         approval=approval,
         suggested_name=_last_name(db, vault, user) if can_review else None,
         editor=user.email,
@@ -197,7 +240,8 @@ def review_for_export(
         )
         .order_by(ReportApprovalRecord.approved_at)
     ).all()
-    if not edits and not approvals:
+    warnings = approval_warnings_of(db, vault, user, report_id)
+    if not edits and not approvals:  # and so no warnings: only an edit can cause one
         return None
     return {
         "edits": [
@@ -223,5 +267,8 @@ def review_for_export(
                 "removed_because": a.removed_because,
             }
             for a in approvals
+        ],
+        "warnings_before_approving": [
+            {"at": w.at.isoformat(), "warnings": w.texts, "choice": w.choice} for w in warnings
         ],
     }

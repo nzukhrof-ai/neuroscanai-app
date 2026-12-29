@@ -45,6 +45,20 @@ class Edit:
     status_after: SentenceStatus | None
 
 
+WarningChoice = Literal["approved", "went_back"]
+WARNING_CHOICES: tuple[WarningChoice, WarningChoice] = ("approved", "went_back")
+
+
+@dataclass(frozen=True)
+class ApprovalWarning:
+    """Shown before approving, because an edit contradicts the analysis (D247)."""
+
+    at: datetime
+    texts: list[str]
+    kinds: str  # "tumor_presence", "tumor_type", or both with a comma
+    choice: WarningChoice | None  # None: the window was closed without an answer
+
+
 # How the app words a shown report. An approval keeps the wording that was approved (D236).
 FIRST_WORDING = 1
 # 2: a 2D image has one note instead of its side and volume sentences (D236). 3: the note is
@@ -71,6 +85,7 @@ class Review:
     version: str = "0.0"  # of what is on the screen: the edits and the patient details
     can_review: bool = False
     edits: tuple[Edit, ...] = ()
+    approval_warnings: tuple[ApprovalWarning, ...] = ()
     approval: Approval | None = None
     suggested_name: str | None = None
     editor: str | None = None  # the account; only the owner of a scan can edit

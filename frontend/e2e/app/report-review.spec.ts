@@ -171,6 +171,41 @@ test("edit a sentence, read the warning, save anyway, approve, and edit again", 
   await expect(dialog.getByLabel("Your name")).toHaveValue("Dr. Example Reviewer"); // filled in
 });
 
+test("an edit against the analysis asks before approving, and both answers are in the trail (D247)", async ({ page, api }) => {
+  api.patient = TEST_DETAILS;
+  await page.goto(PAGE);
+  await page.getByRole("button", { name: "Review and edit" }).click();
+  const first = page.getByRole("region", { name: "Look at these first" });
+  await first.getByRole("button", { name: "Edit: A tumor is outlined in the right hemisphere." }).click();
+  await page.getByLabel("New sentence").fill("The tumor is a meningioma.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save anyway" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Approve report" });
+  const question = dialog.getByText(
+    "Your edit names meningioma; the analysis found glioma (61%, uncertain). Approve anyway?",
+  );
+  async function approve() {
+    await page.getByRole("button", { name: "Approve report" }).click();
+    await dialog.getByLabel("Your name").fill("Dr. Example Reviewer");
+    await dialog.getByRole("button", { name: "Approve" }).click();
+    await expect(question).toBeVisible();
+  }
+  await approve();
+  await dialog.getByRole("button", { name: "Go back" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(status(page)).toHaveText(NOT_REVIEWED);
+
+  await approve();
+  await dialog.getByRole("button", { name: "Approve anyway" }).click();
+  await expect(status(page)).toHaveText(/^Reviewed and approved by /);
+
+  await page.getByRole("tab", { name: "Report trail" }).click();
+  await step(page, /^6\. Final/).click();
+  await expect(page.getByText(/^Choice: /)).toHaveText(["Choice: Went back", "Choice: Approved anyway"]);
+});
+
 test("a report without the patient's name and ID is not approved until they are added (D224)", async ({ page }) => {
   await page.goto(PAGE);
   await expect(article(page).getByText("Not provided")).toHaveCount(7); // six rows and the clinical indication

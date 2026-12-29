@@ -603,6 +603,13 @@ export class FakeApi {
     return json(200, { saved: true, warnings });
   }
 
+  /** As backend/app/reports/type_words.py, for the one type the tests write (D247). */
+  private approvalWarnings(): string[] {
+    const { findings, impression } = this.report!.document!;
+    const wrong = [...findings, ...impression].some(({ text, edited }) => edited && /meningioma/.test(text));
+    return wrong ? ["Your edit names meningioma; the analysis found glioma (61%, uncertain)."] : [];
+  }
+
   private async answer(call: string, request: Request): Promise<Reply> {
     if (call === "GET /auth/csrf") return json(200, { csrf_token: CSRF });
     if (call === "GET /health") return json(200, { status: "ok" });
@@ -819,17 +826,34 @@ export class FakeApi {
       case `POST /scans/${SCAN_ID}/report/approval`: {
         const refused = this.session();
         if (refused) return refused;
-        const body = this.body(request, ["name", "version"]);
+        const body = this.body(request, ["name", "version", "confirm"]);
         if ("status" in body) return body as Reply;
         const review = this.report?.review;
         if (!review || body.version !== review.version) return json(409, { detail: REPORT_CHANGED });
         if (!this.patient?.name || !this.patient.patient_id) return json(409, { detail: NO_PATIENT });
+        const warnings = this.approvalWarnings();
+        const asked = this.trail.final.approval_warnings;
+        if (warnings.length > 0) {
+          if (asked.at(-1)?.choice !== "No answer") {
+            asked.push({ at: "15 December 2026, 10:19 (UTC)", by: this.user.email, warnings, choice: "No answer" });
+          }
+          if (!body.confirm) return json(200, { approved: false, warnings });
+          asked.at(-1)!.choice = "Approved anyway";
+        }
         review.approved = true;
         review.suggested_name = String(body.name);
         review.status = `Reviewed and approved by ${review.suggested_name} on 15 December 2026, 10:20 (UTC)`;
         this.trail.final.status = review.status;
         this.report!.draft_banner = null;
         this.report!.document!.limitations = [LIMITATION_APPROVED];
+        return json(200, { approved: true, warnings: [] });
+      }
+
+      case `POST /scans/${SCAN_ID}/report/approval/went-back`: {
+        const refused = this.session();
+        if (refused) return refused;
+        const last = this.trail.final.approval_warnings.at(-1);
+        if (last?.choice === "No answer") last.choice = "Went back";
         return { status: 204 };
       }
 

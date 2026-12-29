@@ -231,6 +231,41 @@ describe("the draft banner (D246)", () => {
   });
 });
 
+describe("approving an edit that contradicts the analysis (D247)", () => {
+  const APPROVAL = `POST /scans/${ID}/report/approval`;
+  const BACK = `${APPROVAL}/went-back`;
+  const warning = "Your edit names meningioma; the analysis found glioma (93%).";
+  const ready = () => reportOf({ review: reviewOf({ needs_patient_details: false, suggested_name: "Dr. Example" }) });
+
+  async function ask(answers: Record<string, unknown>[]) {
+    const api = open({ [CALL]: ready, [APPROVAL]: () => answers.shift(), [BACK]: () => undefined });
+    await theReport();
+    fireEvent.click(screen.getByRole("button", { name: "Approve report" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
+    await screen.findByText(`${warning} Approve anyway?`);
+    return api;
+  }
+  const confirms = (api: Awaited<ReturnType<typeof ask>>) =>
+    api.sent(APPROVAL).map(({ body }) => (body as { confirm: boolean }).confirm);
+
+  it("asks once more, and 'Approve anyway' approves", async () => {
+    const api = await ask([{ approved: false, warnings: [warning] }, { approved: true, warnings: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve anyway" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirms(api)).toEqual([false, true]);
+    expect(api.sent(BACK)).toHaveLength(0);
+  });
+
+  it.each(["button", "Escape"])("'Go back' approves nothing and is recorded: %s", async (how) => {
+    const api = await ask([{ approved: false, warnings: [warning] }]);
+    if (how === "button") fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    else fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirms(api)).toEqual([false]);
+    expect(api.sent(BACK).map(({ body }) => body)).toEqual([{ version: "0.0" }]);
+  });
+});
+
 describe("the PDF", () => {
   it("is saved under a name that holds only part of the scan's id", async () => {
     const save = vi.spyOn(files, "saveFile").mockImplementation(() => undefined);

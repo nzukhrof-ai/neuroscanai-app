@@ -1,4 +1,5 @@
-"""What a clinician did with a report: edits and approvals (D212, D213).
+"""What a clinician did with a report: edits, approvals, and the warnings before approving (D212,
+D213, D247).
 
 The AI's text stays in its own file and is never changed. An edit is a row that is only ever added.
 The sentences and the name on an approval are encrypted like patient details: `sealed` with a data
@@ -79,4 +80,31 @@ class ReportApprovalRecord(Base):
             unique=True,
             postgresql_where=text("removed_at IS NULL"),
         ),
+    )
+
+
+class ReportApprovalWarningRecord(Base):
+    """An edit contradicted the analysis when the report was to be approved. The kinds and the
+    choice can be counted; the warning itself, which quotes the result, is encrypted."""
+
+    __tablename__ = "report_approval_warnings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), index=True
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    report_version: Mapped[str] = mapped_column(String(64))  # of the text it was about
+    kinds: Mapped[str] = mapped_column(String(64))
+    choice: Mapped[str | None] = mapped_column(String(16))  # null: not answered
+    wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sealed: Mapped[bytes] = mapped_column(LargeBinary)
+    shown_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
+    answered_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        CheckConstraint("choice IN ('approved', 'went_back')", name="choice"),
+        CheckConstraint("(choice IS NULL) = (answered_at IS NULL)", name="answered_with_time"),
     )

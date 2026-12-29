@@ -33,7 +33,7 @@ from tests.test_scan_files_api import (
 from tests.test_scan_list_api import files_on_disk
 
 DRAFT_ONLY = "A tumor is seen in the right occipital lobe."
-EDITED = "The outline is smooth."
+EDITED = "The smooth outline is that of a meningioma."
 REVIEWER = "Dr. Example Reviewer"
 PATIENT = "Test Patient 001"
 
@@ -75,8 +75,8 @@ def scan_with_everything(client: TestClient, db: Session, store: FileStore, user
     edit = {"section": "findings", "index": 0, "text": EDITED, "version": version()}
     edited = client.post(f"{url}/report/edits", json={**edit, "confirm": True})
     assert edited.status_code == 200, edited.text
-    approval = {"name": REVIEWER, "version": version()}
-    assert client.post(f"{url}/report/approval", json=approval).status_code == 204
+    approval = {"name": REVIEWER, "version": version(), "confirm": True}
+    assert client.post(f"{url}/report/approval", json=approval).status_code == 200
     return scan
 
 

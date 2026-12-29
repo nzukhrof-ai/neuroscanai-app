@@ -306,6 +306,12 @@ export interface TrailEdit {
   warnings: string[];
 }
 
+/** An edit contradicts the analysis on the tumor: nothing is approved until that is confirmed (D247). */
+export interface ApprovalAnswer {
+  approved: boolean;
+  warnings: string[];
+}
+
 /** GET /scans/{id}/report/trail (D211). Every text is ready to show and names no model. */
 export interface ReportTrail {
   facts: { note: string; given: Fact[]; also_measured: Fact[]; limit: string | null };
@@ -342,6 +348,8 @@ export interface ReportTrail {
       label: string | null;
     }[];
     history: TrailEdit[];
+    /** Asked before approving, because an edit contradicts the analysis (D247). */
+    approval_warnings: { at: string; by: string; warnings: string[]; choice: string }[];
   };
 }
 
@@ -643,10 +651,16 @@ export function scansApi(client: ApiClient = apiClient()) {
           { body: edit },
         )
       ).data,
-    approveReport: async (id: string, name: string, version: string) => {
-      await client.request<void>("POST", `${scanPath(id)}/report/approval`, {
-        body: { name, version },
-      });
+    /** `confirm`: "Approve anyway", after the warnings of an answer with `approved` false (D247). */
+    approveReport: async (id: string, name: string, version: string, confirm = false) =>
+      (
+        await client.request<ApprovalAnswer>("POST", `${scanPath(id)}/report/approval`, {
+          body: { name, version, confirm },
+        })
+      ).data,
+    /** "Go back" on those warnings: only recorded. */
+    wentBack: async (id: string, version: string) => {
+      await client.request<void>("POST", `${scanPath(id)}/report/approval/went-back`, { body: { version } });
     },
     /** The brain region map (NIfTI, .nii.gz), the same for every scan. */
     atlasRegions: async (signal?: AbortSignal) =>

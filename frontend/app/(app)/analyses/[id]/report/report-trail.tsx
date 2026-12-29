@@ -213,6 +213,26 @@ function Final({ final }: { final: Trail["final"] }) {
           ))}
         </ol>
       </div>
+      {final.approval_warnings.length > 0 ? (
+        <div className="grid gap-2">
+          <h3 className="text-13 font-medium text-text">Warnings before approving</h3>
+          <ol className="grid gap-3">
+            {final.approval_warnings.map(({ at, by, warnings, choice }, index) => (
+              <li key={index} className="grid gap-1 border-l-2 border-border pl-3 text-13">
+                <p className="break-words text-muted">
+                  {at}, {by}
+                </p>
+                {warnings.map((warning) => (
+                  <p key={warning} className="break-words text-text">
+                    {warning}
+                  </p>
+                ))}
+                <p className="text-text">Choice: {choice}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
     </>
   );
 }

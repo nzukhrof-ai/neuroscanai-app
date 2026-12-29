@@ -109,7 +109,7 @@ function plainReport(api: FakeApi, findings: string[], impression: string[], giv
       limit,
     },
     check: { note: "No sentence of this report names a location that could be checked.", sentences: [] },
-    final: { status: NOT_REVIEWED, sentences, history: [] },
+    final: { status: NOT_REVIEWED, sentences, history: [], approval_warnings: [] },
   });
 }
 

@@ -353,6 +353,7 @@ export function trailOf(changes: Partial<ReportTrail> = {}): ReportTrail {
           })),
       ),
       history: [],
+      approval_warnings: [],
     },
     ...changes,
   };

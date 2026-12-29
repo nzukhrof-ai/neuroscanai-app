@@ -17,8 +17,17 @@ from sqlalchemy.orm import Session
 from app.core import permissions
 from app.core.permissions import Action
 from app.core.rate_limit import Limit, RateLimiter
+from app.core.time import utcnow
 from app.inference.contract import FactsCard, TumorLabel
-from app.models import Analysis, ReportApprovalRecord, ReportEditRecord, ReportRecord, Scan, User
+from app.models import (
+    Analysis,
+    ReportApprovalRecord,
+    ReportApprovalWarningRecord,
+    ReportEditRecord,
+    ReportRecord,
+    Scan,
+    User,
+)
 from app.reports.contract import SentenceCheck, SentenceStatus
 from app.reports.interfaces import MaskFile
 from app.reports.layout import CLOSING_SENTENCES
@@ -30,11 +39,12 @@ from app.reports.review import (
     EditText,
     Review,
     Section,
+    WarningChoice,
     current_sentences,
 )
-from app.reports.type_words import type_warning
+from app.reports.type_words import NAMES, edit_says, type_warning
 from app.reports.wording import shown_check
-from app.schemas.scans import checks_disagree, runner_up, stored_card
+from app.schemas.scans import checks_disagree, runner_up, stored_card, whole_percent
 from app.services.audit import AuditEvent, record_event
 from app.services.patient_details import PatientVault, identifies_patient
 from app.services.reports import (
@@ -46,6 +56,7 @@ from app.services.reports import (
 )
 from app.services.review_store import (
     ApprovalText,
+    ApprovalWarningText,
     ReviewVault,
     active_approval,
     end_approval,
@@ -125,17 +136,62 @@ def _check(text: str, facts: FactsCard, mask: MaskFile | None) -> SentenceCheck:
             raise NotASentenceError from exc
 
 
-def _type_warning(text: str, facts: FactsCard, analysis: Analysis) -> str | None:
+def _accepted_types(facts: FactsCard, analysis: Analysis) -> frozenset[TumorLabel]:
+    """The type of the result; for an uncertain one also the runner-up (D214)."""
     if facts.tumor_type is None:
-        return None
+        return frozenset()
     label = facts.tumor_type.label
     accepted = {label} - {TumorLabel.CANNOT_DETERMINE}
     second = runner_up(analysis) if facts.tumor_type.uncertain and accepted else None
     if second is not None:
         accepted.add(second.label)
+    return frozenset(accepted)
+
+
+def _type_warning(text: str, facts: FactsCard, analysis: Analysis) -> str | None:
+    if facts.tumor_type is None:
+        return None
     # When the checks disagree no type is stated as the result (D191).
     result = "that the checks disagree" if checks_disagree(analysis) else ""
-    return type_warning(text, accepted=frozenset(accepted), result=label, result_text=result)
+    return type_warning(
+        text,
+        accepted=_accepted_types(facts, analysis),
+        result=facts.tumor_type.label,
+        result_text=result,
+    )
+
+
+def _found(facts: FactsCard, analysis: Analysis) -> str:
+    """What the analysis found, for the question before approving. No percentage when the two checks
+    disagree (D191) or when there is none."""
+    kind = facts.tumor_type
+    if checks_disagree(analysis):
+        return "the two checks of the analysis disagree"
+    if kind is None or kind.label is TumorLabel.CANNOT_DETERMINE:
+        return "the analysis could not determine a type"
+    details = [f"{whole_percent(kind.confidence)}%"] if kind.confidence is not None else []
+    details += ["uncertain"] if kind.uncertain else []
+    return f"the analysis found {NAMES[kind.label]}" + (
+        f" ({', '.join(details)})" if details else ""
+    )
+
+
+def _approval_warnings(opened: _Opened) -> tuple[list[str], list[str]]:
+    """(kinds, warnings) of the clinician's own sentences that contradict the analysis on whether
+    there is a tumor or on its type (D247). The AI's sentences are checked when they are written."""
+    facts = stored_card(opened.analysis.facts)
+    if facts is None:
+        raise ReportNotReadyError
+    if facts.tumor_type is None:
+        return [], []
+    accepted, found = _accepted_types(facts, opened.analysis), _found(facts, opened.analysis)
+    said = [
+        edit_says(s.text, accepted=accepted, result=facts.tumor_type.label)
+        for s in opened.sentences
+        if s.changed and s.text is not None
+    ]
+    kinds: list[str] = sorted({one[0] for one in said if one})
+    return kinds, list(dict.fromkeys(f"{one[1]}; {found}." for one in said if one))
 
 
 def _lock(db: Session, user: User, opened: _Opened, vault: ReviewVault, version: str) -> None:
@@ -236,6 +292,97 @@ def save_edit(
     return EditOutcome(True, warnings, check)
 
 
+def _pending_warning(
+    db: Session, user: User, report_id: uuid.UUID, version: str
+) -> ReportApprovalWarningRecord | None:
+    """The warning about this very text that has no answer yet."""
+    return db.scalar(
+        select(ReportApprovalWarningRecord)
+        .where(
+            ReportApprovalWarningRecord.report_id == report_id,
+            ReportApprovalWarningRecord.owner_id == user.id,
+            ReportApprovalWarningRecord.report_version == version,
+            ReportApprovalWarningRecord.choice.is_(None),
+        )
+        .order_by(ReportApprovalWarningRecord.shown_at.desc())
+        .limit(1)
+    )
+
+
+def _show_warning(
+    db: Session,
+    vault: ReviewVault,
+    user: User,
+    opened: _Opened,
+    version: str,
+    kinds: list[str],
+    texts: list[str],
+) -> ReportApprovalWarningRecord:
+    row_id = uuid.uuid4()
+    wrapped, sealed = vault.seal(row_id, ApprovalWarningText(texts=texts))
+    record = ReportApprovalWarningRecord(
+        id=row_id,
+        report_id=opened.record.id,
+        owner_id=user.id,
+        report_version=version,
+        kinds=",".join(kinds),
+        wrapped_key=wrapped,
+        sealed=sealed,
+    )
+    db.add(record)
+    db.flush()
+    return record
+
+
+def _audit_warning(
+    db: Session, user: User, scan_id: uuid.UUID, record: ReportApprovalWarningRecord
+) -> None:
+    record_event(
+        db,
+        AuditEvent.REPORT_APPROVAL_WARNING,
+        actor_user_id=user.id,
+        details={
+            "scan_id": str(scan_id),
+            "report_id": str(record.report_id),
+            "kinds": record.kinds,
+            "choice": record.choice or "shown",
+        },
+    )
+
+
+def _answer_warning(
+    db: Session,
+    user: User,
+    scan_id: uuid.UUID,
+    record: ReportApprovalWarningRecord,
+    choice: WarningChoice,
+) -> None:
+    record.choice, record.answered_at = choice, utcnow()
+    db.flush()
+    _audit_warning(db, user, scan_id, record)
+
+
+def go_back(
+    db: Session,
+    store: FileStore,
+    vault: ReviewVault,
+    limiter: RateLimiter,
+    *,
+    user: User,
+    scan_id: uuid.UUID,
+    version: str,
+) -> None:
+    """The clinician read the warning and did not approve. Without an open one nothing happens."""
+    permissions.require(user, Action.REVIEW_REPORT)
+    limiter.hit(APPROVALS_PER_USER, str(user.id))
+    opened = _open(db, store, vault, user, scan_id)
+    _lock(db, user, opened, vault, version)
+    record = _pending_warning(db, user, opened.record.id, version)
+    if record is not None:
+        _answer_warning(db, user, scan_id, record, "went_back")
+    db.commit()
+
+
 def approve(
     db: Session,
     store: FileStore,
@@ -247,20 +394,32 @@ def approve(
     scan_id: uuid.UUID,
     name: str,
     version: str,
-) -> None:
+    confirmed: bool = False,
+) -> list[str]:
     """Approves exactly what the page showed (`version`). Approving again changes nothing. The
     patient's name and ID must be there; the lock on the scan keeps them from being removed
-    meanwhile (D224)."""
+    meanwhile (D224). When an edit contradicts the analysis on the tumor and that is not
+    `confirmed`, nothing is approved and the warnings come back (D247); empty: it is approved."""
     permissions.require(user, Action.REVIEW_REPORT)
     limiter.hit(APPROVALS_PER_USER, str(user.id))
     opened = _open(db, store, vault, user, scan_id)
     _lock(db, user, opened, vault, version)
     if active_approval(db, user, opened.record.id) is not None:
         db.rollback()
-        return
+        return []
     if not identifies_patient(db, patients, user, scan_id):
         db.rollback()
         raise PatientNotIdentifiedError
+    kinds, warnings = _approval_warnings(opened)
+    if warnings:
+        shown = _pending_warning(db, user, opened.record.id, version)
+        if shown is None:
+            shown = _show_warning(db, vault, user, opened, version, kinds, warnings)
+            _audit_warning(db, user, scan_id, shown)
+        if not confirmed:
+            db.commit()
+            return warnings
+        _answer_warning(db, user, scan_id, shown, "approved")
     approval_id, edits = uuid.uuid4(), len(opened.review.edits)
     wrapped, sealed = vault.seal(approval_id, ApprovalText(name=name, wording=CURRENT_WORDING))
     db.add(
@@ -282,6 +441,7 @@ def approve(
         details={**ids, "edits": edits},
     )
     db.commit()
+    return []
 
 
 def review_counts(db: Session) -> dict[str, int]:
@@ -300,6 +460,12 @@ def review_counts(db: Session) -> dict[str, int]:
             query = query.where(condition)  # type: ignore[arg-type]
         return db.scalar(query) or 0
 
+    warned = select(ReportApprovalWarningRecord).join(ReportRecord).where(real).subquery()
+
+    def answers(choice: str) -> int:
+        query = select(func.count()).select_from(warned).where(warned.c.choice == choice)
+        return db.scalar(query) or 0
+
     contradiction, other_type = edits.c.warned_contradiction, edits.c.warned_type
     return {
         "reports edited": db.scalar(select(func.count(edits.c.report_id.distinct()))) or 0,
@@ -309,6 +475,8 @@ def review_counts(db: Session) -> dict[str, int]:
         "edits saved after a warning": count(contradiction | other_type),
         "  does not match the measured tumor": count(contradiction),
         "  names another tumor type": count(other_type),
+        "warnings before approving, then approved": answers("approved"),
+        "warnings before approving, then went back": answers("went_back"),
         "reports approved now": db.scalar(approved.where(ReportApprovalRecord.removed_at.is_(None)))
         or 0,
     }

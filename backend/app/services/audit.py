@@ -82,6 +82,8 @@ class AuditEvent(StrEnum):
     REPORT_EDITED = "report.edited"
     REPORT_APPROVED = "report.approved"
     REPORT_APPROVAL_REMOVED = "report.approval_removed"
+    # An edit contradicts the analysis (D247): the kind of warning and the choice, no words of it.
+    REPORT_APPROVAL_WARNING = "report.approval_warning"
     # Patient details (D207): the names of the fields at most, never their values.
     PATIENT_DETAILS_ADDED = "patient.details_added"
     PATIENT_DETAILS_VIEWED = "patient.details_viewed"

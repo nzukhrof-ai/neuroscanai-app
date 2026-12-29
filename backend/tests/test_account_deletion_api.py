@@ -79,7 +79,7 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     edit = {
         "section": "findings",
         "index": 0,
-        "text": "A made-up sentence.",
+        "text": "This is a meningioma.",
         "version": client.get(report).json()["review"]["version"],
         "confirm": True,
     }
@@ -89,9 +89,10 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
     assert client.put(f"/scans/{scan.id}/patient-details", json=patient).status_code == 200
     version = client.get(report).json()["review"]["version"]
     approved = client.post(
-        f"{report}/approval", json={"name": "Dr. Example Reviewer", "version": version}
+        f"{report}/approval",
+        json={"name": "Dr. Example Reviewer", "version": version, "confirm": True},
     )
-    assert approved.status_code == 204, approved.text
+    assert approved.status_code == 200, approved.text
     named = finished_scan(db, store, user)
     saved = client.put(f"/scans/{named.id}/patient-details", json={"name": "Test Patient 001"})
     assert saved.status_code == 200, saved.text

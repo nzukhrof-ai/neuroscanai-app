@@ -38,6 +38,7 @@ from app.schemas.scans import (
     whole_percent,
 )
 from app.schemas.trail import (
+    ApprovalWarningOut,
     CheckedSentence,
     CheckStep,
     ClaimOut,
@@ -394,6 +395,9 @@ def _check_step(facts: FactsCard, content: StoredReport) -> CheckStep:
 # ------------------------------------------------------------------------------ step 6
 
 
+_CHOICES = {"approved": "Approved anyway", "went_back": "Went back", None: "No answer"}
+
+
 def _status_word(status: SentenceStatus | None) -> str:
     return _STATUS_WORDS[status] if status else "Removed"
 
@@ -427,7 +431,21 @@ def _final_step(content: StoredReport, review: Review, zone: tzinfo) -> FinalSte
         )
         for e in review.edits
     ]
-    return FinalStep(status=review_status(review, zone), sentences=sentences, history=history)
+    warned = [
+        ApprovalWarningOut(
+            at=moment_text(w.at, zone),
+            by=review.editor or "",
+            warnings=w.texts,
+            choice=_CHOICES[w.choice],
+        )
+        for w in review.approval_warnings
+    ]
+    return FinalStep(
+        status=review_status(review, zone),
+        sentences=sentences,
+        history=history,
+        approval_warnings=warned,
+    )
 
 
 def trail_out(opened: OpenedReport, zone: tzinfo) -> TrailOut:
