@@ -12,6 +12,9 @@ Files:
   grid. A 3D scan is aligned to it before its side and regions are measured (D240). Built by
   `ml/atlas/build_template.py`; only the axes are reordered and the numbers stored as bytes. Its SHA-256 is
   `8e55283567d2f1570abfae37a3a26bcf53f939e98d26b5f2ecb57f3c315aaffe`.
+- `mni_sella_t1.nii.gz` and `mni_sella.json`: the part of the MNI ICBM 152 head (2009c, symmetric, T1 with its
+  skull) round the sella, and where it lies on this map. For a tumor near the sella that part of the scan is
+  aligned to it (D242). Built by `ml/atlas/build_sella_template.py`; source, licence and SHA-256 are in the JSON.
 - `regions12.json`: label table with the size of every region and side, the midline plane, where every
   region came from, and the files' SHA-256.
 
@@ -28,12 +31,21 @@ Built by `ml/atlas/build_regions.py` from files fetched by `ml/atlas/download_sr
   same height.
 - Sellar region: a box 10 mm each side of the midline, 10 mm in front of and behind the front-bottom tip
   of the third ventricle, reaching 20 mm down from it. It is a box, not an outline of the sella, and it
-  reaches outside the brain.
+  reaches outside the brain. This is the only definition of the region. Laid on the MNI head it holds the
+  pituitary gland, its stalk, the optic chiasm and the fluid space above the sella, and not the pons, the clivus or
+  the temporal lobes (`backend/tests/test_cgvm_sella.py`).
 - Left and right: one midsagittal plane (x = 119.5 in voxels), fitted to the AAL left and right labels.
 - About 15% of the brain (deep white matter, cingulate, unlabelled edges) takes the nearest region's
   label; flag bit 0 marks these voxels.
 
 ## Source and licence
+
+The two `mni_sella` files are not derived from SRI24. MNI ICBM 152 nonlinear 2009c symmetric: V. S. Fonov,
+A. C. Evans, K. Botteron, C. R. Almli, R. C. McKinstry, D. L. Collins. Unbiased average age-appropriate atlases for
+pediatric studies. NeuroImage 54(1):313-327, 2011. doi:10.1016/j.neuroimage.2010.07.033. Copyright (C) 1993-2004 Louis
+Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Free to use, copy,
+modify and distribute for any purpose as long as that notice is in all copies; the full text is in
+`mni_sella.json`. Everything below is about the other files.
 
 SRI24 atlas: T. Rohlfing, N. M. Zahr, E. V. Sullivan, A. Pfefferbaum. The SRI24 multichannel atlas of
 normal adult human brain structure. Human Brain Mapping 31(5):798-819, 2010. doi:10.1002/hbm.20906.

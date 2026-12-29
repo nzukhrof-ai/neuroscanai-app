@@ -139,6 +139,8 @@ class MaskFacts:
     # side_zones: the left and the right half.
     position_error_mm: float | None = None
     side_zones: tuple[Involvement, Involvement] | None = None
+    # Set when the side and the sellar region come from the closer placement round the sella (D242).
+    sella_error_mm: float | None = None
 
     @property
     def stated_volume_ml(self) -> float:

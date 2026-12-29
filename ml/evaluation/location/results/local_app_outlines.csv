@@ -1,0 +1,5 @@
+case,tumor_ml,side_before,regions_before,sellar_before,side_now,regions_now,sellar_now,right_share,own_position,sella,seconds
+PIT_101,1.3,cannot_verify,,uncertain,midline,sellar region,involved,0.56,False,used,67
+PIT_29,2.5,cannot_verify,,uncertain,midline,sellar region,involved,0.56,False,used,56
+PIT_51,1.7,cannot_verify,,uncertain,midline,sellar region,involved,0.58,False,used,40
+PIT_90,3.6,cannot_verify,,uncertain,midline,sellar region,involved,0.62,False,used,44

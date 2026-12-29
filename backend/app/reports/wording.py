@@ -79,6 +79,8 @@ def _side_reason(ev: SideEvidence) -> str:
     left, right = ev.left_fraction, ev.right_fraction
     both = f"{percent(left)} left, {percent(right)} right"
     if ev.side is Hemisphere.MIDLINE:
+        if ev.midline_structure_fraction < 0.5:  # by the scan's own middle (D242)
+            return f"The middle of the head runs through the outline ({both})."
         share = percent(ev.midline_structure_fraction)
         return f"The outline is mostly in midline structures ({share})."
     if ev.side is Hemisphere.BILATERAL:

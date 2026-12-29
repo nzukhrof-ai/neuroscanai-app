@@ -23,8 +23,8 @@ DOWNLOAD = _load()
 
 
 def test_pinned_urls_pass() -> None:
-    for name in DOWNLOAD.FILES:
-        url = DOWNLOAD.BASE_URL + name
+    for url, digest in DOWNLOAD.sources().values():
+        assert len(digest) == 64
         assert DOWNLOAD.check_url(url) == url
 
 

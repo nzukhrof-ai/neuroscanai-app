@@ -3,9 +3,10 @@
 import numpy as np
 import pytest
 
+from app.inference.contract import Hemisphere
 from app.models import InputType
-from app.reports.contract import SentenceCheck, SentenceStatus
-from app.reports.wording import ShownCheck, shown_check
+from app.reports.contract import SentenceCheck, SentenceStatus, SideEvidence
+from app.reports.wording import ShownCheck, _side_reason, shown_check
 from tests.test_cgvm_checker import blank, check, left_frontal, mask_file
 from tests.test_cgvm_mask_facts import box
 from tests.test_reports import card, check_one
@@ -64,6 +65,20 @@ def test_the_shares_are_written_in_the_reason() -> None:
     both = box(blank(), (20, 39), (40, 49), (10, 19))
     out = shown("The tumor is in the right hemisphere.", both)
     assert out.reason == "The outline is in both hemispheres (50% left, 50% right)."
+
+
+def test_midline_by_the_scans_own_middle_has_its_own_reason() -> None:
+    sides = {
+        "side": Hemisphere.MIDLINE, "left_fraction": 0.44, "right_fraction": 0.56, "left_ml": 1.1,
+        "right_ml": 1.4, "distance_to_plane_mm": 0.2, "named_zone": None,
+    }  # fmt: skip
+    own = SideEvidence.model_validate({**sides, "midline_structure_fraction": 0.4})
+    assert (
+        _side_reason(own)
+        == "The middle of the head runs through the outline (44% left, 56% right)."
+    )
+    atlas = SideEvidence.model_validate({**sides, "midline_structure_fraction": 0.6})
+    assert _side_reason(atlas) == "The outline is mostly in midline structures (60%)."
 
 
 def test_cannot_verify_gives_the_plain_reason() -> None:

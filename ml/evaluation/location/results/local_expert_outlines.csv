@@ -1,0 +1,7 @@
+case,tumor_ml,side_before,regions_before,sellar_before,side_now,regions_now,sellar_now,right_share,own_position,sella,seconds
+GLI_00000_000,57.3,left,frontal lobe; insula; basal ganglia; ventricles,uncertain,left,frontal lobe; insula; basal ganglia; ventricles,uncertain,0.0,True,,24
+GLI_01666_000,135.7,left,frontal lobe; temporal lobe; insula; basal ganglia,uncertain,left,frontal lobe; temporal lobe; insula; basal ganglia,uncertain,0.0,True,,27
+MEN_00010_000,5.0,left,frontal lobe,not_involved,left,frontal lobe,not_involved,0.0,True,,19
+MEN_01431_000,10.4,cannot_verify,,not_involved,cannot_verify,,not_involved,0.55,True,,19
+PIT_101,1.3,cannot_verify,,uncertain,right,sellar region,involved,1.0,False,used,51
+PIT_90,3.8,cannot_verify,,uncertain,midline,sellar region,involved,0.63,False,used,51
