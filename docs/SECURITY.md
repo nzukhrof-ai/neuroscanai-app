@@ -51,6 +51,8 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Strict Content-Security-Policy with nonces, plus HSTS, X-Content-Type-Options, Referrer-Policy,
   Permissions-Policy and frame-ancestors 'none'. HSTS in production only (`APP_ENV=production`): on localhost it would cover every other local port.
 - CORS allows only the frontend origin.
+- On the rented server (D256) no port is open: visitors come through a Cloudflare Tunnel to Caddy on 127.0.0.1. The visitor's address is read from CF-Connecting-IP only there. Cloudflare decrypts the
+  traffic on its way, so only public demo scans are uploaded there.
 
 ## 8. Uploads
 - Allowed: for a 2D image PNG and JPEG only (D192); for a 3D study a DICOM series (zip) or NIfTI (.nii, .nii.gz).

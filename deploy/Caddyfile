@@ -1,0 +1,42 @@
+# The rented server: one address for the pages and the API, as in development (caddy/Caddyfile, D75).
+#   browser --HTTPS--> Cloudflare --tunnel--> cloudflared --HTTP--> 127.0.0.1:18080 (this file)
+# Only programs on the server itself can reach this port, so everything that arrives came through the tunnel,
+# and the visitor's address is in CF-Connecting-IP, which Cloudflare always writes itself.
+# The {$NAME} values are set by deploy/run_service.sh.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http://:{$PORT_CADDY} {
+	bind 127.0.0.1
+
+	header {
+		-Server
+		-Via
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	# As in development: a little over the API's own limit, so the API gives the clear message.
+	request_body /scans* {
+		max_size 510MiB
+	}
+
+	@api path /auth /auth/* /scans /scans/* /evaluations /health
+	handle @api {
+		reverse_proxy 127.0.0.1:{$PORT_API} {
+			header_down -Server
+			header_down -Via
+			header_down -Strict-Transport-Security
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:{$PORT_WEB} {
+			header_down -Server
+			header_down -Via
+			header_down -X-Powered-By
+		}
+	}
+}

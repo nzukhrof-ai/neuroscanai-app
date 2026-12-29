@@ -83,7 +83,7 @@ Key screens
   At the top the product name, and on the right a small theme choice (System, Light, Dark), the same choice as in Settings and the account menu; the privacy notice has it too.
   The brain turns on Sign in and Create account, with its Pause button; the other pages have a still picture. The form and the still picture come first, the turning
   file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
-  Google button keeps Google's own look. The privacy notice stays one text column.
+  Google button keeps Google's own look. The privacy notice stays one text column, and so is the page About NeuroScanAI (D256).
 - History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
 - Every signed-in page, after 28 minutes without activity (D251): a dialog "You'll be signed out in 2 minutes" with one button, "Stay signed in". After signing out, the sign-in page says why.
 - Code step of signing in (D252): an unticked checkbox "Remember this device for 30 days". Settings, in the two-factor card: how many devices are remembered and "Forget all devices"; not shown when there are none.

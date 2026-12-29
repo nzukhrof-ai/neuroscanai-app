@@ -3254,3 +3254,22 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
   ends without an answer while less than 1500 MB is free counts as `not_enough_memory` too.
 - **In the log.** The kind of error, the place in the code, the exit code and the free memory; never the error's text, which could quote the file. Before, nothing was logged, so the three real errors can only be shown by
   repeating them.
+
+## A rented server for the open house (M9, 2026-12-30)
+
+**D256. The app on a rented GPU server, behind a Cloudflare Tunnel** (`deploy/`, `deploy/RUNBOOK.md`; plan approved by the owner).
+- Everything runs without Docker and systemd, because a RunPod pod is itself a container: one tmux window for each service, with a loop that starts it again. The services run as their own user `neuroscan`, not as root.
+- The tunnel leads to Caddy on 127.0.0.1, which gives pages and API one address, as in development (D75). No port is open to the internet.
+- **The visitor's address** comes from `CF-Connecting-IP` (`CLIENT_IP_HEADER`), only from a trusted proxy, and X-Forwarded-For is then not read. Cloudflare always writes that header itself. Default: as before.
+- **`SHARED_NETWORK_FACTOR`** multiplies the limits per IP address, 5 on the server: at the event everybody shares one Wi-Fi address, and 10 new accounts an hour would stop the demonstration. Limits per account and the lockout stay.
+- Emails: `SMTP_SECURITY` starttls or tls with user name and password, certificate always checked; a password without encryption is refused at start-up. Without a mail server Mailpit catches the emails on the server.
+- `GOOGLE_REDIRECT_URI` may be empty: then it is `FRONTEND_ORIGIN` + `/auth/google/callback`. `APP_ENV=production` needs an https origin.
+- Cloudflare's free plan refuses uploads over 100 MB. The upload page says 95 MB there (`NEXT_PUBLIC_MAX_3D_UPLOAD_MB`, read at the build); the API's limit stays 500 MB.
+- New public page `/about`, the home page that Sign in with Google asks for: `/` leads to sign-in. The privacy notice names the rented server, Cloudflare and Brevo.
+- The backup is one file, encrypted with a passphrase (GnuPG, AES-256): database, encrypted storage, `MASTER_KEY`, `AUDIT_HEAD_KEY`. The passwords of other services are not in it. Restoring fills a second database first and keeps the replaced data.
+- **Known limits**: Cloudflare decrypts the traffic on its way, and the server belongs to a hosting company, which could read its memory. So only public demo scans there, no real patients.
+
+**D257. From 16 GB on, both models stay on the graphics card** (changes D196, D238 and D241 for such cards only).
+- Before, on every card: the 3D networks went back to normal memory after each study, and the report model could be sent away when the computer's memory was short. Under 12 GB they take turns; that and 12 to 15 GB are unchanged.
+- From 15,000 MB (cards sold as 16 GB report 15,000 to 16,400) neither leaves for the other. After a study only the working memory goes back to the card. `REPORT_LLM_KEEP_ALIVE=-1m` keeps the report model loaded for good; the default stays 30 minutes.
+- If the card runs out of memory all the same, the scan runs on the CPU as before (D176). Not yet measured on a real card of this size: the first practice run does that.
