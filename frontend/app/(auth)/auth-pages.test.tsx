@@ -28,7 +28,7 @@ const USER: User = {
   role: "clinician",
   two_factor_enabled: false,
   has_password: true,
-  photo_changed_at: null,
+  photo_changed_at: null, suggest_two_factor: false,
 };
 // Synthetic values, built so that no key-shaped string sits in the source (gitleaks), as in the
 // backend's tests. The link value has the shape of a real one: 43 URL-safe characters.
@@ -152,7 +152,7 @@ describe("code step", () => {
     type("Code", " 123456 ");
     submit("Verify");
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/settings"));
-    expect(api.sent("POST /auth/login/2fa")[0]!.body).toEqual({ code: "123456" });
+    expect(api.sent("POST /auth/login/2fa")[0]!.body).toEqual({ code: "123456", remember_device: false });
   });
 
   it("sends the user back to the password step when the challenge has ended", async () => {

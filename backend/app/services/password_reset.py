@@ -25,6 +25,7 @@ from app.core.passwords import hash_password, password_problems
 from app.core.rate_limit import Limit, RateLimiter, email_subject
 from app.core.time import utcnow
 from app.models import EmailToken, EmailTokenPurpose, User
+from app.services import trusted_devices
 from app.services.account_emails import (
     RESET_LINK_MINUTES,
     password_changed_email,
@@ -127,6 +128,7 @@ def complete_reset(db: Session, *, token: str, password: str, ip: str, origin: s
     if user.email_verified_at is None:
         user.email_verified_at = now
     ended = revoke_all(db, user_id=user.id)
+    trusted_devices.forget_all(db, user.id)
     record_event(
         db,
         AuditEvent.PASSWORD_RESET_COMPLETED,

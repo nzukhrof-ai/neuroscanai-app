@@ -33,7 +33,7 @@ from app.core.mailer import OutgoingEmail
 from app.core.rate_limit import RedisContext, RedisUnavailableError
 from app.core.time import utcnow
 from app.models import RecoveryCode, User, UserRole
-from app.services import sessions
+from app.services import sessions, trusted_devices
 from app.services.account_emails import (
     recovery_code_used_email,
     recovery_codes_regenerated_email,
@@ -338,6 +338,7 @@ def _turn_off(db: Session, user: User) -> None:
     user.totp_secret_enc = None
     user.totp_last_step = None
     db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    trusted_devices.forget_all(db, user.id)
 
 
 def regenerate_recovery_codes(
@@ -476,6 +477,37 @@ class CodeResult:
     retry_after: int = 0
     challenge_ended: bool = False
     emails: list[OutgoingEmail] = field(default_factory=list)
+    device_cookie: str | None = None  # "Remember this device" was asked for, and is allowed
+
+
+def sign_in_remembered(
+    db: Session, user_id: uuid.UUID, *, cookie: str | None, secret: str, ip: str
+) -> bool:
+    """After the password (or Google): may this browser skip the code (D252)? Never for admins.
+
+    True: this is a completed sign-in. False: ask for the code as usual."""
+    if not cookie:
+        return False
+    user = lock_user(db, user_id)
+    if (
+        user is None
+        or user.role is UserRole.ADMIN
+        or not user.has_totp
+        or not user.is_email_verified
+        or locked_for(user)
+        or not trusted_devices.is_remembered(db, user_id=user_id, cookie=cookie, secret=secret)
+    ):
+        db.rollback()
+        return False
+    clear_failures(user)
+    record_event(
+        db,
+        AuditEvent.LOGIN_SUCCEEDED,
+        actor_user_id=user_id,
+        details={"ip": ip, "method": "remembered_device"},
+    )
+    db.commit()
+    return True
 
 
 def complete_login(
@@ -487,7 +519,9 @@ def complete_login(
     code: str,
     ip: str,
     origin: str,
+    remember_with: str | None = None,
 ) -> CodeResult:
+    """`remember_with`: the server's secret, when the user ticked "Remember this device" (D252)."""
     challenge = challenges.get(raw_challenge)
     if challenge is None:
         return CodeResult(CodeOutcome.EXPIRED, challenge_ended=True)
@@ -539,9 +573,18 @@ def complete_login(
             details={"ip": ip, "remaining": remaining},
         )
         emails.append(recovery_code_used_email(to=user.email, origin=origin, remaining=remaining))
+    device_cookie = None
+    if remember_with is not None and user.role is not UserRole.ADMIN:
+        device_cookie = trusted_devices.remember(db, user_id=user.id, secret=remember_with, ip=ip)
     db.commit()
     challenges.delete(raw_challenge)
-    return CodeResult(CodeOutcome.SUCCESS, user_id=user.id, challenge_ended=True, emails=emails)
+    return CodeResult(
+        CodeOutcome.SUCCESS,
+        user_id=user.id,
+        challenge_ended=True,
+        emails=emails,
+        device_cookie=device_cookie,
+    )
 
 
 # ------------------------------------------------------------------ for administrators

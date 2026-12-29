@@ -10,7 +10,10 @@ and repeated by the page in the X-CSRF-Token header. Another site can make the b
 cookie but cannot read it, so it cannot fill in the header. The signature means a cookie planted by
 someone else is refused too.
 
-Both keys are derived from SESSION_SECRET with different labels, so one key never serves two jobs.
+Remembered device (D252): the same form, "<random>.<HMAC of random>", in an HttpOnly cookie. The
+signature refuses made-up values before the database is asked; the database decides if it counts.
+
+The keys are derived from SESSION_SECRET with different labels, so one key never serves two jobs.
 All comparisons are constant time (hmac.compare_digest; PyJWT uses it for signatures).
 """
 
@@ -98,8 +101,28 @@ def csrf_token_valid(cookie: str | None, header: str | None, *, secret: str) -> 
         return False
     if not hmac.compare_digest(cookie.encode(), header.encode()):
         return False
-    nonce, _, signature = cookie.partition(".")
+    return _signed_nonce(cookie, csrf_key(secret)) is not None
+
+
+def _signed_nonce(value: str, key: bytes) -> str | None:
+    """The random part, if the signature is ours."""
+    nonce, _, signature = value.partition(".")
     if not nonce or not signature or not nonce.isascii():
-        return False
-    expected = _sign(nonce, csrf_key(secret))
-    return hmac.compare_digest(signature.encode(), expected.encode())
+        return None
+    return nonce if hmac.compare_digest(signature.encode(), _sign(nonce, key).encode()) else None
+
+
+def device_key(secret: str) -> bytes:
+    return derive_key(secret, "remembered-device-v1")
+
+
+def new_device_token(*, secret: str) -> tuple[str, str]:
+    """The random part (only its hash is stored) and the signed value for the cookie."""
+    nonce = secrets.token_urlsafe(32)
+    return nonce, f"{nonce}.{_sign(nonce, device_key(secret))}"
+
+
+def read_device_token(cookie: str | None, *, secret: str) -> str | None:
+    if not cookie or len(cookie) > 200:
+        return None
+    return _signed_nonce(cookie, device_key(secret))

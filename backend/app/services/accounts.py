@@ -42,6 +42,7 @@ from app.core.rate_limit import (
 )
 from app.core.time import utcnow
 from app.models import EmailToken, EmailTokenPurpose, User, UserRole
+from app.services import trusted_devices
 from app.services.account_emails import (
     VERIFY_LINK_HOURS,
     account_exists_email,
@@ -328,6 +329,7 @@ def record_failed_attempt(
     if duration is not None:
         minutes = int(duration.total_seconds() // 60)
         user.locked_until = utcnow() + duration
+        trusted_devices.forget_all(db, user.id)  # somebody is guessing: ask for the code again
         record_event(
             db,
             AuditEvent.ACCOUNT_LOCKED,
@@ -419,6 +421,12 @@ def attempt_login(
     record_event(db, AuditEvent.LOGIN_SUCCEEDED, actor_user_id=user.id, details={"ip": ip})
     db.commit()
     return LoginResult(LoginOutcome.SUCCESS, user_id=user.id)
+
+
+def dismiss_two_factor_tip(db: Session, *, user: User) -> None:
+    if user.two_factor_tip_dismissed_at is None:
+        user.two_factor_tip_dismissed_at = utcnow()
+        db.commit()
 
 
 def set_full_name(db: Session, limiter: RateLimiter, *, user: User, full_name: str | None) -> None:

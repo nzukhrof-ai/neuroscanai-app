@@ -76,6 +76,13 @@ def put_full_name(
     return UserOut.model_validate(current.user)
 
 
+@router.post("/dismiss-two-factor-tip", responses={401: {}})
+def dismiss_two_factor_tip(current: CurrentSessionDep, db: DbDep) -> UserOut:
+    """Close the dashboard's two-factor banner for good, in every browser (D250)."""
+    accounts.dismiss_two_factor_tip(db, user=current.user)
+    return UserOut.model_validate(current.user)
+
+
 @router.get("/photo", response_class=JpegResponse, responses={401: {}, 404: {}, 500: {}})
 def get_photo(current: CurrentSessionDep, db: DbDep, vault: PhotoVaultDep) -> JpegResponse:
     """Your own profile photo. There is no address for anybody else's (D248)."""

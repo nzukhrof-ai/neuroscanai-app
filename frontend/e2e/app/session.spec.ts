@@ -13,11 +13,18 @@ test("sign in with the code step", async ({ page, api, allow401 }) => {
 
   await expect(page).toHaveURL(/\/sign-in\/code/);
   await page.getByLabel("Code").fill(APP_CODE);
+  const remember = page.getByRole("checkbox", { name: "Remember this device for 30 days" });
+  await expect(remember).not.toBeChecked(); // only when asked for (D252)
+  await remember.check();
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   // The older address leads to its card, which has the keyboard focus (D235).
   await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByRole("region", { name: "Two-factor authentication" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Forget all devices" }).click();
+  await expect(page.getByText("All devices are forgotten.")).toBeVisible();
+  expect(api.rememberedDevices).toBe(0);
 });
 
 test("two tabs with an expired access token send exactly one refresh (D32)", async ({
@@ -36,6 +43,8 @@ test("two tabs with an expired access token send exactly one refresh (D32)", asy
     await expect(tab.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   }
 
+  // Each tab reported its opening (D251), so no request is under way when the token expires.
+  await expect.poll(() => api.count("POST /auth/activity")).toBe(2);
   api.expireAccessToken();
   // Each tab asks GET /auth/me and the dashboard's lists again: several 401s across two tabs.
   await Promise.all([page.reload(), second.reload()]);
@@ -69,6 +78,8 @@ test("control: without the shared lock, two tabs would send two refreshes and lo
     await expect(tab.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   }
 
+  // Each tab reported its opening (D251), so no request is under way when the token expires.
+  await expect.poll(() => api.count("POST /auth/activity")).toBe(2);
   api.expireAccessToken();
   await Promise.all([page.reload(), second.reload()]);
   await expect.poll(() => api.count("POST /auth/refresh")).toBeGreaterThanOrEqual(2);

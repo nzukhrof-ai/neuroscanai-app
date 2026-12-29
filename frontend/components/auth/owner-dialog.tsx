@@ -132,7 +132,7 @@ function Question({
 
   return (
     <DialogContent>
-      <form noValidate onSubmit={(event) => void submit(event)}>
+      <form method="post" noValidate onSubmit={(event) => void submit(event)}>
         <DialogHeader>
           <DialogTitle>{question.title}</DialogTitle>
           <DialogDescription>{question.description}</DialogDescription>

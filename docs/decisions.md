@@ -3197,3 +3197,49 @@ Items A to I, asked for by Zukhrof, the owner. No model was trained again. Migra
   not measured. PIT_51 and PIT_29 on Ayesha's laptop would show it.
 - The gatekeeper's file is now needed for 3D too (`GATE2_MODEL_DIR`). Without it a 3D study fails with "model not available"; it is never skipped silently.
 - The score, the threshold and the five slice scores are in the stored details and the data export; the page does not show them (D179). Older results keep "No image gate for 3D".
+
+## M8 security (2026-12-29)
+
+Asked for by Zukhrof, the owner. The main rule: nothing here adds a required step to sign-up or sign-in for anyone but admins. Migrations 0019 to 0021. New setting `AUDIT_HEAD_KEY`.
+
+**D250. Two-factor: required for admins, suggested to the others.**
+- Admins: `set-role` still refuses an account without two-factor, Settings still does not turn it off for an admin, and the database still refuses such an account. New: the permission module refuses the
+  admin pages' requests if an admin's two-factor is off anyway, and the page links to Settings.
+- Clinicians and researchers: optional, with one line on the dashboard, "Turn on two-factor (recommended)". Closing it is stored with the account (`users.two_factor_tip_dismissed_at`), so it stays closed in every browser.
+- An account linked to Google never sees it, also when it has a password too. The API decides this (`suggest_two_factor` in `GET /auth/me`).
+
+**D251. Signed out after 30 minutes without activity.**
+- Only mouse, keyboard and touch count. What the page asks by itself (is the analysis done, renewing the session) does not. All tabs share the time of the last activity, so work in one keeps the others.
+- At 28 minutes: "You'll be signed out in 2 minutes" and "Stay signed in". From then on only an answer counts, not a moved mouse. At 30 the page signs out and the session is revoked on the server.
+- **The server has its own limit, 32 minutes** (`refresh_tokens.last_active_at`, migration 0020), for when the page cannot do it: a closed laptop, a closed browser, a copied cookie. The page reports activity at most once a
+  minute (`POST /auth/activity`). So somebody who closes the browser and comes back later than that signs in again; before, the session stayed for up to 7 days.
+- A running upload may finish first; afterwards there are at least 3 minutes before the warning. An analysis runs in the worker and goes on after signing out; its result is in History. The report is asked for by the page, so if
+  nobody is signed in when the analysis ends, History offers "Write report".
+- The token lifetimes did not change: access token 15 minutes, refresh token 7 days, a session at most 30 days.
+
+**D252. "Remember this device for 30 days" on the two-factor code step.**
+- Off unless ticked. It skips the code, never the password or Google. The 30 days are fixed; using the device does not extend them.
+- The cookie `__Host-ns_device` is signed (HMAC, own key derived from `SESSION_SECRET`), HttpOnly and Secure. The server keeps only a SHA-256 of its random part (`trusted_devices`, migration 0021).
+- **SameSite=Lax, not Strict**: after "Sign in with Google" the browser comes back from another site, and a Strict cookie would not be sent. The cookie alone signs nobody in.
+- **Never for admins** (agreed): asking has no effect, and becoming an admin forgets the devices.
+- Forgotten on: a new password, turning off or resetting two-factor, an account lock, "Sign out of all devices", "Forget all devices" in Settings.
+- Of the owner's note of 2026-12-19, a list of single devices with "Forget this device" is not built: only the number and "Forget all devices".
+- The audit log says when a device was remembered, when all were forgotten, and which sign-ins used one (`method: remembered_device`).
+
+**D253. The newest audit entry is signed, outside the database** (the improvement named in D119 and D126).
+- The hash chain does not show that the newest entries were deleted, nor that somebody with full rights on the database wrote the whole log anew. So the worker writes the id and hash of the newest entry to
+  `STORAGE_DIR/audit_head.json` every minute, signed with HMAC-SHA256 and `AUDIT_HEAD_KEY` from `.env`.
+- Before signing, the entry signed last must still be there with the same hash, and everything after it must fit together. If not, the old file stays as evidence, nothing new is signed, and the worker logs an error.
+- `uv run python -m app.cli audit-verify` checks the whole log and the signed entry; exit code 1 if anything is wrong or could not be checked. `audit-sign --start-over` is for a new database or a new key.
+- **What it cannot show**: changes within the last minute; changes by somebody who has both the key and the file (on one laptop that is the owner of the laptop); the file put back to an older valid one. A deleted file is
+  started again, and "signing since" in it shows when. A copy on another machine would close this; that is later work.
+- Without the key nothing is signed and everything else works. The button "Check the log" on the admin page still checks the chain only.
+
+**D254. Security review, and what it changed** (`docs/security_review.md`).
+- Requests other than uploads may have at most 1 MB. Before, anybody could fill the server's memory through `/auth/login`.
+- The API's access log leaves out what follows the "?" of an address (Google's one-time code, the admin's search by email). Database errors leave out the values.
+- HSTS is sent by the API when `APP_ENV=production`, for one year. Not on localhost, where it would force every other local port onto HTTPS (D35). Pages and API share one address, so it covers both.
+- Every form says `method="post"`, so that a password never lands in the address when the page's script has not loaded yet.
+- New tests read the list of routes from the app: each is signed-in only (except 16 named ones), each route of a scan answers a second account with the same 404 as for a missing scan, and each admin route refuses the other roles.
+  A new route is covered without anybody remembering it.
+- ZAP: the passive baseline steps with the "bare" image, because the full image needs more free space than drive C: had. No active attacks.

@@ -17,6 +17,7 @@ from app.api.account import router as account_router
 from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.benchmarks import router as benchmarks_router
+from app.api.body_limit import add_body_limit
 from app.api.csrf import add_csrf_protection
 from app.api.google import router as google_router
 from app.api.owner_check import OwnerNotConfirmedError, owner_not_confirmed
@@ -27,6 +28,7 @@ from app.api.scans import router as scans_router
 from app.api.security_headers import add_security_headers
 from app.api.two_factor import router as two_factor_router
 from app.core import passwords
+from app.core.access_log import hide_queries
 from app.core.config import Settings, get_settings
 from app.core.google_oidc import HTTP_TIMEOUT_SECONDS, GoogleClient
 from app.core.permissions import PermissionDeniedError
@@ -83,8 +85,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Added before CORS so CORS wraps it: a refused request still gets CORS headers and the
     # page can read the error.
     add_csrf_protection(app, secret=settings.session_secret.get_secret_value())
-    # Outside the CSRF check, so its refusals get the headers too.
-    add_security_headers(app)
+    add_body_limit(app)
+    # Outside the CSRF check and the size limit, so their refusals get the headers too.
+    add_security_headers(app, https_only=is_prod)
+    hide_queries()
 
     # CORS: only the frontend origin, never "*" (SECURITY.md section 7).
     app.add_middleware(

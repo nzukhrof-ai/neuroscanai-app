@@ -74,7 +74,7 @@ function EditForm({ client, scanId, onClose, onSaved }: Props) {
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} noValidate className="grid gap-4">
+    <form method="post" onSubmit={(event) => void save(event)} noValidate className="grid gap-4">
       {problem ? (
         <Alert tone="error">
           <AlertDescription className="text-text">{problem}</AlertDescription>

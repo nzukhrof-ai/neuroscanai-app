@@ -130,7 +130,7 @@ function ApproveForm({
     );
   }
   return (
-    <form
+    <form method="post"
       onSubmit={(event) => {
         event.preventDefault();
         void approve(false);

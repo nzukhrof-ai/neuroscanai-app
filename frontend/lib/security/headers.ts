@@ -3,8 +3,8 @@
 // Content-Security-Policy: a fresh random nonce per request. Only scripts that carry it run, and
 // 'strict-dynamic' lets those load the app's own chunks. Nothing is allowed from other sites:
 // fonts are served from this origin, the QR code is drawn in the page, and there are no trackers.
-// HSTS is not sent here: on localhost it would cover every local port (D35); it belongs in the
-// production configuration (M8).
+// HSTS is not sent here: on localhost it would cover every local port (D35). In production the API
+// sends it, and it counts for the pages too, because both share one address.
 
 export interface CspOptions {
   nonce: string;

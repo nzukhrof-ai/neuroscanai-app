@@ -61,20 +61,35 @@ _RULES: dict[Action, frozenset[UserRole]] = {
     Action.DELETE_ACCOUNT: _ALL_ROLES - {UserRole.ADMIN},
 }
 
+# The admin pages. An admin without two-factor gets none of them (D250). The database refuses such
+# an account already (users.admin_has_totp); this holds even if that rule is ever lost.
+_ADMIN_ACTIONS = frozenset({Action.MANAGE_USERS, Action.VIEW_AUDIT_LOG})
+
 NOT_ALLOWED = "Your account cannot do this."
+ADMIN_NEEDS_TWO_FACTOR = "Turn on two-factor authentication in Settings to use the admin pages."
 
 
 class PermissionDeniedError(Exception):
-    def __init__(self, action: Action) -> None:
-        super().__init__(NOT_ALLOWED)
+    def __init__(self, action: Action, message: str = NOT_ALLOWED) -> None:
+        super().__init__(message)
         self.action = action
 
 
 def is_allowed(user: User, action: Action) -> bool:
     # An action missing from the table is refused for everyone (fail closed).
-    return user.is_email_verified and user.role in _RULES.get(action, frozenset())
+    return (
+        user.is_email_verified
+        and user.role in _RULES.get(action, frozenset())
+        and not _needs_two_factor(user, action)
+    )
+
+
+def _needs_two_factor(user: User, action: Action) -> bool:
+    return action in _ADMIN_ACTIONS and user.role is UserRole.ADMIN and not user.has_totp
 
 
 def require(user: User, action: Action) -> None:
     if not is_allowed(user, action):
+        if _needs_two_factor(user, action):
+            raise PermissionDeniedError(action, ADMIN_NEEDS_TWO_FACTOR)
         raise PermissionDeniedError(action)

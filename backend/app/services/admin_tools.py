@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.mailer import OutgoingEmail
 from app.models import User, UserRole
+from app.services import trusted_devices
 from app.services.account_emails import role_changed_email
 from app.services.audit import AuditEvent, record_event
 
@@ -42,6 +43,8 @@ def set_role(
         )
     previous = user.role
     user.role = role
+    if role is UserRole.ADMIN:
+        trusted_devices.forget_all(db, user.id)  # admins always enter the code (D252)
     record_event(
         db,
         AuditEvent.ROLE_CHANGED,

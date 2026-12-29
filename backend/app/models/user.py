@@ -3,6 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Uuid,
+    exists,
     func,
     select,
     text,
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Mapped, column_property, mapped_column, validates
 from app.core.emails import normalize_email
 from app.core.time import utcnow
 from app.db.base import Base
+from app.models.external_identity import ExternalIdentity
 from app.models.profile_photo import ProfilePhotoRecord
 
 
@@ -62,10 +65,15 @@ class User(Base):
     # The 30-second time step of the last accepted code; that code and older ones are refused.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     password_changed_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
+    # Closed the dashboard's "Turn on two-factor" banner: never shown again (D250).
+    two_factor_tip_dismissed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         default=utcnow, server_default=func.now(), onupdate=utcnow
     )
+
+    if TYPE_CHECKING:
+        has_google: Mapped[bool]  # set below the class
 
     __table_args__ = (
         # The stored email is always lowercase, and unique in that form.
@@ -95,6 +103,11 @@ class User(Base):
     def has_totp(self) -> bool:
         return self.totp_enabled_at is not None
 
+    @property
+    def suggest_two_factor(self) -> bool:
+        """The dashboard's banner (D250): never for an account that signs in with Google."""
+        return not (self.has_totp or self.has_google or self.two_factor_tip_dismissed_at)
+
 
 # When the profile photo last changed, null without one (D248). Read with the user; the photo itself
 # never is.
@@ -103,4 +116,12 @@ User.photo_changed_at = column_property(
     .where(ProfilePhotoRecord.user_id == User.id)
     .correlate_except(ProfilePhotoRecord)
     .scalar_subquery()
+)
+
+# A Google account is linked (D250).
+User.has_google = column_property(
+    exists()
+    .where(ExternalIdentity.user_id == User.id)
+    .correlate_except(ExternalIdentity)
+    .label("has_google")
 )

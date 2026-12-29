@@ -17,6 +17,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
       <SignInForm
         next={first(params.next)}
         sessionEnded={first(params.reason) === "session_ended"}
+        idle={first(params.reason) === "idle"}
         accountDeleted={first(params.reason) === "account_deleted"}
         googleError={first(params.error)}
       />

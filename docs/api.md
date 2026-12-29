@@ -27,6 +27,8 @@ For whoever builds the frontend (M4) or tests the API by hand. The reasons behin
 
 All are `Secure`, and `SameSite=Strict` except the Google flow cookie.
 
+`__Host-ns_device` (HttpOnly, SameSite=Lax, path `/`, 30 days): only after "Remember this device" (D252). Lax because Google's callback comes from another site.
+
 ### CSRF (D29)
 
 Every `POST`, `PUT`, `PATCH` and `DELETE` must send header `X-CSRF-Token` with the CSRF token,
@@ -98,6 +100,9 @@ Wrong codes count toward the same delay and lockout as wrong passwords (D41). A 
 from 30 seconds before to 30 seconds after the phone's current one, and only once. Signing in with a
 recovery code uses it up and emails the owner. Limit: 50 per 15 minutes per IP.
 
+Optional `"remember_device": true` (default false, D252): also sets `__Host-ns_device` for 30 days. On that browser `POST /auth/login`, `POST /auth/google/link` and Google's callback then sign in
+without asking for the code. The password (or Google) is always asked for. No effect for admins.
+
 ### `POST /auth/refresh`
 No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared): sign in again.
 **Single flight (D32):** never send two refreshes at once, across tabs too. The first request that gets
@@ -105,11 +110,14 @@ No body; uses the refresh cookie. 204 with new cookies, or 401 (cookies cleared)
 theft and ends the session.
 
 ### `GET /auth/me`
-200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password", "photo_changed_at"}` or 401. `full_name` is null until the user enters one, `photo_changed_at` without a profile photo.
+200 `{"id", "email", "full_name", "role", "two_factor_enabled", "has_password", "photo_changed_at", "suggest_two_factor"}` or 401. `suggest_two_factor`: show the dashboard's two-factor banner (D250). `full_name` is null until the user enters one, `photo_changed_at` without a profile photo.
 
 ### `PUT /auth/me/name`
 Body: `{"full_name": "Dr. Example"}`; null or an empty text removes it. Up to 120 characters. 200 with the same answer as `GET /auth/me`; 422 if it cannot be
 used, without repeating the value; 429 after 60 changes an hour. In the audit log as `account.name_changed`, without the name (D231).
+
+### `POST /auth/me/dismiss-two-factor-tip`
+Closes the dashboard's two-factor banner for good (D250). No body. 200 with the same answer as `GET /auth/me`.
 
 ### `GET`, `PUT` and `DELETE /auth/me/photo`
 Your own profile photo (D248); there is no address for anybody else's. `GET`: 200 `image/jpeg`, 404 without one, 500 when it is damaged (remove it, then add it again).
@@ -153,6 +161,10 @@ account (`Retry-After`). In the audit log as `account.data_exported`.
 Body: `{"password", "code", "confirm": true}`, see "Confirming the owner". Deletes the account with every scan, result, report,
 file and key, at once and without undo (D124). 204, clears the session cookies; every other session ends too. The owner gets an
 email. 403 for admins, who give up that role first. In the audit log as `account.deleted`.
+
+### `POST /auth/activity`
+The user did something with mouse, keyboard or touch (D251). No body. 204, or 401. The page sends it at most once a minute. Only this keeps a session from ending without activity: 32 minutes after
+the last one (or after signing in) every request answers 401 and `POST /auth/refresh` ends the session. Other requests and refreshes do not count.
 
 ### `POST /auth/logout`
 Ends this session at once and clears the cookies. 204, also when already signed out.
@@ -200,6 +212,9 @@ Body: `{"password", "code"}`. 200 with 10 new codes; the old ones stop working. 
 ### `POST /auth/2fa/disable`
 Body: `{"password", "code"}` (a recovery code works too). 200 `{"message"}`: off, recovery codes
 deleted, other sessions ended, email sent. 403 for admins (they must keep it on).
+
+### `GET` and `DELETE /auth/2fa/devices`
+D252. `GET`: `{"count": 1}`, the browsers that skip the code. `DELETE`: forgets them all, 204; no password, because it only takes rights away.
 
 ## Sign in with Google
 

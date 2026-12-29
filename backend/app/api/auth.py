@@ -11,11 +11,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.cookies import (
     ACCESS_COOKIE,
+    DEVICE_COOKIE,
     LOGIN_CODE_COOKIE,
     REFRESH_COOKIE,
     clear_login_code_cookie,
     clear_session_cookies,
     set_csrf_cookie,
+    set_device_cookie,
     set_login_code_cookie,
     set_session_cookies,
 )
@@ -207,11 +209,26 @@ async def login(
         raise RuntimeError("login succeeded without a user id")
     user_id = result.user_id
 
-    if result.outcome is LoginOutcome.CODE_REQUIRED:
+    if result.outcome is LoginOutcome.CODE_REQUIRED and not await run_in_threadpool(
+        remembered_device, request, db, settings, user_id, ip
+    ):
         raw = await run_in_threadpool(code_challenge_for, db, redis, user_id)
         return code_required_response(raw, background)
 
     return await run_in_threadpool(open_session, request, response, db, settings, user_id)
+
+
+def remembered_device(
+    request: Request, db: DbDep, settings: SettingsDep, user_id: uuid.UUID, ip: str
+) -> bool:
+    """The password (or Google) step is done: does this browser skip the code (D252)?"""
+    return two_factor.sign_in_remembered(
+        db,
+        user_id,
+        cookie=request.cookies.get(DEVICE_COOKIE),
+        secret=settings.session_secret.get_secret_value(),
+        ip=ip,
+    )
 
 
 def code_challenge_for(db: DbDep, redis: RedisDep, user_id: uuid.UUID) -> str:
@@ -284,6 +301,9 @@ async def login_code(
             code=body.code,
             ip=ip,
             origin=settings.cors_origin,
+            remember_with=(
+                settings.session_secret.get_secret_value() if body.remember_device else None
+            ),
         )
     )
     _send_later(background, mailer, result.emails)
@@ -309,6 +329,8 @@ async def login_code(
     if result.user_id is None:
         raise RuntimeError("code accepted without a user id")
     clear_login_code_cookie(response)
+    if result.device_cookie is not None:
+        set_device_cookie(response, result.device_cookie)
     user_id = result.user_id
     return await run_in_threadpool(open_session, request, response, db, settings, user_id)
 
@@ -338,6 +360,13 @@ def refresh(
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     set_session_cookies(response, issued)
     return response
+
+
+@router.post("/activity", status_code=status.HTTP_204_NO_CONTENT)
+def activity(current: CurrentSessionDep, db: DbDep) -> Response:
+    """The user did something: the page calls this at most once a minute (D251)."""
+    sessions.mark_active(db, session_id=current.session_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

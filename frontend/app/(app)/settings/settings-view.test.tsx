@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/settings",
 }));
 
-const USER = { id: "u1", email: "clinician@example.com", full_name: null, role: "clinician", two_factor_enabled: false, has_password: true, photo_changed_at: null };
+const USER = { id: "u1", email: "clinician@example.com", full_name: null, role: "clinician", two_factor_enabled: false, has_password: true, photo_changed_at: null, suggest_two_factor: false };
 
 function WhenSignedIn({ card }: { card?: SettingsCard }) {
   const { user } = useSession();

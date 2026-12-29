@@ -201,6 +201,7 @@ export interface FakeUser {
   two_factor_enabled: boolean;
   has_password: boolean;
   photo_changed_at: string | null;
+  suggest_two_factor: boolean;
 }
 
 type Reply = { status: number; body?: unknown; file?: Buffer; headers?: Record<string, string> };
@@ -219,7 +220,7 @@ export class FakeApi {
     role: "clinician",
     two_factor_enabled: false,
     has_password: true,
-    photo_changed_at: null,
+    photo_changed_at: null, suggest_two_factor: false,
   };
   /** What the API made of the uploaded photo: here the upload itself. */
   photo: Buffer | null = null;
@@ -232,6 +233,7 @@ export class FakeApi {
   googleLandsOn = "/sign-in/google/link";
   /** Milliseconds every refresh takes, so refreshes from two tabs would overlap. */
   refreshDelay = 0;
+  rememberedDevices = 0;
   /** While set, uploads get no answer until it resolves. */
   holdUploads: Promise<void> | null = null;
   /** Set to refuse uploads, as the API does (for example 429). */
@@ -700,6 +702,13 @@ export class FakeApi {
         return json(200, this.user);
       }
 
+      case "POST /auth/me/dismiss-two-factor-tip": {
+        const refused = this.session();
+        if (refused) return refused;
+        this.user = { ...this.user, suggest_two_factor: false };
+        return json(200, this.user);
+      }
+
       case "GET /auth/me/photo":
         return this.session() ?? (this.photo ? { status: 200, file: this.photo } : json(404, { detail: "There is no profile photo." }));
 
@@ -921,14 +930,25 @@ export class FakeApi {
       }
 
       case "POST /auth/login/2fa": {
-        const body = this.body(request, ["code"]);
+        const body = this.body(request, ["code", "remember_device"]);
         if ("status" in body) return body as Reply;
         if (!this.challenge) {
           return json(401, { detail: "The sign-in has expired. Sign in again with your email and password." });
         }
         if (!this.codeMatches(body.code, true)) return json(401, { detail: WRONG_CODE });
+        if (body.remember_device === true) this.rememberedDevices += 1;
         return this.startSession();
       }
+
+      case "GET /auth/2fa/devices":
+        return this.session() ?? json(200, { count: this.rememberedDevices });
+
+      case "DELETE /auth/2fa/devices":
+        this.rememberedDevices = 0;
+        return this.session() ?? { status: 204 };
+
+      case "POST /auth/activity":
+        return this.session() ?? { status: 204 };
 
       case "POST /auth/logout":
         this.signedIn = false;

@@ -107,7 +107,7 @@ export function TwoFactorSetupFlow({
 
   if (!setup) {
     return (
-      <form noValidate onSubmit={(event) => void start(event)} className="mt-4.5 grid max-w-sm gap-4">
+      <form method="post" noValidate onSubmit={(event) => void start(event)} className="mt-4.5 grid max-w-sm gap-4">
         {alert}
         {hasPassword ? (
           <PasswordField
@@ -170,7 +170,7 @@ export function TwoFactorSetupFlow({
         <h3 id="setup-code" className="text-sm font-medium text-text">
           2. Enter the code the app shows
         </h3>
-        <form noValidate onSubmit={(event) => void confirm(event)} className="grid max-w-xs gap-4">
+        <form method="post" noValidate onSubmit={(event) => void confirm(event)} className="grid max-w-xs gap-4">
           <Field
             label="6-digit code"
             name="code"

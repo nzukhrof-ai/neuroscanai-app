@@ -200,6 +200,7 @@ def test_new_person_finishes_sign_up_with_consent_and_role(
     assert response.status_code == 200, response.text
     assert response.json()["has_password"] is False
     assert response.json()["role"] == "researcher"
+    assert response.json()["suggest_two_factor"] is False  # no banner for Google accounts (D250)
     assert gapi.get("/auth/me").status_code == 200
 
     user = db.scalar(select(User).where(User.email == "new.person@example.com"))
@@ -319,6 +320,7 @@ def test_existing_account_links_after_its_password(
 
     right = gapi.post("/auth/google/link", json={"password": PASSWORD})
     assert right.status_code == 200, right.text
+    assert right.json()["suggest_two_factor"] is False  # linked to Google now (D250)
     assert gapi.get("/auth/me").json()["id"] == str(user.id)
     assert db.scalar(select(ExternalIdentity.subject)) == google.subject
     assert "google_linked" in outbox.kinds()

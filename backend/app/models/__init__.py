@@ -16,6 +16,7 @@ from app.models.report_review import (
 )
 from app.models.scan import InputType, Scan, ScanStatus, T2State, UploadFormat
 from app.models.stored_file import DEFAULT_SEQUENCE, FileKind, MriSequence, StoredFile
+from app.models.trusted_device import TrustedDevice
 from app.models.user import User, UserRole
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "ScanStatus",
     "StoredFile",
     "T2State",
+    "TrustedDevice",
     "UploadFormat",
     "User",
     "UserRole",

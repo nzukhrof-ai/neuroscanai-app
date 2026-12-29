@@ -41,13 +41,16 @@ NOT_FOR_ALL = {
 ROLE_USE = re.compile(r"\bUserRole\b|\.role\b")
 
 
-def _user(role: UserRole, *, verified: bool = True) -> User:
+def _user(role: UserRole, *, verified: bool = True, totp: bool | None = None) -> User:
+    """Admins have two-factor on unless a test says otherwise, as in the database."""
+    on = role is UserRole.ADMIN if totp is None else totp
     return User(
         email=f"{role.value}@example.com",
         password_hash="not-a-real-hash",
         role=role,
         consented_at=utcnow(),
         email_verified_at=utcnow() if verified else None,
+        totp_enabled_at=utcnow() if on else None,
     )
 
 
@@ -64,6 +67,17 @@ def test_only_admins_see_accounts_and_the_audit_log(action: Action) -> None:
     assert is_allowed(_user(UserRole.ADMIN), action)
     assert not is_allowed(_user(UserRole.CLINICIAN), action)
     assert not is_allowed(_user(UserRole.RESEARCHER), action)
+
+
+@pytest.mark.parametrize("action", [Action.MANAGE_USERS, Action.VIEW_AUDIT_LOG])
+def test_an_admin_without_two_factor_gets_no_admin_page(action: Action) -> None:  # D250
+    admin = _user(UserRole.ADMIN, totp=False)
+    assert not is_allowed(admin, action)
+    with pytest.raises(PermissionDeniedError) as info:
+        require(admin, action)
+    assert str(info.value) == permissions.ADMIN_NEEDS_TWO_FACTOR
+    # Their own scans, and turning two-factor on again, stay possible.
+    assert is_allowed(admin, Action.VIEW_SCAN)
 
 
 def test_the_research_page_is_for_researchers_and_admins() -> None:  # D219

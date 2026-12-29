@@ -7,6 +7,7 @@ import { AuthCard, textLink } from "@/components/auth/auth-card";
 import { Field } from "@/components/auth/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ApiError } from "@/lib/api/errors";
 import { errorText } from "@/lib/auth/messages";
 import { useAuthApi } from "@/lib/auth/use-auth-api";
@@ -21,6 +22,7 @@ export function CodeForm() {
   const auth = useAuthApi();
   const { signedIn } = useSession();
   const [code, setCode] = useState("");
+  const [remember, setRemember] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export function CodeForm() {
     setBusy(true);
     setProblem(null);
     try {
-      signedIn(await auth.loginCode(code.trim()));
+      signedIn(await auth.loginCode(code.trim(), remember));
     } catch (error) {
       setProblem(errorText(error));
       setEnded(challengeEnded(error));
@@ -54,7 +56,7 @@ export function CodeForm() {
         </Link>
       }
     >
-      <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
+      <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
         {problem ? (
           <Alert tone="error">
             <AlertDescription className="text-text">
@@ -83,6 +85,24 @@ export function CodeForm() {
           disabled={ended}
           className="tracking-wider"
         />
+        <div className="flex items-start gap-2.5">
+          <Checkbox
+            id="remember"
+            className="mt-0.5"
+            checked={remember}
+            onCheckedChange={(checked) => setRemember(checked === true)}
+            disabled={ended}
+            aria-describedby="remember-hint"
+          />
+          <div className="grid gap-0.5 text-13">
+            <label htmlFor="remember" className="text-text">
+              Remember this device for 30 days
+            </label>
+            <p id="remember-hint" className="text-muted">
+              Only on your own computer. Admin accounts always enter the code.
+            </p>
+          </div>
+        </div>
         <Button type="submit" size="xl" className="w-full" loading={busy} disabled={ended}>
           Verify
         </Button>

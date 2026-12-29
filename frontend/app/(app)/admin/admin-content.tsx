@@ -25,6 +25,15 @@ export function AdminContent({ title, children }: { title: string; children: Rea
   if (!canOpenAdmin(user)) {
     return <PlaceholderPage title="Admin" text="This page is for administrators." />;
   }
+  if (!user?.two_factor_enabled) {
+    return (
+      <PlaceholderPage
+        title="Admin"
+        text="Turn on two-factor authentication to use the admin pages."
+        action={{ label: "Open Settings", href: "/settings/security" }}
+      />
+    );
+  }
   return (
     <div className="grid grid-cols-1 gap-4">
       <PageHeader title={title} />

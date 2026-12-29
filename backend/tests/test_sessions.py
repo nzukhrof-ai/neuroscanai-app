@@ -3,6 +3,7 @@
 import base64
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,13 +11,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.cookies import ACCESS_COOKIE, CSRF_COOKIE, CSRF_HEADER, REFRESH_COOKIE
+from app.core.rate_limit import RedisContext
 from app.core.time import utcnow
 from app.core.tokens import create_access_token
 from app.models import RefreshToken, User
+from app.services import uploads
 from app.services.sessions import MAX_SESSION_AGE
 from app.services.sessions import _hash as hash_refresh_token
+from app.services.storage import FileStore
+from app.worker.process import process_scan
 from tests.conftest import TEST_ENV, ApiFactory
+from tests.fake_two_d import FakeTwoD
 from tests.helpers import PASSWORD, add_user, audit_events
+from tests.synthetic import png
 
 SECRET = TEST_ENV["SESSION_SECRET"]
 
@@ -85,6 +92,7 @@ def test_me_after_login(api: TestClient, db: Session) -> None:
         "two_factor_enabled": False,
         "has_password": True,
         "photo_changed_at": None,
+        "suggest_two_factor": True,
     }
 
 
@@ -374,3 +382,71 @@ def test_csrf_refusal_still_carries_cors_headers(make_api: ApiFactory) -> None:
     response = api.post("/auth/logout", headers={"Origin": "http://localhost:3000"})
     assert response.status_code == 403
     assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+
+# ------------------------------------------------------------------ no activity (D251)
+
+
+def _quiet_for(db: Session, minutes: float) -> None:
+    for row in db.scalars(select(RefreshToken)):
+        row.last_active_at = utcnow() - timedelta(minutes=minutes)
+    db.commit()
+
+
+def test_a_session_ends_on_the_server_without_activity(api: TestClient, db: Session) -> None:
+    user = sign_in(api, db)
+    _quiet_for(db, 31)  # the page signs out at 30; the server's own limit is a little later
+    assert api.get("/auth/me").status_code == 200
+    _quiet_for(db, 33)
+    assert api.get("/auth/me").status_code == 401  # a copied cookie is worth nothing now
+    assert api.post("/auth/activity").status_code == 401  # and cannot wake it up
+    assert api.post("/auth/refresh").status_code == 401
+    assert all(row.revoked_at is not None for row in db.scalars(select(RefreshToken)))
+    ended = audit_events(db)[-1]
+    assert (ended.event_type, ended.actor_user_id) == ("auth.logged_out", user.id)
+    assert ended.details["reason"] == "no_activity"
+
+
+def test_asking_again_and_renewing_do_not_count_as_activity(api: TestClient, db: Session) -> None:
+    sign_in(api, db)
+    _quiet_for(db, 20)
+    before = db.scalars(select(RefreshToken.last_active_at)).one()
+    assert api.get("/auth/me").status_code == 200
+    assert api.get("/scans").status_code == 200
+    assert api.post("/auth/refresh").status_code == 204
+    assert set(db.scalars(select(RefreshToken.last_active_at))) == {before}
+
+
+def test_real_activity_keeps_the_session(api: TestClient, db: Session) -> None:
+    sign_in(api, db)
+    assert api.post("/auth/refresh").status_code == 204  # two tokens in the family
+    _quiet_for(db, 29)
+    assert api.post("/auth/activity").status_code == 204
+    db.expire_all()
+    for row in db.scalars(select(RefreshToken)):
+        assert utcnow() - row.last_active_at < timedelta(minutes=1)
+
+
+def test_activity_needs_a_session_and_the_csrf_header(api: TestClient) -> None:
+    assert api.post("/auth/activity").status_code == 401
+    assert api.post("/auth/activity", headers={"X-CSRF-Token": "wrong"}).status_code == 403
+
+
+def test_a_waiting_analysis_goes_on_after_sign_out(
+    make_api: ApiFactory, db: Session, redis: RedisContext, tmp_path: Path
+) -> None:
+    """Signed out while the scan waits; the worker analyses it, and History has the result."""
+    store = FileStore(tmp_path / "storage", bytes(range(32)))
+    api = make_api(storage_dir=store.root)
+    user = sign_in(api, db)
+    data = png()
+    accepted = uploads.receive(
+        db, store, redis, user=user, chunks=iter([data]), declared_bytes=len(data)
+    )
+    assert api.post("/auth/logout").status_code == 204
+    process_scan(db, store, accepted.scan_id, two_d=FakeTwoD())
+    db.expire_all()
+    again = {"email": user.email, "password": PASSWORD}
+    assert api.post("/auth/login", json=again).status_code == 200
+    listed = api.get("/scans").json()["scans"]
+    assert [(row["id"], row["status"]) for row in listed] == [(str(accepted.scan_id), "done")]

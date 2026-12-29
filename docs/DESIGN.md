@@ -64,6 +64,7 @@ Layout
 Key screens
 - Dashboard (D231): titled "Good morning", "Good afternoon" or "Good evening", without a name, with History and New analysis under it. Beside it three counts, which lead to the
   filtered History; the marks under a count repeat its number. Two columns from 1200px, one below.
+  - Above everything, for clinicians and researchers without two-factor or Google: one line "Turn on two-factor (recommended)" with a close button. Closed once, it never returns (D250).
   - Latest 3D scan: a turning brain with a Pause button and always "Illustration, not this patient's scan". Buttons with icons load the patient's own axial and sagittal slice.
     The High/Low bar is titled "Model confidence". Below: result, confidence, volume, "Open result". Uncertain and "Checks disagree" have the same words as everywhere.
   - Recent analyses: patient name with the ID under it, scan, result, confidence, report, one "Open" button. Light has a dark blue title bar (#13234A). On a phone the table scrolls in its box.
@@ -84,6 +85,8 @@ Key screens
   file is loaded after the page, and a phone loads no picture. For the keyboard the form comes before the picture. The product name is a text logo, the
   Google button keeps Google's own look. The privacy notice stays one text column.
 - History (D235): the filters, then one card "Your analyses" with "Showing 9 of 9" at its top right. Patient ID only.
+- Every signed-in page, after 28 minutes without activity (D251): a dialog "You'll be signed out in 2 minutes" with one button, "Stay signed in". After signing out, the sign-in page says why.
+- Code step of signing in (D252): an unticked checkbox "Remember this device for 30 days". Settings, in the two-factor card: how many devices are remembered and "Forget all devices"; not shown when there are none.
 - Settings (D235): all sections on one page. Left: Your profile (photo and name, D248), Two-factor authentication, Password (D243), Sessions, Theme. Right: Download your data, Delete your account. Both columns end level; one
   column below 1024px. The older addresses (/settings/profile, /settings/security, /settings/data) open it with the keyboard focus on their card. Theme is the same choice as in the account menu.
 - The viewer's height follows the window (D236): the picture takes what the controls leave, so the picture, the slice slider and the window and level sliders fit without

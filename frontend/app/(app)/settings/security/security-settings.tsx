@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SectionCard } from "@/components/analysis/section-card";
 import { SignOutEverywhereDialog } from "@/components/session/sign-out-everywhere-dialog";
@@ -61,6 +61,58 @@ function ChangePassword({ email, hasPassword }: { email: string; hasPassword: bo
         </Button>
       )}
     </SectionCard>
+  );
+}
+
+/** Browsers that skip the code for 30 days (D252). Nothing to see for somebody who never asked for it. */
+function RememberedDevices() {
+  const { client } = useSession();
+  const [count, setCount] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    authApi(client)
+      .rememberedDevices()
+      .then((devices) => current && setCount(devices))
+      .catch((error) => current && setSaid({ tone: "error", text: problemText(error) }));
+    return () => {
+      current = false;
+    };
+  }, [client]);
+
+  async function forget() {
+    setBusy(true);
+    setSaid(null);
+    try {
+      await authApi(client).forgetDevices();
+      setCount(0);
+      setSaid({ tone: "success", text: "All devices are forgotten. The next sign-in asks for a code." });
+    } catch (error) {
+      setSaid({ tone: "error", text: `The devices were not forgotten. ${problemText(error)}` });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-3.5 grid justify-items-start gap-2 empty:hidden">
+      {count > 0 ? (
+        <>
+          <p className="text-sm text-muted">
+            {count === 1 ? "1 device signs" : `${count} devices sign`} in without a code, for 30 days from when you chose it.
+          </p>
+          <Button variant="soft" size="xl" loading={busy} onClick={() => void forget()}>
+            Forget all devices
+          </Button>
+        </>
+      ) : null}
+      {said ? (
+        <Alert tone={said.tone}>
+          <AlertDescription className="text-text">{said.text}</AlertDescription>
+        </Alert>
+      ) : null}
+    </div>
   );
 }
 
@@ -152,6 +204,7 @@ export function SecuritySettings() {
             )}
           </div>
         ) : null}
+        {view.kind === "status" && on && !mustKeepTwoFactor(user) ? <RememberedDevices /> : null}
       </SectionCard>
 
       <ChangePassword email={user.email} hasPassword={user.has_password} />

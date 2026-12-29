@@ -55,6 +55,7 @@ def test_downgrade_to_empty_and_upgrade_again(alembic_config: Config, engine: En
         "report_approvals",
         "report_approval_warnings",
         "profile_photos",
+        "trusted_devices",
     } <= tables
     assert _schema_differences(engine) == []
 

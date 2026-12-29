@@ -26,7 +26,7 @@ import { ApiError } from "@/lib/api/errors";
 export type SessionStatus = "loading" | "signed_in" | "signed_out" | "unavailable";
 
 /** Why the user is signed out, when they did not simply sign out. */
-export type SignedOutReason = "session_ended" | "account_deleted" | null;
+export type SignedOutReason = "session_ended" | "idle" | "account_deleted" | null;
 
 export interface SessionValue {
   status: SessionStatus;
@@ -39,6 +39,8 @@ export interface SessionValue {
   /** Ask the API again (after 2FA changes, or to retry when unavailable). */
   reload(): Promise<void>;
   signOut(): Promise<void>;
+  /** After 30 minutes without activity (D251): this page is signed out also when the server cannot be told. */
+  signOutIdle(): Promise<void>;
   signOutEverywhere(): Promise<void>;
   /** Deletes the account for good and signs out every tab. Throws when the API refuses. */
   deleteAccount(proof: OwnerProof): Promise<void>;
@@ -49,7 +51,7 @@ export interface SessionValue {
 const SessionContext = createContext<SessionValue | null>(null);
 export const AUTH_CHANNEL = "ns-auth";
 
-type AuthMessage = { type: "signed-in" } | { type: "signed-out" };
+type AuthMessage = { type: "signed-in" } | { type: "signed-out"; reason?: "idle" };
 
 interface State {
   status: SessionStatus;
@@ -127,7 +129,7 @@ export function SessionProvider({
     channel.current = current;
     current.onmessage = (event: MessageEvent<AuthMessage>) => {
       if (event.data?.type === "signed-out") {
-        setState({ status: "signed_out", user: null, reason: null, problem: null });
+        setState({ status: "signed_out", user: null, reason: event.data.reason ?? null, problem: null });
       } else if (event.data?.type === "signed-in") {
         void reload();
       }
@@ -152,6 +154,13 @@ export function SessionProvider({
     broadcast({ type: "signed-out" });
   }, [auth, broadcast]);
 
+  const signOutIdle = useCallback(async () => {
+    // The server ends an idle session by itself two minutes later, if this does not reach it.
+    await auth.logout().catch(() => undefined);
+    setState({ status: "signed_out", user: null, reason: "idle", problem: null });
+    broadcast({ type: "signed-out", reason: "idle" });
+  }, [auth, broadcast]);
+
   const signOutEverywhere = useCallback(async () => {
     await auth.logoutEverywhere();
     setState({ status: "signed_out", user: null, reason: null, problem: null });
@@ -168,8 +177,8 @@ export function SessionProvider({
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, signedIn, reload, signOut, signOutEverywhere, deleteAccount, client: api }),
-    [state, signedIn, reload, signOut, signOutEverywhere, deleteAccount, api],
+    () => ({ ...state, signedIn, reload, signOut, signOutIdle, signOutEverywhere, deleteAccount, client: api }),
+    [state, signedIn, reload, signOut, signOutIdle, signOutEverywhere, deleteAccount, api],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

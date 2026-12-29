@@ -14,8 +14,10 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ## 2. Two-factor authentication
 - Authenticator app (TOTP, RFC 6238, pyotp). QR code at setup, confirm with a code before enabling.
 - 10 one-time recovery codes, shown once, stored hashed.
-- 2FA required for admin accounts, optional (encouraged) for others.
+- 2FA required for admin accounts, optional (encouraged) for others. Without it an admin gets no admin page or API (D250).
 - No SMS codes (weak against SIM swap, and costs money).
+- "Remember this device for 30 days" (D252): off unless ticked, skips only the code, never for admins. Signed, HttpOnly, Secure cookie; only a hash on the server. Forgotten on a new password, when
+  2FA is turned off or reset, on an account lock, on "Sign out of all devices" and on "Forget all devices".
 
 ## 3. Sign in with Google
 - OpenID Connect via Authlib with PKCE, state and nonce checks; verify the ID token signature, issuer, audience and expiry.
@@ -28,6 +30,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - Both in cookies: HttpOnly, Secure, SameSite=Strict. Never in localStorage.
 - Refresh tokens rotate on every use and are stored hashed. Reuse of an old token revokes the whole session family.
 - CSRF protection on every state-changing request (double-submit token).
+- Signed out after 30 minutes without mouse, keyboard or touch, with a warning at 28 (D251). The server has its own limit of 32 minutes. A running analysis goes on.
 - Logout revokes the session server-side. "Sign out of all devices" button.
 
 ## 5. Access control
@@ -46,7 +49,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 ## 7. Cross-site scripting and browser protection
 - React escaping only. No `dangerouslySetInnerHTML`. LLM text is rendered as plain text.
 - Strict Content-Security-Policy with nonces, plus HSTS, X-Content-Type-Options, Referrer-Policy,
-  Permissions-Policy and frame-ancestors 'none'.
+  Permissions-Policy and frame-ancestors 'none'. HSTS in production only (`APP_ENV=production`): on localhost it would cover every other local port.
 - CORS allows only the frontend origin.
 
 ## 8. Uploads
@@ -78,7 +81,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 - In transit: HTTPS with TLS 1.2 or higher. Development uses a local certificate (mkcert) behind Caddy.
 - At rest: every uploaded scan, mask, 3D model (the surfaces of the 3D view, D217) and report file encrypted with AES-256-GCM.
   Each file has its own random data key, which is encrypted by a master key (envelope encryption).
-  The master key comes from the environment, never the database or repo. Key rotation script included.
+  The master key comes from the environment, never the database or repo. A script to change the key is later work (docs/progress.md).
 - Sensitive database fields (e.g. TOTP secrets) encrypted at column level.
 - Patient details (D207): one AES-256-GCM value per scan in the table `patient_details`, with its own random data key, wrapped by a key
   derived from the master key. Both are bound to the scan, and every save makes a new data key.
@@ -89,7 +92,7 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 10. Denial of service
 - Rate limits per IP and per account (Redis): login, register, reset, upload, report generation.
-- Request body size limits. Timeouts on every external call.
+- Request body size limits: uploads have their own (section 8), everything else 1 MB (D254). Timeouts on every external call.
 - Inference queue with a per-user limit on concurrent jobs.
 
 ## 11. Privacy (GDPR-style)
@@ -139,9 +142,9 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
   model files. No patient data. In full only in the owner's data export; never on a clinical page.
 - 3D model of the 3D view: built, or not built with a fixed reason code. Opening it is `scan.file_viewed` with the file `mesh`.
 - Append-only table; each entry stores the hash of the previous one, so tampering is detectable. Admin page verifies the chain.
-  Known limits until the newest hash is also kept outside the database: deleting the newest entries, or rewriting every
-  entry after a change with full database rights, is not noticed.
-- Logs never contain passwords, tokens, keys or patient-identifying data.
+- The newest entry is signed every minute with `AUDIT_HEAD_KEY` and kept outside the database (D253), so deleted newest entries and a log written anew show too. Check: `uv run python -m app.cli audit-verify`.
+  Known limits: the last minute; somebody who has the key and the file; the file put back to an older one.
+- Logs never contain passwords, tokens, keys or patient-identifying data. The access log leaves out what follows the "?" of an address, and database errors leave out the values (D254).
 
 ## 13. LLM-specific
 - Prompt injection: the LLM only receives the facts card and retrieved reference text. File names, DICOM text fields
@@ -151,11 +154,11 @@ We say "tested against the OWASP Top 10", never "unhackable" or "HIPAA compliant
 
 ## 14. Supply chain and CI
 - Pinned dependencies with lock files. Dependabot enabled.
-- CI on every push: tests, ruff, mypy, eslint, bandit, semgrep, pip-audit, npm audit, gitleaks (secret scanning), CodeQL.
+- CI on every push: tests, ruff, mypy, eslint, bandit, semgrep, pip-audit, npm audit, gitleaks (secret scanning). Semgrep replaces CodeQL, which is not free for private repositories.
 - Branch protection on `main`: CI must pass.
 
 ## 15. Security testing (before the open house)
 - Automated tests for: SQL injection payloads, XSS payloads, accessing another user's data, CSRF, brute-force lockout,
   token reuse, upload attacks (wrong type, zip bomb, path traversal, oversized file).
 - OWASP ZAP baseline scan against the running app.
-- Results written up in `docs/security-report.md` (useful for the final report and viva).
+- Results written up in `docs/security_review.md` (useful for the final report and viva).

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Encrypts sensitive database fields (TOTP secrets) and, from M3, the keys of stored files.
     # 32 random bytes as URL-safe base64. Losing it makes that data unreadable: back it up.
     master_key: SecretStr
+    # Signs the copy of the newest audit entry that is kept outside the database (D253). Random, at
+    # least 32 characters. Empty: nothing is signed, and `app.cli audit-verify` says so.
+    audit_head_key: SecretStr = SecretStr("")
     # Sign in with Google (OAuth client from Google Cloud Console). Both empty = feature off.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
@@ -139,6 +142,16 @@ class Settings(BaseSettings):
         if "change-me" in value.get_secret_value():
             raise ValueError("MASTER_KEY still has the example value; generate a random one")
         decode_master_key(value.get_secret_value())  # refuse to start with a malformed key
+        return value
+
+    @field_validator("audit_head_key")
+    @classmethod
+    def _check_audit_head_key(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if "change-me" in raw:
+            raise ValueError("AUDIT_HEAD_KEY still has the example value; generate a random one")
+        if raw and len(raw) < 32:
+            raise ValueError("AUDIT_HEAD_KEY must have at least 32 characters")
         return value
 
     @field_validator("storage_dir", mode="before")

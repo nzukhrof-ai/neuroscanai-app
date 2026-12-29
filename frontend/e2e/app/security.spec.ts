@@ -69,7 +69,7 @@ test.describe("security settings", () => {
     // The secret never left the site: no request went anywhere else.
     expect(elsewhere).toEqual([]);
     // Every POST carried the CSRF header (the fake refuses one without it).
-    expect(api.calls.filter((call) => call.startsWith("POST"))).toEqual([
+    expect(api.calls.filter((call) => call.startsWith("POST") && call !== "POST /auth/activity")).toEqual([
       "POST /auth/2fa/setup",
       "POST /auth/2fa/confirm",
       "POST /auth/2fa/confirm",
@@ -104,6 +104,7 @@ test.describe("security settings", () => {
     api.signIn();
     await page.goto("/settings/security");
     await expect(page.getByRole("heading", { level: 2, name: "Two-factor authentication" })).toBeVisible();
+    await expect.poll(() => api.count("POST /auth/activity")).toBe(1); // sent on opening the page (D251)
     api.expireAccessToken();
 
     await page.getByRole("button", { name: "Turn on" }).click();
