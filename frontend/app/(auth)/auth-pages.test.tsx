@@ -11,6 +11,8 @@ import { fakeApi, type Handler } from "@/lib/testing/fake-client";
 
 import { CheckEmail } from "./check-email/check-email";
 import { ForgotPasswordForm } from "./forgot-password/forgot-password-form";
+import { DISCLAIMER } from "@/lib/disclaimer";
+import AboutPage from "../(notice)/about/page";
 import PrivacyPage from "../(notice)/privacy/page";
 import { ResetPasswordForm } from "./reset-password/reset-password-form";
 import { CodeForm } from "./sign-in/code/code-form";
@@ -357,5 +359,19 @@ describe("privacy notice", () => {
       expect(screen.getByRole("heading", { name: heading })).toBeDefined();
     }
     expect(screen.getByText(/no analytics, trackers or advertising/i)).toBeDefined();
+    for (const company of [/passes through Cloudflare/, /sent through Brevo/, /rented from a hosting company/]) {
+      expect(screen.getByText(company)).toBeDefined();
+    }
+  });
+});
+
+describe("about page", () => {
+  it("says what the app does, how Google is used, and leads to the privacy notice and sign-in", () => {
+    render(<AboutPage />);
+    expect(screen.getByRole("heading", { level: 1, name: "NeuroScanAI" })).toBeDefined();
+    expect(screen.getByText(DISCLAIMER)).toBeDefined();
+    expect(screen.getByText(/only your email address/i)).toBeDefined();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/sign-in");
+    expect(screen.getByRole("link", { name: "Privacy notice" }).getAttribute("href")).toBe("/privacy");
   });
 });

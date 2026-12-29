@@ -136,6 +136,9 @@ test("the other signed-out pages have the still picture only; the privacy notice
   await page.goto("/privacy");
   await expect(page.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeVisible();
   await expect(picture(page)).toHaveCount(0);
+  await page.getByRole("link", { name: "About NeuroScanAI" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "NeuroScanAI" })).toBeVisible();
+  await expect(page.getByText(DISCLAIMER)).toBeVisible();
   expect(asked).not.toContain("brain-turn");
 });
 

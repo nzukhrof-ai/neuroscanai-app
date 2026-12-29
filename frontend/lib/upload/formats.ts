@@ -7,7 +7,14 @@ export type ScanFormat = "png" | "jpeg" | "dicom" | "dicom_zip" | "nifti" | "nif
 export const MB = 1024 * 1024;
 // docs/SECURITY.md section 8; the same numbers as the backend.
 export const MAX_2D_BYTES = 20 * MB;
-export const MAX_3D_BYTES = 500 * MB;
+const MOST_3D_MB = 500;
+
+/** The limit in MB; a proxy in front of the server may allow less (NEXT_PUBLIC_MAX_3D_UPLOAD_MB, D256). */
+export function max3dMb(setting: string | undefined): number {
+  const wanted = Number(setting?.trim() || MOST_3D_MB);
+  return Number.isInteger(wanted) && wanted >= 1 && wanted <= MOST_3D_MB ? wanted : MOST_3D_MB;
+}
+export const MAX_3D_BYTES = max3dMb(process.env.NEXT_PUBLIC_MAX_3D_UPLOAD_MB) * MB;
 export const MAX_SERIES_FILES = 2000;
 
 /** Enough for every check below: DICOM's marker is at 128, NIfTI-1's at 344. */

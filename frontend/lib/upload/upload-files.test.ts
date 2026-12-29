@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { rememberPath, sequenceOf } from "./case-files";
 import { droppedFiles, droppedImage } from "./dropped-files";
-import { detectFormat, formatBytes, MAX_2D_BYTES, MAX_3D_BYTES, MB } from "./formats";
+import { detectFormat, formatBytes, max3dMb, MAX_2D_BYTES, MAX_3D_BYTES, MB } from "./formats";
 import {
   DICOM_AS_2D,
   inspectCase,
@@ -172,6 +172,12 @@ describe("inspectFiles: the T1C or the T2 box", () => {
   it("takes only its own series from the DICOM folder of a whole examination", async () => {
     const files = ["T1C/1", "T1C/2", "T2/SE1/1", "T2/SE1/2", "T2/SE1/3"].map((name) => at(`c/${name}`, dicomBytes()));
     expect((await inspectBox("t2", files)).selection).toMatchObject({ kind: "series", bytes: 1200, skipped: 2 });
+  });
+
+  it("takes a smaller limit from the build, and never a larger or a senseless one", () => {
+    expect([undefined, "", " ", "95", "500", "501", "0", "-5", "1.5", "lots"].map(max3dMb)).toEqual([
+      500, 500, 500, 95, 500, 500, 500, 500, 500, 500,
+    ]);
   });
 
   it("checks the size limit: 500 MB", async () => {

@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
 import { droppedFiles, hasFolder } from "@/lib/upload/dropped-files";
-import { formatBytes } from "@/lib/upload/formats";
+import { formatBytes, MAX_3D_BYTES, MB } from "@/lib/upload/formats";
 import { namesInFolder, type Choice } from "@/lib/upload/selection";
 import { useStudyUpload, type Part, type Sequence, type Slot, type StudyRun } from "@/lib/upload/use-study-upload";
 import type { Zipper } from "@/lib/upload/zip-in-background";
@@ -255,7 +255,7 @@ export function StudyUpload({
             Several DICOM series in one folder or .zip: after the upload you pick the T1C and the T2 from a list. The
             others are deleted.
           </li>
-          <li>DICOM series: choose the files, the folder or a .zip (up to 500 MB per file).</li>
+          <li>DICOM series: choose the files, the folder or a .zip (up to {MAX_3D_BYTES / MB} MB per file).</li>
           <li>Files are encrypted on arrival, and patient details are removed from them before analysis.</li>
           <li>Nothing is uploaded until you press &ldquo;Analyse scan&rdquo;.</li>
         </ul>

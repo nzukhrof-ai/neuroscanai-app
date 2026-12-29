@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy notice" };
 
 // SECURITY.md section 11: shown at sign-up, where the consent box links here. Every statement
 // must match what the system does (docs/decisions.md); change this page when that changes.
-const UPDATED = "29 December 2026";
+const UPDATED = "30 December 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -112,7 +112,10 @@ export default function PrivacyPage() {
       <Section title="Where your data goes">
         <List
           items={[
-            "Everything stays on the NeuroScanAI server. The model that writes reports runs on that server too; no scan, result or report is sent to an outside AI service.",
+            "Scans, results and reports are stored on the NeuroScanAI server only. The model that writes reports runs on that server too; no scan, result or report is sent to an outside AI service.",
+            "At neuroscanai.space the server is rented from a hosting company and switched on only for demonstrations. After one it is deleted; the team keeps an encrypted backup so that accounts work the next time.",
+            "At neuroscanai.space every page and upload passes through Cloudflare, which protects the connection. It is encrypted on the way to Cloudflare and from there to our server; Cloudflare handles it in between.",
+            "At neuroscanai.space our emails are sent through Brevo, which gets your email address and the text of the email.",
             "There are no analytics, trackers or advertising.",
             "We send you emails only about your account: confirming your address, password resets and security notices.",
             "Google is involved only if you choose Sign in with Google.",

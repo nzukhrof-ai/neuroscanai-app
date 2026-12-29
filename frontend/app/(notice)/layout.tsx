@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { PublicHeader } from "@/components/auth/public-header";
 
-// The privacy notice: one readable text column on the plain page background, with the product name as a
+// The privacy notice and the page about the project: one readable text column on the plain page background, with the product name as a
 // text logo and the theme choice above it (DESIGN.md). Open to everyone, so without the app frame.
 export default function NoticeLayout({ children }: { children: ReactNode }) {
   return (
@@ -12,7 +12,10 @@ export default function NoticeLayout({ children }: { children: ReactNode }) {
       <main id="main" className="mt-6 w-full">
         {children}
       </main>
-      <footer className="mt-auto pt-12 text-center text-xs text-subtle">
+      <footer className="mt-auto flex justify-center gap-4 pt-12 text-xs text-subtle">
+        <Link href="/about" className="hover:text-text hover:underline">
+          About NeuroScanAI
+        </Link>
         <Link href="/privacy" className="hover:text-text hover:underline">
           Privacy notice
         </Link>
