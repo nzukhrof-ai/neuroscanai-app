@@ -16,7 +16,7 @@ dependencies = [
     "joserfc>=1.8",
     "monai>=1.5",
     "nibabel>=5.5.0",
-    "nnunetv2==2.8.1",
+    "nnunetv2==2.9.0",
     "numpy>=2.4.6",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.2",
@@ -40,7 +40,7 @@ dependencies = [
 [project.optional-dependencies]
 # The 3D models on an NVIDIA GPU (D241): uv sync --extra cuda --no-group cpu
 # The same torch version as the CPU build in uv.lock; change both together.
-cuda = ["torch==2.15.0", "torchvision>=0.21"]
+cuda = ["torch==2.16.0", "torchvision>=0.21"]
 
 [dependency-groups]
 # Installed by a plain "uv sync"; the cuda extra above replaces it.
