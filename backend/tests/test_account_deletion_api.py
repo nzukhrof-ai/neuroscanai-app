@@ -30,6 +30,7 @@ from app.models import (
     RefreshToken,
     ReportRecord,
     Scan,
+    TrustedDevice,
     User,
     UserRole,
 )
@@ -109,6 +110,7 @@ def fill(client: TestClient, db: Session, store: FileStore, user: User) -> None:
                 email="g@example.com",
             ),
             RecoveryCode(user_id=user.id, code_hash=bytes(32)),
+            TrustedDevice(user_id=user.id, token_hash=bytes(32), expires_at=now),
             EmailToken(
                 user_id=user.id,
                 purpose=EmailTokenPurpose.RESET_PASSWORD,
