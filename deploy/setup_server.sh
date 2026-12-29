@@ -27,6 +27,8 @@ MIN_FREE_GB=40
 CADDY_VERSION=2.11.9
 MAILPIT_VERSION=1.35.1
 GDOWN_VERSION=5.2.0
+REDIS_VERSION=8.12.2
+REDIS_SHA256=4e8d8d5d9922eff2357a1c091bf1dc88438c3cded5dd1a826b38d0a8dd667c00
 LOG="$NS_HOME/logs/setup.log"
 
 say() { printf '\n== %s\n' "$*"; }
@@ -179,25 +181,20 @@ run "basic tools" apt_get install --no-install-recommends ca-certificates curl g
 add_repositories() {
   install -d -m 755 /etc/apt/keyrings
   fetch https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/ns-pgdg.asc
-  fetch https://packages.redis.io/gpg -o /etc/apt/keyrings/ns-redis.asc
   fetch https://pkg.cloudflare.com/cloudflare-main.gpg -o /etc/apt/keyrings/ns-cloudflare.gpg
   cat >/etc/apt/sources.list.d/neuroscan.list <<REPOS
 deb [signed-by=/etc/apt/keyrings/ns-pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main
-deb [signed-by=/etc/apt/keyrings/ns-redis.asc] https://packages.redis.io/deb ${VERSION_CODENAME} main
 deb [signed-by=/etc/apt/keyrings/ns-cloudflare.gpg] https://pkg.cloudflare.com/cloudflared any main
 REPOS
   apt_get update
 }
-run "package sources of PostgreSQL, Redis and Cloudflare" add_repositories
+run "package sources of PostgreSQL and Cloudflare" add_repositories
 run "PostgreSQL 16" apt_get install --no-install-recommends postgresql-16 postgresql-client-16
-# Ubuntu 22.04 itself has Redis 6; the app needs 7 or newer.
-run "Redis" apt_get install --no-install-recommends redis-server redis-tools
 run "cloudflared" apt_get install --no-install-recommends cloudflared
 
 has_systemd() { [ -d /run/systemd/system ]; }
-# On a virtual machine the packages start their own services. We run our own Redis and Ollama.
+# On a virtual machine Ollama installs a service of its own. We run it ourselves, as on RunPod.
 no_own_service() { if has_systemd; then systemctl disable --now "$1" || true; fi; }
-run "Redis' own service off" no_own_service redis-server
 
 if ! id "$NS_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$NS_HOME/home" --shell /usr/sbin/nologin "$NS_USER"
@@ -206,6 +203,17 @@ fi
 for group in video render; do
   if getent group "$group" >/dev/null; then usermod -aG "$group" "$NS_USER"; fi
 done
+
+# Ubuntu 22.04 itself has Redis 6 and the app needs 7. The same version as in docker-compose.yml, from Redis' own
+# release, with the checksum they publish (github.com/redis/redis-hashes).
+install_redis() {
+  local dir="$NS_HOME/downloads" file="redis-${REDIS_VERSION}.tar.gz"
+  fetch "https://download.redis.io/releases/$file" -o "$dir/$file"
+  (cd "$dir" && echo "$REDIS_SHA256  $file" | sha256sum -c - && tar -xzf "$file")
+  make -C "$dir/redis-${REDIS_VERSION}" -j "$(nproc)" MALLOC=libc
+  install -m 755 "$dir/redis-${REDIS_VERSION}"/src/{redis-server,redis-cli} "$NS_HOME/bin/"
+}
+[ -x "$NS_HOME/bin/redis-server" ] || run "Redis" install_redis
 
 install_node() {
   local base=https://nodejs.org/dist/latest-v22.x sums file dir="$NS_HOME/downloads"
