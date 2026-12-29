@@ -16,6 +16,8 @@ def make_engine(url: str) -> Engine:
     return create_engine(
         url,
         pool_pre_ping=True,
+        # An error message in a log names the statement, never the values in it (D254).
+        hide_parameters=True,
         # The session time zone is UTC, so timestamps read back as UTC. A database that does not
         # answer fails after 10 s instead of hanging the request, the worker or the tests.
         connect_args={"options": "-c timezone=UTC", "connect_timeout": 10},
