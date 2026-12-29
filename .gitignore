@@ -66,6 +66,7 @@ ml/atlas/raw/
 !backend/app/cgvm/atlas/sri24_regions12.nii.gz
 !backend/app/cgvm/atlas/sri24_regions12_flags.nii.gz
 !backend/app/cgvm/atlas/sri24_tissues.nii.gz
+!backend/app/cgvm/atlas/mni_sella_t1.nii.gz
 
 # Generated Kaggle bundle for the CGVM evaluation (rebuilt from the repo, D146)
 ml/evaluation/cgvm/dist/

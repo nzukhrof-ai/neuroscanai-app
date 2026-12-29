@@ -1372,6 +1372,15 @@ In simple words: failures say why, raw 3D scans work, a side or region is only n
 
 Before using it: `uv sync`, install the brain mask model and add `HDBET_MODEL_DIR` to `.env` (README), then restart the API and the worker.
 
+## Pituitary location (2026-12-29, branch `fix-pituitary-location`)
+
+In simple words: a small tumor near the sella now gets a side and the sellar region, because the middle of the head and the sella are looked for in the scan itself. No model was trained again. Decision D242.
+- [x] #32: middle of the head by symmetry, the sella aligned to the MNI head with its skull, one definition of the sellar region, six starting points so that a wrong place is not believed.
+- [x] PIT_51, PIT_29 and PIT_101: "cannot verify" before, now midline and sellar region with the app's outlines. **PIT_101's outline is on the normal gland, not the tumor; with the expert's outline the side is right.**
+- [x] The 4 BraTS cases with an expert outline and MEN_00071 have the same side and regions as before.
+- [ ] **On Ayesha's laptop or Kaggle**: the 28 pituitary test cases (`ml/evaluation/location/README.md`).
+- [ ] Nobody has marked the true sella or middle in any scan, so the error against the truth is not known. Ten scans marked by a radiologist would settle it.
+
 ## Requirements for later milestones
 
 Agreed during M1; each must be met (and tested) in the milestone named.

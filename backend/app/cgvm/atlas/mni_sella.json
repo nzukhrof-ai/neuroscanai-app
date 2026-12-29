@@ -1,0 +1,32 @@
+{
+  "what": "MNI ICBM 152 nonlinear 2009c symmetric, T1 with skull, round the sella",
+  "source": "https://nist.mni.mcgill.ca/?p=904 (from TemplateFlow, MNI152NLin2009cSym)",
+  "licence": "Copyright (C) 1993-2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided \"as is\" without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.",
+  "changes": "cut out round the sellar region, stored as bytes, axes in RAS+ order",
+  "to_atlas": [
+    [
+      0.931641,
+      -0.00404,
+      0.003756,
+      78.935264
+    ],
+    [
+      0.004743,
+      0.910602,
+      -0.196895,
+      98.872606
+    ],
+    [
+      -0.002817,
+      0.196911,
+      0.910606,
+      0.16352
+    ]
+  ],
+  "first_voxel_mm": [
+    -44.0,
+    -43.0,
+    -69.0
+  ],
+  "sha256": "0b5f382635654b2dff1a641ecc94902730851aea29600913d6acb0b6a6e004d0"
+}

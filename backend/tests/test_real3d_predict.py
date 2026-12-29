@@ -11,7 +11,7 @@ import pytest
 import torch
 from scipy import ndimage
 
-from app.cgvm import registration
+from app.cgvm import registration, sella
 from app.cgvm.registration import Alignment
 from app.inference.contract import Hemisphere, Region, TumorLabel
 from app.inference.real2d.loading import ModelUnavailableError, UnavailableReason
@@ -467,3 +467,54 @@ def test_the_whole_tumor_channel_is_found() -> None:
         dataset_json = None
 
     assert predict.whole_tumor_channel(Seg()) == 0  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ near the sella (D242)
+
+
+def test_the_closer_look_at_the_sella_is_stored_with_the_placement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = deep_left_frontal((50, 70, 50))
+    Fakes(monkeypatch, labels, alignment=lying())
+    rows = np.eye(4)[:3]
+    fit = sella.SellaFit(rows, 5, 0.5, (1.0, 1.0, 1.0), 1.0, (1.0, 0.0, 0.0, -29.5), 0.1, 0.9)
+    monkeypatch.setattr(sella, "locate", lambda *args, **kwargs: fit)
+    location = run(labels).details["location"]
+    assert location["sella"]["used"] is True
+    assert location["placement"]["sella"]["error_mm"] == list(sella.SELLA_ERROR_MM)
+    json.dumps(location, allow_nan=False)
+
+
+@pytest.mark.parametrize("kind", [RuntimeError, MemoryError])
+def test_a_failure_near_the_sella_never_costs_the_result(
+    monkeypatch: pytest.MonkeyPatch, kind: type[Exception]
+) -> None:
+    labels = deep_left_frontal((50, 70, 50))
+    Fakes(monkeypatch, labels, alignment=lying())
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise kind("Failed to allocate memory for image.")
+
+    monkeypatch.setattr(sella, "locate", fail)
+    result = run(labels)
+    assert result.finding.hemisphere is Hemisphere.LEFT  # as the brain's alignment says
+    location = result.details["location"]
+    assert location["sella"]["used"] is False and "memory" in location["sella"]["error"]
+    assert "sella" not in location["placement"]
+
+
+def test_a_scan_that_lies_on_the_atlas_is_measured_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every scan like the BraTS gliomas and meningiomas the rules were tuned on."""
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("not for a scan that keeps its own position")
+
+    labels = deep_left_frontal()
+    Fakes(monkeypatch, labels, alignment=lying(as_stored=0.95))
+    monkeypatch.setattr(sella, "locate", never)
+    result = run(labels)
+    assert result.finding.hemisphere is Hemisphere.LEFT
+    assert "placement" not in result.details["location"]

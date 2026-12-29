@@ -13,6 +13,8 @@ Training scripts, evaluation scripts and result files of the models the app runs
   classifier the app runs, `cls3d_tumoronly`, run with `NSA_TUMOR_ONLY=5`).
 - `evaluation/seg2d/run_cases.py`: eight 2D images and three skull-stripped slices through the app's 2D analysis, a check that
   the app runs the models as intended, not an evaluation (D189).
+- `evaluation/location/pituitary_location.py`: how well the app finds the sella and the middle of the head, and which pituitary cases get
+  a side and region (D242). Its README says how to run the 28 test cases.
 - `evaluation/seg3d/time_inference.py`: how long the 3D segmentation takes on a computer, per setting (D174).
 
 - `evaluation/*/results/`: the result files the figures on the Research page come from (D220): `seg2d`, `cls2d_crop`, `seg3d`

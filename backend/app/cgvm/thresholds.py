@@ -30,6 +30,11 @@ class Thresholds:
     bilateral_min_ml_each_side: float = 1.0  # bilateral: at least 1 mL on each side
     # otherwise cannot_verify
 
+    # A tumor in the sella whose scan has its own middle (placement.py, D242): midline only if at
+    # least this share lies on each side of it, and no shift within the error puts
+    # side_min_fraction of it on one side.
+    sella_midline_min_fraction: float = 0.25
+
     # Midline crossing.
     crossing_min_ml: float = 1.0  # yes if the smaller side has at least 1 mL ...
     crossing_min_fraction: float = 0.10  # ... or at least 10% of the tumor

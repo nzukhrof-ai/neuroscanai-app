@@ -3068,3 +3068,61 @@ Plan and the points below approved by Zukhrof, the owner. No model was trained a
 - The 3D models load when the worker starts, if there is memory for them and the report model together; otherwise at the first 3D study.
 - On a card under 12 GB the 3D models and the report model take turns. The 3D networks leave the card after each study in any case.
 - `ml/evaluation/speed/time_steps.py` prints the time of every step. The times for a graphics card are estimates until it has run on Ayesha's laptop (`docs/gpu_timing.md`).
+
+## Pituitary location (2026-12-29)
+
+Task #32. Plan approved by Zukhrof, the owner. No model was trained again and no model file changed.
+
+**D242. For a tumor near the sella, the sella and the middle of the head are found in the scan itself** (extends D240).
+- **Why:** D240 allows for up to 12 mm of error. A pituitary tumor of 1 to 2 cm never survives that, so side and region always said "cannot verify".
+- **When:** the scan does not lie on the atlas as it is, and the outline's centre is within 35 mm of the sellar region. Where the outline lies decides this. **The tumor type is never asked.** A scan that lies on the atlas (BraTS)
+  is measured exactly as before, and so is a tumor whose side is sure already.
+- **Middle of the head:** the plane that mirrors one half of the scan onto the other best, within 50 mm of the sella, without the tumor and 3 voxels round it. No atlas. Measured twice; both must agree within 1.5 mm.
+- **Sella:** 40 mm round it are aligned once more, to the MNI ICBM 152 head (2009c, symmetric), which still has its skull. SimpleITK; ANTsPy was not needed. The tumor does not count here either. Licence of the MNI head: free to use, copy, modify
+  and distribute with its copyright notice, which is kept in `mni_sella.json`. Only the part round the sella is in the repository (566 kB).
+- **One sellar region.** The region map's own (D138) was laid on the MNI head: it holds the pituitary gland, its stalk, the chiasm and the space above the sella, and not the pons, clivus or temporal lobes. That is the small zone that was asked
+  for, so it was kept instead of drawing a second one, and the map the glioma and meningioma rules were tuned on did not change.
+- **Six starting points.** With two close ones, both could agree on a wrong place: on PIT_29 a start 12 mm off ended 24 mm away. Now the best match counts, if at least three starts lead there and no place more than 3 mm away matches at
+  least 80% as well. Matches at wrong places had 36% of the best score or less, in the four scans tried. A result that moved the sella more than D240's own error is refused too.
+- **Error allowed for:** the sella 4 / 5 / 5 mm (left-right, front-back, up-down), the middle 3 mm. The sellar region is given only if it is involved at all 53 positions within that. All other regions keep D240's 6 / 12 / 12 mm.
+- **Midline here means that the middle runs through the tumor:** at least 25% on each side, and nowhere within the 3 mm does one side reach 90%. Lying in the sellar region is not enough. Left or right: at least 90% there at every shift.
+- When any step fails, also for lack of memory, the scan keeps the answer of D240. About 35 s more on the CPU, only for these tumors.
+
+**Which template.** Difference from the stored position at the sellar region, 7 BraTS cases, largest per direction in mm (a first version of the code; two starts were not compared here):
+
+| Alignment | Left-right | Front-back | Up-down | Mean distance |
+|---|---|---|---|---|
+| Whole brain (D240) | 2.4 | 5.3 | 2.2 | 2.9 |
+| Round the sella, our atlas | 2.0 | 4.9 | 5.4 | 4.5 |
+| **Round the sella, MNI head (used)** | 3.4 | 4.2 | 2.5 | 3.3 |
+
+The final code on the 4 BraTS cases with an expert outline: whole brain 2.4 / 5.3 / 2.2 mm at most, MNI head 2.7 / 3.1 / 2.6 mm, the middle 1.9 mm (2.6 mm at most in the 7). One of the four, with a tumor of 136 mL, is refused by the agreement rule.
+
+**What this evidence is worth.**
+- **There is no measured error against the true sella.** Nobody has marked it. BraTS scans have no skull, and the place they are stored at is an alignment itself.
+- **On those scans the closer step is not more accurate than the whole brain's alignment.** The 12 mm of D240 is for the whole brain; at the sella that alignment differs by about 5 mm at most in one direction there. A large part of the gain comes from measuring the
+  error where the tumor is, and from the scan's own middle.
+- On the pituitary scans, which have a skull base, the closer step moved the sella by 3.4, 1.8 and 6.8 mm (PIT_51, PIT_29, PIT_101; furthest point). Looked at on the pictures, the new place holds the gland and the chiasm; in PIT_101 the old one lay
+  too low. Claude Code looked at them, not a radiologist.
+- The two templates differ from each other by 2.2 to 4.5 mm there (furthest point). That fits the error allowed for, and is no proof of it.
+- Turned by up to 12 degrees and shifted by up to 10 mm, the 3 pituitary scans gave the same place within 0.5 mm and the same middle within 0.1 mm. The whole brain's alignment is as stable (0.4 mm). This is stability, not correctness.
+- 4 / 5 / 5 and 3 mm were chosen from the 7 BraTS cases, before the pituitary results. **The midline rule was changed after PIT_29:** first the 25% had to hold at every shift, which refused that tumor although its centre is 0.7 mm from the
+  middle. PIT_29 is therefore no independent proof of the rule.
+
+**Results** (before: all "cannot verify", no region):
+
+| Case | Outline | Side now | Region now | On the right |
+|---|---|---|---|---|
+| PIT_51 | the app's | midline | sellar region | 58% |
+| PIT_29 | the app's | midline | sellar region | 56% |
+| PIT_101 | the app's | **midline, but see below** | sellar region | 56% |
+| PIT_101 | the expert's | right | sellar region | 100% |
+| PIT_90 (training case) | the app's | midline | sellar region | 62% |
+| PIT_90 (training case) | the expert's | midline | sellar region | 63% |
+
+- **PIT_101 shows the limit.** The app outlined the bright normal gland instead of the tumor beside it (Dice 0.33, D182). The gland does lie in the middle, so the app now says "midline" where the expert's outline gives "right". Before, it said
+  nothing. The location is checked against the outline; a wrong outline gets a verified location. No rule here can see that.
+- Glioma and meningioma: the 4 BraTS cases with an expert outline have the same side and the same regions as before, and so
+  has MEN_00071, the tilted scan of D240 (both sides, frontal lobe).
+- Not run yet: the 28 pituitary test cases. `ml/evaluation/location/pituitary_location.py` does it on Ayesha's laptop or Kaggle (README beside it). Until then nothing can be said about how many of them get a side and region.
+- Results from before this decision keep the location they were given.

@@ -75,6 +75,10 @@ NOT_ON_ATLAS = (
     "brain regions."
 )
 ALIGNED = "The scan was aligned to the brain atlas; a position error of up to {mm:g} mm is allowed."
+ALIGNED_SELLA = (
+    "The scan was aligned to an atlas of the head round the sella; a position error of up to "
+    "{mm:g} mm is allowed."
+)
 NO_T2 = (
     "The scan has no usable T2, so the tumor outline may be in the wrong place and no side or "
     "region is checked against it."
@@ -404,14 +408,20 @@ def judge(
         return Judged(CANNOT, _evidence(facts, NO_ORIENTATION))
     if not facts.on_atlas:
         return Judged(CANNOT, _evidence(facts, NOT_ON_ATLAS))
-    return _allow_for_position(_judge_place(claim, facts, t), facts)
+    return _allow_for_position(_judge_place(claim, facts, t), claim, facts)
 
 
-def _allow_for_position(judged: Judged, facts: MaskFacts) -> Judged:
-    """The evidence of an aligned scan says how exact its position is (D240)."""
+def _allow_for_position(judged: Judged, claim: Claim, facts: MaskFacts) -> Judged:
+    """The evidence of an aligned scan says how exact its position is (D240, D242)."""
     if facts.position_error_mm is None:
         return judged
-    note = f"{judged.text} {ALIGNED.format(mm=facts.position_error_mm)}"
+    by_sella = facts.sella_error_mm is not None and claim.region in (None, Region.SELLAR_REGION)
+    allowed = (
+        ALIGNED_SELLA.format(mm=facts.sella_error_mm)
+        if by_sella
+        else ALIGNED.format(mm=facts.position_error_mm)
+    )
+    note = f"{judged.text} {allowed}"
     if len(note) > MAX_SENTENCE:
         return judged
     return Judged(judged.status, judged.evidence.model_copy(update={"note": note}))

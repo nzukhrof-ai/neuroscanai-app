@@ -14,8 +14,9 @@
    already lies there is measured as it is: mask_facts (D139 to D141), the Dataset501 scheme (the
    tumor core; the whole tumor if the core is under 1 mL). Any other: placed_facts, which counts
    only what holds for every position within the alignment's error. The CGVM checker makes the same
-   measurement with the stored placement. No good alignment, or a file without orientation:
-   cannot_verify, and the reason is stored.
+   measurement with the stored placement. A tumor near the sella: the sella and the middle of the
+   head are also found in the scan itself (sella.py, D242). No good alignment, or a file without
+   orientation: cannot_verify, and the reason is stored.
 4. Classifier on the 96 mm cube round the predicted tumor (classifier_input.py), the cube and its
    left-right flip, logits averaged, divided by the temperature, then softmax: calibrated (D180).
 
@@ -26,7 +27,7 @@ This module imports torch and nnU-Net: only the 3D inference process imports it.
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -34,11 +35,11 @@ import numpy.typing as npt
 import torch
 from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
 
-from app.cgvm import registration
+from app.cgvm import registration, sella
 from app.cgvm.atlas import Atlas, load_atlas
 from app.cgvm.mask_facts import GridError, Involvement, MaskFacts, Scheme, mask_facts
 from app.cgvm.orientation import is_axis_aligned
-from app.cgvm.placement import placed_facts
+from app.cgvm.placement import Placement, placed_facts
 from app.core.failures import describe, is_out_of_memory
 from app.core.processing import Stopwatch
 from app.inference.contract import MAX_REGIONS, Finding, Hemisphere, Region, TumorLabel
@@ -281,11 +282,31 @@ def _location(
         placement = found.placement
         if placement is None:
             return _cannot_verify(LocationReason.NOT_ALIGNED, **more)
+        placement, more["sella"] = _near_sella(t1c, labels > 0, zooms, placement, atlas)
         more["placement"] = placement.as_json()
         facts = placed_facts(labels, affine, Scheme.DATASET501, placement, atlas=atlas)
         if facts.side is Hemisphere.CANNOT_VERIFY:
             return _cannot_verify(LocationReason.POSITION_NOT_EXACT, **more)
     return location_from(facts, **more)
+
+
+def _near_sella(
+    t1c: npt.NDArray[np.float32],
+    tumor: npt.NDArray[np.bool_],
+    zooms: tuple[float, float, float],
+    placement: Placement,
+    atlas: Atlas,
+) -> tuple[Placement, dict[str, Any] | None]:
+    """The placement, with the closer one round the sella when there is one, and its numbers. A
+    failure costs only that closer answer, never the result; it is kept in the details."""
+    try:
+        fit = sella.locate(t1c, tumor, zooms, placement, atlas=atlas)
+    except (MemoryError, RuntimeError) as exc:
+        failure = describe(exc)
+        return placement, {"used": False, "error": f"{failure.type}: {failure.message}"}
+    if fit is None:
+        return placement, None
+    return replace(placement, sella=fit.placement), fit.as_json()
 
 
 def analyze_study(
