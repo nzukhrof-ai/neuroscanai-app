@@ -138,12 +138,10 @@ def for_dashboard(
     vault: PatientVault,
     user: User,
     scan_ids: Collection[uuid.UUID],
-    *,
-    latest: uuid.UUID | None,
 ) -> dict[uuid.UUID, PatientDetails | None]:
     """For the dashboard (D231), of the user's own scans; None for damaged details. The caller
-    passes on only what the page shows: name and ID, and of the latest 3D scan also the referring
-    doctor (D232). One audit entry for the whole page, when it shows any.
+    passes on only what the page shows: name and ID. One audit entry for the whole page, when it
+    shows any.
     Commits."""
     records = db.scalars(
         select(PatientDetailsRecord).where(
@@ -157,11 +155,7 @@ def for_dashboard(
         except DecryptionError:  # one damaged entry must not hide the whole page
             logger.error("scan %s: the patient details failed their check", record.scan_id)
             found[record.scan_id] = None
-    shown = sum(
-        1
-        for scan_id, d in found.items()
-        if d and (d.name or d.patient_id or (scan_id == latest and d.referring_doctor))
-    )
+    shown = sum(1 for d in found.values() if d and (d.name or d.patient_id))
     if shown:
         _viewed(db, user, "dashboard", scans=shown)
         db.commit()

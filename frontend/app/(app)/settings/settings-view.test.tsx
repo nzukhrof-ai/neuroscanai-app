@@ -49,7 +49,7 @@ describe("the settings page", () => {
   it("has every section on one page, your name first", async () => {
     await open();
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      "Your name", "Two-factor authentication", "Sessions", "Theme", "Download your data", "Delete your account",
+      "Your name", "Two-factor authentication", "Password", "Sessions", "Theme", "Download your data", "Delete your account",
     ]);
     expect(document.activeElement).toBe(document.body);
   });

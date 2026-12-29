@@ -523,7 +523,7 @@ export class FakeApp {
     const its = mine.find((one) => one.id === latest?.id);
     owner.latest3d =
       latest && its
-        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: { ...owner.patientShown(latest), referring_doctor: this.patients.get(its.id)?.referring_doctor ?? null } }
+        ? { scan: { ...its.api.scan, id: its.id, report: latest.report }, patient: owner.patientShown(latest) }
         : null;
 
     if (/^POST \/scans(\/studies(\/examination)?)?$/.test(call)) return this.upload(route, path);

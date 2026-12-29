@@ -394,29 +394,19 @@ def test_the_dashboard_shows_name_and_id_to_the_owner_with_one_audit_entry(
     assert not any(value in log for value in VALUES)
 
 
-def test_the_referring_doctor_is_there_for_the_latest_3d_scan_only(
-    client: TestClient, db: Session, store: FileStore, user: User, scan: Scan
-) -> None:  # D232
+def test_the_referring_doctor_is_not_on_the_dashboard(
+    client: TestClient, db: Session, scan: Scan
+) -> None:  # D243: it stays in the report header and the PDF
     doctor = str(DETAILS["referring_doctor"])
     client.put(url(scan), json={"referring_doctor": doctor})
     body = dashboard(client)
-    assert body["latest_3d"]["patient"] == NOTHING | {"referring_doctor": doctor}
-    assert body["recent"][0]["patient"] == NOTHING
-    # Shown, so audited, also without a name or an ID.
-    assert patient_events(db)[1:] == [("viewed", {"shown_in": "dashboard", "scans": 1})]
-
-    newer = finished_scan(db, store, user)
-    body = dashboard(client)
-    assert body["latest_3d"]["scan"]["id"] == str(newer.id)
-    assert body["latest_3d"]["patient"] == NOTHING | {"referring_doctor": None}
+    assert body["latest_3d"]["patient"] == body["recent"][0]["patient"] == NOTHING
     assert doctor not in json.dumps(body, ensure_ascii=False)
-    assert len(patient_events(db)) == 2  # nothing shown, nothing written
+    assert len(patient_events(db)) == 1  # nothing shown, nothing written
 
-    client.put(url(scan), json={})  # empty: deleted
-    save(client, newer)
+    save(client, scan)
     damage(db)
-    damaged = dashboard(client)["latest_3d"]["patient"]
-    assert damaged == NOTHING | {"unreadable": True, "referring_doctor": None}
+    assert dashboard(client)["latest_3d"]["patient"] == NOTHING | {"unreadable": True}
 
 
 def test_a_dashboard_without_name_and_id_is_not_audited(
@@ -496,7 +486,7 @@ def test_the_latest_3d_scan_is_there_when_it_is_older_than_the_newest_five(
     body = dashboard(client)
     assert [row["scan"]["id"] for row in body["recent"]] == [str(s.id) for s in flat]
     latest = body["latest_3d"]
-    assert latest["patient"] == SHOWN | {"referring_doctor": DETAILS["referring_doctor"]}
+    assert latest["patient"] == SHOWN
     assert latest["scan"] == client.get(f"/scans/{study.id}").json()
     assert patient_events(db)[-1] == ("viewed", {"shown_in": "dashboard", "scans": 2})
 

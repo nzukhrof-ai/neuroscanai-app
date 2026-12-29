@@ -253,7 +253,6 @@ function FixedSentences({ trail, line }: { trail: Trail; line: string }) {
 function StepNumber({ number }: { number: number | string }) {
   return (
     <span
-      aria-hidden="true"
       className={cn(
         "flex size-8.5 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
         number === MAIN_STEP
@@ -262,6 +261,8 @@ function StepNumber({ number }: { number: number | string }) {
       )}
     >
       {number}
+      {/* Read and copied once, as "1. " before the name (D243). */}
+      <span className="sr-only">. </span>
     </span>
   );
 }
@@ -286,7 +287,6 @@ function Step({ name, number, title, summary, plain = false, children }: {
           <Accordion.Trigger className="group flex w-full items-center gap-3.5 rounded-lg px-4 py-4.5 text-left sm:px-5.5">
             <StepNumber number={number} />
             <span className={cn("min-w-0 flex-1 text-text group-hover:underline", plain ? "text-sm" : "text-base font-semibold")}>
-              <span className="sr-only">{number}. </span>
               {title}
             </span>
             <span className="text-right text-sm text-muted">{summary}</span>
