@@ -2,7 +2,8 @@
 app/worker/inference_server.py without torch. `python -m tests.fake_inference_server <mode> <x>`.
 
 Modes: ready, unavailable, bad_start, slow_start, slow, crash, garbage, not_ok, told, refused,
-no_mask, bad_mask, cut_mask."""
+no_mask, bad_mask, cut_mask. With the last argument "robust" the answer also holds the picture
+it saw."""
 
 import sys
 import time
@@ -52,9 +53,11 @@ def main() -> int:
             mask = b"\x02" * len(payload)
         if mode == "cut_mask":
             mask = mask[:-1]
+        seen = {"seen": [2, 3]} if sys.argv[-1] == "robust" else {}
         write_message(
             out,
             {
+                **seen,
                 "ok": True,
                 "finding": {"is_brain_mri": True, "label": "pituitary", "confidence": 0.8}
                 if bright
@@ -62,7 +65,7 @@ def main() -> int:
                 "details": numbers,
                 "mask_bytes": len(mask),
             },
-            mask,
+            mask + (bytes(range(6)) if seen else b""),
         )
 
 

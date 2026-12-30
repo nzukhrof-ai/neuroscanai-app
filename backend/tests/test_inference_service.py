@@ -28,7 +28,7 @@ BRIGHT = np.full((6, 9), 200, dtype=np.uint8)
 DARK = np.zeros((6, 9), dtype=np.uint8)
 
 
-def _fake(mode: str, **options: float) -> InferenceService:
+def _fake(mode: str, **options: Any) -> InferenceService:
     unused = Path("unused")
     return InferenceService(
         Path(mode), unused, unused, unused, module="tests.fake_inference_server", **options
@@ -195,6 +195,22 @@ def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
     assert first.finding is not None
     assert first.finding.is_brain_mri == (gate["probability"] >= 0.9)  # type: ignore[operator]
 
+    # With the setting off nothing of D258 is in the answer.
+    assert first.seen is None and "canonical" not in first.details
+
+    # With it on: the same models on the same picture, the answer on the upload's own grid.
+    robust = InferenceService(*folders, robust=True, module="tests.random_inference_server")
+    try:
+        assert robust.start() is True
+        third = robust.analyze(picture)
+    finally:
+        robust.close()
+    assert third.seen is not None and third.seen.dtype == np.uint8
+    canonical = third.details["canonical"]
+    assert isinstance(canonical, dict) and canonical["view"] in ("axial", "side", "front")
+    assert third.mask is None or third.mask.shape == picture.shape
+    assert third.details["files"] == files
+
     # The same server refuses a changed file: the worker gets "model not available".
     (paths.classifier_dir / "fold1" / "model.pt").write_bytes(b"changed")
     broken = InferenceService(*folders, module="tests.random_inference_server")
@@ -205,6 +221,22 @@ def test_the_real_server_code_with_random_weight_models(tmp_path: Path) -> None:
         assert caught.value.code is ErrorCode.MODEL_UNAVAILABLE
     finally:
         broken.close()
+
+
+def test_the_picture_the_models_saw_comes_with_the_answer_only_when_asked_for() -> None:
+    unused = Path("unused")
+    service = InferenceService(
+        Path("ready"), unused, unused, unused, robust=True, module="tests.fake_inference_server"
+    )
+    try:
+        result = service.analyze(BRIGHT)
+        assert result.seen is not None and result.seen.tolist() == [[0, 1, 2], [3, 4, 5]]
+        assert result.mask is not None and result.mask.shape == BRIGHT.shape
+        service._robust = False  # an answer that was not asked for is refused
+        with pytest.raises(InferenceError):
+            service.analyze(BRIGHT)
+    finally:
+        service.close()
 
 
 def test_the_real_3d_process_starts_with_its_small_environment(

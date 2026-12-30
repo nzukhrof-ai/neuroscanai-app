@@ -3273,3 +3273,16 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - Before, on every card: the 3D networks went back to normal memory after each study, and the report model could be sent away when the computer's memory was short. Under 12 GB they take turns; that and 12 to 15 GB are unchanged.
 - From 15,000 MB (cards sold as 16 GB report 15,000 to 16,400) neither leaves for the other. After a study only the working memory goes back to the card. `REPORT_LLM_KEEP_ALIVE=-1m` keeps the report model loaded for good; the default stays 30 minutes.
 - If the card runs out of memory all the same, the scan runs on the CPU as before (D176). Not yet measured on a real card of this size: the first practice run does that.
+
+## Any 2D image in the form the models were trained on (2026-12-30)
+
+**D258. A canonical picture before the MRI check** (supervisor's request; `docs/2d_input_format.md`, results and default in `docs/robust_2d_results.md`).
+- With `ROBUST_2D_PREPROCESS=on` each 2D image is first brought into the training form: frame and text away, tilt corrected, head centred on a black 512 x 512 square, brightness scaled as in training (`real2d/canonical.py`).
+  Then the same models, inputs, weights and thresholds as before. With `off` none of this code runs, and nothing new is stored.
+- **Only what lies outside the training pictures' range is changed.** A picture that already has the training form is passed on pixel for pixel. The limits were measured on training pictures, never on test pictures.
+- **0.5 and 99.5 percentiles, not 1 and 99** as first asked: that is exactly how the training pictures were made, and the request was to match the training.
+- **Turned only when three signs agree** (inner structure against its mirror image, the whole head against its mirror image, the long axis), and only from 12 to 45 degrees: the models saw up to 10 to 15 degrees in training.
+- The outline goes back onto the uploaded image, and its share is a share of that image.
+- An image that does not look axial (little likeness to its mirror image, or a neck running out of the picture), or without a clear head, is always "uncertain". It is not refused for that. **The MRI sequence cannot be told**: no model here
+  was trained to, and BRISC's own training pictures hold other sequences. So T2 and FLAIR are treated as before this change.
+- The picture the models saw is stored encrypted (file kind `canonical`, migration 0022), also for a refused image, deleted with its scan, part of the data export (`image_as_analysed.png`), and shown in step 1 of the Report trail.

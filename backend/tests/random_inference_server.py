@@ -24,7 +24,7 @@ def _spec(raw: dict[str, object]) -> ModelSpec:
 
 
 def main() -> int:
-    paths = ModelPaths(*(Path(argument) for argument in sys.argv[1:]))
+    paths = ModelPaths(*(Path(argument) for argument in sys.argv[1:5]))
     assert paths.gate_dir is not None
     raw = json.loads((paths.gate_dir / "test_specs.json").read_text())
     expected = Expected(**raw.pop("expected"))
@@ -33,6 +33,7 @@ def main() -> int:
         lambda: load_models(paths, specs=specs, expected=expected),
         sys.stdin.buffer,
         sys.stdout.buffer,
+        robust=sys.argv[5:] == ["robust"],
     )
 
 

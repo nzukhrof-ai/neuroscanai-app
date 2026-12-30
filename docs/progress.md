@@ -6,6 +6,13 @@ Reasons for individual choices are in `docs/decisions.md`; the rules are in `CLA
 
 Last updated: 2026-12-30
 
+## Any 2D image in the training form (D258, branch m9-server, 2026-12-30)
+
+- [x] Step 1: what the 2D models were trained on, `docs/2d_input_format.md`.
+- [x] Step 2: the canonical picture before the MRI check, stored encrypted and shown in the Report trail.
+- [x] Step 3: `ROBUST_2D_PREPROCESS` (`on` or `off`) in `.env`.
+- [ ] Step 4: before and after on the locked test images, `docs/robust_2d_results.md`; it decides the default.
+
 ## M0 — repository setup (done, on main)
 
 What it gave us:

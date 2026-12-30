@@ -314,7 +314,14 @@ export interface ApprovalAnswer {
 
 /** GET /scans/{id}/report/trail (D211). Every text is ready to show and names no model. */
 export interface ReportTrail {
-  facts: { note: string; given: Fact[]; also_measured: Fact[]; limit: string | null };
+  facts: {
+    note: string;
+    given: Fact[];
+    also_measured: Fact[];
+    /** Set when the models got a converted image (`canonicalImage`): what was changed (D258). */
+    image_note?: string | null;
+    limit: string | null;
+  };
   passages: {
     note: string | null;
     passages: {
@@ -614,6 +621,9 @@ export function scansApi(client: ApiClient = apiClient()) {
     /** PNG for a PNG or JPEG upload, otherwise NIfTI (.nii.gz). */
     image: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/image`, signal),
+    /** A 2D image as the models saw it (PNG, D258); only when the trail's `image_note` is set. */
+    canonicalImage: async (id: string, signal?: AbortSignal) =>
+      client.download(`${scanPath(id)}/canonical`, signal),
     /** The T2 of a finished 3D study, on the grid of its image (the T1C). */
     imageT2: async (id: string, signal?: AbortSignal) =>
       client.download(`${scanPath(id)}/image/t2`, signal),

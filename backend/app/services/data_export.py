@@ -143,6 +143,7 @@ class _ScanParts:
     image: StoredFile | None
     image_t2: StoredFile | None  # a 3D study only
     mask: StoredFile | None
+    canonical: StoredFile | None  # a 2D image as the models saw it (D258)
     report: ReportRecord | None
     report_file: StoredFile | None
     patient: PatientDetails | None
@@ -274,6 +275,7 @@ def _parts(
         if images and scan.study_3d
         else None,
         mask=scan_service.mask_of(db, scan, analysis) if done else None,
+        canonical=scan_service.find_file(db, scan, FileKind.CANONICAL) if images else None,
         report=report,
         report_file=report_service.file_of(db, report) if report else None,
         patient=patient,
@@ -372,6 +374,7 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
         (image_name, parts.image),
         ("image_t2.nii.gz", parts.image_t2),
         ("outline.nii.gz", parts.mask),
+        ("image_as_analysed.png", parts.canonical),
     ):
         if stored is None:
             continue

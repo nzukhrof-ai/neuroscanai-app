@@ -49,6 +49,14 @@ UNCERTAIN_REASONS = {
         "outlined as one."
     ),
 }
+# The same for an image that does not look like the axial slices, by what it looks like (D258,
+# app/inference/real2d/canonical.py View; only with ROBUST_2D_PREPROCESS=on).
+NOT_AXIAL = "This image does not look like an axial slice (seen from above), so it is less certain."
+VIEW_REASONS = {
+    "side": NOT_AXIAL,
+    "front": NOT_AXIAL,
+    "unknown": "No head could be made out clearly in this image, so the result is less certain.",
+}
 # The headline of a result whose two checks disagree, instead of a type and a confidence (D191; the
 # owner's words). The fixed report sentences say the same (app/reports/mock.py).
 CHECKS_DISAGREE_HEADLINE = "Checks disagree: possible abnormal area. Specialist review required."
@@ -280,6 +288,20 @@ class _StoredOutline(BaseModel):
     area_percent: float
 
 
+class StoredCanonical(BaseModel):
+    """How a 2D image was brought into the training form (app/inference/real2d/canonical.py)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    view: str
+    changed: bool
+    turned_degrees: float = 0
+    frame_removed: bool = False
+    marks_removed: bool = False
+    moved: bool = False
+    brightness_scaled: bool = False
+
+
 class ChecksDisagreeOut(BaseModel):
     """What the result page, the report and the PDF show instead of a type and a confidence."""
 
@@ -302,6 +324,7 @@ class _StoredDetails(BaseModel):
     location: _StoredLocation | None = None
     presence: _StoredPresence | None = None
     outline: _StoredOutline | None = None
+    canonical: StoredCanonical | None = None  # since D258, with ROBUST_2D_PREPROCESS=on
 
 
 def _stored_details(analysis: Analysis) -> _StoredDetails | None:
@@ -317,7 +340,15 @@ def uncertain_reason(analysis: Analysis | None) -> str | None:
     details = _stored_details(analysis) if analysis else None
     if details is None or details.presence is None:
         return None
-    return UNCERTAIN_REASONS.get(details.presence.result)
+    reason = UNCERTAIN_REASONS.get(details.presence.result)
+    if reason is None and details.canonical is not None:
+        reason = VIEW_REASONS.get(details.canonical.view)
+    return reason
+
+
+def canonical_of(analysis: Analysis) -> StoredCanonical | None:
+    details = _stored_details(analysis)
+    return details.canonical if details else None
 
 
 def checks_disagree(analysis: Analysis | None) -> ChecksDisagreeOut | None:

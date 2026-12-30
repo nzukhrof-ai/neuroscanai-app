@@ -14,6 +14,7 @@ import type { Evidence } from "@/lib/viewer/evidence";
 
 import { evidenceLoader, EvidenceSlice } from "./evidence-slice";
 import { Status } from "./report-document";
+import { SeenImage } from "./seen-image";
 
 // Every text comes ready-made from the API (backend/app/reports/trail.py) and is shown as plain text.
 
@@ -322,7 +323,7 @@ function Step({ name, number, title, summary, plain = false, children }: {
   );
 }
 
-function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> }) {
+function Steps({ trail, load, client, id }: { trail: Trail; load: () => Promise<Evidence>; client: ApiClient; id: string }) {
   const { facts, passages, draft, safety_filter: filter, check, final } = trail;
   const fixed = draft.note?.startsWith(FIXED) ? draft.note : null;
   const used = passages.passages.filter((passage) => passage.used_for.length > 0).length;
@@ -341,6 +342,7 @@ function Steps({ trail, load }: { trail: Trail; load: () => Promise<Evidence> })
         {facts.limit ? <Note>{facts.limit}</Note> : null}
         <Note>{facts.note}</Note>
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
+        {facts.image_note ? <SeenImage client={client} id={id} note={facts.image_note} /> : null}
       </Step>
       {fixed ? (
         <FixedSentences trail={trail} line={fixed} />
@@ -424,7 +426,7 @@ export function ReportTrail({ client, id }: { client: ApiClient; id: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
-  if (trail) return <Steps trail={trail} load={load} />;
+  if (trail) return <Steps trail={trail} load={load} client={client} id={id} />;
   if (!problem) {
     return (
       <p role="status" className="text-13 text-muted">

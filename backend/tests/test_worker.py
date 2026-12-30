@@ -1432,3 +1432,29 @@ def test_voxels_for_the_mock_analyzer_fail(
     process.process_scan(db, store, scan.id, sandbox=sandbox)
     db.refresh(scan)
     assert (scan.status, scan.error_code) == (ScanStatus.FAILED, ErrorCode.WORKER_FAILED)
+
+
+SEEN = np.arange(12, dtype=np.uint8).reshape(3, 4)
+
+
+@pytest.mark.parametrize(
+    "finding", [TUMOR, Finding(is_brain_mri=False), None], ids=["done", "no brain", "stripped"]
+)
+def test_the_image_as_the_models_saw_it_is_stored_encrypted(
+    db: Session, store: FileStore, redis: RedisContext, user: User, finding: Finding | None
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=FakeTwoD(finding=finding, seen=SEEN))
+    [stored] = _files(db, scan, FileKind.CANONICAL)
+    content = store.read_all(stored, max_bytes=10**6)
+    assert np.array_equal(np.asarray(Image.open(io.BytesIO(content))), SEEN)
+    assert content not in store.path_for(stored.id).read_bytes()
+    assert len(_files(db, scan, FileKind.IMAGE)) == 1  # the upload is kept as before
+
+
+def test_without_the_setting_no_converted_image_is_stored(
+    db: Session, store: FileStore, redis: RedisContext, user: User
+) -> None:
+    scan = _upload(db, store, redis, user, synthetic.png())
+    process.process_scan(db, store, scan.id, two_d=FakeTwoD())
+    assert _files(db, scan, FileKind.CANONICAL) == []

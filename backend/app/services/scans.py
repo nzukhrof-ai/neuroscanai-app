@@ -100,15 +100,16 @@ def find_file(
     db: Session, scan: Scan, kind: FileKind, sequence: MriSequence = DEFAULT_SEQUENCE
 ) -> StoredFile | None:
     """The mask of the current result, or the image of one sequence (a single upload has only
-    the default; a 3D study also its T2, D177), or the 3D view's surfaces (D217)."""
+    the default; a 3D study also its T2, D177), or the 3D view's surfaces (D217), or a 2D image as
+    the models saw it (D258)."""
     if kind is FileKind.MASK:
         return mask_of(db, scan, latest_analysis(db, scan))
-    if kind is FileKind.MESH:
+    if kind in (FileKind.MESH, FileKind.CANONICAL):
         return db.scalar(
             select(StoredFile).where(
                 StoredFile.scan_id == scan.id,
                 StoredFile.owner_id == scan.owner_id,
-                StoredFile.kind == FileKind.MESH,
+                StoredFile.kind == kind,
             )
         )
     return db.scalar(
@@ -128,7 +129,7 @@ def has_file(scan: Scan, kind: FileKind) -> bool:
     if scan.status is ScanStatus.DONE:
         return True
     return (
-        kind is FileKind.IMAGE
+        kind in (FileKind.IMAGE, FileKind.CANONICAL)
         and scan.status is ScanStatus.REJECTED
         and scan.error_code in IMAGE_KEPT
     )
@@ -152,8 +153,8 @@ def open_own_file(
     a later one fails, the reply breaks off short of its Content-Length and the browser reports
     a failed download, never a complete one.
     """
-    if kind not in (FileKind.IMAGE, FileKind.MASK, FileKind.MESH):
-        raise ValueError("only the cleaned image, the mask and the 3D model are ever served")
+    if kind not in (FileKind.IMAGE, FileKind.MASK, FileKind.MESH, FileKind.CANONICAL):
+        raise ValueError("only files made from the cleaned image are ever served")
     permissions.require(user, Action.DOWNLOAD_SCAN_FILE)
     limiter.hit(DOWNLOADS_PER_USER, str(user.id))
     scan = get_own_scan(db, user, scan_id, Action.DOWNLOAD_SCAN_FILE)
@@ -161,7 +162,9 @@ def open_own_file(
     if stored is None:
         raise FileNotAvailableError
 
-    png = kind is FileKind.IMAGE and is_2d_format(scan.upload_format)
+    png = kind is FileKind.CANONICAL or (
+        kind is FileKind.IMAGE and is_2d_format(scan.upload_format)
+    )
     size = stored.plaintext_bytes
     chunks = store.read_chunks(stored)
     first = next(chunks)

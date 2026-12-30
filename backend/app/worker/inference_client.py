@@ -52,6 +52,7 @@ from app.worker.inference_protocol import (
     read_reply,
     write_message,
 )
+from app.worker.inference_server import ROBUST
 from app.worker.limits import GB, READ_NEEDS_MB
 from app.worker.sandbox import BACKEND_DIR, _linux_limits, minimal_env
 
@@ -98,6 +99,8 @@ class TwoDResult:
     # 0/1 on the picture's grid; exactly for a tumor whose type is given (D186).
     mask: npt.NDArray[np.uint8] | None = None
     refusal: ErrorCode | None = None
+    # The picture as the models saw it; only with ROBUST_2D_PREPROCESS=on (D258).
+    seen: npt.NDArray[np.uint8] | None = None
 
 
 class TwoDAnalysis(Protocol):
@@ -289,6 +292,7 @@ class InferenceService(_ModelProcess):
         segmenter_file: Path | None,
         crop_dir: Path | None,
         *,
+        robust: bool = False,
         module: str = SERVER_MODULE,
         startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
         request_timeout: float = REQUEST_TIMEOUT_SECONDS,
@@ -296,11 +300,13 @@ class InferenceService(_ModelProcess):
     ) -> None:
         super().__init__(
             (gate_dir, classifier_dir, segmenter_file, crop_dir),
+            options=(ROBUST,) if robust else (),
             module=module,
             startup_timeout=startup_timeout,
             retry_after=retry_after,
         )
         self._request_timeout = request_timeout
+        self._robust = robust
 
     def analyze(self, picture: npt.NDArray[np.uint8]) -> TwoDResult:
         if picture.ndim != 2 or picture.dtype != np.uint8:
@@ -317,7 +323,7 @@ class InferenceService(_ModelProcess):
             return read_reply(self._stdout())
 
         try:
-            reply, mask_bytes = self._timed(exchange, self._request_timeout)
+            reply, mask_bytes, seen_bytes = self._timed(exchange, self._request_timeout)
         except _TimeoutError:
             logger.warning("2D models: a picture took longer than %s s", self._request_timeout)
             raise InferenceError(ErrorCode.TIMEOUT) from None
@@ -328,10 +334,14 @@ class InferenceService(_ModelProcess):
         if not reply.ok or reply.details is None:
             logger.error("2D models: a picture failed: %s", reply.error or "no reason given")
             raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        if self._robust != (reply.seen is not None):
+            raise InferenceError(ErrorCode.ANALYSIS_FAILED)
+        seen = np.frombuffer(seen_bytes, np.uint8).reshape(reply.seen) if reply.seen else None
         if reply.refusal is not None:
-            return TwoDResult(ANALYZER_NAME, None, reply.details, refusal=ErrorCode(reply.refusal))
+            refusal = ErrorCode(reply.refusal)
+            return TwoDResult(ANALYZER_NAME, None, reply.details, refusal=refusal, seen=seen)
         mask = _mask_2d(reply.finding, mask_bytes, rows, columns)
-        return TwoDResult(ANALYZER_NAME, reply.finding, reply.details, mask=mask)
+        return TwoDResult(ANALYZER_NAME, reply.finding, reply.details, mask=mask, seen=seen)
 
 
 def _mask_2d(

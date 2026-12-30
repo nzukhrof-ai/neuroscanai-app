@@ -35,6 +35,8 @@ class FileKind(StrEnum):
     MESH = "mesh"  # the surfaces of the 3D view (app/services/mesh.py)
     # What the user chooses a series from (JSON, app/services/series.py); deleted with the choice.
     SERIES_LIST = "series_list"
+    # A 2D image as the models saw it (PNG), with ROBUST_2D_PREPROCESS=on (D258).
+    CANONICAL = "canonical"
 
 
 class MriSequence(StrEnum):
@@ -106,7 +108,8 @@ class StoredFile(Base):
         CheckConstraint("plaintext_bytes >= 0", name="plaintext_bytes_non_negative"),
         CheckConstraint(
             "(kind <> 'image' OR sequence IS NOT NULL) "
-            "AND (kind NOT IN ('mask', 'report', 'mesh', 'series_list') OR sequence IS NULL)",
+            "AND (kind NOT IN ('mask', 'report', 'mesh', 'series_list', 'canonical') "
+            "OR sequence IS NULL)",
             name="sequence_matches_kind",
         ),
         CheckConstraint(
@@ -141,6 +144,12 @@ class StoredFile(Base):
             "scan_id",
             unique=True,
             postgresql_where=text("kind = 'mesh'"),
+        ),
+        Index(
+            "uq_stored_files_scan_canonical",
+            "scan_id",
+            unique=True,
+            postgresql_where=text("kind = 'canonical'"),
         ),
         # A 3D study holds one raw file per sequence (D177).
         Index(

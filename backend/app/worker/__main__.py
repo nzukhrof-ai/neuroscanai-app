@@ -128,7 +128,9 @@ def main() -> None:
         settings.cls4_model_dir,
         settings.seg2d_model_path,
         settings.cls2d_crop_model_dir,
+        robust=settings.robust_2d_preprocess == "on",
     )
+    logger.info("2D images brought into the training form first: %s", settings.robust_2d_preprocess)
     two_d.start()  # logs whether the 2D models are ready; a failure is retried by later scans
     # One writer for every report; the library opens with the first report (reports/registry.py).
     writer = make_writer(settings)

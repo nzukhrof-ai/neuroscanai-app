@@ -20,6 +20,7 @@
    the facts card, with the models' details.
    Not a brain MRI: the scan is rejected, the image is kept so the user can look at it (D156).
    A skull-stripped 2D image: rejected too, with its image but without any card (D188).
+   With ROBUST_2D_PREPROCESS=on also a 2D image as the models saw it (kind "canonical", D258).
    Otherwise the mask too (kind "mask"), when there is one, and for a 3D study the surfaces of the
    3D view made from it (kind "mesh", D217). Those can be missing: they never fail a scan.
 5. Delete the quarantine files and their keys, and record the result, in the same transaction.
@@ -28,6 +29,7 @@ The scan row is locked when the result is written, and the result is dropped if 
 longer "processing" (for example the sweep gave up on it meanwhile).
 """
 
+import io
 import logging
 import secrets
 import time
@@ -35,6 +37,7 @@ import uuid
 from collections.abc import Callable
 
 import numpy as np
+from PIL import Image
 from pydantic import JsonValue
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -530,6 +533,8 @@ def process_scan(
             sequence=MriSequence.T2,
         ) as writer:
             writer.write(image_t2)
+    if two_d_result is not None:
+        _store_seen(db, store, scan, two_d_result)
     if not card.is_brain_mri:
         after.add("facts", time.perf_counter() - started)
         _fail(db, store, scan, ErrorCode.NOT_BRAIN_MRI, recorded())
@@ -564,9 +569,22 @@ def _refuse_2d(
         db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.IMAGE, sequence=None
     ) as writer:
         writer.write(image)
+    _store_seen(db, store, scan, result)
     details = _with_times(result.details, before, Stopwatch())
     technical = _technical(result.model_name, details)
     _fail(db, store, scan, result.refusal or ErrorCode.ANALYSIS_FAILED, technical)
+
+
+def _store_seen(db: Session, store: FileStore, scan: Scan, result: TwoDResult) -> None:
+    """The picture as the models saw it, encrypted like the rest (ROBUST_2D_PREPROCESS=on, D258)."""
+    if result.seen is None:
+        return
+    out = io.BytesIO()
+    Image.fromarray(result.seen).save(out, "PNG")
+    with store.create(
+        db, owner_id=scan.owner_id, scan_id=scan.id, kind=FileKind.CANONICAL
+    ) as writer:
+        writer.write(out.getvalue())
 
 
 def _series_in(

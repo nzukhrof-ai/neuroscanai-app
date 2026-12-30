@@ -15,7 +15,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.scans import FILE_UNREADABLE, NO_IMAGE, NO_MASK, NO_MESH, NO_T2, SCAN_NOT_FOUND
+from app.api.scans import (
+    FILE_UNREADABLE,
+    NO_CANONICAL,
+    NO_IMAGE,
+    NO_MASK,
+    NO_MESH,
+    NO_T2,
+    SCAN_NOT_FOUND,
+)
 from app.cli import run as run_cli
 from app.core import permissions
 from app.core.crypto import DecryptionError
@@ -293,7 +301,7 @@ def test_an_unfinished_scan_serves_nothing_and_never_the_raw_upload(
         assert response.status_code == 404
         assert response.json() == {"detail": text}
     limiter = RateLimiter(redis)
-    with pytest.raises(ValueError, match="only the cleaned image, the mask and the 3D model"):
+    with pytest.raises(ValueError, match="only files made from the cleaned image"):
         scan_service.open_own_file(
             db, store, limiter, user=user, scan_id=scan_id, kind=FileKind.QUARANTINE
         )
@@ -495,3 +503,16 @@ def test_build_meshes_goes_on_after_a_damaged_scan(
     assert all(e.actor_user_id is None and e.details["via"] == "command_line" for e in made)
     assert made[0].details["reason"] == "file_unreadable"
     assert client.get(f"/scans/{good.id}/mesh").status_code == 200
+
+
+def test_the_image_as_the_models_saw_it_is_served_when_there_is_one(
+    client: TestClient, db: Session, store: FileStore
+) -> None:
+    scan = finished_scan(db, store, sign_in(client, db), upload_format=UploadFormat.PNG)
+    missing = client.get(f"/scans/{scan.id}/canonical")
+    assert (missing.status_code, missing.json()) == (404, {"detail": NO_CANONICAL})
+    add_file(db, store, scan, FileKind.CANONICAL, b"made-up png")
+    response = client.get(f"/scans/{scan.id}/canonical")
+    assert (response.status_code, response.content) == (200, b"made-up png")
+    assert response.headers["content-type"] == "image/png"
+    assert views(db) == [{"scan_id": str(scan.id), "file": "canonical"}]

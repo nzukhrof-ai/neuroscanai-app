@@ -91,6 +91,7 @@ class FakeTwoD:
     error: ErrorCode | None = None
     gate_probability: float = 0.9991
     presence: str | None = None
+    seen: npt.NDArray[np.uint8] | None = None  # as with ROBUST_2D_PREPROCESS=on
     pictures: list[npt.NDArray[np.uint8]] = field(default_factory=list)
 
     def analyze(self, picture: npt.NDArray[np.uint8]) -> TwoDResult:
@@ -99,9 +100,11 @@ class FakeTwoD:
             raise InferenceError(self.error)
         stored = details(self.gate_probability, self.finding, self.presence)
         if self.finding is None:
-            return TwoDResult(ANALYZER_NAME, None, stored, refusal=ErrorCode.SKULL_STRIPPED)
+            return TwoDResult(
+                ANALYZER_NAME, None, stored, refusal=ErrorCode.SKULL_STRIPPED, seen=self.seen
+            )
         mask = None
         if _typed(self.finding):  # one pixel off the middle, so a wrong turn shows
             mask = np.zeros(picture.shape, dtype=np.uint8)
             mask[0, -1] = 1
-        return TwoDResult(ANALYZER_NAME, self.finding, stored, mask=mask)
+        return TwoDResult(ANALYZER_NAME, self.finding, stored, mask=mask, seen=self.seen)

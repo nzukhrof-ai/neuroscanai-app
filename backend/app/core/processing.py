@@ -11,6 +11,7 @@ from typing import Any
 # In the words of the audit log; the keys are what is stored.
 STEP_NAMES = {
     "reading_files": "reading files",
+    "prepare_image": "preparing the image",
     "mri_check": "MRI check",
     "tumor_check": "tumor check",
     "brain_check": "MRI check",

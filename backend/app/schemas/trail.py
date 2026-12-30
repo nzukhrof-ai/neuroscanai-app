@@ -18,6 +18,8 @@ class FactsStep(BaseModel):
     note: str
     given: list[Fact]  # what the report writer received
     also_measured: list[Fact]  # beside it, never given to the report writer
+    # Set when the models got a converted image (GET /scans/{id}/canonical, D258): what was changed.
+    image_note: str | None
     limit: str | None  # what a single 2D image cannot give, instead of empty rows (D245)
 
 

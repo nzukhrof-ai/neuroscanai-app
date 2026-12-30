@@ -21,6 +21,7 @@ from app.reports.interfaces import MaskFile, ReportWriter
 from app.reports.layout import NOTE_2D, NOTE_2D_NO_TYPE
 from app.reports.mock import MockReportChecker, MockReportWriter
 from app.reports.trail import NOT_RECORDED, removed_because, trail_out
+from app.schemas.scans import VIEW_REASONS, uncertain_reason
 from app.schemas.trail import TrailOut
 from app.services.reports import OpenedReport
 from tests.make_report_samples import SCAN_ID
@@ -343,3 +344,46 @@ def test_an_edit_is_shown_with_who_when_and_both_sentences() -> None:
     (entry,) = final.history
     assert (entry.at, entry.by) == ("25 December 2026, 09:30 (UTC)", "clinician@example.com")
     assert (entry.old, entry.new, entry.status_after) == (old, new, "Verified")
+
+
+def details_2d(**canonical: object) -> dict[str, Any]:
+    return {
+        "files": [],
+        "presence": {"result": "both_tumor"},
+        "canonical": {"view": "axial", "changed": False, **canonical},
+    }
+
+
+@pytest.mark.parametrize(
+    ("canonical", "note"),
+    [
+        ({}, trail.IMAGE_AS_UPLOADED),
+        (
+            {"changed": True, "frame_removed": True, "turned_degrees": -20.5, "moved": True},
+            "Before the checks, the image was cut out of its frame, turned upright by 20 degrees "
+            "and centered on a black square. The outline is shown on the original image.",
+        ),
+        (
+            {"changed": True, "brightness_scaled": True},
+            "Before the checks, the image was adjusted in brightness. "
+            "The outline is shown on the original image.",
+        ),
+    ],
+)
+def test_the_trail_says_how_a_2d_image_was_changed(canonical: dict[str, Any], note: str) -> None:
+    facts = card(input_type=InputType.IMAGE_2D)
+    out = trail_of(facts, llm_report(facts), details_2d(**canonical))
+    assert out.facts.image_note == note
+
+
+def test_an_image_analysed_as_uploaded_has_no_such_note() -> None:
+    facts = card(input_type=InputType.IMAGE_2D)
+    assert trail_of(facts, llm_report(facts)).facts.image_note is None
+
+
+@pytest.mark.parametrize("view", ["side", "front", "unknown", "axial"])
+def test_an_image_that_does_not_look_axial_says_why_it_is_uncertain(view: str) -> None:
+    analysis = Analysis(model_details=details_2d(view=view))
+    assert uncertain_reason(analysis) == VIEW_REASONS.get(view)
+    disagree = {**details_2d(view=view), "presence": {"result": "checks_disagree"}}
+    assert "two checks" in (uncertain_reason(Analysis(model_details=disagree)) or "")

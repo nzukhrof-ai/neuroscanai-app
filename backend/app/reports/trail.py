@@ -30,7 +30,9 @@ from app.reports.type_words import NAMES
 from app.reports.wording import claim_label, number, percent, shown_check
 from app.schemas.reports import review_status, type_assessed
 from app.schemas.scans import (
+    StoredCanonical,
     analyzer_out,
+    canonical_of,
     checks_disagree,
     runner_up,
     stored_card,
@@ -65,6 +67,7 @@ GIVEN_WITH_PASSAGES = (
 )
 GIVEN_ONLY = "The report writer received these facts only, never the image."
 GIVEN_FIXED = "This report was written with fixed sentences from these facts, never from the image."
+IMAGE_AS_UPLOADED = "The uploaded image already had the form the checks need. It was not changed."
 NO_PASSAGES_NEEDED = "No reference text was needed for this report."
 # One line for steps 2 to 4 of a report with fixed sentences, by why it has them (D236). The page
 # knows it by its first words and shows the three steps as one (report-trail.tsx).
@@ -180,6 +183,27 @@ def _place(facts: FactsCard) -> list[Fact]:
     ]
 
 
+def _image_note(seen: StoredCanonical | None) -> str | None:
+    """What was done to a 2D image before the checks (D258). None: it was analysed as uploaded."""
+    if seen is None:
+        return None
+    done = [
+        words
+        for words, happened in (
+            ("cut out of its frame", seen.frame_removed),
+            ("cleared of text and marks", seen.marks_removed),
+            (f"turned upright by {abs(seen.turned_degrees):.0f} degrees", seen.turned_degrees),
+            ("centered on a black square", seen.moved),
+            ("adjusted in brightness", seen.brightness_scaled),
+        )
+        if happened
+    ]
+    if not seen.changed or not done:
+        return IMAGE_AS_UPLOADED
+    listed = done[0] if len(done) == 1 else f"{', '.join(done[:-1])} and {done[-1]}"
+    return f"Before the checks, the image was {listed}. The outline is shown on the original image."
+
+
 def _facts_step(opened: OpenedReport, facts: FactsCard, content: StoredReport) -> FactsStep:
     analysis = opened.analysis
     details = analyzer_out(analysis)
@@ -221,10 +245,11 @@ def _facts_step(opened: OpenedReport, facts: FactsCard, content: StoredReport) -
         note = GIVEN_FIXED
     else:
         note = GIVEN_WITH_PASSAGES if facts.tumor_present else GIVEN_ONLY
+    note_2d = _image_note(canonical_of(analysis)) if two_d else None
     limit = None
     if two_d and facts.tumor_present:
         limit = NOTE_2D if type_assessed(facts, disagree) else NOTE_2D_NO_TYPE
-    return FactsStep(note=note, given=given, also_measured=also, limit=limit)
+    return FactsStep(note=note, given=given, also_measured=also, image_note=note_2d, limit=limit)
 
 
 # ------------------------------------------------------------------------------ steps 2 to 4

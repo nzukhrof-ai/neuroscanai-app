@@ -93,6 +93,7 @@ NO_IMAGE = "There is no image for this scan."
 NO_T2 = "There is no T2 image for this scan."
 NO_MASK = "There is no tumor outline for this scan."
 NO_MESH = "There is no 3D model for this scan."
+NO_CANONICAL = "There is no converted image for this scan."
 FILE_UNREADABLE = "The stored file could not be read. Upload the scan again."
 WRONG_CONTENT_TYPE = "Send the file itself as the request body (application/octet-stream)."
 BAD_LENGTH = "The Content-Length header is not a valid number."
@@ -758,3 +759,20 @@ def get_scan_mesh(
     (format: app/services/mesh.py). 404 without a tumor, and until build-meshes was run for
     scans from before D217."""
     return _send_file(scan_id, FileKind.MESH, NO_MESH, current, db, limiter, store)
+
+
+@router.get(
+    "/{scan_id}/canonical",
+    response_class=StreamingResponse,
+    responses={403: {}, 404: {}, 429: {}, 500: {}},
+)
+def get_scan_canonical(
+    scan_id: uuid.UUID,
+    current: CurrentSessionDep,
+    db: DbDep,
+    limiter: LimiterDep,
+    store: FileStoreDep,
+) -> Response:
+    """One of your own 2D images as the models saw it (PNG, D258). 404 when it was analysed as
+    uploaded (ROBUST_2D_PREPROCESS=off, and scans from before D258), and for 3D scans."""
+    return _send_file(scan_id, FileKind.CANONICAL, NO_CANONICAL, current, db, limiter, store)
