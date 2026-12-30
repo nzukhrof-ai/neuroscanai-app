@@ -1,0 +1,511 @@
+{
+ "all distortions": {
+  "off": {
+   "n": 336,
+   "mri_check": 0.7589285714285714,
+   "called_stripped": 0.017857142857142856,
+   "cls4": 0.9434523809523809,
+   "tumor_or_not": 0.9761904761904762,
+   "tumors": 288,
+   "type": 0.8263888888888888,
+   "dice": 0.7757795825166304,
+   "accepted_and_right_type": 0.6805555555555556
+  },
+  "on": {
+   "n": 336,
+   "mri_check": 0.9613095238095238,
+   "called_stripped": 0.023809523809523808,
+   "cls4": 0.9642857142857143,
+   "tumor_or_not": 0.9642857142857143,
+   "tumors": 288,
+   "type": 0.8958333333333334,
+   "dice": 0.820503530889418,
+   "accepted_and_right_type": 0.8819444444444444
+  },
+  "changed": 0.5922619047619048,
+  "views": {
+   "axial": 0.5536,
+   "side": 0.3214,
+   "front": 0.125
+  }
+ },
+ "rotated -30": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.834558028805006,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8303074036410623,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.5714285714285714,
+  "views": {
+   "axial": 0.6667,
+   "side": 0.2857,
+   "front": 0.0476
+  }
+ },
+ "rotated -20": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8322831760441859,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8285438476442712,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.6190476190476191,
+  "views": {
+   "axial": 0.619,
+   "side": 0.2857,
+   "front": 0.0952
+  }
+ },
+ "rotated -10": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.829220584539583,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8229993838652983,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.2857142857142857,
+  "views": {
+   "axial": 0.5238,
+   "side": 0.3333,
+   "front": 0.1429
+  }
+ },
+ "rotated +10": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8305985264201189,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8315472517904234,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.09523809523809523,
+  "views": {
+   "axial": 0.5714,
+   "side": 0.2857,
+   "front": 0.1429
+  }
+ },
+ "rotated +20": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8223362068879212,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.815821018962708,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.5238095238095238,
+  "views": {
+   "axial": 0.5714,
+   "side": 0.3333,
+   "front": 0.0952
+  }
+ },
+ "rotated +30": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.822480777043426,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8203486376217088,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.6190476190476191,
+  "views": {
+   "axial": 0.619,
+   "side": 0.3333,
+   "front": 0.0476
+  }
+ },
+ "cropped 12% on each side": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.9047619047619048,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8333333333333334,
+   "dice": 0.785670634940092,
+   "accepted_and_right_type": 0.8333333333333334
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9047619047619048,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.8333333333333334,
+   "dice": 0.787909529439943,
+   "accepted_and_right_type": 0.8333333333333334
+  },
+  "changed": 0.19047619047619047,
+  "views": {
+   "axial": 0.619,
+   "side": 0.3333,
+   "front": 0.0476
+  }
+ },
+ "zoomed out to 55%, wide black page": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.0,
+   "called_stripped": 0.14285714285714285,
+   "cls4": 0.42857142857142855,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.2222222222222222,
+   "dice": 0.18368857465324495,
+   "accepted_and_right_type": 0.0
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.14285714285714285,
+   "cls4": 0.8095238095238095,
+   "tumor_or_not": 0.8095238095238095,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8122054294874391,
+   "accepted_and_right_type": 0.7777777777777778
+  },
+  "changed": 1.0,
+  "views": {
+   "axial": 0.7143,
+   "side": 0.2857
+  }
+ },
+ "white border": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8333333333333334,
+   "dice": 0.8133216231942829,
+   "accepted_and_right_type": 0.0
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9047619047619048,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8203302462492312,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.9523809523809523,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "white border and text": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8333333333333334,
+   "dice": 0.8134082165237166,
+   "accepted_and_right_type": 0.0
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9047619047619048,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8205564003769489,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.9523809523809523,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "black border and text": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.7619047619047619,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8162639301008527,
+   "accepted_and_right_type": 0.7222222222222222
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8229680439241637,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.9523809523809523,
+  "views": {
+   "axial": 0.619,
+   "side": 0.3333,
+   "front": 0.0476
+  }
+ },
+ "darker (x 0.45)": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9047619047619048,
+   "tumor_or_not": 0.9047619047619048,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8163665721354136,
+   "accepted_and_right_type": 0.8333333333333334
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.047619047619047616,
+   "cls4": 0.9047619047619048,
+   "tumor_or_not": 0.9047619047619048,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8192148722154957,
+   "accepted_and_right_type": 0.8333333333333334
+  },
+  "changed": 0.47619047619047616,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "brighter (+ 60)": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.7619047619047619,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.7777777777777778,
+   "dice": 0.7844302825584646,
+   "accepted_and_right_type": 0.6666666666666666
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.9444444444444444,
+   "dice": 0.8240286330114832,
+   "accepted_and_right_type": 0.9444444444444444
+  },
+  "changed": 1.0,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "low contrast (x 0.5, + 50)": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.8571428571428571,
+   "called_stripped": 0.0,
+   "cls4": 0.9523809523809523,
+   "tumor_or_not": 0.9523809523809523,
+   "tumors": 18,
+   "type": 0.7222222222222222,
+   "dice": 0.7825643414331979,
+   "accepted_and_right_type": 0.6666666666666666
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8235533718158323,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 1.0,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "high contrast (x 1.6)": {
+  "off": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 1.0,
+   "dice": 0.8203202137720917,
+   "accepted_and_right_type": 0.9444444444444444
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 1.0,
+   "dice": 0.8209878792810065,
+   "accepted_and_right_type": 0.9444444444444444
+  },
+  "changed": 0.14285714285714285,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ },
+ "JPEG quality 30": {
+  "off": {
+   "n": 21,
+   "mri_check": 1.0,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8249616312144886,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "on": {
+   "n": 21,
+   "mri_check": 0.9523809523809523,
+   "called_stripped": 0.0,
+   "cls4": 1.0,
+   "tumor_or_not": 1.0,
+   "tumors": 18,
+   "type": 0.8888888888888888,
+   "dice": 0.8267345449036732,
+   "accepted_and_right_type": 0.8888888888888888
+  },
+  "changed": 0.09523809523809523,
+  "views": {
+   "axial": 0.4762,
+   "side": 0.3333,
+   "front": 0.1905
+  }
+ }
+}

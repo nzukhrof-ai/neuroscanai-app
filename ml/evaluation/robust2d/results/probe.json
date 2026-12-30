@@ -45,10 +45,9 @@
    "refused, skull-stripped": 24
   },
   "on": {
-   "refused, skull-stripped": 23,
-   "accepted": 1
+   "refused, skull-stripped": 24
   },
-  "on, accepted without the uncertain mark": 1
+  "on, accepted without the uncertain mark": 0
  },
  "skull-stripped, T2, sagittal": {
   "n": 24,

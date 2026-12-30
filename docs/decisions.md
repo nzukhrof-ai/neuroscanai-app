@@ -3286,3 +3286,7 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - An image that does not look axial (little likeness to its mirror image, or a neck running out of the picture), or without a clear head, is always "uncertain". It is not refused for that. **The MRI sequence cannot be told**: no model here
   was trained to, and BRISC's own training pictures hold other sequences. So T2 and FLAIR are treated as before this change.
 - The picture the models saw is stored encrypted (file kind `canonical`, migration 0022), also for a refused image, deleted with its scan, part of the data export (`image_as_analysed.png`), and shown in step 1 of the Report trail.
+- **On by default**, because the rule held: on all 1,099 clean locked images no measure moved more than 0.27 points (limit 0.5). On distorted images the MRI check passes 96% instead of 76%. Tilt correction itself brings no gain.
+- A picture up to 1.75 times as long as wide is not padded: the models learned such pictures stretched, and padding them failed the rule in a first version.
+- The skull check looks at the upload and at the canonical picture; either can refuse.
+- The price: 48% of the locked test images are now "uncertain", because they are side or front views. About a quarter of the front views is not noticed.
