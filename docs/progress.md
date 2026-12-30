@@ -13,6 +13,11 @@ Last updated: 2026-12-30
 - [x] Step 3: `ROBUST_2D_PREPROCESS` (`on` or `off`) in `.env`.
 - [x] Step 4: before and after on the locked test images, `docs/robust_2d_results.md`. The clean-image rule holds, so the default is on.
 
+**Known test-order issue** (full backend run on the Windows laptop, 2026-12-30: 1 failed, 2,665 passed, 11 skipped; CI on Linux passes):
+`tests/test_inference_service.py::test_the_real_server_code_with_random_weight_models` fails in the full run (twice, same place) and passes when its file runs alone (45 of 45).
+Likely reason, not proven: after about 860 tests the pytest process holds over 1 GB, and the second process that this test starts cannot get enough memory to load
+its models (`load_failed`, after the checksums passed); drive C:, where Windows keeps its paging file by default, was full or nearly full. No app code was changed for it.
+
 ## M0 — repository setup (done, on main)
 
 What it gave us:
