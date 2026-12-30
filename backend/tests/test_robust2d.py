@@ -5,6 +5,7 @@ import dataclasses
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from app.inference.contract import Finding, TumorLabel
 from app.inference.real2d import robust
@@ -18,6 +19,7 @@ TUMOR = Finding(is_brain_mri=True, label=TumorLabel.GLIOMA, confidence=0.9)
 
 def answer(finding: Finding | None, with_mask: bool = True) -> Real2dResult:
     details = {
+        "gate": {"probability": 0.999, "threshold": 0.9975},
         "outline": {"area_percent": 9.0, "pieces": 1} if with_mask else None,
         "processing": {"device": "cpu", "steps": [{"step": "mri_check", "seconds": 0.1}]},
     }
@@ -74,6 +76,19 @@ def test_what_does_not_look_axial_is_always_uncertain(
     out, _, _ = run(monkeypatch, blank, answer(finding, with_mask=False), spot=False)
     assert out.finding is not None and out.finding.always_uncertain
     assert (out.finding.label, out.finding.confidence) == (label, 0.99)
+
+
+def test_a_skull_stripped_upload_is_refused_whatever_the_conversion_made_of_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Brain right up to the edge, on black: no dark skull ring.
+    bare = np.where(ndimage.binary_fill_holes(head() > 60), 120, 0).astype(np.uint8)
+    bare = np.pad(bare, ((0, 0), (0, 600)))
+    assert canonicalise(bare).changed
+    out, seen, _ = run(monkeypatch, bare, answer(TUMOR))
+    assert (out.finding, out.mask, out.refusal) == (None, None, Refusal.SKULL_STRIPPED)
+    assert out.details["skull_check"]["skull_stripped"] is True
+    assert seen.shape == (512, 512)
 
 
 def test_a_refusal_stays_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

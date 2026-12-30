@@ -1,0 +1,127 @@
+{
+ "skull-stripped, T1C, axial": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 24
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "skull-stripped, T1C, coronal": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 24
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "skull-stripped, T1C, sagittal": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 24
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "skull-stripped, T2, axial": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 24
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "skull-stripped, T2, coronal": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 23,
+   "accepted": 1
+  },
+  "on, accepted without the uncertain mark": 1
+ },
+ "skull-stripped, T2, sagittal": {
+  "n": 24,
+  "off": {
+   "refused, skull-stripped": 24
+  },
+  "on": {
+   "refused, skull-stripped": 24
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "with skull, T1C, axial": {
+  "n": 12,
+  "off": {
+   "accepted": 12
+  },
+  "on": {
+   "accepted": 12
+  },
+  "on, accepted without the uncertain mark": 2
+ },
+ "with skull, T1C, coronal": {
+  "n": 12,
+  "off": {
+   "accepted": 9,
+   "refused, no brain MRI": 3
+  },
+  "on": {
+   "accepted": 10,
+   "refused, no brain MRI": 2
+  },
+  "on, accepted without the uncertain mark": 7
+ },
+ "with skull, T1C, sagittal": {
+  "n": 12,
+  "off": {
+   "accepted": 12
+  },
+  "on": {
+   "accepted": 12
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "with skull, T2, axial": {
+  "n": 6,
+  "off": {
+   "accepted": 5,
+   "refused, no brain MRI": 1
+  },
+  "on": {
+   "accepted": 4,
+   "refused, no brain MRI": 2
+  },
+  "on, accepted without the uncertain mark": 2
+ },
+ "with skull, T2, coronal": {
+  "n": 6,
+  "off": {
+   "refused, no brain MRI": 6
+  },
+  "on": {
+   "refused, no brain MRI": 6
+  },
+  "on, accepted without the uncertain mark": 0
+ },
+ "with skull, T2, sagittal": {
+  "n": 6,
+  "off": {
+   "refused, no brain MRI": 6
+  },
+  "on": {
+   "refused, no brain MRI": 6
+  },
+  "on, accepted without the uncertain mark": 0
+ }
+}

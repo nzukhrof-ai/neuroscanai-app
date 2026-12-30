@@ -290,7 +290,9 @@ def answers(which: str, folds: int = 5) -> pd.DataFrame:
                 {
                     "variant": r.variant, "mode": mode, "source": r.source, "case": r.case,
                     "label": r.label, "plane": r.plane, "gate": gate[key],
-                    "stripped": check_skull(picture_of(key)).skull_stripped,
+                    "stripped": any(  # the upload as it came is looked at too (robust.py)
+                        check_skull(picture_of(k)).skull_stripped for k in {r.off, key}
+                    ),
                     "cls4": CLASSES[int(np.argmax(probabilities))], "no_tumor": probabilities[3],
                     "type": TYPES[int(np.argmax(types))] if types is not None else "no_outline",
                     "confidence": float(max(types)) if types is not None else None,

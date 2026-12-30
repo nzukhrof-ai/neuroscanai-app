@@ -2,7 +2,8 @@
 
 1. canonical.py brings the picture into the form the models were trained on.
 2. predict.py analyses that picture, exactly as it does an upload with the setting off: the same MRI
-   check, skull check, models and thresholds.
+   check, skull check, models and thresholds. The skull check also looks at the upload as it came:
+   what it refuses there is refused, whatever the conversion made of it.
 3. The outline goes back onto the uploaded picture, which is what the user sees.
 4. A picture that does not look like an axial slice, or on which no head was found, is always marked
    uncertain. It is never refused for that: only the MRI check and the skull check refuse.
@@ -18,7 +19,8 @@ import numpy as np
 from app.core.processing import Stopwatch
 from app.inference.real2d.canonical import View, canonicalise
 from app.inference.real2d.loading import LoadedModels
-from app.inference.real2d.predict import Real2dResult, analyze_picture
+from app.inference.real2d.predict import LIKELY_BRAIN, Real2dResult, Refusal, analyze_picture
+from app.inference.real2d.skull_check import check_skull
 from app.inference.real2d.slices import U8Image
 
 
@@ -28,6 +30,12 @@ def analyze_any_picture(models: LoadedModels, picture: U8Image) -> tuple[Real2dR
     with watch.step("prepare_image"):
         seen = canonicalise(picture)
     result = analyze_picture(models, seen.picture)
+    if seen.changed and result.refusal is None:
+        skull = check_skull(picture)
+        gate = result.details["gate"]
+        if skull.skull_stripped and gate["probability"] >= min(LIKELY_BRAIN, gate["threshold"]):
+            details = {**result.details, "skull_check": skull.as_json()}
+            result = Real2dResult(None, details, refusal=Refusal.SKULL_STRIPPED)
 
     details = dict(result.details)
     details["canonical"] = seen.report
