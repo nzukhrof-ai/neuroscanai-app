@@ -27,7 +27,8 @@ def get(first: int, last: int) -> bytes:
             request = urllib.request.Request(
                 URL, headers={"Range": f"bytes={first}-{last}"}
             )
-            with urllib.request.urlopen(request, timeout=60) as reply:
+            # Only the fixed https address above, so no outside value reaches it.
+            with urllib.request.urlopen(request, timeout=60) as reply:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # fmt: skip
                 if reply.status != 206:
                     raise OSError("the server ignored the range")
                 data = reply.read()
@@ -44,7 +45,8 @@ class Remote(io.RawIOBase):
 
     def __init__(self) -> None:
         request = urllib.request.Request(URL, headers={"Range": "bytes=0-0"})
-        with urllib.request.urlopen(request, timeout=60) as reply:
+        # Only the fixed https address above, so no outside value reaches it.
+        with urllib.request.urlopen(request, timeout=60) as reply:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # fmt: skip
             self.size = int(reply.headers["Content-Range"].split("/")[1])
         self.at, self.tail_from = 0, max(0, self.size - 3 * CHUNK)
         self.tail = get(self.tail_from, self.size - 1)

@@ -53,7 +53,8 @@ def main() -> None:
         data = b""
         for _ in range(40):
             try:
-                with urllib.request.urlopen(request, timeout=45) as reply:
+                # Only the fixed https address above, so no outside value reaches it.
+                with urllib.request.urlopen(request, timeout=45) as reply:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  # fmt: skip
                     data = reply.read() if reply.status == 206 else b""
             except OSError:
                 continue
