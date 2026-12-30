@@ -73,3 +73,6 @@ ml/evaluation/cgvm/dist/
 
 # Raw drafts and outlines of the evaluation (D204): texts may echo the reference papers
 ml/evaluation/cgvm/raw_drafts/
+
+# Public test images for the 2D robustness check (Cheng, BRISC): downloaded, never committed
+ml/evaluation/robust2d/data/
