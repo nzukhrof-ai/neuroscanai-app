@@ -116,6 +116,11 @@ def test_save_read_change_and_delete(
     assert all(e.actor_user_id == user.id for e in audit_events(db))
 
 
+def test_the_first_possible_exam_date_is_accepted(client: TestClient, scan: Scan) -> None:
+    answer = client.put(url(scan), json={"exam_date": "1980-01-01"})
+    assert (answer.status_code, answer.json()["exam_date"]) == (200, "1980-01-01")
+
+
 def test_the_audit_log_never_holds_a_value(client: TestClient, db: Session, scan: Scan) -> None:
     save(client, scan)
     save(client, scan, name="Test Patient 002")
@@ -174,7 +179,7 @@ def test_they_can_be_saved_while_the_scan_waits(
         ("sex", "Zebra"),
         ("exam_date", "Zebra"),
         ("exam_date", (utcnow() + timedelta(days=3)).date().isoformat()),
-        ("exam_date", "1899-12-31"),
+        ("exam_date", "1979-12-31"),
     ],
 )
 def test_a_refused_value_is_named_by_field_and_never_repeated(

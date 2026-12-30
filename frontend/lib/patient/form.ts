@@ -76,8 +76,8 @@ export function problemsIn(form: PatientForm): PatientProblems {
   const age = tidy(form.age);
   if (age !== "" && !(/^\d{1,3}$/.test(age) && Number(age) <= 130)) problems.age = "Enter whole years from 0 to 130.";
   const exam = form.exam_date;
-  if (exam !== "" && !(/^\d{4}-\d{2}-\d{2}$/.test(exam) && exam >= "1900-01-01" && exam <= today())) {
-    problems.exam_date = "Enter a date that is not in the future.";
+  if (exam !== "" && !(/^\d{4}-\d{2}-\d{2}$/.test(exam) && exam >= "1980-01-01" && exam <= today())) {
+    problems.exam_date = "Enter a date from 1980 up to today.";
   }
   return problems;
 }

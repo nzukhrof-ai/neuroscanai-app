@@ -31,7 +31,7 @@ describe("patient form", () => {
   it("checks the age and the date", () => {
     for (const age of ["131", "-1", "4.5", "old"]) expect(problemsIn(form({ age })).age).toBeDefined();
     for (const age of ["0", "130", " 45 "]) expect(problemsIn(form({ age }))).toEqual({});
-    for (const exam_date of ["2999-01-01", "1899-12-31"]) expect(problemsIn(form({ exam_date })).exam_date).toBeDefined();
-    expect(problemsIn(form({ exam_date: "2020-02-29" }))).toEqual({});
+    for (const exam_date of ["2999-01-01", "1979-12-31"]) expect(problemsIn(form({ exam_date })).exam_date).toBeDefined();
+    for (const exam_date of ["1980-01-01", "2020-02-29"]) expect(problemsIn(form({ exam_date }))).toEqual({});
   });
 });

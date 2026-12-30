@@ -23,7 +23,7 @@ FIELD_ERRORS = {
     "sex": "Choose female, male or other.",
     "referring_doctor": f"Use at most 120 characters. {LETTERS}",
     "indication": f"Use at most 500 characters. {LETTERS}",
-    "exam_date": "Enter a date that is not in the future.",
+    "exam_date": "Enter a date from 1980 up to today.",
 }
 NOT_VALID = "These patient details are not valid."
 
@@ -42,9 +42,10 @@ def _plain(value: str | None) -> str | None:
     return value
 
 
-def _not_in_the_future(value: date | None) -> date | None:
-    # One day of room: it can be tomorrow already where the user is.
-    if value is not None and not date(1900, 1, 1) <= value <= utcnow().date() + timedelta(days=1):
+def _possible_exam_date(value: date | None) -> date | None:
+    # There was no clinical MRI before about 1980.
+    # One day of room at the end: it can be tomorrow already where the user is.
+    if value is not None and not date(1980, 1, 1) <= value <= utcnow().date() + timedelta(days=1):
         raise ValueError("not a possible date")
     return value
 
@@ -72,7 +73,7 @@ class PatientDetails(BaseModel):
     sex: Literal["female", "male", "other"] | None = None
     referring_doctor: _Line120 = None
     indication: _Line500 = None
-    exam_date: Annotated[date | None, AfterValidator(_not_in_the_future)] = None
+    exam_date: Annotated[date | None, AfterValidator(_possible_exam_date)] = None
 
     def filled(self) -> list[str]:
         """The names of the fields that hold something, for the audit log."""
