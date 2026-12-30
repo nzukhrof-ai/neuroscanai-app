@@ -154,6 +154,18 @@ def outline_of(key: str):
     return outline_from(small, picture_of(key))
 
 
+def typed(key: str) -> bool:
+    """The app asks for a type only with an outline of at least this share (presence.py)."""
+    from app.inference.real2d.presence import MIN_OUTLINE_PERCENT
+
+    if not SEG.known[key]:
+        return False
+    drawn = outline_of(key)
+    return (
+        bool(drawn.largest_piece.any()) and drawn.largest_percent >= MIN_OUTLINE_PERCENT
+    )
+
+
 def infer(which: str, only: str) -> None:
     import torch
     from app.core.config import get_settings
@@ -231,7 +243,7 @@ def infer(which: str, only: str) -> None:
             both,
             keys,
         )
-    outlined = [k for k in keys if SEG.known.get(k)]
+    outlined = [k for k in keys if k in SEG.known and typed(k)]
     for i, item in enumerate(t.weights):
         go(
             f"crop_{i}",
@@ -271,13 +283,14 @@ def answers(which: str, folds: int = 5) -> pd.DataFrame:
         for mode in ("off", "on"):
             key = getattr(r, mode)
             known = key in gate and key in SEG.known and all(key in w for w in whole)
-            if not known or (SEG.known[key] and not all(key in c for c in crop)):
+            named = known and typed(key)
+            if not known or (named and not all(key in c for c in crop)):
                 break
             probabilities = softmax(
                 np.mean([w[key] for w in whole], axis=0), TEMPERATURE
             )
             types = None
-            if SEG.known[key]:
+            if named:
                 types = softmax([c[key] for c in crop], CROP_TEMPERATURE).mean(axis=0)
             overlap = None
             if r.truth:
@@ -336,7 +349,9 @@ def figures(d: pd.DataFrame) -> dict:
             "type": float(named.mean()),
             "dice": float(tumor.dice.mean()),
             # What a user gets: accepted, and the right type.
-            "accepted_and_right_type": float((named & passed & ~tumor.stripped).mean()),
+            "accepted_and_right_type": float(
+                (named & passed[tumor.index] & ~tumor.stripped).mean()
+            ),
         }
     return out
 

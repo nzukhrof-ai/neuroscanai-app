@@ -135,6 +135,9 @@ CPU: `uv sync`. The card needs a driver that supports CUDA 13.2 (`nvidia-smi` sh
 | `INFERENCE_DEVICE` | `auto` (default), `cpu`, `cuda` | `auto` uses the card when there is one. `cuda` refuses to start the 3D models without one, so a server never falls back to the slow CPU unnoticed |
 | `INFERENCE_MIRRORING` | `auto` (default), `on`, `off` | Outline the scan mirrored as well and average: slower, hardly any difference (D241). `auto` = on with a card, off on the CPU |
 
+Every 2D image is first brought into the form the 2D models were trained on (upright, centered, no frame or text; D258). `ROBUST_2D_PREPROCESS=off` in
+`.env` turns that off: the models then get the image as uploaded. Restart the worker after changing it. Results: `docs/robust_2d_results.md`.
+
 The report model (Ollama) uses the same card. With less than 12 GB the 3D models and the report model take turns; with more, for example
 24 GB, both stay loaded. No other setting is needed.
 

@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     cls2d_crop_model_dir: Path | None = None
     # Bring every 2D image into the form the 2D models were trained on, before the MRI check (D258,
     # app/inference/real2d/robust.py). off: the models get the image as uploaded, as before D258.
-    robust_2d_preprocess: Literal["on", "off"] = "off"
+    robust_2d_preprocess: Literal["on", "off"] = "on"
     # Folders of the real 3D models, outside the repository (D171). SEG3D_MODEL_DIR is nnU-Net's
     # trained-model folder (plans.json, dataset.json, dataset_fingerprint.json, fold_0/ and fold_1/
     # checkpoint_final.pth); CLS3D_MODEL_DIR holds model_cls3d.pt and results_cls3d.json. Every file

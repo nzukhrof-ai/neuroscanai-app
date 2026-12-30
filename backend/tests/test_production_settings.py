@@ -75,3 +75,12 @@ def test_a_mistake_in_env_is_told_without_the_value(monkeypatch: pytest.MonkeyPa
         Settings(_env_file=None)
     assert "inference_mirroring" in str(told.value)
     assert "not-a-real-key" not in str(told.value)
+
+
+def test_2d_images_are_converted_first_unless_switched_off(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert settings.robust_2d_preprocess == "on"
+    assert from_env(monkeypatch, ROBUST_2D_PREPROCESS="off").robust_2d_preprocess == "off"
+    with pytest.raises(ValidationError):
+        from_env(monkeypatch, ROBUST_2D_PREPROCESS="maybe")
