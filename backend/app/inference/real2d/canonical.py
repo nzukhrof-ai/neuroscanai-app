@@ -35,7 +35,9 @@ WORK = 256  # the head is looked for on a copy of this size
 HEAD_SHARE = 0.85  # the head's longer side, as a share of the square: the middle training picture
 HEAD_SHARE_RANGE = (0.60, 1.01)
 MAX_OFF_CENTRE = 0.10  # of the square's side
-MAX_ASPECT = 1.02  # longer side by shorter side of the picture
+# Longer side by shorter side. The models did learn from pictures as long as this, stretched:
+# padding those to a square made the MRI check refuse half of them (training pictures, D258).
+MAX_ASPECT = 1.75
 SIDES = (200, 600)  # the longer side in pixels: the type classifier's crop depends on it (crop.py)
 LOW_UP_TO = 10.0  # the 0.5 percentile
 HIGH_FROM = 100.0  # the 99.5 percentile

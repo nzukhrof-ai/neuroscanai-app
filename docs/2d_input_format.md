@@ -72,7 +72,7 @@ BRISC's "no tumor" training pictures are a mix: beside T1 some look like T2, FLA
 | Property | Canonical value | Where it comes from |
 |---|---|---|
 | Size | 512 x 512, 8-bit, one grey channel | the training pictures' size; the type classifier's crop depends on it |
-| Background | black, padded to a square | the training pictures |
+| Background | black, padded to a square. A picture up to 1.75 times as long as wide stays as it is when nothing else is wrong with it | the training pictures: some are 1.7 times as long as wide, and the models learned them stretched |
 | Head | upright, centred, longer side 0.85 of the square | between the middle axial picture (0.83) and the middle of all (0.90) |
 | Upright | turned only from 12 degrees on, up to 45, and only when sure | the models were trained with turns of 10 to 15 degrees, so less is within what they saw |
 | Brightness | `to_u8`: clip to the 0.5 and 99.5 percentiles, scale to 0-255 | exactly the Cheng and IXI preparation. A clip at 1% and 99% would be another format, so it is not used |

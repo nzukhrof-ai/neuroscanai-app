@@ -69,6 +69,8 @@ A 2D image where the two checks disagree (no tumor found on the whole image, but
 "uncertain" is always true. Pages, report and PDF then show "Checks disagree: possible abnormal area. Specialist review required."
 instead of the type and its confidence (D191).
 A skull-stripped 2D image is rejected without any facts card (D188).
+With `ROBUST_2D_PREPROCESS=on` a 2D image is first brought into the form the 2D models were trained on (D258, `docs/2d_input_format.md`). If it does not look like an axial
+slice, or no head is found, "uncertain" is always true. The outline (mask_file) lies on the uploaded image all the same.
 A 3D file that does not record its orientation (NIfTI with qform and sform codes both 0): hemisphere is
 "cannot_verify" and regions is [], because left/right, front/back and up/down would be a guess. volume_ml stays.
 A 3D scan that does not already lie on the brain atlas is aligned to it first (D240). Then a side or region is given only if it stays
