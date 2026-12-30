@@ -3290,3 +3290,10 @@ Asked for by Zukhrof, the owner. The main rule: nothing here adds a required ste
 - A picture up to 1.75 times as long as wide is not padded: the models learned such pictures stretched, and padding them failed the rule in a first version.
 - The skull check looks at the upload and at the canonical picture; either can refuse.
 - The price: 48% of the locked test images are now "uncertain", because they are side or front views. About a quarter of the front views is not noticed.
+
+**D259. One picture of the scan in the PDF** (owner's request; `backend/app/reports/picture.py`).
+- After the impression, half a page wide, with a fixed caption. 2D: the canonical picture (D258) if stored, otherwise the uploaded image. 3D: the axial slice of the T1C with the largest outline, turned as in the viewer; without a tumor the middle slice.
+- The outline is stored on the uploaded image. For the canonical picture the conversion is made again in memory to get its map; if that does not give the stored picture, there is no picture instead of an outline in the wrong place.
+- Made in memory for each PDF, never stored. A picture that cannot be made leaves the PDF without it and a warning in the log. A mask that is named but not stored is such a case: it is never shown as "no outline".
+- The PDF in the data export has it too.
+- **Limits**: text burned into an image is painted out only on a canonical picture, and only where it stands apart from the head. A 2D PDF now has two pages.

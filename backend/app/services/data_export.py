@@ -49,6 +49,7 @@ from app.models import (
 )
 from app.reports.contract import StoredReport
 from app.reports.pdf import render_pdf
+from app.reports.picture import draw
 from app.reports.review import NO_REVIEW, Review
 from app.schemas.auth import UserOut
 from app.schemas.patient_details import PatientDetails
@@ -407,7 +408,15 @@ def _scan_folder(out: _Zip, store: FileStore, parts: _ScanParts) -> Iterator[byt
                 parts.review,
             )
             shown = report_out(opened)
-            pdf = render_pdf(shown, scan_id=scan.id)
+            picture = draw(
+                store,
+                scan,
+                parts.analysis,
+                image=parts.image,
+                mask=parts.mask,
+                seen=parts.canonical,
+            )
+            pdf = render_pdf(shown, scan_id=scan.id, picture=picture)
         except (DecryptionError, FileTooLargeError, OSError, ValueError):
             logger.error("export: the report about scan %s could not be read", scan.id)
             left_out += ["report.json", "report.pdf"]

@@ -5,9 +5,11 @@ clinician approves it, it is marked as a draft on every page (D246).
 
 ReportLab reads its paragraphs as markup, in which an <img> tag would open a file or an address.
 So text gets into a paragraph only through `_text`, which escapes it. Nothing is written to disk.
+The one picture (picture.py) comes in as bytes. If it cannot be placed, the PDF is made without it.
 """
 
 import html
+import logging
 import math
 import threading
 import uuid
@@ -25,6 +27,8 @@ from reportlab.platypus import (
     CondPageBreak,
     Flowable,
     Frame,
+    Image,
+    KeepTogether,
     PageTemplate,
     Paragraph,
     Spacer,
@@ -38,6 +42,8 @@ from app.reports.printable import BOLD, REGULAR, drawable
 from app.reports.review import DRAFT_BANNER, DRAFT_MARK, NOT_REVIEWED
 from app.reports.wording import ShownCheck
 from app.schemas.reports import CONTRADICTED_HINT, ReportOut
+
+logger = logging.getLogger(__name__)
 
 # The light theme of frontend/app/globals.css: (text, background, border).
 _INK, _MUTED, _LINE = "#0f172a", "#475569", "#e5e7eb"
@@ -59,6 +65,13 @@ _MARGIN = 56.0
 _WIDTH = _PAGE_WIDTH - 2 * _MARGIN
 _STATUS_WIDTH = 124.0
 _LABEL_WIDTH = 110.0
+_PICTURE_WIDTH = _PAGE_WIDTH / 2
+_PICTURE_HEIGHT = 330.0  # at most, for a tall picture
+
+PICTURE_CAPTION = (
+    "Scan with AI tumor outline. Decision support only. Not a diagnosis. "
+    "Review by a qualified specialist is required."
+)
 
 
 def _style(size: float, color: str = _INK, font: str = REGULAR) -> ParagraphStyle:
@@ -205,7 +218,16 @@ def _draw_draft_mark(canvas: Canvas, _doc: BaseDocTemplate) -> None:
     canvas.restoreState()
 
 
-def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
+def _picture(png: bytes) -> Flowable:
+    """With its caption, never on two pages."""
+    image = Image(BytesIO(png))
+    scale = min(_PICTURE_WIDTH / image.imageWidth, _PICTURE_HEIGHT / image.imageHeight)
+    image.drawWidth, image.drawHeight = image.imageWidth * scale, image.imageHeight * scale
+    image.hAlign = "LEFT"
+    return KeepTogether([Spacer(1, 10), image, Spacer(1, 4), _text(PICTURE_CAPTION, _SMALL)])
+
+
+def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterator[Flowable]:
     document = out.document
     if document is None:
         raise ValueError("only a finished report can be made into a PDF")
@@ -260,6 +282,8 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
         yield _text(out.verified_note, _SMALL)
     if out.checker_notice:
         yield _text(out.checker_notice, _SMALL)
+    if picture is not None:
+        yield _picture(picture)
     yield from heading("Limitations")
     for line in document.limitations:
         yield _text(line)
@@ -273,14 +297,26 @@ def _story(out: ReportOut, scan_id: uuid.UUID) -> Iterator[Flowable]:
 _RENDER_LOCK = threading.Lock()
 
 
-def render_pdf(out: ReportOut, *, scan_id: uuid.UUID) -> bytes:
+def render_pdf(out: ReportOut, *, scan_id: uuid.UUID, picture: bytes | None = None) -> bytes:
+    """`picture`: a PNG from picture.py. A picture that cannot be placed is left out."""
+    if picture is not None:
+        try:
+            return _rendered(out, scan_id, picture)
+        except Exception as exc:  # a fault that is not the picture's comes again below
+            logger.warning("scan %s: picture left out of the PDF: %s", scan_id, type(exc).__name__)
+    return _rendered(out, scan_id, None)
+
+
+def _rendered(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> bytes:
     """Laid out twice: "Page 1 of 3" needs the number of pages, so a lost page is noticed."""
     with _RENDER_LOCK:
-        _, page_count = _render(out, scan_id, page_count=0)
-        return _render(out, scan_id, page_count=page_count)[0]
+        _, page_count = _render(out, scan_id, picture, page_count=0)
+        return _render(out, scan_id, picture, page_count=page_count)[0]
 
 
-def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[bytes, int]:
+def _render(
+    out: ReportOut, scan_id: uuid.UUID, picture: bytes | None, *, page_count: int
+) -> tuple[bytes, int]:
     notices = [line for line in (out.test_banner, out.test_model) if line]
     top = [_text(" ".join(notices), _style(9, _AMBER[0], BOLD))] if notices else []
     bottom = _text(out.disclaimer, _style(9, _INK, BOLD))
@@ -323,5 +359,5 @@ def _render(out: ReportOut, scan_id: uuid.UUID, *, page_count: int) -> tuple[byt
     if not _approved(out):
         template.onPageEnd = _draw_draft_mark
     document.addPageTemplates([template])
-    document.build(list(_story(out, scan_id)))
+    document.build(list(_story(out, scan_id, picture)))
     return buffer.getvalue(), document.page

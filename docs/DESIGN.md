@@ -106,8 +106,9 @@ Key screens
   Uncertainty is shown, not hidden (D202): contradicted (red) and cannot-verify (grey) sentences are
   highlighted, with a short plain reason under them, never only on hover. A report without any mark has no status column and no card about marks (D236).
   A 2D result has one line in place of side, region and volume; without a tumor it has neither (D245).
-  A 2D report has one note at the end of its findings instead of sentences about side, region and volume, and its PDF fits on one page. The report does not say which sentences were edited; the Report trail does. Verified sentences stay plain
+  A 2D report has one note at the end of its findings instead of sentences about side, region and volume, and the text of its PDF fits on one page; with the picture (D259) it has two. The report does not say which sentences were edited; the Report trail does. Verified sentences stay plain
   with a small green mark. Disclaimer at the bottom, always visible.
+  The PDF has one picture after the impression (D259): the scan with the outline, half a page wide, with the disclaimer in its caption.
   Beside it (D234): "Key image", the slice where the outline is largest with its lines and the measured values, never a coloured region; and "What the marks mean", with the
   API's own sentences. The key image loads after the report, and nothing waits for it. On a phone the report comes first.
 - Until it is approved, a red line stands above the report, and the PDF has it too, with "DRAFT — NOT APPROVED" across every page (D246).

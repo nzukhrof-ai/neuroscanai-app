@@ -21,6 +21,7 @@ from app.api.scans import SCAN_NOT_FOUND
 from app.core.crypto import DecryptionError
 from app.core.local_time import MAX_ZONE_NAME, zone_of
 from app.reports.pdf import render_pdf
+from app.reports.picture import picture_for_pdf
 from app.schemas.reports import ReportOut, ReportRequestedOut, report_out
 from app.services import reports as report_service
 from app.services.scans import ScanNotFoundError
@@ -127,7 +128,9 @@ def get_report_pdf(
         )
     # The name holds a random id only, nothing about the patient or the file that was uploaded.
     name = f"neuroscanai-report-{scan_id.hex[:8]}.pdf"
+    shown = report_out(opened, zone_of(tz))
+    picture = picture_for_pdf(db, store, opened.scan, opened.analysis)
     return PdfResponse(
-        render_pdf(report_out(opened, zone_of(tz)), scan_id=scan_id),
+        render_pdf(shown, scan_id=scan_id, picture=picture),
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
