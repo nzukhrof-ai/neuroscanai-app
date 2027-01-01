@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/lib/api/client";
 import type { Scan } from "@/lib/api/scans";
-import { locationFacts, noOutlineText, noteFor2d } from "@/lib/results/texts";
+import { locationFacts, noteFor2d } from "@/lib/results/texts";
 import { useScan } from "@/lib/results/use-scan";
 import { useScanImage, type ScanPicture } from "@/lib/results/use-scan-image";
 import { imagePicture, slicePicture, type OutlinedPicture, type SlicePicture } from "@/lib/viewer/slice-picture";
 
-const WELL = "relative grid min-h-56 content-center overflow-hidden rounded-xl bg-viewer";
+const WELL = "relative grid min-w-0 content-center rounded-md bg-viewer text-white";
 
 function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
-    <div className="grid justify-items-center gap-3 p-4 text-center text-13">
+    <div className="grid justify-items-center gap-3 p-1 text-center text-xs">
       <p role="status">{text}</p>
-      <Button variant="soft" onClick={onRetry}>
+      <Button size="sm" variant="soft" onClick={onRetry}>
         Try again
       </Button>
     </div>
@@ -49,18 +49,17 @@ function Drawn({ picture, scan }: { picture: ScanPicture; scan: Scan }) {
   // Without a recorded orientation, and on a 2D image, no edge is marked (D74, D104).
   const sides = picture.kind === "3d" && scan.orientation_warning === null;
   return (
-    <figure className="grid gap-3.5">
-      <div className={WELL}>
+    <figure className="grid min-w-0 gap-1.5">
+      <div className={`${WELL} aspect-[35/45] w-full`}>
         <canvas
           ref={canvas}
           width={width}
           height={height}
           role="img"
           aria-label={`Key image: ${slice ?? "the uploaded image"}${outlined ? ", with the tumor outline" : ""}`}
-          className="mx-auto block"
-          // As wide as the card, but never taller than 22.5rem.
+          className="mx-auto block h-auto"
           style={{
-            width: `min(100%, ${(22.5 * width) / (height * pixelRatio)}rem)`,
+            width: `min(100%, ${(100 * 45 * width) / (35 * height * pixelRatio)}%)`,
             aspectRatio: `${width} / ${height * pixelRatio}`,
           }}
         />
@@ -75,14 +74,12 @@ function Drawn({ picture, scan }: { picture: ScanPicture; scan: Scan }) {
           </>
         ) : null}
       </div>
-      <figcaption className="text-13 text-muted">
-        {[
-          slice ? `${slice}.` : "",
-          legend(shown, divided),
-          scan.facts?.tumor_present === false ? "No tumor found, so there is no outline." : (noOutlineText(scan.facts) ?? ""),
-        ]
-          .filter(Boolean)
-          .join(" ")}
+      <figcaption className="text-center text-xs text-muted">
+        {scan.facts?.tumor_present === false
+          ? "No tumor outline"
+          : outlined
+            ? [slice ? `${slice}.` : "", legend(shown, divided)].filter(Boolean).join(" ")
+            : "Outline not available"}
       </figcaption>
     </figure>
   );
@@ -93,7 +90,7 @@ function Picture({ client, scan }: { client: ApiClient; scan: Scan }) {
   if (state.state === "loading") {
     return (
       <div className={WELL}>
-        <p role="status" className="p-4 text-center text-13 text-muted">
+        <p role="status" className="p-1 text-center text-xs text-muted">
           Loading the image
         </p>
       </div>
@@ -121,9 +118,8 @@ function Picture({ client, scan }: { client: ApiClient; scan: Scan }) {
  * after the report is on the page, and nothing on the page waits for it. No region is coloured: that would
  * need the report trail, which has its own evidence slices.
  */
-export function KeyImage({ client, id }: { client: ApiClient; id: string }) {
+export function KeyImage({ client, id, children }: { client: ApiClient; id: string; children: ReactNode }) {
   const [state, retry] = useScan(client, id);
-  const title = useId();
   const scan = state.state === "ready" ? state.value : null;
   let content: ReactNode;
   if (scan) {
@@ -137,7 +133,7 @@ export function KeyImage({ client, id }: { client: ApiClient; id: string }) {
             onRetry={retry}
           />
         ) : (
-          <p role="status" className="p-4 text-center text-13 text-muted">
+          <p role="status" className="p-1 text-center text-xs text-muted">
             Loading the image
           </p>
         )}
@@ -149,26 +145,26 @@ export function KeyImage({ client, id }: { client: ApiClient; id: string }) {
     : [];
   const note = scan?.facts ? noteFor2d(scan.facts, Boolean(scan.checks_disagree)) : null;
   return (
-    <section
-      aria-labelledby={title}
-      data-theme="dark"
-      className="grid min-w-0 content-start gap-3.5 rounded-lg border border-transparent bg-surface p-5.5 text-text"
+    <div
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)_min(38%,8.25rem)] items-start gap-3 rounded-md bg-surface-muted p-3 sm:gap-5 sm:p-4.5"
     >
-      <h2 id={title} className="text-title font-semibold">
-        Key image
-      </h2>
-      {content}
-      {facts.length > 0 ? (
-        <dl className="text-sm">
-          {facts.map(({ term, value }) => (
-            <div key={term} className="flex min-h-11 items-center justify-between gap-4 border-t border-border py-2">
-              <dt className="text-muted">{term}</dt>
-              <dd className="text-right font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {note ? <p className="text-13 text-muted">{note}</p> : null}
-    </section>
+      {children}
+      <section aria-label="Key image" className="contents">
+        <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+          {content}
+        </div>
+        {facts.length > 0 ? (
+          <dl className="col-span-full grid gap-x-5 text-sm sm:grid-cols-2">
+            {facts.map(({ term, value }) => (
+              <div key={term} className="flex min-h-11 items-center justify-between gap-4 border-t border-border py-2">
+                <dt className="text-muted">{term}</dt>
+                <dd className="text-right font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {note ? <p className="col-span-full text-13 text-muted">{note}</p> : null}
+      </section>
+    </div>
   );
 }

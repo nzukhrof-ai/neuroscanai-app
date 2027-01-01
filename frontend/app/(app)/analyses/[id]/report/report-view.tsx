@@ -21,7 +21,6 @@ import { useSession } from "@/lib/session/session-provider";
 import { cn } from "@/lib/utils";
 
 import { ApproveDialog } from "./approve-dialog";
-import { KeyImage } from "./key-image";
 import { MarksCard } from "./marks-card";
 import { hasMarks, ReportDocument } from "./report-document";
 import { ReportTrail } from "./report-trail";
@@ -221,7 +220,7 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
         </Alert>
       ) : null}
       {/* The report comes first for screen readers and on a phone; both sides end level on a wide screen. */}
-      <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <div className={cn("grid gap-4", hasMarks(data) && "lg:grid-cols-[20rem_minmax(0,1fr)]")}>
         <div className={cn("min-w-0 rounded-lg border p-5.5", tab === "trail" ? TRAIL_FRAME : "border-border bg-surface")}>
           {canReview ? (
             <Tabs value={tab} onValueChange={setTab}>
@@ -241,7 +240,7 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
                 {reviewing ? (
                   <ReviewPanel client={client} id={id} data={data} onChanged={reload} onDone={() => setReviewing(false)} />
                 ) : (
-                  <ReportDocument id={id} data={data} />
+                  <ReportDocument id={id} data={data} client={client} />
                 )}
               </TabsContent>
               <TabsContent value="trail" className="-mx-5.5 mt-4.5 -mb-5.5">
@@ -249,13 +248,14 @@ function Finished({ client, id, data: loaded, onRetry }: FinishedProps) {
               </TabsContent>
             </Tabs>
           ) : (
-            <ReportDocument id={id} data={data} />
+            <ReportDocument id={id} data={data} client={client} />
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-4 lg:order-first">
-          <KeyImage client={client} id={id} />
-          {hasMarks(data) ? <MarksCard note={data.verified_note} /> : null}
-        </div>
+        {hasMarks(data) ? (
+          <div className="min-w-0 lg:order-first">
+            <MarksCard note={data.verified_note} />
+          </div>
+        ) : null}
       </div>
       {canReview ? (
         <ApproveDialog

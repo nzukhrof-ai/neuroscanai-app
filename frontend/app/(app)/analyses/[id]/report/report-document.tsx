@@ -2,8 +2,11 @@ import { Check } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import type { ApiClient } from "@/lib/api/client";
 import type { ScanReport, SentenceStatus, ShownCheck, ShownSentence } from "@/lib/api/scans";
 import { cn } from "@/lib/utils";
+
+import { KeyImage } from "./key-image";
 
 // The same words, order and notices as the PDF: the sections come ready-made from the API
 // (backend/app/reports/layout.py and wording.py). Every text from a
@@ -99,20 +102,22 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A finished report, set like a radiology report (DESIGN.md). What its marks mean stands beside it (MarksCard). */
-export function ReportDocument({ id, data }: { id: string; data: ScanReport }) {
+export function ReportDocument({ id, data, client }: { id: string; data: ScanReport; client: ApiClient }) {
   const { document } = data;
   if (!document) return null;
   const marks = hasMarks(data);
   return (
     <article aria-label="Report" className="grid min-w-0 gap-4.5">
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-x-5 gap-y-3.5 rounded-md bg-surface-muted p-4.5 text-sm">
-        {document.header.map(({ label, value, missing }) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-13 text-muted">{label}</dt>
-            <dd className={cn("break-words", missing ? "text-subtle" : "font-medium text-text")}>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <KeyImage client={client} id={id}>
+        <dl className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-x-5 gap-y-3.5 text-sm">
+          {document.header.map(({ label, value, missing }) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-13 text-muted">{label}</dt>
+              <dd className={cn("[overflow-wrap:anywhere]", missing ? "text-subtle" : "font-medium text-text")}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </KeyImage>
 
       <div className="grid gap-3 empty:hidden">
         {data.uncertain ? (

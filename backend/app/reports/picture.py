@@ -10,6 +10,7 @@ it cannot be made: `draw` logs a warning and gives None.
 
 import gzip
 import logging
+from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
@@ -33,10 +34,16 @@ logger = logging.getLogger(__name__)
 # As in the viewer (frontend/lib/viewer/render.ts, DESIGN.md).
 CORE_COLOUR, EDEMA_COLOUR = (34, 211, 238), (250, 204, 21)
 CORE, EDEMA = 1, 2
-LONG_SIDE = 900  # pixels of the finished picture: about 220 dpi at half a page wide
+LONG_SIDE = 900  # pixels of the finished picture
 LINE = 3  # pixels
 
 Slice = npt.NDArray[Any]
+
+
+@dataclass(frozen=True)
+class ReportPicture:
+    png: bytes
+    caption: str
 
 
 class PictureError(Exception):
@@ -160,8 +167,8 @@ def draw(
     image: StoredFile | None,
     mask: StoredFile | None,
     seen: StoredFile | None,
-) -> bytes | None:
-    """The picture as a PNG, or None (with a line in the log) when it cannot be made."""
+) -> ReportPicture | None:
+    """Keep the caption with the exact image that was drawn, including in exports."""
     try:
         if image is None:
             raise PictureError("the scan is not stored")
@@ -171,17 +178,24 @@ def draw(
         def read(stored: StoredFile | None) -> bytes | None:
             return None if stored is None else store.read_all(stored, max_bytes=MAX_3D_BYTES)
 
-        scan_file, outline = store.read_all(image, max_bytes=MAX_3D_BYTES), read(mask)
+        no_tumor = analysis.facts.get("tumor_present") is False
+        outline = None if no_tumor else read(mask)
+        scan_file = store.read_all(image, max_bytes=MAX_3D_BYTES)
         if is_2d_format(scan.upload_format):
-            return _from_picture(scan_file, outline, read(seen))
-        return _from_volume(scan_file, outline)
+            png = _from_picture(scan_file, outline, read(seen))
+        else:
+            png = _from_volume(scan_file, outline)
+        caption = "No tumor outline" if no_tumor else "Outline not available"
+        return ReportPicture(png, "AI tumor outline" if outline is not None else caption)
     except Exception as exc:  # whatever it is, the report matters more than its picture
         reason = str(exc) if isinstance(exc, PictureError) else type(exc).__name__
         logger.warning("scan %s: the PDF has no picture: %s", scan.id, reason)
         return None
 
 
-def picture_for_pdf(db: Session, store: FileStore, scan: Scan, analysis: Analysis) -> bytes | None:
+def picture_for_pdf(
+    db: Session, store: FileStore, scan: Scan, analysis: Analysis
+) -> ReportPicture | None:
     """The picture for a report the caller has already opened, so ownership was checked."""
     return draw(
         store,

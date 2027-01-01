@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image
 from pypdf import PdfReader
+from reportlab.lib.units import mm
 
 from app.cgvm.checker import CgvmReportChecker
 from app.core.local_time import zone_of
@@ -19,6 +21,7 @@ from app.reports.build import build_report
 from app.reports.contract import FallbackReason, Report
 from app.reports.layout import CLOSING_SENTENCES, NOTE_2D
 from app.reports.mock import MockReportChecker, MockReportWriter
+from app.reports.picture import ReportPicture
 from app.reports.review import DRAFT_BANNER, DRAFT_MARK
 from app.schemas import reports as schemas
 from app.schemas.reports import ModelOut, ReportOut
@@ -449,3 +452,51 @@ def test_the_pdf_does_not_say_that_a_sentence_was_edited() -> None:  # D236; the
     assert out.document is not None
     out.document.findings[0].edited = True
     assert "Edited by" not in text_of(out)
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+@pytest.mark.parametrize("size", [(400, 120), (120, 400)])
+def test_thumbnail_fits_beside_long_name_on_page_one(reviewed: bool, size: tuple[int, int]) -> None:
+    out = two_d_reports()["certain"]
+    if reviewed:
+        out = approved(out)
+    assert out.document
+    name = "LongName" * 15
+    out.document.header[0].value = name
+    buf = BytesIO()
+    Image.new("L", size, 120).save(buf, format="PNG")
+    picture = ReportPicture(buf.getvalue(), "AI tumor outline")
+    reader = PdfReader(BytesIO(pdf.render_pdf(out, scan_id=SCAN_ID, picture=picture)))
+    first = reader.pages[0]
+    assert sum(len(list(page.images)) for page in reader.pages) == 1
+    assert len(list(first.images)) == 1
+    text = flat(first.extract_text())
+    assert name in text.replace(" ", "")
+    assert "AI tumor outline" in text and DISCLAIMER in text
+    assert (DRAFT_BANNER in text) is not reviewed
+    assert all((DRAFT_MARK in page.extract_text()) is not reviewed for page in reader.pages)
+    contents = first.get_contents()
+    assert contents is not None
+    operations = contents.operations
+    index = next(i for i, (_, op) in enumerate(operations) if op == b"Do")
+    matrix = next(args for args, op in reversed(operations[:index]) if op == b"cm")
+    width, height = float(matrix[0]), float(matrix[3])
+    assert width <= 35 * mm + 0.001 and height <= 45 * mm + 0.001
+    assert width / height == pytest.approx(size[0] / size[1], rel=0.0001)
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_3d_thumbnail_leaves_room_for_the_disclaimer(reviewed: bool) -> None:
+    facts = sound_card()
+    out = opened(facts, mock_report(facts), patient=SAMPLE_PATIENT)
+    if reviewed:
+        out = approved(out)
+    buf = BytesIO()
+    Image.new("L", (350, 450), 90).save(buf, format="PNG")
+    picture = ReportPicture(buf.getvalue(), "AI tumor outline")
+    reader = PdfReader(BytesIO(pdf.render_pdf(out, scan_id=SCAN_ID, picture=picture)))
+    (page,) = reader.pages
+    text = flat(page.extract_text())
+    assert text.count(DISCLAIMER) == 2  # report section and footer
+    assert text.index("AI tumor outline") < text.index("Examination")
+    assert (DRAFT_MARK in text) is not reviewed

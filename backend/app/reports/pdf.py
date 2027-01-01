@@ -5,7 +5,7 @@ clinician approves it, it is marked as a draft on every page (D246).
 
 ReportLab reads its paragraphs as markup, in which an <img> tag would open a file or an address.
 So text gets into a paragraph only through `_text`, which escapes it. Nothing is written to disk.
-The one picture (picture.py) comes in as bytes. If it cannot be placed, the PDF is made without it.
+The scan and its caption are optional. If placement fails, the PDF is made without them.
 """
 
 import html
@@ -20,6 +20,7 @@ from typing import Any
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
@@ -28,7 +29,6 @@ from reportlab.platypus import (
     Flowable,
     Frame,
     Image,
-    KeepTogether,
     PageTemplate,
     Paragraph,
     Spacer,
@@ -38,6 +38,7 @@ from reportlab.platypus import (
 
 from app.reports.contract import SentenceStatus
 from app.reports.layout import HeaderField, ShownSentence
+from app.reports.picture import ReportPicture
 from app.reports.printable import BOLD, REGULAR, drawable
 from app.reports.review import DRAFT_BANNER, DRAFT_MARK, NOT_REVIEWED
 from app.reports.wording import ShownCheck
@@ -65,13 +66,9 @@ _MARGIN = 56.0
 _WIDTH = _PAGE_WIDTH - 2 * _MARGIN
 _STATUS_WIDTH = 124.0
 _LABEL_WIDTH = 110.0
-_PICTURE_WIDTH = _PAGE_WIDTH / 2
-_PICTURE_HEIGHT = 330.0  # at most, for a tall picture
-
-PICTURE_CAPTION = (
-    "Scan with AI tumor outline. Decision support only. Not a diagnosis. "
-    "Review by a qualified specialist is required."
-)
+_PICTURE_WIDTH = 35 * mm
+_PICTURE_HEIGHT = 45 * mm
+_PICTURE_GAP = 12.0
 
 
 def _style(size: float, color: str = _INK, font: str = REGULAR) -> ParagraphStyle:
@@ -127,7 +124,7 @@ def _status_cell(shown: ShownCheck) -> Paragraph:
     return _text(tick + shown.label, _style(10, _STATUS_COLOR[shown.status], BOLD))
 
 
-def _header_table(fields: list[HeaderField], *, tight: bool) -> Table:
+def _header_table(fields: list[HeaderField], *, tight: bool, width: float = _WIDTH) -> Table:
     """Label and value side by side, like the head of a radiology report: one field a line, or two
     when the report has to fit on one page."""
     cells: list[list[Flowable]] = [
@@ -137,10 +134,10 @@ def _header_table(fields: list[HeaderField], *, tight: bool) -> Table:
         ]
         for f in fields
     ]
-    widths = [_LABEL_WIDTH, _WIDTH - _LABEL_WIDTH]
+    widths = [_LABEL_WIDTH, width - _LABEL_WIDTH]
     rows: list[list[Any]] = [*cells]
     if tight:
-        half = _WIDTH / 2
+        half = width / 2
         widths = [92.0, half - 92.0, 92.0, half - 92.0]
         cells += [["", ""]] * (len(cells) % 2)  # type: ignore[list-item]
         rows = [[*cells[i], *cells[i + 1]] for i in range(0, len(cells), 2)]
@@ -166,7 +163,7 @@ def _has_mark(sentence: ShownSentence) -> bool:
     return check is not None and check.status is not SentenceStatus.NO_LOCATION_CLAIM
 
 
-def _sentences(sentences: list[ShownSentence], *, marks: bool) -> Table:
+def _sentences(sentences: list[ShownSentence], *, marks: bool, compact: bool) -> Table:
     """`marks`: some sentence of the report has one. Without any there is no column of dashes
     (D236)."""
     rows: list[list[object]] = []
@@ -175,8 +172,8 @@ def _sentences(sentences: list[ShownSentence], *, marks: bool) -> Table:
         ("LINEBELOW", (0, 0), (-1, -1), 0.5, HexColor(_LINE)),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 1 if compact else 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if compact else 7),
     ]
     for row, sentence in enumerate(sentences):
         content = [_text(sentence.text)]
@@ -204,7 +201,7 @@ def _approved(out: ReportOut) -> bool:
     return out.review is not None and out.review.approved
 
 
-def _draw_draft_mark(canvas: Canvas, _doc: BaseDocTemplate) -> None:
+def _draw_draft_mark(canvas: Canvas, *, thumbnail: bool) -> None:
     """Across the whole page, over the text so no coloured box can hide it, and light enough to
     read through (D246)."""
     canvas.saveState()
@@ -212,22 +209,44 @@ def _draw_draft_mark(canvas: Canvas, _doc: BaseDocTemplate) -> None:
     diagonal = math.hypot(_PAGE_WIDTH, _PAGE_HEIGHT)
     size = 0.8 * diagonal / stringWidth(DRAFT_MARK, BOLD, 1)
     canvas.setFont(BOLD, size)
-    canvas.translate(_PAGE_WIDTH / 2, _PAGE_HEIGHT / 2)
-    canvas.rotate(math.degrees(math.atan2(_PAGE_HEIGHT, _PAGE_WIDTH)))
+    # Keep the full-size mark in the text column on a page with a scan.
+    span = _MARGIN + _WIDTH - _PICTURE_WIDTH - _PICTURE_GAP if thumbnail else _PAGE_WIDTH
+    canvas.translate(span / 2, _PAGE_HEIGHT / 2)
+    canvas.rotate(math.degrees(math.atan2(_PAGE_HEIGHT, span)))
     canvas.drawCentredString(0, -size / 3, DRAFT_MARK)
     canvas.restoreState()
 
 
-def _picture(png: bytes) -> Flowable:
-    """With its caption, never on two pages."""
-    image = Image(BytesIO(png))
+def _patient_header(
+    fields: list[HeaderField], picture: ReportPicture | None, *, tight: bool
+) -> Table:
+    if picture is None:
+        return _header_table(fields, tight=tight)
+    image = Image(BytesIO(picture.png))
     scale = min(_PICTURE_WIDTH / image.imageWidth, _PICTURE_HEIGHT / image.imageHeight)
     image.drawWidth, image.drawHeight = image.imageWidth * scale, image.imageHeight * scale
-    image.hAlign = "LEFT"
-    return KeepTogether([Spacer(1, 10), image, Spacer(1, 4), _text(PICTURE_CAPTION, _SMALL)])
+    image.hAlign = "CENTER"
+    caption = _style(8.5, _MUTED)
+    caption.alignment = 1
+    details_width = _WIDTH - _PICTURE_WIDTH - _PICTURE_GAP
+    details = _header_table(fields, tight=False, width=details_width)
+    thumbnail = [image, Spacer(1, 4), _text(picture.caption, caption)]
+    return Table(
+        [[details, "", thumbnail]],
+        colWidths=[details_width, _PICTURE_GAP, _PICTURE_WIDTH],
+        style=TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                *[
+                    (edge + "PADDING", (0, 0), (-1, -1), 0)
+                    for edge in ("TOP", "BOTTOM", "LEFT", "RIGHT")
+                ],
+            ]
+        ),
+    )
 
 
-def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterator[Flowable]:
+def _story(out: ReportOut, scan_id: uuid.UUID, picture: ReportPicture | None) -> Iterator[Flowable]:
     document = out.document
     if document is None:
         raise ValueError("only a finished report can be made into a PDF")
@@ -240,9 +259,10 @@ def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterato
         yield Spacer(1, 4)
     yield _text(f"Scan reference: {scan_id}", _SMALL)
     marks = any(_has_mark(s) for s in [*document.findings, *document.impression])
-    yield Spacer(1, 10 if marks else 5)
-    yield _header_table(document.header, tight=not marks)
-    yield Spacer(1, 10 if marks else 7)
+    compact = picture is not None
+    yield Spacer(1, 5 if compact or not marks else 10)
+    yield _patient_header(document.header, picture, tight=not marks)
+    yield Spacer(1, 5 if compact else (10 if marks else 7))
 
     # When the checks disagree, that is the headline (D191).
     disagree = out.checks_disagree
@@ -264,7 +284,7 @@ def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterato
         yield from _box(["Written without the language model", out.fallback], _GREY)
 
     def heading(text: str) -> list[Flowable]:
-        return _heading(text, tight=not marks)
+        return _heading(text, tight=compact or not marks)
 
     yield from heading("Examination")
     yield _text(document.examination)
@@ -273,17 +293,15 @@ def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterato
     yield from heading("Clinical indication")
     yield _text(document.indication)
     yield from heading("Findings")
-    yield _sentences(document.findings, marks=marks)
+    yield _sentences(document.findings, marks=marks, compact=compact)
     yield from heading("Impression")
-    yield _sentences(document.impression, marks=marks)
+    yield _sentences(document.impression, marks=marks, compact=compact)
     if marks or out.checker_notice:
         yield Spacer(1, 8)
     if marks:
         yield _text(out.verified_note, _SMALL)
     if out.checker_notice:
         yield _text(out.checker_notice, _SMALL)
-    if picture is not None:
-        yield _picture(picture)
     yield from heading("Limitations")
     for line in document.limitations:
         yield _text(line)
@@ -297,7 +315,9 @@ def _story(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> Iterato
 _RENDER_LOCK = threading.Lock()
 
 
-def render_pdf(out: ReportOut, *, scan_id: uuid.UUID, picture: bytes | None = None) -> bytes:
+def render_pdf(
+    out: ReportOut, *, scan_id: uuid.UUID, picture: ReportPicture | None = None
+) -> bytes:
     """`picture`: a PNG from picture.py. A picture that cannot be placed is left out."""
     if picture is not None:
         try:
@@ -307,7 +327,7 @@ def render_pdf(out: ReportOut, *, scan_id: uuid.UUID, picture: bytes | None = No
     return _rendered(out, scan_id, None)
 
 
-def _rendered(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> bytes:
+def _rendered(out: ReportOut, scan_id: uuid.UUID, picture: ReportPicture | None) -> bytes:
     """Laid out twice: "Page 1 of 3" needs the number of pages, so a lost page is noticed."""
     with _RENDER_LOCK:
         _, page_count = _render(out, scan_id, picture, page_count=0)
@@ -315,7 +335,7 @@ def _rendered(out: ReportOut, scan_id: uuid.UUID, picture: bytes | None) -> byte
 
 
 def _render(
-    out: ReportOut, scan_id: uuid.UUID, picture: bytes | None, *, page_count: int
+    out: ReportOut, scan_id: uuid.UUID, picture: ReportPicture | None, *, page_count: int
 ) -> tuple[bytes, int]:
     notices = [line for line in (out.test_banner, out.test_model) if line]
     top = [_text(" ".join(notices), _style(9, _AMBER[0], BOLD))] if notices else []
@@ -357,7 +377,11 @@ def _render(
     frame = Frame(_MARGIN, body_bottom, _WIDTH, body_height, 0, 0, 0, 0)
     template = PageTemplate(frames=[frame], onPage=every_page)
     if not _approved(out):
-        template.onPageEnd = _draw_draft_mark
+
+        def mark(canvas: Canvas, _doc: BaseDocTemplate) -> None:
+            _draw_draft_mark(canvas, thumbnail=picture is not None and canvas.getPageNumber() == 1)
+
+        template.onPageEnd = mark
     document.addPageTemplates([template])
     document.build(list(_story(out, scan_id, picture)))
     return buffer.getvalue(), document.page

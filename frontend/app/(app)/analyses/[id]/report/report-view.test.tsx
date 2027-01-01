@@ -377,6 +377,7 @@ describe("the key image (D234)", () => {
     const api = open({ [CALL]: () => reportOf(), [SCAN]: () => scan(), ...FILES });
     const key = await card();
     expect(await key.findByRole("img", { name: "Key image: Axial slice 3 of 4, with the tumor outline" })).toBeDefined();
+    expect(screen.getByRole("article", { name: "Report" }).querySelectorAll("canvas")).toHaveLength(1);
     expect(key.getByText("Axial slice 3 of 4. Cyan line: measured tumor.")).toBeDefined();
     expect(key.queryByText(/blue area/i)).toBeNull();
     for (const text of ["Left", "Frontal lobe", "24.1 ml", "R", "L"]) expect(key.getByText(text)).toBeDefined();
@@ -399,7 +400,7 @@ describe("the key image (D234)", () => {
     const none = { tumor_present: false, hemisphere: null, regions: [], volume_ml: null, mask_file: null };
     const api = open({ [CALL]: () => reportOf(), [SCAN]: () => scan({}, none), ...FILES });
     const key = await card();
-    expect(await key.findByText("Axial slice 3 of 4. No tumor found, so there is no outline.")).toBeDefined();
+    expect(await key.findByText("No tumor outline")).toBeDefined();
     expect(key.queryByRole("term")).toBeNull();
     expect(api.sent(`${SCAN}/mask`)).toHaveLength(0);
   });
@@ -420,6 +421,14 @@ describe("the key image (D234)", () => {
     broken = false;
     fireEvent.click(key.getByRole("button", { name: "Try again" }));
     expect(await key.findByRole("img")).toBeDefined();
+  });
+
+  it("shows the scan and a neutral caption for an unoutlined finding", async () => {
+    const api = open({ [CALL]: () => reportOf(), [SCAN]: () => scan({}, { mask_file: null }), ...FILES });
+    const key = await card();
+    expect(await key.findByText("Outline not available")).toBeDefined();
+    expect(key.getByRole("img", { name: "Key image: Axial slice 3 of 4" })).toBeDefined();
+    expect(api.sent(`${SCAN}/mask`)).toHaveLength(0);
   });
 
   it("a missing outline is said, not hidden", async () => {

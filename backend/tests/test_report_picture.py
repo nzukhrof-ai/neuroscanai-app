@@ -12,15 +12,14 @@ from PIL import Image, ImageDraw
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
-from app.inference.contract import FactsCard
+from app.inference.contract import FactsCard, TumorLabel
 from app.inference.real2d.canonical import canonicalise
 from app.models import FileKind, InputType, MriSequence, Scan, User
-from app.reports.pdf import PICTURE_CAPTION
 from app.reports.picture import CORE_COLOUR, EDEMA_COLOUR
 from app.services.storage import FileStore
 from app.worker.parsing.volume import nifti_gz
 from tests.conftest import ApiFactory
-from tests.test_reports import card, sound_card
+from tests.test_reports import card, sound_card, suspected_card
 from tests.test_reports_api import MASTER, ask_and_write, finished_scan, sign_in
 
 Pixels = npt.NDArray[np.uint8]
@@ -78,10 +77,11 @@ def pdf_of(client: TestClient, db: Session, store: FileStore, scan: Scan) -> Pdf
     return PdfReader(BytesIO(response.content))
 
 
-def the_picture(reader: PdfReader) -> Pixels:
+def the_picture(reader: PdfReader, caption: str = "AI tumor outline") -> Pixels:
     [found] = [image for page in reader.pages for image in page.images]
     text = " ".join(" ".join(page.extract_text().split()) for page in reader.pages)
-    assert PICTURE_CAPTION in text
+    assert len(list(reader.pages[0].images)) == 1
+    assert caption in text
     assert found.image is not None
     return np.asarray(found.image.convert("RGB"))
 
@@ -157,5 +157,21 @@ def test_without_a_picture_the_pdf_is_still_made(
         reader = pdf_of(client, db, store, scan)
     assert all(list(page.images) == [] for page in reader.pages)
     text = " ".join(" ".join(page.extract_text().split()) for page in reader.pages)
-    assert "Impression" in text and PICTURE_CAPTION not in text
+    assert "Impression" in text and "AI tumor outline" not in text
     assert "the PDF has no picture" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("facts", "caption"),
+    [
+        (card(input_type=InputType.IMAGE_2D, label=TumorLabel.NO_TUMOR), "No tumor outline"),
+        (suspected_card(), "Outline not available"),
+    ],
+)
+def test_unoutlined_scan_is_shown_without_coloured_pixels(
+    client: TestClient, db: Session, store: FileStore, user: User, facts: FactsCard, caption: str
+) -> None:
+    image = np.full((120, 200), 90, dtype=np.uint8)
+    scan = scan_with(db, store, user, facts, image, {FileKind.IMAGE: png(image)})
+    picture = the_picture(pdf_of(client, db, store, scan), caption)
+    assert np.all(picture == 90)
