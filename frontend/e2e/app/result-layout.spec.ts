@@ -177,17 +177,23 @@ test("a report without marks has no column of dashes and no card about them", as
   await expect(page.getByRole("button", { name: /^Edit: A tumor is outlined/ })).toBeVisible();
 });
 
-test("a refused draft is one line in the trail, and can be opened and read", async ({ page, api }) => {
+test("a refused draft keeps its passages, draft and safety checks in separate cards", async ({ page, api }) => {
   const line = "Written from fixed sentences: the AI draft did not pass the safety checks.";
   const { passages, draft, safety_filter: filter } = api.trail;
   passages.note = draft.note = filter.note = line;
   await page.goto(REPORT);
   await page.getByRole("tab", { name: "Report trail" }).click();
   const trail = page.getByRole("region", { name: "Report trail" });
-  await expect(trail.getByRole("button", { name: /^[1-6]\. / })).toHaveCount(3); // 1, 5 and 6
+  await expect(trail.getByRole("button", { name: /^[1-6][.] / })).toHaveCount(6);
+  await trail.getByRole("button", { name: /^2[.] Reference passages/ }).click();
+  await expect(trail.getByText(passages.passages[0]!.title, { exact: true })).toBeVisible();
   await expect(trail.getByText(draft.sentences[0]!.text)).toHaveCount(0);
-  await trail.getByRole("button", { name: new RegExp(line) }).click();
+  await trail.getByRole("button", { name: /^3[.] First draft/ }).click();
   await expect(trail.getByText(draft.sentences[0]!.text).first()).toBeVisible();
+  await expect(trail.getByText("This draft was not used in the report.")).toBeVisible();
+  await trail.getByRole("button", { name: /^4[.] Safety filter/ }).click();
+  await expect(trail.getByText("Removed: " + filter.removed[0]!.reason)).toBeVisible();
+  await expect(trail.getByText(line, { exact: true })).toHaveCount(1);
 });
 
 test("a key image that never comes holds nothing up", async ({ page }) => {

@@ -40,12 +40,23 @@ test.beforeEach(({ api }) => {
   api.report = reportOf();
 });
 
+async function expectSixCards(page: Page) {
+  const trail = page.getByRole("region", { name: "Report trail" });
+  const cards = trail.getByRole("heading").getByRole("button");
+  await expect(cards).toHaveCount(6);
+  for (let i = 0; i < 6; i++) {
+    await expect(cards.nth(i)).toHaveAccessibleName(new RegExp(`^${i + 1}[.] `));
+    await expect(cards.nth(i)).toHaveAttribute("aria-expanded", String(i === 0));
+  }
+}
+
 test("the trail opens step by step, with the evidence slice, and names no model", async ({ page }) => {
   await page.goto(PAGE);
   await expect(article(page)).toBeVisible();
   await expectNoModelNames(page);
   await page.getByRole("tab", { name: "Report trail" }).click();
 
+  await expectSixCards(page);
   await expect(page.getByText("never the image.")).toBeVisible(); // step 1 is open
   await expect(page.getByText("Also measured, not given to the report writer")).toBeVisible();
   for (const name of [/^2\. Reference/, /^3\. First/, /^4\. Safety/, /^5\. Location/, /^6\. Final/]) {
@@ -90,9 +101,13 @@ test("a 2D report says what is shown, step by step", async ({ page, api }) => {
   api.trail = trail2d();
   await page.goto(PAGE);
   await page.getByRole("tab", { name: "Report trail" }).click();
-  // Steps 2 to 4 are one line (D236); the others keep their numbers.
+  await expectSixCards(page);
+  await step(page, /^2[.] Reference/).click();
+  await step(page, /^3[.] First draft Skipped/).click();
+  await step(page, /^4[.] Safety filter Skipped/).click();
+  await expect(page.getByText("No reference passages were recorded for this report.")).toBeVisible();
   await expect(page.getByText(NO_WRITER, { exact: true })).toHaveCount(1);
-  for (const name of [/^2\. Reference/, /^3\. First draft/, /^4\. Safety filter/]) await expect(step(page, name)).toHaveCount(0);
+  await expect(page.getByText("There was no usable draft to filter.")).toBeVisible();
   await step(page, /^5\. Location/).click();
   await expect(
     page.getByText("Location is checked on 3D scans; this 2D image shows type and outline."),

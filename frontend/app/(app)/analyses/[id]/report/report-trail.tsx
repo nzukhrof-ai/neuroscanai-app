@@ -238,40 +238,10 @@ function Final({ final }: { final: Trail["final"] }) {
   );
 }
 
-/** How the API starts the one line for steps 2 to 4 of a report with fixed sentences (D236). */
+// The API repeats the fixed-sentence reason on steps 2, 3 and 4. Show it once with the draft.
 const FIXED = "Written from fixed sentences";
 
-/** Steps 2 to 4 as one line. A draft that was refused can still be read under it. */
-function FixedSentences({ trail, line }: { trail: Trail; line: string }) {
-  const { passages, draft, safety_filter: filter } = trail;
-  if (draft.sentences.length === 0 && !draft.reply) {
-    return (
-      <div className="flex min-w-0 items-center gap-3.5 rounded-lg border border-border bg-surface px-4 py-4.5 sm:px-5.5">
-        <StepNumber number="2\u20134" />
-        <p className="min-w-0 flex-1 text-sm text-text">{line}</p>
-      </div>
-    );
-  }
-  const reasons = new Map(filter.removed.map(({ text, reason }) => [text, reason]));
-  return (
-    <Step name="fixed" number="2\u20134" title={line} summary="" plain>
-      <Note>The AI draft, which is not in the report:</Note>
-      <Lines items={draft.sentences}>
-        {({ text }) => (
-          <>
-            <p className="text-sm break-words text-text">{text}</p>
-            {reasons.has(text) ? <p className="text-13 break-words text-muted">Removed: {reasons.get(text)}</p> : null}
-          </>
-        )}
-      </Lines>
-      {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
-      {passages.passages.length > 0 ? <Note>Reference passages it was given:</Note> : null}
-      <Passages passages={passages.passages} />
-    </Step>
-  );
-}
-
-function StepNumber({ number }: { number: number | string }) {
+function StepNumber({ number }: { number: number }) {
   return (
     <span
       className={cn(
@@ -294,14 +264,11 @@ function StepNumber({ number }: { number: number | string }) {
 /** The heart of the trail: its number has the accent (D234). */
 const MAIN_STEP = 5;
 
-function Step({ name, number, title, summary, plain = false, children }: {
+function Step({ name, number, title, summary, children }: {
   name: string;
-  /** One step, or the first and last of several shown as one. */
-  number: number | string;
+  number: number;
   title: string;
   summary: string;
-  /** The title is a sentence, not a name. */
-  plain?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -310,7 +277,7 @@ function Step({ name, number, title, summary, plain = false, children }: {
         <h2>
           <Accordion.Trigger className="group flex w-full items-center gap-3.5 rounded-lg px-4 py-4.5 text-left sm:px-5.5">
             <StepNumber number={number} />
-            <span className={cn("min-w-0 flex-1 text-text group-hover:underline", plain ? "text-sm" : "text-base font-semibold")}>
+            <span className="min-w-0 flex-1 text-base font-semibold text-text group-hover:underline">
               {title}
             </span>
             <span className="text-right text-sm text-muted">{summary}</span>
@@ -326,6 +293,16 @@ function Step({ name, number, title, summary, plain = false, children }: {
 function Steps({ trail, load, client, id }: { trail: Trail; load: () => Promise<Evidence>; client: ApiClient; id: string }) {
   const { facts, passages, draft, safety_filter: filter, check, final } = trail;
   const fixed = draft.note?.startsWith(FIXED) ? draft.note : null;
+  const noDraft = fixed && !draft.reply && !draft.sentences.length &&
+    (fixed.includes("not available") || fixed.includes("no AI draft was used"));
+  const filterSkipped = noDraft || fixed?.includes("could not be read");
+  const passagesSkipped = !passages.passages.length && fixed?.includes("no AI draft was used");
+  const passageNote = fixed && passages.note === fixed
+    ? (passages.passages.length ? null : "No reference passages were recorded for this report.")
+    : passages.note;
+  const filterNote = fixed && filter.note === fixed
+    ? (filterSkipped ? "There was no usable draft to filter." : filter.removed.length ? null : "No sentence removals were recorded.")
+    : filter.note;
   const used = passages.passages.filter((passage) => passage.used_for.length > 0).length;
   const wrong = check.sentences.filter((sentence) => sentence.status === "contradicted").length;
   const changed = final.sentences.filter((sentence) => sentence.original !== null).length;
@@ -344,44 +321,39 @@ function Steps({ trail, load, client, id }: { trail: Trail; load: () => Promise<
         <Facts title="Also measured, not given to the report writer" facts={facts.also_measured} />
         {facts.image_note ? <SeenImage client={client} id={id} note={facts.image_note} /> : null}
       </Step>
-      {fixed ? (
-        <FixedSentences trail={trail} line={fixed} />
-      ) : (
-        <>
-          <Step
-            name="passages"
-            number={2} title="Reference passages"
-            summary={passages.passages.length > 0 ? `${passages.passages.length} given, ${used} used` : ""}
-          >
-            {passages.note ? <Note>{passages.note}</Note> : null}
-            <Passages passages={passages.passages} />
-          </Step>
-          <Step
-            name="draft"
-            number={3} title="First draft"
-            summary={draft.sentences.length > 0 ? count(draft.sentences.length, "sentence") : ""}
-          >
-            {draft.note ? <Note>{draft.note}</Note> : <Note>As written, before the safety filter and the check.</Note>}
-            <Lines items={draft.sentences}>{({ text }) => <p className="text-sm break-words text-text">{text}</p>}</Lines>
-            {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
-          </Step>
-          <Step
-            name="filter"
-            number={4} title="Safety filter"
-            summary={filter.removed.length > 0 ? `${filter.removed.length} removed` : ""}
-          >
-            {filter.note ? <Note>{filter.note}</Note> : null}
-            <Lines items={filter.removed}>
-              {({ text, reason }) => (
-                <>
-                  <p className="text-sm break-words text-text">{text}</p>
-                  <p className="text-13 break-words text-muted">Removed: {reason}</p>
-                </>
-              )}
-            </Lines>
-          </Step>
-        </>
-      )}
+      <Step
+        name="passages"
+        number={2} title="Reference passages"
+        summary={passagesSkipped ? "Skipped" : passages.passages.length > 0 ? `${passages.passages.length} given, ${used} used` : ""}
+      >
+        {passageNote ? <Note>{passageNote}</Note> : null}
+        <Passages passages={passages.passages} />
+      </Step>
+      <Step
+        name="draft"
+        number={3} title="First draft"
+        summary={noDraft ? "Skipped" : draft.sentences.length > 0 ? count(draft.sentences.length, "sentence") : ""}
+      >
+        {draft.note ? <Note>{draft.note}</Note> : <Note>As written, before the safety filter and the check.</Note>}
+        {fixed && (draft.sentences.length > 0 || draft.reply) ? <Note>This draft was not used in the report.</Note> : null}
+        <Lines items={draft.sentences}>{({ text }) => <p className="text-sm break-words text-text">{text}</p>}</Lines>
+        {draft.reply ? <p className="text-sm break-words whitespace-pre-wrap text-text">{draft.reply}</p> : null}
+      </Step>
+      <Step
+        name="filter"
+        number={4} title="Safety filter"
+        summary={filterSkipped ? "Skipped" : filter.removed.length > 0 ? `${filter.removed.length} removed` : ""}
+      >
+        {filterNote ? <Note>{filterNote}</Note> : null}
+        <Lines items={filter.removed}>
+          {({ text, reason }) => (
+            <>
+              <p className="text-sm break-words text-text">{text}</p>
+              <p className="text-13 break-words text-muted">Removed: {reason}</p>
+            </>
+          )}
+        </Lines>
+      </Step>
       <Step name="check" number={5} title="Location and size check" summary={wrong > 0 ? `${wrong} contradicted` : ""}>
         {check.note ? <Note>{check.note}</Note> : <Note>Choose a sentence to see what was compared.</Note>}
         {check.sentences.length > 0 ? (
