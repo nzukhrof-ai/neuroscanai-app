@@ -212,6 +212,7 @@ test("a key image that never comes holds nothing up", async ({ page }) => {
   await page.getByRole("button", { name: "Review and edit" }).click();
   await expect(page.getByRole("heading", { name: "Look at these first" })).toBeVisible();
   release();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(keyImage(page)).toBeVisible();
 });
 
